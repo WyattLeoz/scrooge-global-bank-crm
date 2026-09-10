@@ -1,0 +1,44 @@
+package com.scrooge.crm.usermanagement.domain;
+
+import java.util.UUID;
+
+/**
+ * The result of one authorisation check.
+ *
+ * <p>Carries the reason on denial so the consuming service and the audit trail
+ * can record why, rather than logging an unexplained 403.
+ *
+ * <p>Role and status are populated only when access is granted. A denied check
+ * discloses nothing about the account beyond the reason — a caller must not be
+ * able to probe for the existence or role of a user through a denied check.
+ */
+public record AuthorizationDecision(
+        boolean granted, UUID userId, Role role, AccountStatus accountStatus, DenialReason denialReason) {
+
+    public enum DenialReason {
+        SESSION_UNKNOWN,
+        SESSION_TERMINATED,
+        SESSION_EXPIRED_INACTIVITY,
+        SESSION_EXPIRED_ABSOLUTE,
+        ACCOUNT_NOT_ACTIVE
+    }
+
+    public static AuthorizationDecision granted(UUID userId, Role role, AccountStatus accountStatus) {
+        return new AuthorizationDecision(true, userId, role, accountStatus, null);
+    }
+
+    public static AuthorizationDecision denied(DenialReason reason) {
+        return new AuthorizationDecision(false, null, null, null, reason);
+    }
+
+    /** Maps a session verdict onto the matching denial reason. */
+    public static AuthorizationDecision deniedBySession(SessionValidity validity) {
+        return denied(switch (validity) {
+            case UNKNOWN -> DenialReason.SESSION_UNKNOWN;
+            case TERMINATED -> DenialReason.SESSION_TERMINATED;
+            case EXPIRED_INACTIVITY -> DenialReason.SESSION_EXPIRED_INACTIVITY;
+            case EXPIRED_ABSOLUTE -> DenialReason.SESSION_EXPIRED_ABSOLUTE;
+            case VALID -> throw new IllegalArgumentException("VALID is not a denial");
+        });
+    }
+}
