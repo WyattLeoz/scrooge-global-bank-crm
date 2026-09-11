@@ -1,6 +1,6 @@
-# User Management — code conventions
+# User Management — consolidated code conventions
 
-Binding for everything under `services/user-management/`. If a rule here conflicts with a habit from another project, this file wins. If you need to break a rule, write the reason in a comment at the break.
+This is the single canonical conventions file for everything under `services/user-management/`. Do not maintain a second copied `CONVENTIONS.md` inside the service; update this file instead so the rules cannot drift. If a rule here conflicts with a habit from another project, this file wins. If you need to break a rule, write the reason in a comment at the break.
 
 Stack: **Java 21**, **Spring Boot 4.1.1**, Maven, PostgreSQL (Aurora Serverless v2), Flyway, Testcontainers. Spring Boot 3.x is at end of OSS support — do not downgrade without agreeing it with the team first.
 
@@ -22,6 +22,9 @@ services/user-management/
 │   ├── domain/                            ← business rules. The valuable half.
 │   └── infrastructure/
 │       ├── cognito/                       ← identity-provider adapter
+│       ├── dynamodb/                      ← final audit-store adapter
+│       ├── ses/                           ← email-delivery adapter
+│       ├── secretsmanager/                ← runtime secret retrieval
 │       ├── security/                      ← filter chain, JWT → principal
 │       └── config/                        ← @ConfigurationProperties records
 ├── src/main/resources/
@@ -36,24 +39,24 @@ services/user-management/
 
 ### Which file goes where
 
-| You are writing | Put it in | Named |
-|---|---|---|
-| The `@SpringBootApplication` class | root package, nothing else there | `UserManagementApplication.java` |
-| An HTTP endpoint | `api/` | `<Resource>Controller.java` |
-| A request or response body | `api/dto/` | `<Verb><Noun>Request` / `<Noun>Response` |
-| Exception → HTTP mapping | `api/error/` | `GlobalExceptionHandler.java` |
-| A JPA entity | `domain/` | `<Noun>.java` |
-| An enum of domain states | `domain/` | `<Noun>.java` |
-| A pure decision rule | `domain/` | `<Noun>Policy.java` |
-| Orchestration across entities | `domain/` | `<Noun>Service.java` |
-| A Spring Data repository interface | `domain/` | `<Entity>Repository.java` |
-| A port to an external system | `domain/` | `<Capability>Port.java` |
-| The implementation of such a port | `infrastructure/<tech>/` | `<Tech><Capability>Adapter.java` |
-| `SecurityFilterChain`, JWT conversion | `infrastructure/security/` | `<Purpose>Config` / `<Purpose>Converter` |
-| Typed config | `infrastructure/config/` | `<Area>Properties.java` |
-| A schema change | `src/main/resources/db/migration/` | `V<n>__<snake_case>.sql` |
+| You are writing                       | Put it in                          | Named                                    |
+| ------------------------------------- | ---------------------------------- | ---------------------------------------- |
+| The `@SpringBootApplication` class    | root package, nothing else there   | `UserManagementApplication.java`         |
+| An HTTP endpoint                      | `api/`                             | `<Resource>Controller.java`              |
+| A request or response body            | `api/dto/`                         | `<Verb><Noun>Request` / `<Noun>Response` |
+| Exception → HTTP mapping              | `api/error/`                       | `GlobalExceptionHandler.java`            |
+| A JPA entity                          | `domain/`                          | `<Noun>.java`                            |
+| An enum of domain states              | `domain/`                          | `<Noun>.java`                            |
+| A pure decision rule                  | `domain/`                          | `<Noun>Policy.java`                      |
+| Orchestration across entities         | `domain/`                          | `<Noun>Service.java`                     |
+| A Spring Data repository interface    | `domain/`                          | `<Entity>Repository.java`                |
+| A port to an external system          | `domain/`                          | `<Capability>Port.java`                  |
+| The implementation of such a port     | `infrastructure/<tech>/`           | `<Tech><Capability>Adapter.java`         |
+| `SecurityFilterChain`, JWT conversion | `infrastructure/security/`         | `<Purpose>Config` / `<Purpose>Converter` |
+| Typed config                          | `infrastructure/config/`           | `<Area>Properties.java`                  |
+| A schema change                       | `src/main/resources/db/migration/` | `V<n>__<snake_case>.sql`                 |
 
-**Why repositories live in `domain/` and adapters do not.** Spring Data interfaces *are* the domain's data-access contract and wrapping them in a second hand-written interface buys nothing. Anything crossing a **process** boundary — Cognito, email, the audit sink — gets a port in `domain/` and an adapter in `infrastructure/`, because those genuinely get swapped. The identity provider is the live example: Keycloak is a permitted alternative, so no Cognito type may ever appear outside `infrastructure/cognito/`.
+**Why repositories live in `domain/` and adapters do not.** Spring Data interfaces _are_ the domain's data-access contract and wrapping them in a second hand-written interface buys nothing. Anything crossing a **process** boundary — Cognito, email, the audit sink — gets a port in `domain/` and an adapter in `infrastructure/`, because those genuinely get swapped. The identity provider is the live example: Keycloak is a permitted alternative, so no Cognito type may ever appear outside `infrastructure/cognito/`.
 
 ### Layering rules
 
@@ -64,7 +67,7 @@ api  →  domain  ←  infrastructure
 - `api` may import `domain`. It must **never** touch a repository directly, and never import `infrastructure`.
 - `domain` must **never** import `api` or `infrastructure`. Its only framework imports are Spring Data, Jakarta Persistence, Jakarta Validation and Spring's `@Service`/`@Transactional`.
 - `infrastructure` may import `domain` — that is how an adapter implements a port.
-- No AWS SDK import outside `infrastructure/cognito/`. No `jakarta.servlet` import inside `domain`.
+- AWS SDK types may appear only inside the corresponding `infrastructure/<aws-service>/` package: Cognito types in `infrastructure/cognito/`, DynamoDB types in `infrastructure/dynamodb/`, SES types in `infrastructure/ses/`, S3 types in `infrastructure/s3/` and Secrets Manager types in `infrastructure/secretsmanager/`. They must never appear in `api/`, `domain/`, another provider's adapter, or public port signatures. No `jakarta.servlet` import inside `domain`.
 
 Worth adding ArchUnit later to enforce this in CI rather than by review.
 
@@ -73,24 +76,25 @@ Worth adding ArchUnit later to enforce this in CI rather than by review.
 ## 2. Naming
 
 ### Packages
+
 Lowercase, no underscores, no camelCase, **singular** (`domain`, not `domains`).
 
 ### Types
 
-| Kind | Pattern | Example |
-|---|---|---|
-| Entity | singular noun, `Crm` prefix where the bare name clashes with a framework type | `CrmUser`, `CrmSession` |
-| Enum | singular noun | `Role`, `AccountStatus` |
-| Pure rule | `<Noun>Policy` | `SessionPolicy` |
-| Orchestration | `<Noun>Service` | `AuthorizationCheckService` |
-| Repository | `<Entity>Repository` | `CrmSessionRepository` |
-| Port | `<Capability>Port` | `IdentityProviderPort` |
-| Adapter | `<Tech><Capability>Adapter` | `CognitoIdentityProviderAdapter` |
-| Controller | `<Resource>Controller`, singular class / plural URL | `UserController` → `/api/v1/users` |
-| Request DTO | `<Verb><Noun>Request` | `CreateUserRequest` |
-| Response DTO | `<Noun>Response` | `UserResponse` |
-| Config | `<Area>Properties` | `SessionProperties` |
-| Exception | `<Problem>Exception` | `SessionNotFoundException` |
+| Kind          | Pattern                                                                       | Example                            |
+| ------------- | ----------------------------------------------------------------------------- | ---------------------------------- |
+| Entity        | singular noun, `Crm` prefix where the bare name clashes with a framework type | `CrmUser`, `CrmSession`            |
+| Enum          | singular noun                                                                 | `Role`, `AccountStatus`            |
+| Pure rule     | `<Noun>Policy`                                                                | `SessionPolicy`                    |
+| Orchestration | `<Noun>Service`                                                               | `AuthorizationCheckService`        |
+| Repository    | `<Entity>Repository`                                                          | `CrmSessionRepository`             |
+| Port          | `<Capability>Port`                                                            | `IdentityProviderPort`             |
+| Adapter       | `<Tech><Capability>Adapter`                                                   | `CognitoIdentityProviderAdapter`   |
+| Controller    | `<Resource>Controller`, singular class / plural URL                           | `UserController` → `/api/v1/users` |
+| Request DTO   | `<Verb><Noun>Request`                                                         | `CreateUserRequest`                |
+| Response DTO  | `<Noun>Response`                                                              | `UserResponse`                     |
+| Config        | `<Area>Properties`                                                            | `SessionProperties`                |
+| Exception     | `<Problem>Exception`                                                          | `SessionNotFoundException`         |
 
 `Crm` prefix only where it earns its place — `CrmUser` avoids colliding with Spring Security's `User`. Do not prefix everything.
 
@@ -168,7 +172,9 @@ Bind config to these, never `@Value` on a field.
 
 **Security config** as a `SecurityFilterChain` bean using the lambda DSL, in `infrastructure/security/`. This service is an OAuth2 **resource server** only — it validates tokens and never issues them.
 
-**Configuration keys** are kebab-case under a `crm.` prefix: `crm.session.inactivity-timeout`. Every secret comes from the environment; nothing sensitive is committed, not even in `application-local.yml`.
+**Configuration keys** are kebab-case under a `crm.` prefix: `crm.session.inactivity-timeout`. Non-secret deployment settings may come from environment variables. An environment variable may contain a secret name or ARN, but never the secret value.
+
+**Production secrets** are fetched at runtime from AWS Secrets Manager by code isolated in `infrastructure/secretsmanager/`. ECS tasks authenticate to AWS through narrowly scoped task roles; never configure static AWS access keys in application files, container environment variables or images. Each task role may read only the secret ARNs required by that service. Keep retrieved values only in memory, never expose them through configuration endpoints or logs, and define how clients such as the database connection pool refresh after rotation. Local and automated tests use synthetic values or credentials supplied directly by their test fixtures and containers; they must never read production secrets. Nothing sensitive is committed, including in `application-local.yml`.
 
 ---
 
@@ -180,7 +186,7 @@ Bind config to these, never `@Value` on a field.
 - Validate with Jakarta Validation annotations on the request record plus `@Valid` on the parameter.
 - Errors use RFC 9457 `ProblemDetail`, produced centrally in `api/error/`. Controllers throw; they do not build error bodies.
 - JSON is camelCase. Lists are paginated. Never return a bare array as a top-level body.
-- No endpoint returns a different shape based on caller role — filter the *set*, not the schema.
+- No endpoint returns a different shape based on caller role — filter the _set_, not the schema.
 
 ---
 
@@ -200,11 +206,11 @@ Bind config to these, never `@Value` on a field.
 
 Three tiers, three locations, three speeds.
 
-| Tier | Location | Annotation | Docker | Use for |
-|---|---|---|---|---|
-| Unit | `test/.../domain/` | none | no | Policies, entities, pure rules |
-| Slice | `test/.../api/` | `@WebMvcTest` | no | Controller routing, validation, auth rules |
-| Integration | `test/.../integration/` | `@SpringBootTest` | yes | Real schema, real queries, wiring |
+| Tier        | Location                | Annotation        | Docker | Use for                                    |
+| ----------- | ----------------------- | ----------------- | ------ | ------------------------------------------ |
+| Unit        | `test/.../domain/`      | none              | no     | Policies, entities, pure rules             |
+| Slice       | `test/.../api/`         | `@WebMvcTest`     | no     | Controller routing, validation, auth rules |
+| Integration | `test/.../integration/` | `@SpringBootTest` | yes    | Real schema, real queries, wiring          |
 
 - Unit tests must not start a Spring context. If a domain class needs one, it is in the wrong package.
 - Slice tests use `MockMvcTester` (the 4.x idiom) and `@WithMockUser` for role cases.
@@ -220,6 +226,8 @@ Three tiers, three locations, three speeds.
 
 - **Operational logs**: SLF4J, `private static final Logger log = LoggerFactory.getLogger(X.class)`. For diagnosing the service. Free to be lossy.
 - **Audit records**: a domain concern, written through the audit port, carrying actor, affected user, action, time, outcome and correlation ID. Must not be lost when a business change succeeds.
+
+Operational logs use an independently configured 30-day lifecycle. Final audit records, minimal deleted-user references and required email reservations do not automatically expire during the project. Failed audit-outbox records remain until successful redrive; delivered outbox rows may be cleaned only after durable final-store acceptance. Do not reuse an operational-log retention setting for audit or business records.
 
 Never log a password, token, MFA secret, verification code, or session identifier. Never log a full email at INFO. When in doubt, log the stable user ID — that is what it is for.
 
@@ -245,17 +253,17 @@ Never log a password, token, MFA secret, verification code, or session identifie
 - **Scope**: the service or area — `user-management`, `deps`, `ci`. Omit only when genuinely repo-wide.
 - **Type**: pick the dominant change when a commit spans several.
 
-| Type | Use for |
-|---|---|
-| `feat` | New capability |
-| `fix` | Bug fix |
-| `docs` | Documentation only, including `plan.md` and this file |
-| `refactor` | Behaviour-preserving restructuring |
-| `test` | Adding or correcting tests only |
-| `build` | Maven, Docker, dependencies |
-| `ci` | Pipeline configuration |
-| `chore` | Housekeeping that fits nothing above |
+| Type       | Use for                                               |
+| ---------- | ----------------------------------------------------- |
+| `feat`     | New capability                                        |
+| `fix`      | Bug fix                                               |
+| `docs`     | Documentation only, including `plan.md` and this file |
+| `refactor` | Behaviour-preserving restructuring                    |
+| `test`     | Adding or correcting tests only                       |
+| `build`    | Maven, Docker, dependencies                           |
+| `ci`       | Pipeline configuration                                |
+| `chore`    | Housekeeping that fits nothing above                  |
 
-- **Body**: explain *why*, not what — the diff already says what. Wrap at 72 columns.
+- **Body**: explain _why_, not what — the diff already says what. Wrap at 72 columns.
 - **Breaking API changes**: `!` after the scope and a `BREAKING CHANGE:` footer. This matters here: consuming services deploy independently, so the authorisation-check contract cannot change silently.
 - **State what was verified** in the body when a commit claims working code, and say plainly what was not run. A skipped test is not a passing test.

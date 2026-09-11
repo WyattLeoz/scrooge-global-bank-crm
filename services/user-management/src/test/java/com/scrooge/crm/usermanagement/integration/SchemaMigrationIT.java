@@ -48,10 +48,81 @@ class SchemaMigrationIT {
     }
 
     @Test
-    void migrationCreatesBothAuthoritativeTables() throws SQLException {
+    void migrationCreatesExactlySevenServiceOwnedTables() throws SQLException {
         assertThat(tableExists("crm_user")).isTrue();
         assertThat(tableExists("crm_session")).isTrue();
         assertThat(tableExists("crm_email_reservation")).isTrue();
+        assertThat(tableExists("audit_outbox")).isTrue();
+        assertThat(tableExists("identity_command_outbox")).isTrue();
+        assertThat(tableExists("email_change_request")).isTrue();
+        assertThat(tableExists("promotion_transition")).isTrue();
+        assertThat(serviceTableCount()).isEqualTo(7);
+    }
+
+    @Test
+    void v2AddsSessionBindingAndCredentialTransitionColumns() throws SQLException {
+        assertThat(columnExists("crm_session", "origin_jti")).isTrue();
+        assertThat(columnExists("crm_session", "cognito_sub")).isTrue();
+        assertThat(columnExists("crm_user", "onboarding_completed_at")).isTrue();
+        assertThat(columnExists("crm_user", "credential_transition_id")).isTrue();
+    }
+
+    @Test
+    void duplicateOriginJtiIsRejectedWhenBound() throws SQLException {
+        UUID user = UUID.randomUUID();
+        insertUserRaw(user, "session-owner@bank.com", "AGENT", "ACTIVE", null);
+        execute("insert into crm_session (id, user_id, authenticated_at, last_activity_at, status, origin_jti, cognito_sub) values ('"
+                + UUID.randomUUID() + "', '" + user + "', now(), now(), 'ACTIVE', 'family', 'subject')");
+        assertThatThrownBy(() -> execute("insert into crm_session (id, user_id, authenticated_at, last_activity_at, status, origin_jti, cognito_sub) values ('"
+                + UUID.randomUUID() + "', '" + user + "', now(), now(), 'ACTIVE', 'family', 'subject')"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("uq_crm_session_origin_jti");
+    }
+
+    @Test
+    void onlyOnePendingEmailChangeIsAllowedForEachUserAndProposedEmail() throws SQLException {
+        UUID firstUser = UUID.randomUUID();
+        UUID secondUser = UUID.randomUUID();
+        insertUserRaw(firstUser, "email-first@bank.com", "AGENT", "ACTIVE", null);
+        insertUserRaw(secondUser, "email-second@bank.com", "AGENT", "ACTIVE", null);
+        insertEmailChange(UUID.randomUUID(), firstUser, firstUser, "pending@bank.com");
+
+        assertThatThrownBy(() -> insertEmailChange(UUID.randomUUID(), firstUser, firstUser, "other@bank.com"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("uq_email_change_request_pending_user");
+        assertThatThrownBy(() -> insertEmailChange(UUID.randomUUID(), secondUser, secondUser, "pending@bank.com"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("uq_email_change_request_pending_email");
+    }
+
+    @Test
+    void outboxAndPromotionIdempotencyKeysAreUnique() throws SQLException {
+        UUID user = UUID.randomUUID();
+        insertUserRaw(user, "outbox-owner@bank.com", "AGENT", "ACTIVE", null);
+        execute("insert into audit_outbox (id, event_id, idempotency_key, action, outcome, occurred_at, correlation_id) values ('"
+                + UUID.randomUUID() + "', '" + UUID.randomUUID() + "', 'audit-key', 'USER_CREATED', 'SUCCEEDED', now(), 'correlation')");
+        assertThatThrownBy(() -> execute("insert into audit_outbox (id, event_id, idempotency_key, action, outcome, occurred_at, correlation_id) values ('"
+                + UUID.randomUUID() + "', '" + UUID.randomUUID() + "', 'audit-key', 'USER_CREATED', 'SUCCEEDED', now(), 'correlation')"))
+                .isInstanceOf(SQLException.class).hasMessageContaining("uq_audit_outbox_idempotency_key");
+        execute("insert into identity_command_outbox (id, idempotency_key, user_id, command_type) values ('"
+                + UUID.randomUUID() + "', 'identity-key', '" + user + "', 'CREATE_USER')");
+        assertThatThrownBy(() -> execute("insert into identity_command_outbox (id, idempotency_key, user_id, command_type) values ('"
+                + UUID.randomUUID() + "', 'identity-key', '" + user + "', 'CREATE_USER')"))
+                .isInstanceOf(SQLException.class).hasMessageContaining("uq_identity_command_outbox_idempotency");
+        execute("insert into promotion_transition (id, idempotency_key, target_user_id, initiated_by_user_id) values ('"
+                + UUID.randomUUID() + "', 'promotion-key', '" + user + "', '" + user + "')");
+        assertThatThrownBy(() -> execute("insert into promotion_transition (id, idempotency_key, target_user_id, initiated_by_user_id) values ('"
+                + UUID.randomUUID() + "', 'promotion-key', '" + user + "', '" + user + "')"))
+                .isInstanceOf(SQLException.class).hasMessageContaining("uq_promotion_transition_idempotency");
+    }
+
+    @Test
+    void credentialTransitionFieldsMustBeAllPresentOrAllAbsent() throws SQLException {
+        assertThatThrownBy(() -> execute("insert into crm_user (id, first_name, last_name, email, email_normalized, role, status, credential_transition_id) values ('"
+                + UUID.randomUUID() + "', 'Bad', 'Transition', 'bad-transition@bank.com', 'bad-transition@bank.com', 'AGENT', 'ACTIVE', '"
+                + UUID.randomUUID() + "')"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("ck_crm_user_credential_transition_consistent");
     }
 
     @Test
@@ -123,6 +194,32 @@ class SchemaMigrationIT {
                 ResultSet rs = s.executeQuery("select count(*) from crm_user where " + predicate)) {
             return rs.next() ? rs.getInt(1) : 0;
         }
+    }
+
+    private static int serviceTableCount() throws SQLException {
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement(); ResultSet rs = s.executeQuery(
+                "select count(*) from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' and table_name <> 'flyway_schema_history'")) {
+            return rs.next() ? rs.getInt(1) : 0;
+        }
+    }
+
+    private static boolean columnExists(String table, String column) throws SQLException {
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement(); ResultSet rs = s.executeQuery(
+                "select exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = '" + table + "' and column_name = '" + column + "')")) {
+            return rs.next() && rs.getBoolean(1);
+        }
+    }
+
+    private static void execute(String sql) throws SQLException {
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.executeUpdate(sql);
+        }
+    }
+
+    private static void insertEmailChange(UUID id, UUID userId, UUID actorId, String proposedEmail) throws SQLException {
+        execute("insert into email_change_request (id, user_id, initiated_by_user_id, proposed_email, proposed_email_normalized, verification_code_hash, expires_at) values ('"
+                + id + "', '" + userId + "', '" + actorId + "', '" + proposedEmail + "', lower('" + proposedEmail
+                + "'), 'hash', now() + interval '30 minutes')");
     }
 
     private static void insertUser(String email, String role, String status) throws SQLException {

@@ -1,0 +1,28 @@
+# Test defaults.
+#
+# Supplies the values that main/application.yml pulls from the environment, so a
+# test context can start without one. Every value here is inert: the issuer is
+# never contacted because tests stub the JwtDecoder, and the datasource is
+# overridden by Testcontainers wherever a real database is needed.
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/placeholder
+    username: placeholder
+    password: placeholder
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Never resolved. A stubbed JwtDecoder makes the auto-configuration
+          # back off, so no discovery document is ever fetched.
+          issuer-uri: https://issuer.invalid/placeholder
+
+crm:
+  service-auth:
+    internal-scope: crm-user-management/authorization-check
+  session:
+    inactivity-timeout: 30m
+    absolute-timeout: 8h
+    session-id-claim-name: crm_sid

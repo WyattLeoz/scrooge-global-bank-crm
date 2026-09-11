@@ -1,0 +1,49 @@
+package com.scrooge.crm.usermanagement.domain;
+
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface CrmUserRepository extends JpaRepository<CrmUser, UUID> {
+
+    Optional<CrmUser> findByEmailNormalized(String emailNormalized);
+
+    Optional<CrmUser> findByCognitoSub(String cognitoSub);
+
+    /**
+     * Whether this address is already spoken for.
+     *
+     * <p>Deliberately unfiltered by status. Disabled and soft-deleted accounts
+     * keep their reservation, so an address is never handed to a new user. The
+     * database enforces the same rule with a unique index; this exists to give a
+     * clean error before hitting a constraint violation, not as the guarantee.
+     */
+    boolean existsByEmailNormalized(String emailNormalized);
+
+    /**
+     * The user directory.
+     *
+     * <p>Excludes deleted accounts. Disabled ones stay visible with their status
+     * so an eligible operator can re-enable them, which is exactly why this
+     * filters on {@code DELETED} rather than on "not active".
+     */
+    @Query("select u from CrmUser u where u.status <> com.scrooge.crm.usermanagement.domain.AccountStatus.DELETED")
+    Page<CrmUser> findDirectory(Pageable pageable);
+
+    /**
+     * Directory lookup of one user. Returns empty for a deleted account so a
+     * direct-ID request cannot bypass the directory filter.
+     */
+    @Query("""
+            select u from CrmUser u
+            where u.id = :id
+              and u.status <> com.scrooge.crm.usermanagement.domain.AccountStatus.DELETED
+            """)
+    Optional<CrmUser> findInDirectoryById(@Param("id") UUID id);
+
+    boolean existsByRole(Role role);
+}

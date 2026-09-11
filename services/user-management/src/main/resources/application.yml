@@ -13,9 +13,13 @@ spring:
       # oversized pool starves the cluster rather than helping.
       maximum-pool-size: ${DB_POOL_MAX:20}
       minimum-idle: ${DB_POOL_MIN:5}
-      # Must stay below the caller's 250 ms fail-closed timeout: waiting longer
-      # for a connection than the caller will wait for the answer is wasted work.
-      connection-timeout: 200ms
+      # Milliseconds. 250 is HikariCP's own floor, so this cannot be pushed
+      # below the caller's 250 ms fail-closed timeout however much we would like
+      # it to be: waiting longer for a connection than the caller will wait for
+      # the answer is wasted work. The caller's timeout remains the real guard,
+      # and pool exhaustion should be caught by the pool-size alarm long before
+      # this value matters.
+      connection-timeout: 250
 
   jpa:
     open-in-view: false
@@ -43,6 +47,12 @@ spring:
           issuer-uri: ${COGNITO_ISSUER_URI}
 
 crm:
+  service-auth:
+    # Scope a consuming service must present on /internal/**, obtained through
+    # the client-credentials grant. Deliberately a scope no end-user token
+    # carries, so a forwarded user token can never satisfy it.
+    internal-scope: ${INTERNAL_SCOPE:crm-user-management/authorization-check}
+
   session:
     # Confirmed project settings, not durations specified by the brief.
     inactivity-timeout: 30m

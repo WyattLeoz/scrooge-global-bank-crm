@@ -1,0 +1,85 @@
+package com.scrooge.crm.usermanagement.domain;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Opens and ends CRM sessions.
+ *
+ * <p>Termination here is the authoritative act. Calling Cognito's revoke or
+ * global sign-out alongside it is defence in depth and must never be treated as
+ * the enforcement mechanism: AWS states plainly that other requests may remain
+ * valid until the token expires, so only the row this service writes reliably
+ * stops the next protected request.
+ */
+@Service
+public class SessionLifecycleService {
+
+    private final CrmSessionRepository sessions;
+    private final Clock clock;
+
+    public SessionLifecycleService(CrmSessionRepository sessions, Clock clock) {
+        this.sessions = sessions;
+        this.clock = clock;
+    }
+
+    /**
+     * Records a session for a completed authentication.
+     *
+     * <p>Created lazily on the first authenticated request rather than by the
+     * Cognito trigger, which keeps the trigger free of database access and well
+     * inside its unchangeable five-second budget.
+     *
+     * @param authenticatedAt the token's {@code auth_time}, not the current
+     *                        instant — the absolute deadline runs from when the
+     *                        user actually signed in, so a lazily created row
+     *                        cannot silently extend it
+     */
+    @Transactional
+    public CrmSession open(UUID sessionId, UUID userId, Instant authenticatedAt) {
+        return sessions.findById(sessionId)
+                .orElseGet(() -> sessions.save(
+                        CrmSession.open(sessionId, userId, authenticatedAt, clock.instant())));
+    }
+
+    /**
+     * Ends one session, leaving the user's other sessions untouched.
+     *
+     * <p>This is ordinary logout: signing out on a laptop must not sign out a
+     * separate desktop session. Idempotent, so a repeated logout is not an error.
+     */
+    @Transactional
+    public void terminate(UUID sessionId, SessionTerminationReason reason) {
+        if (reason.isAccountWide()) {
+            throw new IllegalArgumentException(
+                    "account-wide reason used for a single-session termination: " + reason);
+        }
+        sessions.findById(sessionId).ifPresent(session -> session.terminate(reason, clock.instant()));
+    }
+
+    /**
+     * Ends every session the user holds, on every device, including the one that
+     * initiated the change.
+     *
+     * <p>Required after a password change, a completed reset, an activated email
+     * change, disabling, deletion and MFA recovery. The rows are locked for
+     * update so a sign-in racing this call cannot slip a new session past it.
+     *
+     * @return how many sessions were ended, for the audit record
+     */
+    @Transactional
+    public int terminateAllForUser(UUID userId, SessionTerminationReason reason) {
+        if (!reason.isAccountWide()) {
+            throw new IllegalArgumentException(
+                    "single-session reason used for an account-wide termination: " + reason);
+        }
+        Instant now = clock.instant();
+        List<CrmSession> active = sessions.findActiveByUserIdForUpdate(userId);
+        active.forEach(session -> session.terminate(reason, now));
+        return active.size();
+    }
+}

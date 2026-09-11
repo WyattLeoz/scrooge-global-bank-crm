@@ -83,6 +83,18 @@
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Spring Boot 4 splits test auto-configuration into per-technology
+         modules; @WebMvcTest no longer ships with spring-boot-starter-test. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-webmvc-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-data-jpa-test</artifactId>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.springframework.security</groupId>
       <artifactId>spring-security-test</artifactId>
@@ -106,6 +118,9 @@
   </dependencies>
 
   <build>
+    <!-- Deterministic artefact name so the Dockerfile does not depend on the
+         version string. -->
+    <finalName>user-management</finalName>
     <plugins>
       <plugin>
         <groupId>org.springframework.boot</groupId>
