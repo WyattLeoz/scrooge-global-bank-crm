@@ -1,0 +1,9 @@
+package com.scrooge.crm.accountmanagement.integration;
+import static org.junit.jupiter.api.Assertions.*;import java.math.BigDecimal;import java.sql.*;import java.time.LocalDate;import java.util.UUID;import org.flywaydb.core.Flyway;import org.junit.jupiter.api.*;import org.testcontainers.junit.jupiter.*;import org.testcontainers.postgresql.PostgreSQLContainer;
+@Testcontainers(disabledWithoutDocker=true) class AccountSchemaIT {
+  @Container static PostgreSQLContainer postgres=new PostgreSQLContainer("postgres:17-alpine");
+  @BeforeAll static void migrate(){Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword()).load().migrate();}
+  @Test void schemaPersistsExactFourPlaceMoney(){insert(new BigDecimal("123456789012345.6789"));try(var c=DriverManager.getConnection(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword());var s=c.createStatement();var r=s.executeQuery("select initial_deposit from bank_account limit 1")){assertTrue(r.next());assertEquals(new BigDecimal("123456789012345.6789"),r.getBigDecimal(1));}catch(SQLException e){fail(e);}}
+  @Test void databaseRejectsNegativeMoney(){assertThrows(RuntimeException.class,()->insert(new BigDecimal("-0.0001")));}
+  private static void insert(BigDecimal amount){try(var c=DriverManager.getConnection(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword());var p=c.prepareStatement("insert into bank_account(account_id,client_id,account_type,account_status,opening_date,initial_deposit,currency,branch_id,created_at) values(?,?,?,?,?,?,?,?,now())")){p.setObject(1,UUID.randomUUID());p.setObject(2,UUID.randomUUID());p.setString(3,"Savings");p.setString(4,"Pending");p.setObject(5,LocalDate.parse("2026-09-12"));p.setBigDecimal(6,amount);p.setString(7,"SGD");p.setString(8,"SG-01");p.executeUpdate();}catch(SQLException e){throw new RuntimeException(e);}}
+}
