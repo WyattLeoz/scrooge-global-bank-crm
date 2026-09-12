@@ -80,8 +80,8 @@ public record SessionPolicy(Duration inactivityTimeout, Duration absoluteTimeout
      * <p>Token refresh never reaches this method: refresh is not a CRM request, and
      * must not extend a session under any circumstances.
      */
-    public boolean qualifiesAsActivity(boolean endpointIsActivityEligible, boolean userInitiatedHeaderPresent) {
-        return endpointIsActivityEligible && userInitiatedHeaderPresent;
+    public boolean qualifiesAsActivity(SessionActivity activity) {
+        return activity.endpointEligible() && activity.userInitiated();
     }
 
     /**

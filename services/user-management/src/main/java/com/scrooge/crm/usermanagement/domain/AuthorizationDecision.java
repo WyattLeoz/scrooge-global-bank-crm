@@ -20,7 +20,8 @@ public record AuthorizationDecision(
         SESSION_TERMINATED,
         SESSION_EXPIRED_INACTIVITY,
         SESSION_EXPIRED_ABSOLUTE,
-        ACCOUNT_NOT_ACTIVE
+        ACCOUNT_NOT_ACTIVE,
+        CREDENTIAL_TRANSITION_ACTIVE
     }
 
     public static AuthorizationDecision granted(UUID userId, Role role, AccountStatus accountStatus) {

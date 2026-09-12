@@ -2,7 +2,6 @@ package com.scrooge.crm.usermanagement.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -13,19 +12,21 @@ import com.scrooge.crm.usermanagement.domain.AccountStatus;
 import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.AuthorizationDecision;
 import com.scrooge.crm.usermanagement.domain.Role;
+import com.scrooge.crm.usermanagement.domain.SessionActivity;
+import com.scrooge.crm.usermanagement.domain.SessionIdentity;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
@@ -39,6 +40,8 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
  */
 @WebMvcTest(AuthorizationCheckController.class)
 @Import({SecurityConfig.class, AuthorizationCheckControllerTest.TestClock.class})
+@MockitoBean(types = {AuthorizationCheckService.class, JwtDecoder.class})
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class AuthorizationCheckControllerTest {
 
     private static final Instant NOW = Instant.parse("2026-09-10T09:00:00Z");
@@ -52,11 +55,14 @@ class AuthorizationCheckControllerTest {
         }
     }
 
-    @Autowired
-    private MockMvcTester mvc;
+    private final MockMvcTester mvc;
+    private final AuthorizationCheckService authorizationChecks;
 
-    @MockitoBean
-    private AuthorizationCheckService authorizationChecks;
+    AuthorizationCheckControllerTest(
+            MockMvcTester mvc, AuthorizationCheckService authorizationChecks) {
+        this.mvc = mvc;
+        this.authorizationChecks = authorizationChecks;
+    }
 
     /**
      * Stubbed so the resource-server auto-configuration backs off and never
@@ -64,26 +70,22 @@ class AuthorizationCheckControllerTest {
      * by the {@code jwt()} post-processor, so no real decoding happens here —
      * which also means this test proves the access rules, not token validation.
      */
-    @MockitoBean
-    private JwtDecoder jwtDecoder;
-
-    private static String body(UUID sessionId) {
+    private static String body() {
         return """
-                {"sessionId":"%s","activityEligible":true,"userInitiated":true}
-                """.formatted(sessionId);
+                {"subject":"subject-1","originJti":"family-1","authTime":"2026-09-10T08:00:00Z","activityEligible":true,"userInitiated":true}
+                """;
     }
 
     @Test
     void grantedCheckReturnsRoleAndStatus() {
-        UUID sessionId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
-        when(authorizationChecks.check(eq(sessionId), anyBoolean(), anyBoolean()))
+        when(authorizationChecks.check(any(SessionIdentity.class), any(SessionActivity.class)))
                 .thenReturn(AuthorizationDecision.granted(userId, Role.AGENT, AccountStatus.ACTIVE));
 
         assertThat(mvc.post()
                         .uri("/internal/v1/authorization-checks")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body(sessionId))
+                        .content(body())
                         .with(jwt().authorities(() -> "SCOPE_" + INTERNAL_SCOPE)))
                 .hasStatusOk()
                 .bodyJson()
@@ -96,15 +98,14 @@ class AuthorizationCheckControllerTest {
         // The check itself succeeded; it produced an authoritative negative.
         // The caller turns that into a status for its own end user, and needs
         // to distinguish "denied" from "could not determine".
-        UUID sessionId = UUID.randomUUID();
-        when(authorizationChecks.check(eq(sessionId), anyBoolean(), anyBoolean()))
+        when(authorizationChecks.check(any(SessionIdentity.class), any(SessionActivity.class)))
                 .thenReturn(AuthorizationDecision.denied(
                         AuthorizationDecision.DenialReason.SESSION_EXPIRED_ABSOLUTE));
 
         assertThat(mvc.post()
                         .uri("/internal/v1/authorization-checks")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body(sessionId))
+                        .content(body())
                         .with(jwt().authorities(() -> "SCOPE_" + INTERNAL_SCOPE)))
                 .hasStatusOk()
                 .bodyJson()
@@ -116,15 +117,14 @@ class AuthorizationCheckControllerTest {
     void deniedCheckDisclosesNoRoleOrAccountStatus() {
         // A denied check must not let a caller probe whether a user exists or
         // what role they hold.
-        UUID sessionId = UUID.randomUUID();
-        when(authorizationChecks.check(eq(sessionId), anyBoolean(), anyBoolean()))
+        when(authorizationChecks.check(any(SessionIdentity.class), any(SessionActivity.class)))
                 .thenReturn(AuthorizationDecision.denied(
                         AuthorizationDecision.DenialReason.SESSION_UNKNOWN));
 
         var response = mvc.post()
                 .uri("/internal/v1/authorization-checks")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(body(sessionId))
+                .content(body())
                 .with(jwt().authorities(() -> "SCOPE_" + INTERNAL_SCOPE));
 
         assertThat(response).hasStatusOk().bodyJson().extractingPath("$.userId").isNull();
@@ -134,35 +134,31 @@ class AuthorizationCheckControllerTest {
 
     @Test
     void requestWithoutATokenIsRejectedAndNeverReachesTheService() {
-        UUID sessionId = UUID.randomUUID();
-
         assertThat(mvc.post()
                         .uri("/internal/v1/authorization-checks")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body(sessionId)))
+                        .content(body()))
                 .hasStatus(401);
 
-        verify(authorizationChecks, never()).check(any(), anyBoolean(), anyBoolean());
+        verify(authorizationChecks, never()).check(any(), any());
     }
 
     @Test
     void tokenWithoutTheInternalScopeIsForbidden() {
         // An end user's token carries CRM scopes, never this one, so forwarding
         // a user token cannot reach this endpoint.
-        UUID sessionId = UUID.randomUUID();
-
         assertThat(mvc.post()
                         .uri("/internal/v1/authorization-checks")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body(sessionId))
+                        .content(body())
                         .with(jwt().authorities(() -> "SCOPE_openid")))
                 .hasStatus(403);
 
-        verify(authorizationChecks, never()).check(any(), anyBoolean(), anyBoolean());
+        verify(authorizationChecks, never()).check(any(), any());
     }
 
     @Test
-    void missingSessionIdIsRejectedAsBadRequest() {
+    void missingTokenDerivedFieldsAreRejectedAsBadRequest() {
         assertThat(mvc.post()
                         .uri("/internal/v1/authorization-checks")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -170,15 +166,17 @@ class AuthorizationCheckControllerTest {
                         .with(jwt().authorities(() -> "SCOPE_" + INTERNAL_SCOPE)))
                 .hasStatus(400);
 
-        verify(authorizationChecks, never()).check(any(), anyBoolean(), anyBoolean());
+        verify(authorizationChecks, never()).check(any(), any());
     }
 
     @Test
     void activityFlagsArePassedThroughToTheService() {
         // Both flags must reach the service unchanged: it is the one that
         // decides they are jointly necessary, and neither may be inferred here.
-        UUID sessionId = UUID.randomUUID();
-        when(authorizationChecks.check(eq(sessionId), eq(false), eq(true)))
+        SessionIdentity identity = new SessionIdentity(
+                "subject-1", "family-1", Instant.parse("2026-09-10T08:00:00Z"));
+        SessionActivity activity = new SessionActivity(false, true);
+        when(authorizationChecks.check(eq(identity), eq(activity)))
                 .thenReturn(AuthorizationDecision.granted(
                         UUID.randomUUID(), Role.ADMIN, AccountStatus.ACTIVE));
 
@@ -186,11 +184,11 @@ class AuthorizationCheckControllerTest {
                         .uri("/internal/v1/authorization-checks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"sessionId":"%s","activityEligible":false,"userInitiated":true}
-                                """.formatted(sessionId))
+                                {"subject":"subject-1","originJti":"family-1","authTime":"2026-09-10T08:00:00Z","activityEligible":false,"userInitiated":true}
+                                """)
                         .with(jwt().authorities(() -> "SCOPE_" + INTERNAL_SCOPE)))
                 .hasStatusOk();
 
-        verify(authorizationChecks).check(sessionId, false, true);
+        verify(authorizationChecks).check(identity, activity);
     }
 }

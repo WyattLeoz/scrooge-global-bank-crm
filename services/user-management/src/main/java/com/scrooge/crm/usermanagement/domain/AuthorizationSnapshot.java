@@ -15,6 +15,7 @@ public record AuthorizationSnapshot(
         UUID userId,
         Role role,
         AccountStatus accountStatus,
+        UUID credentialTransitionId,
         SessionStatus sessionStatus,
         Instant authenticatedAt,
         Instant lastActivityAt) {

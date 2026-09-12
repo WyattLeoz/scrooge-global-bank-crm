@@ -4,6 +4,8 @@ import com.scrooge.crm.usermanagement.api.dto.AuthorizationCheckRequest;
 import com.scrooge.crm.usermanagement.api.dto.AuthorizationCheckResponse;
 import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.AuthorizationDecision;
+import com.scrooge.crm.usermanagement.domain.SessionActivity;
+import com.scrooge.crm.usermanagement.domain.SessionIdentity;
 import jakarta.validation.Valid;
 import java.time.Clock;
 import org.springframework.http.MediaType;
@@ -40,7 +42,8 @@ public class AuthorizationCheckController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public AuthorizationCheckResponse check(@Valid @RequestBody AuthorizationCheckRequest request) {
         AuthorizationDecision decision = authorizationChecks.check(
-                request.sessionId(), request.activityEligible(), request.userInitiated());
+                new SessionIdentity(request.subject(), request.originJti(), request.authTime()),
+                new SessionActivity(request.activityEligible(), request.userInitiated()));
         return AuthorizationCheckResponse.from(decision, clock.instant());
     }
 }

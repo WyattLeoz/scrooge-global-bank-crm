@@ -110,26 +110,26 @@ class SessionPolicyTest {
 
         @Test
         void activityRequiresBothAnEligibleEndpointAndTheUserInitiatedSignal() {
-            assertThat(policy.qualifiesAsActivity(true, true)).isTrue();
+            assertThat(policy.qualifiesAsActivity(new SessionActivity(true, true))).isTrue();
         }
 
         @Test
         void anEligibleEndpointAloneDoesNotCountAsActivity() {
             // A background poller hitting a qualifying read endpoint must not
             // keep the session alive.
-            assertThat(policy.qualifiesAsActivity(true, false)).isFalse();
+            assertThat(policy.qualifiesAsActivity(new SessionActivity(true, false))).isFalse();
         }
 
         @Test
         void theUserInitiatedSignalAloneDoesNotCountAsActivity() {
             // A client that sets the header against an ineligible endpoint
             // gains nothing; the server classification is authoritative.
-            assertThat(policy.qualifiesAsActivity(false, true)).isFalse();
+            assertThat(policy.qualifiesAsActivity(new SessionActivity(false, true))).isFalse();
         }
 
         @Test
         void neitherConditionMeansNoActivity() {
-            assertThat(policy.qualifiesAsActivity(false, false)).isFalse();
+            assertThat(policy.qualifiesAsActivity(new SessionActivity(false, false))).isFalse();
         }
     }
 

@@ -18,10 +18,8 @@ import java.util.UUID;
  * access token still passes signature and expiry validation at this service. The
  * row below is what actually denies access.
  *
- * <p>The identifier is server-generated and travels in the access token as a
- * custom claim. It is deliberately not Cognito's {@code origin_jti}, which AWS
- * documents only as a token-revocation identifier and whose behaviour under
- * refresh-token rotation is undocumented.
+ * <p>The internal UUID never travels in tokens. Cognito's {@code origin_jti}
+ * binds every token in one refresh-token family to this authoritative row.
  *
  * <p>Expiry is evaluated, not stored. {@link #status} stays {@code ACTIVE} on an
  * expired session until something terminates it; validity is always decided by
@@ -37,6 +35,14 @@ public class CrmSession {
 
     @Column(name = "user_id", nullable = false, updatable = false)
     private UUID userId;
+
+    /** Nullable for one rolling release while pre-V2 rows are backfilled. */
+    @Column(name = "origin_jti", updatable = false, length = 255)
+    private String originJti;
+
+    /** Nullable for one rolling release while pre-V2 rows are backfilled. */
+    @Column(name = "cognito_sub", updatable = false, length = 255)
+    private String cognitoSub;
 
     /** Anchors the absolute deadline. Immutable: a refresh must never extend it. */
     @Column(name = "authenticated_at", nullable = false, updatable = false)
@@ -63,12 +69,19 @@ public class CrmSession {
     protected CrmSession() {
     }
 
-    private CrmSession(UUID id, UUID userId, Instant authenticatedAt, Instant createdAt) {
+    private CrmSession(
+            UUID id,
+            UUID userId,
+            SessionIdentity identity,
+            Instant createdAt) {
         this.id = Objects.requireNonNull(id, "id");
         this.userId = Objects.requireNonNull(userId, "userId");
-        this.authenticatedAt = Objects.requireNonNull(authenticatedAt, "authenticatedAt");
+        SessionIdentity requiredIdentity = Objects.requireNonNull(identity, "identity");
+        this.originJti = requiredIdentity.originJti();
+        this.cognitoSub = requiredIdentity.subject();
+        this.authenticatedAt = requiredIdentity.authenticatedAt();
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
-        this.lastActivityAt = authenticatedAt;
+        this.lastActivityAt = this.authenticatedAt;
         this.status = SessionStatus.ACTIVE;
     }
 
@@ -80,8 +93,21 @@ public class CrmSession {
      *                        a session created lazily on first request still
      *                        expires eight hours after the user actually signed in
      */
-    public static CrmSession open(UUID id, UUID userId, Instant authenticatedAt, Instant now) {
-        return new CrmSession(id, userId, authenticatedAt, now);
+    public static CrmSession open(
+            UUID id, UUID userId, SessionIdentity identity, Instant now) {
+        return new CrmSession(id, userId, identity, now);
+    }
+
+    /** Rejects attempts to reuse a refresh-family ID for another authentication. */
+    public void requireIdentity(UUID expectedUserId, SessionIdentity expectedIdentity) {
+        Objects.requireNonNull(expectedUserId, "expectedUserId");
+        Objects.requireNonNull(expectedIdentity, "expectedIdentity");
+        if (!userId.equals(expectedUserId)
+                || !cognitoSub.equals(expectedIdentity.subject())
+                || !originJti.equals(expectedIdentity.originJti())
+                || !authenticatedAt.equals(expectedIdentity.authenticatedAt())) {
+            throw new IllegalStateException("existing session identity does not match");
+        }
     }
 
     /**
@@ -116,6 +142,14 @@ public class CrmSession {
 
     public UUID userId() {
         return userId;
+    }
+
+    public String originJti() {
+        return originJti;
+    }
+
+    public String cognitoSub() {
+        return cognitoSub;
     }
 
     public Instant authenticatedAt() {

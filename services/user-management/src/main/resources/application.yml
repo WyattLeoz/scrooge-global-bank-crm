@@ -57,9 +57,6 @@ crm:
     # Confirmed project settings, not durations specified by the brief.
     inactivity-timeout: 30m
     absolute-timeout: 8h
-    # Custom access-token claim written by the Cognito pre-token-generation
-    # trigger. Cannot be origin_jti or jti — Cognito reserves both.
-    session-id-claim-name: crm_sid
 
 management:
   endpoints:

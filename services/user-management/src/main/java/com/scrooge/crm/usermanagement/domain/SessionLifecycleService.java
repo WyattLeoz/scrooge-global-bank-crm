@@ -38,12 +38,19 @@ public class SessionLifecycleService {
      *                        instant — the absolute deadline runs from when the
      *                        user actually signed in, so a lazily created row
      *                        cannot silently extend it
-     */
+    */
     @Transactional
-    public CrmSession open(UUID sessionId, UUID userId, Instant authenticatedAt) {
-        return sessions.findById(sessionId)
-                .orElseGet(() -> sessions.save(
-                        CrmSession.open(sessionId, userId, authenticatedAt, clock.instant())));
+    public CrmSession open(UUID sessionId, UUID userId, SessionIdentity identity) {
+        return sessions.findByOriginJti(identity.originJti())
+                .map(session -> matchingSession(session, userId, identity))
+                .orElseGet(() -> sessions.save(CrmSession.open(
+                        sessionId, userId, identity, clock.instant())));
+    }
+
+    private static CrmSession matchingSession(
+            CrmSession session, UUID userId, SessionIdentity identity) {
+        session.requireIdentity(userId, identity);
+        return session;
     }
 
     /**

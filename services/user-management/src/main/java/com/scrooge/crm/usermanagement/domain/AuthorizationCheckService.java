@@ -3,7 +3,6 @@ package com.scrooge.crm.usermanagement.domain;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
-import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,18 +38,15 @@ public class AuthorizationCheckService {
      * terminated session is reported as such rather than being masked by the
      * account state, which keeps the denial reasons meaningful in the audit trail.
      *
-     * @param activityEligibleEndpoint whether the endpoint being called is
-     *                                 classified server-side as able to count as
-     *                                 user activity
-     * @param userInitiated            whether the caller asserted the request was
-     *                                 user-initiated; a signal that is validated,
-     *                                 never trusted on its own
+     * @param identity token-derived session identity
+     * @param activity server classification and user-initiated activity signal
      */
     @Transactional
-    public AuthorizationDecision check(UUID sessionId, boolean activityEligibleEndpoint, boolean userInitiated) {
+    public AuthorizationDecision check(SessionIdentity identity, SessionActivity activity) {
         Instant now = clock.instant();
 
-        Optional<AuthorizationSnapshot> found = sessions.findAuthorizationSnapshot(sessionId);
+        Optional<AuthorizationSnapshot> found = sessions.findAuthorizationSnapshot(
+                identity.subject(), identity.originJti(), identity.authenticatedAt());
         if (found.isEmpty()) {
             return AuthorizationDecision.denied(AuthorizationDecision.DenialReason.SESSION_UNKNOWN);
         }
@@ -66,11 +62,15 @@ public class AuthorizationCheckService {
             return AuthorizationDecision.denied(AuthorizationDecision.DenialReason.ACCOUNT_NOT_ACTIVE);
         }
 
+        if (snapshot.credentialTransitionId() != null) {
+            return AuthorizationDecision.denied(AuthorizationDecision.DenialReason.CREDENTIAL_TRANSITION_ACTIVE);
+        }
+
         // Only now, on an otherwise successful check, may the inactivity deadline
         // move. Advancing it before the verdict would let a denied request keep a
         // dead session breathing.
-        if (policy.qualifiesAsActivity(activityEligibleEndpoint, userInitiated)) {
-            sessions.findById(sessionId).ifPresent(session -> session.recordActivity(now));
+        if (policy.qualifiesAsActivity(activity)) {
+            sessions.findByOriginJti(identity.originJti()).ifPresent(session -> session.recordActivity(now));
         }
 
         return AuthorizationDecision.granted(snapshot.userId(), snapshot.role(), snapshot.accountStatus());

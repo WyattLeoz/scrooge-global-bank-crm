@@ -1,6 +1,7 @@
 package com.scrooge.crm.usermanagement.domain;
 
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,12 +22,24 @@ public interface CrmSessionRepository extends JpaRepository<CrmSession, UUID> {
      */
     @Query("""
             select new com.scrooge.crm.usermanagement.domain.AuthorizationSnapshot(
-                s.id, u.id, u.role, u.status, s.status, s.authenticatedAt, s.lastActivityAt)
+                s.id, u.id, u.role, u.status, u.credentialTransitionId,
+                s.status, s.authenticatedAt, s.lastActivityAt)
             from CrmSession s
             join CrmUser u on u.id = s.userId
-            where s.id = :sessionId
+            where s.originJti = :originJti
+              and s.cognitoSub = :cognitoSub
+              and s.authenticatedAt = :authenticatedAt
             """)
-    Optional<AuthorizationSnapshot> findAuthorizationSnapshot(@Param("sessionId") UUID sessionId);
+    Optional<AuthorizationSnapshot> findAuthorizationSnapshot(
+            @Param("cognitoSub") String cognitoSub,
+            @Param("originJti") String originJti,
+            @Param("authenticatedAt") Instant authenticatedAt);
+
+    Optional<CrmSession> findByOriginJti(String originJti);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from CrmSession s where s.id = :sessionId")
+    Optional<CrmSession> findByIdForUpdate(@Param("sessionId") UUID sessionId);
 
     /**
      * Every live session for one user, locked for update.

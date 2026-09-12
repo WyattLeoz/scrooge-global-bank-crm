@@ -25,4 +25,3 @@ crm:
   session:
     inactivity-timeout: 30m
     absolute-timeout: 8h
-    session-id-claim-name: crm_sid

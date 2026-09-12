@@ -64,6 +64,21 @@ public class CrmUser {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    /** Null until password setup and verified TOTP enrolment both complete. */
+    @Column(name = "onboarding_completed_at")
+    private Instant onboardingCompletedAt;
+
+    /** All three transition fields are nullable together outside a credential transition. */
+    @Column(name = "credential_transition_id")
+    private UUID credentialTransitionId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "credential_transition_type", length = 40)
+    private CredentialTransitionType credentialTransitionType;
+
+    @Column(name = "credential_transition_started_at")
+    private Instant credentialTransitionStartedAt;
+
     /**
      * Optimistic lock. Sensitive writes must be ordered against concurrent role
      * and account-status changes; a bare read-then-write inside one transaction is
@@ -121,13 +136,17 @@ public class CrmUser {
 
     /** Whether this user may hold protected CRM access right now. */
     public boolean permitsProtectedAccess() {
-        return status.permitsProtectedAccess();
+        return status.permitsProtectedAccess() && credentialTransitionId == null;
     }
 
     public void renameTo(String newFirstName, String newLastName, Instant now) {
-        this.firstName = Objects.requireNonNull(newFirstName, "newFirstName");
-        this.lastName = Objects.requireNonNull(newLastName, "newLastName");
-        this.updatedAt = now;
+        requireNotDeleted("rename");
+        String requiredFirstName = Objects.requireNonNull(newFirstName, "newFirstName");
+        String requiredLastName = Objects.requireNonNull(newLastName, "newLastName");
+        Instant changedAt = Objects.requireNonNull(now, "now");
+        this.firstName = requiredFirstName;
+        this.lastName = requiredLastName;
+        this.updatedAt = changedAt;
     }
 
     /** Completes onboarding once password setup and TOTP enrolment are verified. */
@@ -135,21 +154,33 @@ public class CrmUser {
         if (status != AccountStatus.PENDING) {
             throw new IllegalStateException("only a pending account can be activated, was " + status);
         }
-        this.cognitoSub = Objects.requireNonNull(verifiedCognitoSub, "verifiedCognitoSub");
+        String requiredCognitoSub = Objects.requireNonNull(verifiedCognitoSub, "verifiedCognitoSub");
+        Instant completedAt = Objects.requireNonNull(now, "now");
+        this.cognitoSub = requiredCognitoSub;
         this.status = AccountStatus.ACTIVE;
-        this.updatedAt = now;
+        this.onboardingCompletedAt = completedAt;
+        this.updatedAt = completedAt;
     }
 
     public void disable(Instant now) {
+        requireNotRoot("disable");
         requireNotDeleted("disable");
+        if (status != AccountStatus.ACTIVE) {
+            throw new IllegalStateException("only an active account can be disabled, was " + status);
+        }
+        Instant changedAt = Objects.requireNonNull(now, "now");
         this.status = AccountStatus.DISABLED;
-        this.updatedAt = now;
+        this.updatedAt = changedAt;
     }
 
     public void enable(Instant now) {
         requireNotDeleted("enable");
+        if (status != AccountStatus.DISABLED) {
+            throw new IllegalStateException("only a disabled account can be enabled, was " + status);
+        }
+        Instant changedAt = Objects.requireNonNull(now, "now");
         this.status = AccountStatus.ACTIVE;
-        this.updatedAt = now;
+        this.updatedAt = changedAt;
     }
 
     /**
@@ -158,16 +189,61 @@ public class CrmUser {
      * account to any other status.
      */
     public void softDelete(Instant now) {
+        requireNotRoot("delete");
         requireNotDeleted("delete");
+        Instant deletedAt = Objects.requireNonNull(now, "now");
         this.status = AccountStatus.DELETED;
-        this.deletedAt = now;
-        this.updatedAt = now;
+        this.deletedAt = deletedAt;
+        this.updatedAt = deletedAt;
     }
 
     private void requireNotDeleted(String operation) {
         if (status.isTerminal()) {
             throw new IllegalStateException("cannot " + operation + " a deleted account: " + id);
         }
+    }
+
+    private void requireNotRoot(String operation) {
+        if (role == Role.ROOT_ADMIN) {
+            throw new IllegalStateException("cannot " + operation + " the root account: " + id);
+        }
+    }
+
+    public void beginCredentialTransition(UUID transitionId, CredentialTransitionType type, Instant now) {
+        requireNotDeleted("start a credential transition for");
+        if (credentialTransitionId != null) {
+            throw new IllegalStateException("credential transition already active: " + credentialTransitionId);
+        }
+        UUID requiredTransitionId = Objects.requireNonNull(transitionId, "transitionId");
+        CredentialTransitionType requiredType = Objects.requireNonNull(type, "type");
+        Instant startedAt = Objects.requireNonNull(now, "now");
+        credentialTransitionId = requiredTransitionId;
+        credentialTransitionType = requiredType;
+        credentialTransitionStartedAt = startedAt;
+        updatedAt = startedAt;
+    }
+
+    public void clearCredentialTransition(UUID transitionId, Instant now) {
+        requireNotDeleted("clear a credential transition for");
+        UUID requiredTransitionId = Objects.requireNonNull(transitionId, "transitionId");
+        Instant completedAt = Objects.requireNonNull(now, "now");
+        if (!Objects.equals(credentialTransitionId, requiredTransitionId)) {
+            throw new IllegalStateException("credential transition does not match: " + requiredTransitionId);
+        }
+        credentialTransitionId = null;
+        credentialTransitionType = null;
+        credentialTransitionStartedAt = null;
+        updatedAt = completedAt;
+    }
+
+    public void promoteToAdmin(Instant now) {
+        requireNotDeleted("promote");
+        if (role != Role.AGENT || status != AccountStatus.ACTIVE) {
+            throw new IllegalStateException("only an active Agent can be promoted");
+        }
+        Instant changedAt = Objects.requireNonNull(now, "now");
+        role = Role.ADMIN;
+        updatedAt = changedAt;
     }
 
     public UUID id() {
@@ -216,5 +292,21 @@ public class CrmUser {
 
     public long version() {
         return version;
+    }
+
+    public Instant onboardingCompletedAt() {
+        return onboardingCompletedAt;
+    }
+
+    public UUID credentialTransitionId() {
+        return credentialTransitionId;
+    }
+
+    public CredentialTransitionType credentialTransitionType() {
+        return credentialTransitionType;
+    }
+
+    public Instant credentialTransitionStartedAt() {
+        return credentialTransitionStartedAt;
     }
 }
