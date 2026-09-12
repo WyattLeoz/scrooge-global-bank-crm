@@ -2,11 +2,16 @@ package com.scrooge.crm.usermanagement.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
-import java.util.UUID;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
 class AuditIdempotencyKeyTest {
+
+    private static final Instant AUTHENTICATED_AT = Instant.parse("2026-09-12T01:00:00Z");
 
     @Test
     void blankOrOverlongValuesAreRejected() {
@@ -51,12 +56,78 @@ class AuditIdempotencyKeyTest {
     }
 
     @Test
-    void anEventScopedKeyIsUniquePerEvent() {
-        UUID eventId = UUID.randomUUID();
+    void oneSessionYieldsOneKeyHoweverManyTimesItIsAsked() {
+        // UM-010's concurrent-first-request invariant and UM-014's repeated-logout
+        // invariant both reduce to this: one session, one audit event.
+        assertThat(AuditIdempotencyKey.forSession(AuditAction.LOGIN_SUCCEEDED, session("subject-1", "jti-1")))
+                .isEqualTo(AuditIdempotencyKey.forSession(AuditAction.LOGIN_SUCCEEDED, session("subject-1", "jti-1")));
+    }
 
-        assertThat(AuditIdempotencyKey.forEvent(AuditAction.LOGIN_SUCCEEDED, eventId))
-                .isEqualTo(AuditIdempotencyKey.forEvent(AuditAction.LOGIN_SUCCEEDED, eventId));
-        assertThat(AuditIdempotencyKey.forEvent(AuditAction.LOGIN_SUCCEEDED, eventId))
-                .isNotEqualTo(AuditIdempotencyKey.forEvent(AuditAction.LOGIN_SUCCEEDED, UUID.randomUUID()));
+    @Test
+    void theAuthenticationTimeIsNotPartOfTheSessionKey() {
+        // Otherwise one session could produce two keys, and a second login event.
+        assertThat(AuditIdempotencyKey.forSession(AuditAction.LOGIN_SUCCEEDED,
+                new SessionIdentity("subject-1", "jti-1", Instant.parse("2026-09-12T01:00:00Z"))))
+                .isEqualTo(AuditIdempotencyKey.forSession(AuditAction.LOGIN_SUCCEEDED,
+                        new SessionIdentity("subject-1", "jti-1", Instant.parse("2026-09-12T09:30:00Z"))));
+    }
+
+    @Test
+    void differentSessionsAndDifferentSessionActionsStayDistinct() {
+        AuditIdempotencyKey login = AuditIdempotencyKey.forSession(
+                AuditAction.LOGIN_SUCCEEDED, session("subject-1", "jti-1"));
+
+        assertThat(login).isNotEqualTo(
+                AuditIdempotencyKey.forSession(AuditAction.LOGIN_SUCCEEDED, session("subject-1", "jti-2")));
+        assertThat(login).isNotEqualTo(
+                AuditIdempotencyKey.forSession(AuditAction.LOGIN_SUCCEEDED, session("subject-2", "jti-1")));
+        // Login and logout share a session identity but are separate transitions.
+        assertThat(login).isNotEqualTo(
+                AuditIdempotencyKey.forSession(AuditAction.LOGOUT_SUCCEEDED, session("subject-1", "jti-1")));
+    }
+
+    @Test
+    void sessionComponentsCannotCollideHoweverTheyAreSplit() {
+        // Length prefixing is what makes this hold: a plain separator would only be safe
+        // while no component could contain it, which is an assumption about Cognito's
+        // formats that this code cannot enforce.
+        assertThat(AuditIdempotencyKey.forSession(AuditAction.LOGIN_SUCCEEDED, session("ab", "c")))
+                .isNotEqualTo(AuditIdempotencyKey.forSession(AuditAction.LOGIN_SUCCEEDED, session("a", "bc")));
+    }
+
+    @Test
+    void aComponentContainingTheSeparatorCharacterStillCannotCollide() {
+        // The case a plain unit-separator join would have got wrong.
+        char unitSeparator = (char) 0x1f;
+        assertThat(AuditIdempotencyKey.forSession(
+                AuditAction.LOGIN_SUCCEEDED, session("ab" + unitSeparator, "c")))
+                .isNotEqualTo(AuditIdempotencyKey.forSession(
+                        AuditAction.LOGIN_SUCCEEDED, session("ab", unitSeparator + "c")));
+    }
+
+    @Test
+    void aMissingSessionIdentityIsRejected() {
+        // The identity validates its own components, so this is the only case left here.
+        assertThatNullPointerException()
+                .isThrownBy(() -> AuditIdempotencyKey.forSession(AuditAction.LOGIN_SUCCEEDED, null));
+    }
+
+    @Test
+    void theOnlyWaysToObtainAKeyAreTheTwoNaturalKeyFactories() {
+        // A key derived from a freshly generated value would satisfy the unique
+        // constraint while providing no idempotency at all, so no such factory exists.
+        // Asserting on the public static surface makes reintroducing one — the easy
+        // mistake when a new caller has no obvious natural key — a build failure rather
+        // than a quiet weakening of every "exactly once" guarantee downstream. Private
+        // helpers are ignored so internal refactoring does not trip this.
+        assertThat(AuditIdempotencyKey.class.getDeclaredMethods())
+                .filteredOn(method -> Modifier.isStatic(method.getModifiers())
+                        && Modifier.isPublic(method.getModifiers()))
+                .extracting(Method::getName)
+                .containsExactlyInAnyOrder("forRequest", "forSession");
+    }
+
+    private static SessionIdentity session(String subject, String originJti) {
+        return new SessionIdentity(subject, originJti, AUTHENTICATED_AT);
     }
 }

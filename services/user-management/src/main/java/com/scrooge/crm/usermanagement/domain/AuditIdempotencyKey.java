@@ -22,8 +22,8 @@ import java.util.UUID;
  * <ul>
  *   <li>the caller's required {@code Idempotency-Key} header, for request-driven
  *       mutations - see {@link #forRequest};</li>
- *   <li>the session identity {@code (subject, origin_jti)}, for the one-time session
- *       transitions - see {@link #forSession}.</li>
+ *   <li>the {@link SessionIdentity}, for the one-time session transitions - see
+ *       {@link #forSession}.</li>
  * </ul>
  *
  * <p>Delivery retries need neither: they redeliver a persisted event ID and never
@@ -76,20 +76,38 @@ public record AuditIdempotencyKey(String value) {
      * arriving with a different {@code Idempotency-Key}. In both, the session identity
      * is the same, so the second attempt converges on the existing record.
      *
+     * <p>Takes the whole {@link SessionIdentity} rather than two loose strings so the
+     * components cannot be passed in the wrong order and are already validated. Only
+     * the subject and {@code origin_jti} enter the key: the authentication time is
+     * preserved on the session but is not part of its identity, and including it would
+     * let one session produce two keys.
+     *
      * <p>The caller's {@code Idempotency-Key} still governs the mutation's own replay
      * behaviour; it just does not govern the identity of a session-lifecycle audit event.
      */
-    public static AuditIdempotencyKey forSession(AuditAction action, String subject, String originJti) {
+    public static AuditIdempotencyKey forSession(AuditAction action, SessionIdentity identity) {
         Objects.requireNonNull(action, "action must not be null");
-        if (subject == null || subject.isBlank()) {
-            throw new IllegalArgumentException("subject must not be blank");
+        Objects.requireNonNull(identity, "identity must not be null");
+        return derive(action, lengthPrefixed(identity.subject(), identity.originJti()));
+    }
+
+    /**
+     * Joins components so that no two distinct component lists can produce one string.
+     *
+     * <p>Each component is preceded by its length, as in {@code 2:ab1:c}. A plain
+     * separator would only be safe while no component can contain it - an assumption
+     * about Cognito's subject and {@code origin_jti} formats that this code has no way
+     * to enforce and that a provider change could silently break. Length prefixing is
+     * injective whatever the components contain, so the guarantee does not rest on an
+     * assumption at all: {@code ("ab", "c")} and {@code ("a", "bc")} encode differently
+     * regardless of which characters they hold.
+     */
+    private static String lengthPrefixed(String... components) {
+        StringBuilder encoded = new StringBuilder();
+        for (String component : components) {
+            encoded.append(component.length()).append(':').append(component);
         }
-        if (originJti == null || originJti.isBlank()) {
-            throw new IllegalArgumentException("originJti must not be blank");
-        }
-        // Unit separator: cannot appear in a Cognito subject or origin_jti, so two
-        // different sessions cannot collide by concatenation.
-        return derive(action, subject + '' + originJti);
+        return encoded.toString();
     }
 
     private static AuditIdempotencyKey derive(AuditAction action, String naturalKey) {

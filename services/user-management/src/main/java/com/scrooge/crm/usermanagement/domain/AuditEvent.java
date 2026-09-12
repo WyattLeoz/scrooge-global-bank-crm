@@ -37,6 +37,17 @@ public record AuditEvent(
     /** Hex SHA-256. */
     public static final int DIGEST_LENGTH = 64;
 
+    /**
+     * Separates the digest's components.
+     *
+     * <p>A unit separator cannot occur in any component, so no value can impersonate
+     * a field boundary and two different events cannot digest alike. Built from its
+     * code point rather than written as a {@code \\u001f} escape, because such an
+     * escape readily becomes a literal control byte in the source file, which makes
+     * the whole file binary as far as git is concerned and discards its diffs.
+     */
+    private static final String UNIT_SEPARATOR = String.valueOf((char) 0x1f);
+
     public AuditEvent {
         Objects.requireNonNull(eventId, "eventId must not be null");
         Objects.requireNonNull(action, "action must not be null");
@@ -94,9 +105,7 @@ public record AuditEvent(
         Objects.requireNonNull(correlationId, "correlationId must not be null");
         Objects.requireNonNull(payload, "payload must not be null");
 
-        // Unit separator: cannot occur in any component, so no value can impersonate a
-        // field boundary and two different events cannot digest alike.
-        String canonical = String.join("",
+        String canonical = String.join(UNIT_SEPARATOR,
                 action.name(),
                 outcome.name(),
                 String.valueOf(actorUserId),

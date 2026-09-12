@@ -13,6 +13,7 @@ import com.scrooge.crm.usermanagement.domain.AuditOutboxRepository;
 import com.scrooge.crm.usermanagement.domain.AuditOutcome;
 import com.scrooge.crm.usermanagement.domain.AuditPayload;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
+import com.scrooge.crm.usermanagement.domain.SessionIdentity;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.UUID;
@@ -87,7 +88,7 @@ class AuditPayloadJsonbIT {
                 null, null, NOW, new CorrelationId("jsonb-round-trip"), AuditPayload.of(changes));
 
         outbox.saveAndFlush(AuditOutbox.pending(
-                event, AuditIdempotencyKey.forEvent(event.action(), eventId), NOW));
+                event, AuditIdempotencyKey.forRequest(event.action(), "jsonb-round-trip"), NOW));
         entityManager.clear();
 
         // jsonb_typeof and -> only exist for jsonb; on a text column these throw.
@@ -124,7 +125,7 @@ class AuditPayloadJsonbIT {
                         new AuditChange(AuditField.ACCOUNT_STATUS, "ACTIVE", "DISABLED"))));
 
         outbox.saveAndFlush(AuditOutbox.pending(
-                event, AuditIdempotencyKey.forEvent(event.action(), eventId), NOW));
+                event, AuditIdempotencyKey.forRequest(event.action(), "jsonb-equality"), NOW));
         entityManager.clear();
 
         AuditOutbox reloaded = outbox.findByEventId(eventId).orElseThrow();
@@ -158,7 +159,10 @@ class AuditPayloadJsonbIT {
                 null, null, NOW, new CorrelationId("jsonb-empty"), AuditPayload.empty());
 
         outbox.saveAndFlush(AuditOutbox.pending(
-                event, AuditIdempotencyKey.forEvent(event.action(), eventId), NOW));
+                event,
+                AuditIdempotencyKey.forSession(
+                        event.action(), new SessionIdentity("subject-1", "jti-1", NOW)),
+                NOW));
         entityManager.clear();
 
         Object payloadType = entityManager

@@ -25,7 +25,7 @@ class AuditOutboxTest {
 
     private static AuditOutbox pending() {
         AuditEvent event = event();
-        return AuditOutbox.pending(event, AuditIdempotencyKey.forEvent(event.action(), event.eventId()), NOW);
+        return AuditOutbox.pending(event, AuditIdempotencyKey.forRequest(event.action(), "request-" + event.eventId()), NOW);
     }
 
     private static AuditOutbox claimed() {
@@ -57,7 +57,7 @@ class AuditOutboxTest {
         void theEventRoundTripsThroughTheRow() {
             AuditEvent original = event();
             AuditOutbox outbox = AuditOutbox.pending(
-                    original, AuditIdempotencyKey.forEvent(original.action(), original.eventId()), NOW);
+                    original, AuditIdempotencyKey.forRequest(original.action(), "request-" + original.eventId()), NOW);
 
             assertThat(outbox.asEvent()).isEqualTo(original);
         }
@@ -68,7 +68,7 @@ class AuditOutboxTest {
             // separators, so a recomputed digest would not survive a round trip.
             AuditEvent original = event();
             AuditOutbox outbox = AuditOutbox.pending(
-                    original, AuditIdempotencyKey.forEvent(original.action(), original.eventId()), NOW);
+                    original, AuditIdempotencyKey.forRequest(original.action(), "request-" + original.eventId()), NOW);
 
             assertThat(outbox.contentDigest()).isEqualTo(original.contentDigest());
             assertThat(outbox.asEvent().contentDigest()).isEqualTo(original.contentDigest());

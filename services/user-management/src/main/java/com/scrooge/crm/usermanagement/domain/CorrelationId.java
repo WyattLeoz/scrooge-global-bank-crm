@@ -5,14 +5,21 @@ import java.util.UUID;
 /**
  * Ties one audit record to the request that produced it.
  *
- * <p>Knows nothing about HTTP: extraction from a header happens in
- * {@code infrastructure/observability}, and the value arrives here as an ordinary
- * argument. That keeps {@code jakarta.servlet} out of {@code domain} while still
- * letting a correlation value span an operational log line and an audit record.
+ * <p><b>Server-generated, never caller-supplied.</b> The HTTP contract defines exactly
+ * one inbound correlation-like header, the required {@code Idempotency-Key}, and that
+ * governs replay behaviour rather than log correlation. The confirmed design describes
+ * an audit event's correlation information as identifying "the initiating protected
+ * request", which the server is the authority on - so the value is minted per request
+ * in {@code infrastructure/observability} and never read from an untrusted header.
+ * Accepting one would also mean documenting a header the contract does not have.
  *
- * <p>Control characters are rejected because this value reaches the SLF4J MDC and a
- * log line. A caller-supplied newline would otherwise let an attacker forge log
- * entries.
+ * <p>Knows nothing about HTTP itself: the value arrives in {@code domain} as an
+ * ordinary argument, which keeps {@code jakarta.servlet} out of this package while
+ * still letting one identifier span an operational log line and an audit record.
+ *
+ * <p>Control characters are rejected even though values are generated locally. The
+ * value reaches the SLF4J MDC and a log line, and a validating constructor is what
+ * keeps that true if a future caller ever passes something less trustworthy.
  */
 public record CorrelationId(String value) {
 
@@ -31,24 +38,9 @@ public record CorrelationId(String value) {
         }
     }
 
+    /** Mints a correlation value for one initiating request. The only way to get one. */
     public static CorrelationId fresh() {
         return new CorrelationId(UUID.randomUUID().toString());
-    }
-
-    /**
-     * Accepts a caller-supplied value, or generates one when it is missing or
-     * unusable.
-     *
-     * <p>Never throws. An inbound correlation header is a diagnostic convenience, so
-     * a malformed one must not fail an otherwise valid request - it is replaced.
-     */
-    public static CorrelationId acceptedOrFresh(String headerValue) {
-        if (headerValue == null || headerValue.isBlank()
-                || headerValue.length() > MAX_LENGTH
-                || containsControlCharacter(headerValue)) {
-            return fresh();
-        }
-        return new CorrelationId(headerValue);
     }
 
     private static boolean containsControlCharacter(String value) {

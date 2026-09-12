@@ -59,8 +59,10 @@ class AuditEventTest {
         }
 
         @Test
-        void actorAndTargetMayBeAbsentForASystemOriginatedEvent() {
-            AuditEvent systemEvent = AuditEvent.of(EVENT_ID, AuditAction.USER_SESSIONS_TERMINATED,
+        void actorAndTargetMayBeAbsentForAnUnauthenticatedEvent() {
+            // Forgot-password initiation is the real case: it is non-enumerating, so it
+            // has no authenticated actor and must not record whether a target existed.
+            AuditEvent systemEvent = AuditEvent.of(EVENT_ID, AuditAction.PASSWORD_RESET_REQUESTED,
                     AuditOutcome.SUCCEEDED, null, null, OCCURRED_AT, CORRELATION_ID, AuditPayload.empty());
 
             assertThat(systemEvent.actorUserId()).isNull();
