@@ -21,6 +21,7 @@
     <java.version>21</java.version>
     <testcontainers.version>2.0.5</testcontainers.version>
     <mockito.version>5.23.0</mockito.version>
+    <aws.sdk.version>2.54.17</aws.sdk.version>
   </properties>
 
   <dependencyManagement>
@@ -30,6 +31,15 @@
         <groupId>org.testcontainers</groupId>
         <artifactId>testcontainers-bom</artifactId>
         <version>${testcontainers.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <!-- Spring Boot does not manage the AWS SDK. Import one BOM so every
+           awssdk artefact, direct or transitive, moves together. -->
+      <dependency>
+        <groupId>software.amazon.awssdk</groupId>
+        <artifactId>bom</artifactId>
+        <version>${aws.sdk.version}</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
@@ -79,6 +89,21 @@
       <scope>runtime</scope>
     </dependency>
 
+    <!-- Final audit store (UM-007). Every DynamoDB type stays inside
+         infrastructure/dynamodb; none may reach api, domain or a port signature. -->
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>dynamodb</artifactId>
+      <exclusions>
+        <!-- Synchronous client only. The async Netty stack would pull in a second
+             HTTP client for no benefit to a once-per-audit-event PutItem. -->
+        <exclusion>
+          <groupId>software.amazon.awssdk</groupId>
+          <artifactId>netty-nio-client</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
@@ -114,6 +139,14 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-testcontainers</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- Local-emulator evidence for the DynamoDB conditional write. Labelled as
+         such: real-AWS conditional-write and least-privilege verification is
+         UM-024/UM-026, not this module. -->
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-localstack</artifactId>
       <scope>test</scope>
     </dependency>
   </dependencies>
