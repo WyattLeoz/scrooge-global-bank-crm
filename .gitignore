@@ -1,0 +1,8 @@
+.idea/
+.vscode/
+target/
+*.log
+.env
+.terraform/
+*.tfstate*
+
