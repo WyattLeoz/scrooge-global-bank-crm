@@ -206,13 +206,15 @@ Bind config to these, never `@Value` on a field.
 
 Three tiers, three locations, three speeds.
 
-| Tier        | Location                | Annotation        | Docker | Use for                                    |
-| ----------- | ----------------------- | ----------------- | ------ | ------------------------------------------ |
-| Unit        | `test/.../domain/`      | none              | no     | Policies, entities, pure rules             |
-| Slice       | `test/.../api/`         | `@WebMvcTest`     | no     | Controller routing, validation, auth rules |
-| Integration | `test/.../integration/` | `@SpringBootTest` | yes    | Real schema, real queries, wiring          |
+| Tier        | Location                   | Annotation        | Docker | Use for                                    |
+| ----------- | -------------------------- | ----------------- | ------ | ------------------------------------------ |
+| Unit        | `test/.../domain/`         | none              | no     | Policies, entities, pure rules             |
+| Unit        | `test/.../infrastructure/` | none              | no     | Adapter mapping and config validation      |
+| Slice       | `test/.../api/`            | `@WebMvcTest`     | no     | Controller routing, validation, auth rules |
+| Integration | `test/.../integration/`    | `@SpringBootTest` | yes    | Real schema, real queries, wiring          |
 
 - Unit tests must not start a Spring context. If a domain class needs one, it is in the wrong package.
+- An `infrastructure/` unit test mirrors its subject's package (`test/.../infrastructure/dynamodb/`). It exists for the cases an emulator cannot stage on demand — a throttling response, a validation error — and for startup validation in a `*Properties` record. Anything needing a real service still goes to `integration/`.
 - Slice tests use `MockMvcTester` (the 4.x idiom) and `@WithMockUser` for role cases.
 - Integration tests use Testcontainers with `@ServiceConnection` and `@Testcontainers(disabledWithoutDocker = true)`, against the same PostgreSQL major as Aurora. **Never** test against H2 — it will not reproduce partial indexes or `TIMESTAMPTZ` behaviour, and both matter here.
 - Name the mocked boundary explicitly. A test using a fake Cognito must not be reported as evidence of real Cognito behaviour.

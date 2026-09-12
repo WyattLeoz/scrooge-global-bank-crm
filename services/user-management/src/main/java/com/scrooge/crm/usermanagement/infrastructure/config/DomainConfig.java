@@ -1,7 +1,9 @@
 package com.scrooge.crm.usermanagement.infrastructure.config;
 
+import com.scrooge.crm.usermanagement.domain.AuditDispatchPolicy;
 import com.scrooge.crm.usermanagement.domain.SessionPolicy;
 import java.time.Clock;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -18,8 +20,13 @@ public class DomainConfig {
     /**
      * A single injected clock, so tests can freeze time at a deadline boundary.
      * Nothing in this service may call {@code Instant.now()} directly.
+     *
+     * <p>{@link ConditionalOnMissingBean} so an integration test that has to <em>advance</em>
+     * time - a stale audit claim only becomes reclaimable after the claim timeout elapses -
+     * can supply a mutable clock without enabling bean-definition overriding context-wide.
      */
     @Bean
+    @ConditionalOnMissingBean(Clock.class)
     public Clock clock() {
         return Clock.systemUTC();
     }
@@ -27,5 +34,17 @@ public class DomainConfig {
     @Bean
     public SessionPolicy sessionPolicy(SessionProperties properties) {
         return new SessionPolicy(properties.inactivityTimeout(), properties.absoluteTimeout());
+    }
+
+    /**
+     * The audit dispatcher's retry and claim rules.
+     *
+     * <p>Derived from configuration rather than {@link AuditDispatchPolicy#defaults()}, so the
+     * attempt budget an operator sees in {@code application.yml} is the one actually in force.
+     * {@link AuditProperties} rejects a budget that disagrees with the confirmed decision.
+     */
+    @Bean
+    public AuditDispatchPolicy auditDispatchPolicy(AuditProperties properties) {
+        return properties.dispatchPolicy();
     }
 }

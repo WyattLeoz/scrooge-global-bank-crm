@@ -58,6 +58,31 @@ crm:
     inactivity-timeout: 30m
     absolute-timeout: 8h
 
+  audit:
+    # The final, immutable audit store. The outbox is only the delivery journal;
+    # the project-lifetime history lives here.
+    table-name: ${AUDIT_TABLE_NAME}
+    region: ${AWS_REGION}
+    # No endpoint-override key. A local emulator endpoint belongs to
+    # application-local.yml and to test fixtures; an empty `${VAR:}` default here
+    # would bind "" and fail URI conversion rather than meaning "unset".
+
+    # 25 rather than the batch size AuditDispatchPolicy.defaults() suggests, so a
+    # whole batch cannot outlive its own claim: 25 x the 3s delivery-call ceiling
+    # is 75s, inside the 2m claim timeout. AuditProperties fails startup if a
+    # future edit breaks that relationship.
+    batch-size: 25
+    # Three automatic retries is a confirmed client decision (Q&A LCC11), not a
+    # tunable. Any other value fails startup.
+    max-attempts: 3
+    retry-backoff: 30s
+    claim-timeout: 2m
+    poll-interval: 5s
+    # False on API tasks, true on dispatcher tasks - the same image either way,
+    # which is what makes the dispatcher independently deployable. Concurrent
+    # dispatchers are safe by the claim protocol, so this is not leader election.
+    dispatcher-enabled: ${AUDIT_DISPATCHER_ENABLED:true}
+
 management:
   endpoints:
     web:

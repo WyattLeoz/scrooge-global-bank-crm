@@ -25,3 +25,19 @@ crm:
   session:
     inactivity-timeout: 30m
     absolute-timeout: 8h
+  audit:
+    # Inert. No AWS endpoint is ever contacted from these values: tests that need a
+    # real audit store start a local emulator and override table-name, region and
+    # endpoint-override, and every other test never constructs a client at all.
+    # They are present because AuditProperties rejects a blank table or region, so
+    # without them no Spring context in this module would start.
+    table-name: audit-events-test
+    region: us-east-1
+    batch-size: 25
+    max-attempts: 3
+    retry-backoff: 30s
+    claim-timeout: 2m
+    poll-interval: 5s
+    # No scheduler in tests. Integration tests drive one dispatch pass by hand so
+    # that "after the claim timeout" is a clock advance rather than a real wait.
+    dispatcher-enabled: false
