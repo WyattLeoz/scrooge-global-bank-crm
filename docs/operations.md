@@ -1,0 +1,11 @@
+# Operations
+
+Local without AWS: `docker compose up -d postgres`, then `SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run`. The `local` profile accepts only the synthetic client `11111111-1111-4111-8111-111111111111`, supplies local Client/Transaction/Audit adapters, and accepts a non-empty development bearer token. It is never active by default. The UI is at `http://localhost:8080/accounts.html`; set `sessionStorage.accessToken` to `local-demo` in browser Developer Tools before using it.
+
+Production-like local execution omits the `local` profile and requires real `COGNITO_ISSUER`, `COGNITO_CLIENT_ID`, Client Service, Transaction Service and Audit Service configuration. Never commit real tokens or credentials.
+
+Build/test: `./mvnw clean verify`; container: `./mvnw package && docker build -t account-management:local .`. Deploy each legal entity from a distinct Terraform backend/state and distinct variables/secrets: `terraform -chdir=infra init`, `terraform -chdir=infra plan -var-file=<entity>.tfvars`, `terraform -chdir=infra apply <saved-plan>`.
+
+Rollback the ECS task definition to the prior image digest. Do not reverse V1; migrations must remain backward-compatible. Backup uses automated Aurora retention plus final snapshots. Restore drill: restore the chosen snapshot/PITR to a new cluster, run Flyway validation and read-only record/count checks, switch a staging service secret/endpoint, exercise health and CRUD, then record measured RTO/RPO. Never overwrite the source cluster. This procedure is executable only with AWS credentials and was not run here.
+
+Synthetic demo values: client `11111111-1111-4111-8111-111111111111`, type `Savings`, status `Pending`, opening date `2026-09-12`, deposit `1250.5000`, currency `SGD`, branch `SG-CBD-01`. The client must also exist and be authorized in Client Management.
