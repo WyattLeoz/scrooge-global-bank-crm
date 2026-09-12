@@ -1,6 +1,6 @@
 # User Management Requirements Traceability
 
-This matrix makes `docs/plan.md` the working requirements/architecture source,
+This matrix makes [`USER_MANAGEMENT_SPEC.md`](USER_MANAGEMENT_SPEC.md) the working requirements/architecture source,
 with the cited source documents as its evidence. It covers the User Management
 service and records external ownership instead of pulling another domain's data
 or behavior into this service.
@@ -12,12 +12,12 @@ Status values are `planned`, `in progress`, `implemented`, `verified`, or
 
 | ID | Source | Classification | Binding interpretation |
 | --- | --- | --- | --- |
-| SRC-01 | CS301 Project Requirements v18.0, Feature 1 and Appendix 2 | mandatory | Feature 1 requires user enrolment, update, disable, OAuth 2.0, MFA, password security and audit records. Its initial two-role wording is superseded by SRC-02. |
-| SRC-02 | Project Requirements Q&A, `UMUser Management` (UM01–UM15) | mandatory clarification | The only roles are Root Admin, Admin and Agent; a user has exactly one role; root creates Admins; only root may create Admins; all deletion is soft. |
+| SRC-01 | [`sources/CS301-Project-v18.0.docx`](sources/CS301-Project-v18.0.docx), Feature 1 and Appendix 2 | mandatory | Feature 1 requires user enrolment, update, disable, OAuth 2.0, MFA, password security and audit records. Its initial two-role wording is superseded by SRC-02. |
+| SRC-02 | [`sources/Project-Requirements-Q&A-2627-t1.xlsx`](sources/Project-Requirements-Q&A-2627-t1.xlsx), `UMUser Management` (UM01–UM15) | mandatory clarification | The only roles are Root Admin, Admin and Agent; a user has exactly one role; root creates Admins; only root may create Admins; all deletion is soft. |
 | SRC-03 | Project Requirements Q&A, CPM and TM sheets | mandatory clarification | Admins and root do not access client profiles or transactions. Client ownership, reassignment and manual client verification are Client Service responsibilities. |
 | SRC-04 | Project Requirements Q&A, LCC and NF sheets | mandatory clarification | Use 100 concurrent users, 100 requests/second, client-side five-second UI response measurement, three audit-delivery retries, project retention, and internal-user accessibility scope. |
-| SRC-05 | CRM base architecture, sections 2, 5, 8 and 9 | architecture source | Its single shared Aurora proposal and 500-session figure are superseded where `docs/plan.md` says so. Its availability, modularity and quality-attribute guidance remains applicable. |
-| SRC-06 | `docs/plan.md`, sections 2–8 | confirmed project decisions | One global CRM entity; independent service deployment and Aurora cluster; Cognito for credentials/MFA; Aurora for role, status and session validity; private root maintenance workflows. |
+| SRC-05 | [`sources/CRM-base-architecture.docx`](sources/CRM-base-architecture.docx), sections 2, 5, 8 and 9 | architecture source | Its single shared Aurora proposal and 500-session figure are superseded where `USER_MANAGEMENT_SPEC.md` says so. Its availability, modularity and quality-attribute guidance remains applicable. |
+| SRC-06 | [`USER_MANAGEMENT_SPEC.md`](USER_MANAGEMENT_SPEC.md), sections 2–8 | confirmed project decisions | One global CRM entity; independent service deployment and Aurora cluster; Cognito for credentials/MFA; Aurora for role, status and session validity; private root maintenance workflows. |
 | SRC-07 | `docs/CONVENTIONS.md` | binding code standard | Java 21, Spring Boot 4.1, package boundaries, migrations, DTOs, testing tiers, logging and secret rules govern implementation. |
 
 ## Feature 1 and User Management requirements

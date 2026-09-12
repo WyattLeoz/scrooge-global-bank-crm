@@ -233,37 +233,8 @@ Never log a password, token, MFA secret, verification code, or session identifie
 
 ---
 
-## 9. Commits and branches
+## 9. Git workflow
 
-- Branch: `microservice/user-mgmt`. Feature work branches off it.
-- One logical change per commit. A commit that both moves files and changes behaviour is two commits. The initial scaffold is the one fair exception — there is no prior state to bisect against.
-- Do not commit anything that fails `mvn verify`.
-
-### Commit messages — Conventional Commits
-
-```
-<type>(<scope>): <description>
-
-<body>
-
-<footers>
-```
-
-- **Subject**: imperative, lowercase after the colon, no trailing period, ideally ≤72 characters.
-- **Scope**: the service or area — `user-management`, `deps`, `ci`. Omit only when genuinely repo-wide.
-- **Type**: pick the dominant change when a commit spans several.
-
-| Type       | Use for                                               |
-| ---------- | ----------------------------------------------------- |
-| `feat`     | New capability                                        |
-| `fix`      | Bug fix                                               |
-| `docs`     | Documentation only, including `plan.md` and this file |
-| `refactor` | Behaviour-preserving restructuring                    |
-| `test`     | Adding or correcting tests only                       |
-| `build`    | Maven, Docker, dependencies                           |
-| `ci`       | Pipeline configuration                                |
-| `chore`    | Housekeeping that fits nothing above                  |
-
-- **Body**: explain _why_, not what — the diff already says what. Wrap at 72 columns.
-- **Breaking API changes**: `!` after the scope and a `BREAKING CHANGE:` footer. This matters here: consuming services deploy independently, so the authorisation-check contract cannot change silently.
-- **State what was verified** in the body when a commit claims working code, and say plainly what was not run. A skipped test is not a passing test.
+Follow the repository-wide [`commit-convention.md`](../commit-convention.md)
+for commit messages and Git workflow. Before committing service code, run
+`mvn verify` and state what was or was not verified in the commit body.

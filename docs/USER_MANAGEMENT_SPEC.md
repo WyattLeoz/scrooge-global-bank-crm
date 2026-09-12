@@ -1,3 +1,12 @@
+# User Management specification
+
+This is the canonical requirements, architecture and decision record for the
+User Management microservice in the CS301 Scrooge Global Bank CRM project.
+The original brief, architecture baseline and client clarifications are kept
+unchanged in [`sources/`](sources/). Implementation standards live in
+[`CONVENTIONS.md`](CONVENTIONS.md), and requirement ownership and verification
+live in [`TRACEABILITY.md`](TRACEABILITY.md).
+
 You are the implementation agent for the **User Management microservice** in my CS301 Scrooge Global Bank CRM project.
 
 Read the attached documents and inspect the existing repository before implementing. Your task is to build a working, tested service and its necessary integration and deployment configuration. Do not stop at a plan or scaffold. Do not invent missing requirements or claim that unexecuted checks have passed.
@@ -6,10 +15,10 @@ Read the attached documents and inspect the existing repository before implement
 
 Read:
 
-- The complete CS301 project requirements document, especially Feature 1, all non-functional requirements, and Appendices 1–3.
-- The CRM-base-architecture document in full. It is a linear Word document with sections 1–10 and five figures; it has no tabs. Read all sections, particularly section 2 (architecturally significant requirements and quality-attribute scenarios), section 5 (data stores) and section 8 (how the mandatory NFRs are met).
+- The complete [CS301 project requirements](sources/CS301-Project-v18.0.docx), especially Feature 1, all non-functional requirements, and Appendices 1–3.
+- The [CRM base architecture](sources/CRM-base-architecture.docx) document in full. It is a linear Word document with sections 1–10 and five figures; it has no tabs. Read all sections, particularly section 2 (architecturally significant requirements and quality-attribute scenarios), section 5 (data stores) and section 8 (how the mandatory NFRs are met).
 - Relevant decisions in its section 9, "Deferred decisions".
-- The client clarification workbook `Project Requirements Q&A-2627-t1.xlsx`, all seven sheets: Session Detail, UM (User Management), CPM (Client Profile Management), TM (Bank Account Transactions), LCC (Logging of Agent Interaction), X-Factor and NF (Non Functional). Answers on other domains' sheets frequently constrain User Management, so read all of them, not only the UM sheet.
+- The client [clarification workbook](sources/Project-Requirements-Q&A-2627-t1.xlsx), all seven sheets: Session Detail, UM (User Management), CPM (Client Profile Management), TM (Bank Account Transactions), LCC (Logging of Agent Interaction), X-Factor and NF (Non Functional). Answers on other domains' sheets frequently constrain User Management, so read all of them, not only the UM sheet.
 - Relevant Week 1–4 teaching materials.
 - Existing repository instructions, architecture decisions, source code, dependency versions, deployment files and tests.
 
