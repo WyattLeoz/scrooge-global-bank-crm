@@ -126,6 +126,16 @@ public class AuditOutbox {
     @Column(name = "redrive_count", nullable = false)
     private int redriveCount;
 
+    /**
+     * The event's fingerprint, stored rather than recomputed.
+     *
+     * <p>{@code payload} is jsonb and jsonb is not byte-preserving - PostgreSQL
+     * reorders object keys and re-renders separators - so a digest recomputed from a
+     * reloaded row would not match the one the final store recorded on first delivery.
+     */
+    @Column(name = "content_digest", nullable = false, updatable = false, length = AuditEvent.DIGEST_LENGTH)
+    private String contentDigest;
+
     /** For JPA only. */
     protected AuditOutbox() {
     }
@@ -157,13 +167,20 @@ public class AuditOutbox {
         outbox.nextAttemptAt = event.occurredAt();
         outbox.createdAt = now;
         outbox.redriveCount = 0;
+        outbox.contentDigest = event.contentDigest();
         return outbox;
     }
 
-    /** Rebuilds the immutable event this row carries, for delivery or redelivery. */
+    /**
+     * Rebuilds the immutable event this row carries, for delivery or redelivery.
+     *
+     * <p>Carries the <em>stored</em> digest rather than recomputing one, so a
+     * redelivery presents the same fingerprint the final store already holds even
+     * though jsonb has normalised the payload's key order and separators in between.
+     */
     public AuditEvent asEvent() {
         return new AuditEvent(eventId, action, outcome, actorUserId, targetUserId, occurredAt,
-                new CorrelationId(correlationId), AuditPayload.stored(payload));
+                new CorrelationId(correlationId), AuditPayload.stored(payload), contentDigest);
     }
 
     /**
@@ -367,6 +384,10 @@ public class AuditOutbox {
 
     public int redriveCount() {
         return redriveCount;
+    }
+
+    public String contentDigest() {
+        return contentDigest;
     }
 
     /** Never includes the payload. */

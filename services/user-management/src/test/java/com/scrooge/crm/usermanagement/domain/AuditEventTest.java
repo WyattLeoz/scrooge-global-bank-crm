@@ -1,10 +1,12 @@
 package com.scrooge.crm.usermanagement.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.UUID;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 class AuditEventTest {
@@ -16,90 +18,122 @@ class AuditEventTest {
     private static final CorrelationId CORRELATION_ID = new CorrelationId("req-1");
 
     private static AuditEvent event(AuditPayload payload) {
-        return new AuditEvent(EVENT_ID, AuditAction.USER_ROLE_CHANGED, AuditOutcome.SUCCEEDED,
+        return AuditEvent.of(EVENT_ID, AuditAction.USER_ROLE_CHANGED, AuditOutcome.SUCCEEDED,
                 ACTOR_ID, TARGET_ID, OCCURRED_AT, CORRELATION_ID, payload);
     }
 
-    @Test
-    void everyRequiredFieldIsMandatory() {
-        assertThatThrownBy(() -> new AuditEvent(null, AuditAction.USER_CREATED, AuditOutcome.SUCCEEDED,
-                ACTOR_ID, TARGET_ID, OCCURRED_AT, CORRELATION_ID, AuditPayload.empty()))
-                .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> new AuditEvent(EVENT_ID, null, AuditOutcome.SUCCEEDED,
-                ACTOR_ID, TARGET_ID, OCCURRED_AT, CORRELATION_ID, AuditPayload.empty()))
-                .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> new AuditEvent(EVENT_ID, AuditAction.USER_CREATED, null,
-                ACTOR_ID, TARGET_ID, OCCURRED_AT, CORRELATION_ID, AuditPayload.empty()))
-                .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> new AuditEvent(EVENT_ID, AuditAction.USER_CREATED, AuditOutcome.SUCCEEDED,
-                ACTOR_ID, TARGET_ID, null, CORRELATION_ID, AuditPayload.empty()))
-                .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> new AuditEvent(EVENT_ID, AuditAction.USER_CREATED, AuditOutcome.SUCCEEDED,
-                ACTOR_ID, TARGET_ID, OCCURRED_AT, null, AuditPayload.empty()))
-                .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> new AuditEvent(EVENT_ID, AuditAction.USER_CREATED, AuditOutcome.SUCCEEDED,
-                ACTOR_ID, TARGET_ID, OCCURRED_AT, CORRELATION_ID, null))
-                .isInstanceOf(NullPointerException.class);
+    @Nested
+    class Validation {
+
+        @Test
+        void everyRequiredFieldIsMandatory() {
+            assertThatThrownBy(() -> AuditEvent.of(null, AuditAction.USER_CREATED, AuditOutcome.SUCCEEDED,
+                    ACTOR_ID, TARGET_ID, OCCURRED_AT, CORRELATION_ID, AuditPayload.empty()))
+                    .isInstanceOf(NullPointerException.class);
+            assertThatThrownBy(() -> AuditEvent.of(EVENT_ID, null, AuditOutcome.SUCCEEDED,
+                    ACTOR_ID, TARGET_ID, OCCURRED_AT, CORRELATION_ID, AuditPayload.empty()))
+                    .isInstanceOf(NullPointerException.class);
+            assertThatThrownBy(() -> AuditEvent.of(EVENT_ID, AuditAction.USER_CREATED, null,
+                    ACTOR_ID, TARGET_ID, OCCURRED_AT, CORRELATION_ID, AuditPayload.empty()))
+                    .isInstanceOf(NullPointerException.class);
+            assertThatThrownBy(() -> AuditEvent.of(EVENT_ID, AuditAction.USER_CREATED, AuditOutcome.SUCCEEDED,
+                    ACTOR_ID, TARGET_ID, null, CORRELATION_ID, AuditPayload.empty()))
+                    .isInstanceOf(NullPointerException.class);
+            assertThatThrownBy(() -> AuditEvent.of(EVENT_ID, AuditAction.USER_CREATED, AuditOutcome.SUCCEEDED,
+                    ACTOR_ID, TARGET_ID, OCCURRED_AT, null, AuditPayload.empty()))
+                    .isInstanceOf(NullPointerException.class);
+            assertThatThrownBy(() -> AuditEvent.of(EVENT_ID, AuditAction.USER_CREATED, AuditOutcome.SUCCEEDED,
+                    ACTOR_ID, TARGET_ID, OCCURRED_AT, CORRELATION_ID, null))
+                    .isInstanceOf(NullPointerException.class);
+        }
+
+        @Test
+        void aMalformedStoredDigestIsRejected() {
+            // Guards rehydration of a corrupt or hand-edited row.
+            assertThatIllegalArgumentException().isThrownBy(() -> new AuditEvent(EVENT_ID,
+                    AuditAction.USER_CREATED, AuditOutcome.SUCCEEDED, ACTOR_ID, TARGET_ID, OCCURRED_AT,
+                    CORRELATION_ID, AuditPayload.empty(), "too-short"));
+            assertThatIllegalArgumentException().isThrownBy(() -> new AuditEvent(EVENT_ID,
+                    AuditAction.USER_CREATED, AuditOutcome.SUCCEEDED, ACTOR_ID, TARGET_ID, OCCURRED_AT,
+                    CORRELATION_ID, AuditPayload.empty(), null));
+        }
+
+        @Test
+        void actorAndTargetMayBeAbsentForASystemOriginatedEvent() {
+            AuditEvent systemEvent = AuditEvent.of(EVENT_ID, AuditAction.USER_SESSIONS_TERMINATED,
+                    AuditOutcome.SUCCEEDED, null, null, OCCURRED_AT, CORRELATION_ID, AuditPayload.empty());
+
+            assertThat(systemEvent.actorUserId()).isNull();
+            assertThat(systemEvent.targetUserId()).isNull();
+        }
     }
 
-    @Test
-    void actorAndTargetMayBeAbsentForASystemOriginatedEvent() {
-        AuditEvent systemEvent = new AuditEvent(EVENT_ID, AuditAction.USER_SESSIONS_TERMINATED,
-                AuditOutcome.SUCCEEDED, null, null, OCCURRED_AT, CORRELATION_ID, AuditPayload.empty());
+    @Nested
+    class ContentDigest {
 
-        assertThat(systemEvent.actorUserId()).isNull();
-        assertThat(systemEvent.targetUserId()).isNull();
-    }
+        @Test
+        void theDigestIsHexSha256() {
+            assertThat(event(AuditPayload.empty()).contentDigest())
+                    .hasSize(AuditEvent.DIGEST_LENGTH)
+                    .matches("[0-9a-f]{64}");
+        }
 
-    @Test
-    void equalEventsDigestIdentically() {
-        assertThat(event(AuditPayload.empty()).contentDigest())
-                .isEqualTo(event(AuditPayload.empty()).contentDigest());
-    }
+        @Test
+        void equalEventsDigestIdentically() {
+            assertThat(event(AuditPayload.empty()).contentDigest())
+                    .isEqualTo(event(AuditPayload.empty()).contentDigest());
+        }
 
-    @Test
-    void aDifferentPayloadChangesTheDigest() {
-        // This is what lets the final store refuse to replace an existing event ID
-        // with different content while still treating an identical retry as done.
-        AuditPayload changed = AuditPayload.of(
-                AuditChangeSet.of(new AuditChange(AuditField.ROLE, "AGENT", "ADMIN")));
+        @Test
+        void aDifferentPayloadChangesTheDigest() {
+            // This is what lets the final store refuse to replace an existing event ID
+            // with different content while still treating an identical retry as done.
+            AuditPayload changed = AuditPayload.of(
+                    AuditChangeSet.of(new AuditChange(AuditField.ROLE, "AGENT", "ADMIN")));
 
-        assertThat(event(changed).contentDigest()).isNotEqualTo(event(AuditPayload.empty()).contentDigest());
-    }
+            assertThat(event(changed).contentDigest())
+                    .isNotEqualTo(event(AuditPayload.empty()).contentDigest());
+        }
 
-    @Test
-    void anyChangedFieldChangesTheDigest() {
-        String baseline = event(AuditPayload.empty()).contentDigest();
+        @Test
+        void anyChangedFieldChangesTheDigest() {
+            String baseline = event(AuditPayload.empty()).contentDigest();
 
-        assertThat(new AuditEvent(EVENT_ID, AuditAction.USER_DISABLED, AuditOutcome.SUCCEEDED,
-                ACTOR_ID, TARGET_ID, OCCURRED_AT, CORRELATION_ID, AuditPayload.empty()).contentDigest())
-                .isNotEqualTo(baseline);
-        assertThat(new AuditEvent(EVENT_ID, AuditAction.USER_ROLE_CHANGED, AuditOutcome.DENIED,
-                ACTOR_ID, TARGET_ID, OCCURRED_AT, CORRELATION_ID, AuditPayload.empty()).contentDigest())
-                .isNotEqualTo(baseline);
-        assertThat(new AuditEvent(EVENT_ID, AuditAction.USER_ROLE_CHANGED, AuditOutcome.SUCCEEDED,
-                TARGET_ID, TARGET_ID, OCCURRED_AT, CORRELATION_ID, AuditPayload.empty()).contentDigest())
-                .isNotEqualTo(baseline);
-        assertThat(new AuditEvent(EVENT_ID, AuditAction.USER_ROLE_CHANGED, AuditOutcome.SUCCEEDED,
-                ACTOR_ID, ACTOR_ID, OCCURRED_AT, CORRELATION_ID, AuditPayload.empty()).contentDigest())
-                .isNotEqualTo(baseline);
-        assertThat(new AuditEvent(EVENT_ID, AuditAction.USER_ROLE_CHANGED, AuditOutcome.SUCCEEDED,
-                ACTOR_ID, TARGET_ID, OCCURRED_AT.plusSeconds(1), CORRELATION_ID, AuditPayload.empty())
-                .contentDigest())
-                .isNotEqualTo(baseline);
-        assertThat(new AuditEvent(EVENT_ID, AuditAction.USER_ROLE_CHANGED, AuditOutcome.SUCCEEDED,
-                ACTOR_ID, TARGET_ID, OCCURRED_AT, new CorrelationId("req-2"), AuditPayload.empty())
-                .contentDigest())
-                .isNotEqualTo(baseline);
-    }
+            assertThat(digestOf(AuditAction.USER_DISABLED, AuditOutcome.SUCCEEDED, ACTOR_ID, TARGET_ID,
+                    OCCURRED_AT, CORRELATION_ID)).isNotEqualTo(baseline);
+            assertThat(digestOf(AuditAction.USER_ROLE_CHANGED, AuditOutcome.DENIED, ACTOR_ID, TARGET_ID,
+                    OCCURRED_AT, CORRELATION_ID)).isNotEqualTo(baseline);
+            assertThat(digestOf(AuditAction.USER_ROLE_CHANGED, AuditOutcome.SUCCEEDED, TARGET_ID, TARGET_ID,
+                    OCCURRED_AT, CORRELATION_ID)).isNotEqualTo(baseline);
+            assertThat(digestOf(AuditAction.USER_ROLE_CHANGED, AuditOutcome.SUCCEEDED, ACTOR_ID, ACTOR_ID,
+                    OCCURRED_AT, CORRELATION_ID)).isNotEqualTo(baseline);
+            assertThat(digestOf(AuditAction.USER_ROLE_CHANGED, AuditOutcome.SUCCEEDED, ACTOR_ID, TARGET_ID,
+                    OCCURRED_AT.plusSeconds(1), CORRELATION_ID)).isNotEqualTo(baseline);
+            assertThat(digestOf(AuditAction.USER_ROLE_CHANGED, AuditOutcome.SUCCEEDED, ACTOR_ID, TARGET_ID,
+                    OCCURRED_AT, new CorrelationId("req-2"))).isNotEqualTo(baseline);
+        }
 
-    @Test
-    void theDigestExcludesTheEventIdSoARetryOfTheSameEventMatches() {
-        AuditEvent other = new AuditEvent(UUID.randomUUID(), AuditAction.USER_ROLE_CHANGED,
-                AuditOutcome.SUCCEEDED, ACTOR_ID, TARGET_ID, OCCURRED_AT, CORRELATION_ID,
-                AuditPayload.empty());
+        @Test
+        void anAbsentActorIsNotInterchangeableWithAPresentOne() {
+            assertThat(digestOf(AuditAction.USER_ROLE_CHANGED, AuditOutcome.SUCCEEDED, null, TARGET_ID,
+                    OCCURRED_AT, CORRELATION_ID))
+                    .isNotEqualTo(event(AuditPayload.empty()).contentDigest());
+        }
 
-        assertThat(other.contentDigest()).isEqualTo(event(AuditPayload.empty()).contentDigest());
+        @Test
+        void theDigestExcludesTheEventIdSoARetryOfTheSameEventMatches() {
+            AuditEvent other = AuditEvent.of(UUID.randomUUID(), AuditAction.USER_ROLE_CHANGED,
+                    AuditOutcome.SUCCEEDED, ACTOR_ID, TARGET_ID, OCCURRED_AT, CORRELATION_ID,
+                    AuditPayload.empty());
+
+            assertThat(other.contentDigest()).isEqualTo(event(AuditPayload.empty()).contentDigest());
+        }
+
+        private String digestOf(AuditAction action, AuditOutcome outcome, UUID actorId, UUID targetId,
+                Instant occurredAt, CorrelationId correlationId) {
+            return AuditEvent.of(EVENT_ID, action, outcome, actorId, targetId, occurredAt, correlationId,
+                    AuditPayload.empty()).contentDigest();
+        }
     }
 
     @Test

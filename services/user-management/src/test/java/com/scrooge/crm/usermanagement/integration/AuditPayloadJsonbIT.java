@@ -83,7 +83,7 @@ class AuditPayloadJsonbIT {
                 new AuditChange(AuditField.ROLE, "AGENT", "ADMIN"),
                 AuditChange.set(AuditField.FIRST_NAME, "Ada"));
         UUID eventId = UUID.randomUUID();
-        AuditEvent event = new AuditEvent(eventId, AuditAction.USER_ROLE_CHANGED, AuditOutcome.SUCCEEDED,
+        AuditEvent event = AuditEvent.of(eventId, AuditAction.USER_ROLE_CHANGED, AuditOutcome.SUCCEEDED,
                 null, null, NOW, new CorrelationId("jsonb-round-trip"), AuditPayload.of(changes));
 
         outbox.saveAndFlush(AuditOutbox.pending(
@@ -116,9 +116,9 @@ class AuditPayloadJsonbIT {
 
     @Test
     @Transactional
-    void theEventReadBackFromTheRowEqualsTheEventWritten() {
+    void theDigestSurvivesARoundTripEvenThoughJsonbRewritesThePayload() {
         UUID eventId = UUID.randomUUID();
-        AuditEvent event = new AuditEvent(eventId, AuditAction.USER_DISABLED, AuditOutcome.SUCCEEDED,
+        AuditEvent event = AuditEvent.of(eventId, AuditAction.USER_DISABLED, AuditOutcome.SUCCEEDED,
                 null, null, NOW, new CorrelationId("jsonb-equality"),
                 AuditPayload.of(AuditChangeSet.of(
                         new AuditChange(AuditField.ACCOUNT_STATUS, "ACTIVE", "DISABLED"))));
@@ -129,17 +129,32 @@ class AuditPayloadJsonbIT {
 
         AuditOutbox reloaded = outbox.findByEventId(eventId).orElseThrow();
 
-        assertThat(reloaded.asEvent()).isEqualTo(event);
-        // The digest matching is what the final store relies on to tell an identical
-        // retry from a conflicting replacement, so it must survive persistence.
+        // The digest is what the final store compares to tell an identical retry from a
+        // conflicting replacement, so it has to survive persistence exactly.
         assertThat(reloaded.asEvent().contentDigest()).isEqualTo(event.contentDigest());
+
+        // Every other field round-trips unchanged.
+        assertThat(reloaded.asEvent())
+                .usingRecursiveComparison()
+                .ignoringFields("payload")
+                .isEqualTo(event);
+
+        // The payload is semantically intact but NOT byte-identical: PostgreSQL's jsonb
+        // reorders object keys and inserts a space after each colon. This is exactly why
+        // the digest is stored rather than recomputed on read — recomputing it here
+        // would produce a different value and a redelivery would look like a conflict.
+        String storedPayload = reloaded.asEvent().payload().json();
+        assertThat(storedPayload)
+                .contains("\"before\": \"ACTIVE\"")
+                .contains("\"after\": \"DISABLED\"")
+                .isNotEqualTo(event.payload().json());
     }
 
     @Test
     @Transactional
     void anEmptyPayloadIsStillAJsonObject() {
         UUID eventId = UUID.randomUUID();
-        AuditEvent event = new AuditEvent(eventId, AuditAction.LOGIN_SUCCEEDED, AuditOutcome.SUCCEEDED,
+        AuditEvent event = AuditEvent.of(eventId, AuditAction.LOGIN_SUCCEEDED, AuditOutcome.SUCCEEDED,
                 null, null, NOW, new CorrelationId("jsonb-empty"), AuditPayload.empty());
 
         outbox.saveAndFlush(AuditOutbox.pending(

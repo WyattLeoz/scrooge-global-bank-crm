@@ -12,11 +12,24 @@
 -- release was able to write.
 
 ALTER TABLE audit_outbox
-    ADD COLUMN claimed_at    TIMESTAMPTZ,
-    ADD COLUMN claimed_by    VARCHAR(64),
-    ADD COLUMN last_error    VARCHAR(500),
-    ADD COLUMN failed_at     TIMESTAMPTZ,
-    ADD COLUMN redrive_count INTEGER NOT NULL DEFAULT 0;
+    ADD COLUMN claimed_at     TIMESTAMPTZ,
+    ADD COLUMN claimed_by     VARCHAR(64),
+    ADD COLUMN last_error     VARCHAR(500),
+    ADD COLUMN failed_at      TIMESTAMPTZ,
+    ADD COLUMN redrive_count  INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN content_digest VARCHAR(64);
+
+-- The digest is stored rather than recomputed on read because `payload` is jsonb,
+-- and jsonb is not byte-preserving: PostgreSQL reorders object keys and re-renders
+-- separators, so a digest recomputed after a round trip would not match the one the
+-- final store recorded. Storing it makes the fingerprint a property of the event as
+-- recorded instead of a function of however the database normalised it.
+--
+-- Nullable rather than NOT NULL because a column cannot be added NOT NULL without a
+-- default, and no honest default exists for a fingerprint. Nothing has written this
+-- table yet, so no backfill is required; the entity always populates it.
+COMMENT ON COLUMN audit_outbox.content_digest IS
+    'Hex SHA-256 over the event content excluding the event ID. Lets the final audit store tell an identical retry from a conflicting replacement.';
 
 COMMENT ON COLUMN audit_outbox.claimed_by IS
     'Dispatcher instance and batch token. An operational identifier only: never a user, session, token or correlation value.';

@@ -74,6 +74,7 @@ class SchemaMigrationIT {
         assertThat(columnExists("audit_outbox", "last_error")).isTrue();
         assertThat(columnExists("audit_outbox", "failed_at")).isTrue();
         assertThat(columnExists("audit_outbox", "redrive_count")).isTrue();
+        assertThat(columnExists("audit_outbox", "content_digest")).isTrue();
 
         // V2's ix_audit_outbox_dispatch is partial on PENDING and FAILED, so a scan
         // for a dead dispatcher's CLAIMED rows needs its own index.

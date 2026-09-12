@@ -27,15 +27,26 @@ public enum AuditAction {
 
     // Login and logout.
     //
-    // LOGIN_SUCCEEDED is emitted exactly once, by the session-creation
-    // transaction, per the confirmed definition: a user who obtains Cognito
-    // tokens but never establishes an authoritative CRM session has
-    // authenticated with the identity provider but has not logged into the CRM.
-    // Token refresh is not another login, and provider-side revocation or global
-    // sign-out does not create a second logout event.
+    // Both are one-time session transitions and both take their audit identity from
+    // AuditIdempotencyKey.forSession, never from a caller header, so each happens
+    // exactly once per session even under concurrent first requests or a repeated
+    // logout.
+    //
+    // LOGIN_SUCCEEDED is emitted by the session-creation transaction, per the
+    // confirmed definition: a user who obtains Cognito tokens but never establishes
+    // an authoritative CRM session has authenticated with the identity provider but
+    // has not logged into the CRM. Token refresh is not another login, and
+    // provider-side revocation or global sign-out does not create a second logout
+    // event.
+    //
+    // There is deliberately no action for account-wide session termination.
+    // Terminating every session is a *consequence* of an owning action - disable,
+    // delete, password change, completed reset, activated email change, MFA recovery -
+    // and each of those is audited in its own right. A separate event would mean two
+    // audit records for one operation. The number of sessions ended rides on the
+    // owning event as AuditField.TERMINATED_SESSION_COUNT instead.
     LOGIN_SUCCEEDED,
     LOGOUT_SUCCEEDED,
-    USER_SESSIONS_TERMINATED,
 
     // Password changes and resets. Passwords and reset codes stay in Cognito and
     // never reach an audit payload.

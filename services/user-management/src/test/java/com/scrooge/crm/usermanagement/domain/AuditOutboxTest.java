@@ -18,7 +18,7 @@ class AuditOutboxTest {
     private static final AuditDispatchPolicy POLICY = AuditDispatchPolicy.defaults();
 
     private static AuditEvent event() {
-        return new AuditEvent(UUID.randomUUID(), AuditAction.USER_ROLE_CHANGED, AuditOutcome.SUCCEEDED,
+        return AuditEvent.of(UUID.randomUUID(), AuditAction.USER_ROLE_CHANGED, AuditOutcome.SUCCEEDED,
                 ACTOR_ID, TARGET_ID, OCCURRED_AT, new CorrelationId("req-1"),
                 AuditPayload.of(AuditChangeSet.of(new AuditChange(AuditField.ROLE, "AGENT", "ADMIN"))));
     }
@@ -60,6 +60,17 @@ class AuditOutboxTest {
                     original, AuditIdempotencyKey.forEvent(original.action(), original.eventId()), NOW);
 
             assertThat(outbox.asEvent()).isEqualTo(original);
+        }
+
+        @Test
+        void theDigestIsStoredRatherThanRecomputedOnRead() {
+            // The payload lives in a jsonb column, which reorders keys and re-renders
+            // separators, so a recomputed digest would not survive a round trip.
+            AuditEvent original = event();
+            AuditOutbox outbox = AuditOutbox.pending(
+                    original, AuditIdempotencyKey.forEvent(original.action(), original.eventId()), NOW);
+
+            assertThat(outbox.contentDigest()).isEqualTo(original.contentDigest());
             assertThat(outbox.asEvent().contentDigest()).isEqualTo(original.contentDigest());
         }
     }
