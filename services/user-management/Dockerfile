@@ -5,7 +5,7 @@
 # never require rebuilding or redeploying Client, Account or Transaction.
 
 # ---- build ----
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM maven:3.9-eclipse-temurin-25 AS build
 WORKDIR /build
 
 # Dependencies resolve in their own layer, so a source-only change does not
@@ -23,7 +23,7 @@ RUN mvn -B -q clean package -DskipTests
 RUN java -Djarmode=tools -jar target/user-management.jar extract --layers --destination extracted
 
 # ---- runtime ----
-FROM eclipse-temurin:21-jre-alpine AS runtime
+FROM eclipse-temurin:25-jre-alpine AS runtime
 
 # Unprivileged. Nothing in this service needs root, and the container should not
 # be one exploit away from having it.

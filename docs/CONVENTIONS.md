@@ -2,7 +2,7 @@
 
 This is the single canonical conventions file for everything under `services/user-management/`. Do not maintain a second copied `CONVENTIONS.md` inside the service; update this file instead so the rules cannot drift. If a rule here conflicts with a habit from another project, this file wins. If you need to break a rule, write the reason in a comment at the break.
 
-Stack: **Java 21**, **Spring Boot 4.1.1**, Maven, PostgreSQL (Aurora Serverless v2), Flyway, Testcontainers. Spring Boot 3.x is at end of OSS support — do not downgrade without agreeing it with the team first.
+Stack: **Java 25**, **Spring Boot 4.1.1**, Maven, PostgreSQL (Aurora Serverless v2), Flyway, Testcontainers. Spring Boot 3.x is at end of OSS support — do not downgrade without agreeing it with the team first.
 
 ---
 
@@ -128,7 +128,7 @@ Class names: `<ClassUnderTest>Test` for unit and slice tests, `<Feature>IT` for 
 
 **Records for anything that is data.** All DTOs, all `@ConfigurationProperties`, all value objects. Records are the default; a class needs a reason.
 
-**No Lombok.** Java 21 records plus explicit code cover it, and Lombok does not compose with records. Do not add the dependency.
+**No Lombok.** Java records plus explicit code cover it, and Lombok does not compose with records. Do not add the dependency.
 
 **Constructor injection only.** Single constructor, no `@Autowired`, fields `private final`. No field or setter injection, ever.
 
