@@ -68,6 +68,84 @@ class SchemaMigrationIT {
     }
 
     @Test
+    void v3AddsDispatchBookkeepingColumnsAndItsStaleClaimIndex() throws SQLException {
+        assertThat(columnExists("audit_outbox", "claimed_at")).isTrue();
+        assertThat(columnExists("audit_outbox", "claimed_by")).isTrue();
+        assertThat(columnExists("audit_outbox", "last_error")).isTrue();
+        assertThat(columnExists("audit_outbox", "failed_at")).isTrue();
+        assertThat(columnExists("audit_outbox", "redrive_count")).isTrue();
+
+        // V2's ix_audit_outbox_dispatch is partial on PENDING and FAILED, so a scan
+        // for a dead dispatcher's CLAIMED rows needs its own index.
+        assertThat(indexExists("ix_audit_outbox_stale_claim")).isTrue();
+    }
+
+    @Test
+    void anUnknownAuditOutcomeIsRejectedWhileTheClosedVocabularyIsAccepted() throws SQLException {
+        assertThatThrownBy(() -> insertAuditOutbox("outcome-unknown", "USER_CREATED", "MAYBE"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("ck_audit_outbox_outcome");
+
+        insertAuditOutbox("outcome-succeeded", "USER_CREATED", "SUCCEEDED");
+        insertAuditOutbox("outcome-denied", "USER_DISABLED", "DENIED");
+        insertAuditOutbox("outcome-failed", "USER_DISABLED", "FAILED");
+    }
+
+    @Test
+    void anyAuditActionIsAcceptedBecauseThatVocabularyStillGrows() throws SQLException {
+        // Deliberately no ck_audit_outbox_action: every workflow from UM-008 onwards
+        // adds event types, and a constraint would force a migration for each one.
+        insertAuditOutbox("action-future", "SOME_FUTURE_ACTION", "SUCCEEDED");
+    }
+
+    @Test
+    void aDuplicateAuditEventIdIsRejected() throws SQLException {
+        UUID eventId = UUID.randomUUID();
+        execute("insert into audit_outbox (id, event_id, idempotency_key, action, outcome, occurred_at, correlation_id) values ('"
+                + UUID.randomUUID() + "', '" + eventId
+                + "', 'duplicate-event-a', 'USER_CREATED', 'SUCCEEDED', now(), 'correlation')");
+
+        // The event ID is the final store's idempotency key, so the journal must not be
+        // able to hold two rows claiming to be the same event.
+        assertThatThrownBy(() -> execute(
+                "insert into audit_outbox (id, event_id, idempotency_key, action, outcome, occurred_at, correlation_id) values ('"
+                        + UUID.randomUUID() + "', '" + eventId
+                        + "', 'duplicate-event-b', 'USER_CREATED', 'SUCCEEDED', now(), 'correlation')"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("uq_audit_outbox_event_id");
+    }
+
+    @Test
+    void aClaimedRecordMustRecordWhoClaimedItAndWhen() throws SQLException {
+        // Without this, a crashed dispatcher's rows would be indistinguishable from
+        // live ones and would never be reclaimed.
+        // CLAIMED with neither claim column set.
+        assertThatThrownBy(() -> insertAuditOutboxWith("claim-missing", "status", "'CLAIMED'"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("ck_audit_outbox_claim_consistent");
+
+        // claimed_at without claimed_by: the pair must not drift apart.
+        assertThatThrownBy(() -> insertAuditOutboxWith("claim-half", "claimed_at", "now()"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("ck_audit_outbox_claim_consistent");
+    }
+
+    @Test
+    void terminalTimestampsMustMatchTerminalStatus() throws SQLException {
+        assertThatThrownBy(() -> insertAuditOutboxWith("delivered-no-status", "delivered_at", "now()"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("ck_audit_outbox_delivered_consistent");
+
+        assertThatThrownBy(() -> insertAuditOutboxWith("failed-no-timestamp", "status", "'FAILED'"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("ck_audit_outbox_failed_consistent");
+
+        assertThatThrownBy(() -> insertAuditOutboxWith("negative-redrive", "redrive_count", "-1"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("ck_audit_outbox_redrive_count");
+    }
+
+    @Test
     void duplicateOriginJtiIsRejectedWhenBound() throws SQLException {
         UUID user = UUID.randomUUID();
         insertUserRaw(user, "session-owner@bank.com", "AGENT", "ACTIVE", null);
@@ -201,6 +279,28 @@ class SchemaMigrationIT {
                 "select count(*) from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' and table_name <> 'flyway_schema_history'")) {
             return rs.next() ? rs.getInt(1) : 0;
         }
+    }
+
+    private static boolean indexExists(String name) throws SQLException {
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement(); ResultSet rs = s.executeQuery(
+                "select exists (select 1 from pg_indexes where schemaname = 'public' and indexname = '" + name + "')")) {
+            return rs.next() && rs.getBoolean(1);
+        }
+    }
+
+    private static void insertAuditOutbox(String idempotencyKey, String action, String outcome)
+            throws SQLException {
+        execute("insert into audit_outbox (id, event_id, idempotency_key, action, outcome, occurred_at, correlation_id) values ('"
+                + UUID.randomUUID() + "', '" + UUID.randomUUID() + "', '" + idempotencyKey + "', '"
+                + action + "', '" + outcome + "', now(), 'correlation')");
+    }
+
+    /** Inserts an otherwise valid audit row with one extra column set, to probe a single check constraint. */
+    private static void insertAuditOutboxWith(String idempotencyKey, String extraColumn, String extraValue)
+            throws SQLException {
+        execute("insert into audit_outbox (id, event_id, idempotency_key, action, outcome, occurred_at, correlation_id, "
+                + extraColumn + ") values ('" + UUID.randomUUID() + "', '" + UUID.randomUUID() + "', '"
+                + idempotencyKey + "', 'USER_CREATED', 'SUCCEEDED', now(), 'correlation', " + extraValue + ")");
     }
 
     private static boolean columnExists(String table, String column) throws SQLException {
