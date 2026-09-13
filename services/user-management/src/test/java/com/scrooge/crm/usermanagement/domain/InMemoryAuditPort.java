@@ -1,0 +1,60 @@
+package com.scrooge.crm.usermanagement.domain;
+
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * A fake final audit store for tests that exercise delivery without AWS.
+ *
+ * <p><b>Not evidence of DynamoDB behaviour.</b> It follows the {@link AuditPort} contract -
+ * accept the first event, report an identical retry as already present, refuse different
+ * content under an existing ID - but a test passing against it says nothing about the real
+ * conditional write. That evidence comes from {@code DynamoDbAuditAdapterIT} against an
+ * emulator, and from deployed-AWS checks after that.
+ */
+public class InMemoryAuditPort implements AuditPort {
+
+    private final Map<UUID, AuditEvent> stored = new ConcurrentHashMap<>();
+    private final AtomicInteger deliveryAttempts = new AtomicInteger();
+    private volatile boolean unavailable;
+
+    @Override
+    public AuditDeliveryOutcome deliver(AuditEvent event) {
+        deliveryAttempts.incrementAndGet();
+        if (unavailable) {
+            return AuditDeliveryOutcome.UNAVAILABLE;
+        }
+        AuditEvent existing = stored.putIfAbsent(event.eventId(), event);
+        if (existing == null) {
+            return AuditDeliveryOutcome.ACCEPTED;
+        }
+        return existing.contentDigest().equals(event.contentDigest())
+                ? AuditDeliveryOutcome.ALREADY_PRESENT
+                : AuditDeliveryOutcome.CONFLICTED;
+    }
+
+    /** Every later delivery reports {@link AuditDeliveryOutcome#UNAVAILABLE} until restored. */
+    public void makeUnavailable() {
+        unavailable = true;
+    }
+
+    public void makeAvailable() {
+        unavailable = false;
+    }
+
+    public Optional<AuditEvent> storedEvent(UUID eventId) {
+        return Optional.ofNullable(stored.get(eventId));
+    }
+
+    public int storedCount() {
+        return stored.size();
+    }
+
+    /** Calls to {@link #deliver}, including those that reported a failure. */
+    public int deliveryAttempts() {
+        return deliveryAttempts.get();
+    }
+}
