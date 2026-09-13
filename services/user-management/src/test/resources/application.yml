@@ -21,7 +21,7 @@ spring:
 
 crm:
   service-auth:
-    internal-scope: crm-user-management/authorization-check
+    internal-scope: user-management/authorization.check
   session:
     inactivity-timeout: 30m
     absolute-timeout: 8h

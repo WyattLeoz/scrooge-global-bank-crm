@@ -45,7 +45,13 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 class AuthorizationCheckControllerTest {
 
     private static final Instant NOW = Instant.parse("2026-09-10T09:00:00Z");
-    private static final String INTERNAL_SCOPE = "crm-user-management/authorization-check";
+    /**
+     * Must match {@code crm.service-auth.internal-scope} in the test resources, because the
+     * tokens below are minted from it. That makes this constant evidence of the access rule
+     * and not of the scope's value - agreeing with a misconfigured service would look
+     * identical. {@code InternalScopeContractTest} is what pins the value to the contract.
+     */
+    private static final String INTERNAL_SCOPE = "user-management/authorization.check";
 
     @TestConfiguration
     static class TestClock {

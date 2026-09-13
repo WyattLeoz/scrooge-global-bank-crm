@@ -51,7 +51,11 @@ crm:
     # Scope a consuming service must present on /internal/**, obtained through
     # the client-credentials grant. Deliberately a scope no end-user token
     # carries, so a forwarded user token can never satisfy it.
-    internal-scope: ${INTERNAL_SCOPE:crm-user-management/authorization-check}
+    # Exactly the scope the confirmed decision names (spec section 4) and the
+    # OpenAPI contract declares as x-required-scope. A consuming service mints
+    # its token against the contract, so any drift here rejects a correctly
+    # minted token. InternalScopeContractTest holds the two together.
+    internal-scope: ${INTERNAL_SCOPE:user-management/authorization.check}
 
   session:
     # Confirmed project settings, not durations specified by the brief.
@@ -78,10 +82,19 @@ crm:
     retry-backoff: 30s
     claim-timeout: 2m
     poll-interval: 5s
-    # False on API tasks, true on dispatcher tasks - the same image either way,
-    # which is what makes the dispatcher independently deployable. Concurrent
-    # dispatchers are safe by the claim protocol, so this is not leader election.
-    dispatcher-enabled: ${AUDIT_DISPATCHER_ENABLED:true}
+    # Off unless a task is explicitly a dispatcher task - the same image either
+    # way, which is what makes the dispatcher independently deployable.
+    # Concurrent dispatchers are safe by the claim protocol, so this is not
+    # leader election and any number of tasks may set it.
+    #
+    # Default false so a task only dispatches when someone said it should. The
+    # cost is that a deployment which enables it nowhere delivers no audit
+    # events at all, silently: the outbox is durable, so nothing is lost, but
+    # nothing reaches the final store either. The PENDING-backlog gauge is what
+    # must catch that, so wire its alert at the same time as the first
+    # dispatcher task - a default of true is not an acceptable substitute,
+    # because it would put a database poll on every latency-critical API task.
+    dispatcher-enabled: ${AUDIT_DISPATCHER_ENABLED:false}
 
 management:
   endpoints:
