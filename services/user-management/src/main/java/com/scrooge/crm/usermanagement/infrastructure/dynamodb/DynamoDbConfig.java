@@ -25,9 +25,13 @@ public class DynamoDbConfig {
     /**
      * A synchronous client, matching the {@code netty-nio-client} exclusion in the POM.
      *
-     * <p>{@link ConditionalOnMissingBean} so an integration test can substitute a client
-     * pointed at a local emulator with fixture credentials, without enabling bean-definition
-     * overriding for the whole context.
+     * <p>{@link ConditionalOnMissingBean} does <b>not</b> let an imported test configuration
+     * substitute this client: the condition is evaluated while the application's own
+     * configuration is parsed, before a test's {@code @Import} registers anything, so both
+     * clients would exist. A test pointed at a local emulator supplies a differently named
+     * {@code @Primary} client with fixture credentials instead, as {@code DynamoDbAuditAdapterIT}
+     * does. This client is then built but never called, so the task-role credential chain is
+     * never resolved.
      */
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean(DynamoDbClient.class)

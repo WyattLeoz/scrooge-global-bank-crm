@@ -23,6 +23,7 @@ services/user-management/
 │   └── infrastructure/
 │       ├── cognito/                       ← identity-provider adapter
 │       ├── dynamodb/                      ← final audit-store adapter
+│       ├── dispatch/                      ← outbox dispatch scheduling and metrics
 │       ├── ses/                           ← email-delivery adapter
 │       ├── secretsmanager/                ← runtime secret retrieval
 │       ├── security/                      ← filter chain, JWT → principal

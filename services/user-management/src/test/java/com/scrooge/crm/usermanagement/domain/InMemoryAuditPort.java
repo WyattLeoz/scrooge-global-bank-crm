@@ -45,6 +45,13 @@ public class InMemoryAuditPort implements AuditPort {
         unavailable = false;
     }
 
+    /** Forgets every stored event and attempt and restores availability, for a shared bean. */
+    public void clear() {
+        stored.clear();
+        deliveryAttempts.set(0);
+        unavailable = false;
+    }
+
     public Optional<AuditEvent> storedEvent(UUID eventId) {
         return Optional.ofNullable(stored.get(eventId));
     }

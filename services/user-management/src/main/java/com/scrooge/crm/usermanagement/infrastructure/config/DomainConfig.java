@@ -21,9 +21,12 @@ public class DomainConfig {
      * A single injected clock, so tests can freeze time at a deadline boundary.
      * Nothing in this service may call {@code Instant.now()} directly.
      *
-     * <p>{@link ConditionalOnMissingBean} so an integration test that has to <em>advance</em>
-     * time - a stale audit claim only becomes reclaimable after the claim timeout elapses -
-     * can supply a mutable clock without enabling bean-definition overriding context-wide.
+     * <p>{@link ConditionalOnMissingBean} does <b>not</b> let an imported test configuration
+     * replace this bean: the condition is evaluated while the application's own configuration
+     * is parsed, before a test's {@code @Import} registers anything, so both clocks would exist.
+     * An integration test that has to <em>advance</em> time - a stale audit claim only becomes
+     * reclaimable after the claim timeout elapses - supplies a differently named
+     * {@code @Primary} clock instead, as {@code AuditDispatchTestConfiguration} does.
      */
     @Bean
     @ConditionalOnMissingBean(Clock.class)
