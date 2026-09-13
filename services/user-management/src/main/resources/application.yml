@@ -37,17 +37,29 @@ spring:
     # Migrations must roll forward. A container rollback does not reverse one.
     clean-disabled: true
 
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          # This service validates tokens and never issues them. JWKS is cached
-          # with rotation handled by Spring Security; caching signing keys is
-          # permitted, caching authorisation decisions is not.
-          issuer-uri: ${COGNITO_ISSUER_URI}
+  # No spring.security.oauth2.resourceserver keys. SecurityConfig builds the
+  # JWT decoder itself, because Cognito access tokens need client_id and
+  # token_use checks the auto-configuration cannot express.
 
 crm:
   service-auth:
+    # This service validates tokens and never issues them. The Cognito user
+    # pool issuer, https://cognito-idp.<region>.amazonaws.com/<pool-id>. The JWKS
+    # is derived from it, fetched on first use and cached with rotation handled
+    # by Spring Security; caching signing keys is permitted, caching
+    # authorisation decisions is not.
+    issuer-uri: ${COGNITO_ISSUER_URI}
+    # The public app client CRM users sign in through. An identifier, not a
+    # secret.
+    human-client-id: ${COGNITO_HUMAN_CLIENT_ID}
+    # One confidential machine client per calling service, never shared. Client
+    # IDs only: no client secret is ever configured in this service, and the
+    # calling service is derived from the token's client_id, never from a
+    # request body.
+    machine-clients:
+      client-service: ${COGNITO_CLIENT_SERVICE_CLIENT_ID}
+      account-service: ${COGNITO_ACCOUNT_SERVICE_CLIENT_ID}
+      transaction-service: ${COGNITO_TRANSACTION_SERVICE_CLIENT_ID}
     # Scope a consuming service must present on /internal/**, obtained through
     # the client-credentials grant. Deliberately a scope no end-user token
     # carries, so a forwarded user token can never satisfy it.

@@ -2,7 +2,8 @@
 #
 # Supplies the values that main/application.yml pulls from the environment, so a
 # test context can start without one. Every value here is inert: the issuer is
-# never contacted because tests stub the JwtDecoder, and the datasource is
+# never contacted, because the decoder fetches its key set only when a real
+# token is decoded and no test here presents one, and the datasource is
 # overridden by Testcontainers wherever a real database is needed.
 
 spring:
@@ -11,16 +12,14 @@ spring:
     username: placeholder
     password: placeholder
 
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          # Never resolved. A stubbed JwtDecoder makes the auto-configuration
-          # back off, so no discovery document is ever fetched.
-          issuer-uri: https://issuer.invalid/placeholder
-
 crm:
   service-auth:
+    issuer-uri: https://issuer.invalid/placeholder
+    human-client-id: test-human-client
+    machine-clients:
+      client-service: test-client-service
+      account-service: test-account-service
+      transaction-service: test-transaction-service
     internal-scope: user-management/authorization.check
   session:
     inactivity-timeout: 30m

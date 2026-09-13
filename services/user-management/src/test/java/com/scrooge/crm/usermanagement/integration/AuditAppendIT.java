@@ -25,12 +25,8 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.transaction.IllegalTransactionStateException;
@@ -61,7 +57,6 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * key or event ID and never to a global row count.
  */
 @SpringBootTest(properties = "spring.jpa.hibernate.ddl-auto=validate")
-@Import(AuditAppendIT.TestSecurityConfiguration.class)
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @Testcontainers(disabledWithoutDocker = true)
 @DirtiesContext
@@ -87,17 +82,6 @@ class AuditAppendIT {
         this.outbox = outbox;
         this.users = users;
         this.transactions = new TransactionTemplate(transactionManager);
-    }
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TestSecurityConfiguration {
-
-        @Bean
-        JwtDecoder jwtDecoder() {
-            return token -> {
-                throw new UnsupportedOperationException("JWT decoding is outside this transactional test");
-            };
-        }
     }
 
     /**

@@ -24,7 +24,6 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -97,13 +96,6 @@ class DynamoDbAuditAdapterIT {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class TestAuditStoreConfiguration {
-
-        @Bean
-        JwtDecoder jwtDecoder() {
-            return token -> {
-                throw new UnsupportedOperationException("JWT decoding is outside this audit-store test");
-            };
-        }
 
         /**
          * A client with the emulator's fixture credentials, replacing the production client that

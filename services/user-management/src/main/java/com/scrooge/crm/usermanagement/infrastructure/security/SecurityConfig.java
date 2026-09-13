@@ -3,13 +3,12 @@ package com.scrooge.crm.usermanagement.infrastructure.security;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpStatus;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 
 /**
  * HTTP security for the service.
@@ -22,8 +21,16 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint;
  * requires a confidential client, so it is incompatible with a browser client
  * holding its own tokens. The ALB forwards; this filter chain decides.
  *
+ * <p>Two caller kinds, two surfaces, and nothing crosses between them:
+ * <ul>
+ *   <li>{@code /api/**} admits only a CRM user's access token from the public app client;</li>
+ *   <li>{@code /internal/**} admits only a configured machine client's access token that also
+ *       carries the internal scope;</li>
+ *   <li>everything else except health is denied, authenticated or not.</li>
+ * </ul>
+ *
  * <p>Passing this chain is necessary but never sufficient. It proves the token
- * is well-formed, correctly signed, unexpired and from the right issuer — none
+ * is well-formed, correctly signed, unexpired, from the right issuer and client — none
  * of which detects revocation, a disabled account or an expired session, because
  * Cognito enforces revocation only at its own endpoints. Every protected
  * operation must additionally consult the authoritative state check.
@@ -39,8 +46,25 @@ public class SecurityConfig {
         this.serviceAuth = serviceAuth;
     }
 
+    /**
+     * Built here rather than by Spring Boot's resource-server properties, which cannot express
+     * Cognito's {@code client_id} and {@code token_use} rules.
+     *
+     * <p>From the JWKS location rather than issuer discovery, so nothing is fetched at startup:
+     * the key set is retrieved on first use and cached, with rotation handled by Spring Security.
+     * Caching signing keys is permitted; caching authorisation decisions is not.
+     */
     @Bean
-    SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    JwtDecoder jwtDecoder() {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(serviceAuth.jwkSetUri().toString()).build();
+        decoder.setJwtValidator(CognitoAccessTokenValidator.forProperties(serviceAuth));
+        return decoder;
+    }
+
+    @Bean
+    SecurityFilterChain filterChain(HttpSecurity http, JwtDecoder jwtDecoder) throws Exception {
+        SecurityProblemResponses problems = new SecurityProblemResponses();
+
         http
                 .authorizeHttpRequests(auth -> auth
                         // Restricted health-check exception. Reports liveness and
@@ -49,15 +73,30 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/health/**")
                         .permitAll()
 
-                        // Service-to-service only. Requires a machine-to-machine
-                        // token carrying the dedicated scope, so an end user's
-                        // token can never satisfy it however it is obtained.
+                        // Service-to-service only. Both authorities are required: the
+                        // scope alone is not enough, so even a human token that somehow
+                        // carried it could not reach an internal endpoint.
                         .requestMatchers("/internal/**")
-                        .hasAuthority("SCOPE_" + serviceAuth.internalScope())
+                        .hasAllAuthorities(
+                                CognitoAuthenticationConverter.SERVICE_CALLER,
+                                "SCOPE_" + serviceAuth.internalScope())
 
-                        .anyRequest().authenticated())
+                        // CRM users only. A machine token carries no user and must never
+                        // act as one. Role, status and session are checked per operation
+                        // against Aurora, not here.
+                        .requestMatchers("/api/**")
+                        .hasAuthority(CognitoAuthenticationConverter.HUMAN_CALLER)
 
-                .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))
+                        // Zero Trust default: a path outside the declared surfaces is
+                        // refused even to a valid caller.
+                        .anyRequest().denyAll())
+
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .jwt(jwt -> jwt
+                                .decoder(jwtDecoder)
+                                .jwtAuthenticationConverter(new CognitoAuthenticationConverter(serviceAuth)))
+                        .authenticationEntryPoint(problems)
+                        .accessDeniedHandler(problems))
 
                 // No server-side HTTP session and no auth cookie. Every request
                 // carries its own bearer token.
@@ -71,10 +110,12 @@ public class SecurityConfig {
                 // protection becomes mandatory and this line must change with it.
                 .csrf(csrf -> csrf.disable())
 
-                // 401 rather than a redirect to a login page. This service has no
-                // interactive login; the frontend drives Cognito directly.
+                // Problem Details rather than a redirect to a login page or a bare
+                // status. This service has no interactive login; the frontend drives
+                // Cognito directly.
                 .exceptionHandling(handling -> handling
-                        .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
+                        .authenticationEntryPoint(problems)
+                        .accessDeniedHandler(problems));
 
         return http.build();
     }

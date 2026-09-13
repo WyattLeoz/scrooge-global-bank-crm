@@ -19,11 +19,7 @@ import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,7 +42,6 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * real jsonb test rather than a string comparison that would pass either way.
  */
 @SpringBootTest(properties = "spring.jpa.hibernate.ddl-auto=validate")
-@Import(AuditPayloadJsonbIT.TestSecurityConfiguration.class)
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @Testcontainers(disabledWithoutDocker = true)
 @DirtiesContext
@@ -64,17 +59,6 @@ class AuditPayloadJsonbIT {
     AuditPayloadJsonbIT(AuditOutboxRepository outbox, EntityManager entityManager) {
         this.outbox = outbox;
         this.entityManager = entityManager;
-    }
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TestSecurityConfiguration {
-
-        @Bean
-        JwtDecoder jwtDecoder() {
-            return token -> {
-                throw new UnsupportedOperationException("JWT decoding is outside this mapping test");
-            };
-        }
     }
 
     @Test

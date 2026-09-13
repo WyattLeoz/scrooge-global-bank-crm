@@ -14,6 +14,7 @@ import com.scrooge.crm.usermanagement.domain.AuthorizationDecision;
 import com.scrooge.crm.usermanagement.domain.Role;
 import com.scrooge.crm.usermanagement.domain.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.SessionIdentity;
+import com.scrooge.crm.usermanagement.infrastructure.security.CognitoAuthenticationConverter;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
 import java.time.Clock;
 import java.time.Instant;
@@ -25,6 +26,8 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -52,6 +55,14 @@ class AuthorizationCheckControllerTest {
      * identical. {@code InternalScopeContractTest} is what pins the value to the contract.
      */
     private static final String INTERNAL_SCOPE = "user-management/authorization.check";
+
+    /**
+     * A machine caller needs both authorities on {@code /internal/**}. How a real token earns
+     * them is {@code SecurityConfigTest}'s concern; these tests grant them directly.
+     */
+    private static final GrantedAuthority SERVICE_CALLER =
+            new SimpleGrantedAuthority(CognitoAuthenticationConverter.SERVICE_CALLER);
+    private static final GrantedAuthority INTERNAL_SCOPE_AUTHORITY = new SimpleGrantedAuthority("SCOPE_" + INTERNAL_SCOPE);
 
     @TestConfiguration
     static class TestClock {
@@ -92,7 +103,7 @@ class AuthorizationCheckControllerTest {
                         .uri("/internal/v1/authorization-checks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body())
-                        .with(jwt().authorities(() -> "SCOPE_" + INTERNAL_SCOPE)))
+                        .with(jwt().authorities(SERVICE_CALLER, INTERNAL_SCOPE_AUTHORITY)))
                 .hasStatusOk()
                 .bodyJson()
                 .extractingPath("$.granted")
@@ -112,7 +123,7 @@ class AuthorizationCheckControllerTest {
                         .uri("/internal/v1/authorization-checks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body())
-                        .with(jwt().authorities(() -> "SCOPE_" + INTERNAL_SCOPE)))
+                        .with(jwt().authorities(SERVICE_CALLER, INTERNAL_SCOPE_AUTHORITY)))
                 .hasStatusOk()
                 .bodyJson()
                 .extractingPath("$.denialReason")
@@ -131,7 +142,7 @@ class AuthorizationCheckControllerTest {
                 .uri("/internal/v1/authorization-checks")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body())
-                .with(jwt().authorities(() -> "SCOPE_" + INTERNAL_SCOPE));
+                .with(jwt().authorities(SERVICE_CALLER, INTERNAL_SCOPE_AUTHORITY));
 
         assertThat(response).hasStatusOk().bodyJson().extractingPath("$.userId").isNull();
         assertThat(response).hasStatusOk().bodyJson().extractingPath("$.role").isNull();
@@ -150,14 +161,14 @@ class AuthorizationCheckControllerTest {
     }
 
     @Test
-    void tokenWithoutTheInternalScopeIsForbidden() {
-        // An end user's token carries CRM scopes, never this one, so forwarding
-        // a user token cannot reach this endpoint.
+    void serviceCallerWithoutTheInternalScopeIsForbidden() {
+        // A machine client that was not granted the scope cannot reach the check. A human
+        // caller is refused regardless of scope; SecurityConfigTest covers that case.
         assertThat(mvc.post()
                         .uri("/internal/v1/authorization-checks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body())
-                        .with(jwt().authorities(() -> "SCOPE_openid")))
+                        .with(jwt().authorities(SERVICE_CALLER, new SimpleGrantedAuthority("SCOPE_openid"))))
                 .hasStatus(403);
 
         verify(authorizationChecks, never()).check(any(), any());
@@ -169,7 +180,7 @@ class AuthorizationCheckControllerTest {
                         .uri("/internal/v1/authorization-checks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"activityEligible\":true,\"userInitiated\":true}")
-                        .with(jwt().authorities(() -> "SCOPE_" + INTERNAL_SCOPE)))
+                        .with(jwt().authorities(SERVICE_CALLER, INTERNAL_SCOPE_AUTHORITY)))
                 .hasStatus(400);
 
         verify(authorizationChecks, never()).check(any(), any());
@@ -192,7 +203,7 @@ class AuthorizationCheckControllerTest {
                         .content("""
                                 {"subject":"subject-1","originJti":"family-1","authTime":"2026-09-10T08:00:00Z","activityEligible":false,"userInitiated":true}
                                 """)
-                        .with(jwt().authorities(() -> "SCOPE_" + INTERNAL_SCOPE)))
+                        .with(jwt().authorities(SERVICE_CALLER, INTERNAL_SCOPE_AUTHORITY)))
                 .hasStatusOk();
 
         verify(authorizationChecks).check(identity, activity);
