@@ -2,9 +2,12 @@ package com.scrooge.crm.usermanagement.domain;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -20,36 +23,63 @@ import org.springframework.transaction.annotation.Transactional;
 public class SessionLifecycleService {
 
     private final CrmSessionRepository sessions;
+    private final AuditAppendService auditAppend;
     private final Clock clock;
 
-    public SessionLifecycleService(CrmSessionRepository sessions, Clock clock) {
+    public SessionLifecycleService(CrmSessionRepository sessions, AuditAppendService auditAppend, Clock clock) {
         this.sessions = sessions;
+        this.auditAppend = auditAppend;
         this.clock = clock;
     }
 
     /**
-     * Records a session for a completed authentication.
+     * Establishes the authoritative CRM session for one Cognito refresh-token family, and
+     * records that the user has logged into the CRM.
      *
-     * <p>Created lazily on the first authenticated request rather than by the
-     * Cognito trigger, which keeps the trigger free of database access and well
-     * inside its unchangeable five-second budget.
+     * <p>Created lazily by the first protected request rather than by a Cognito trigger, which
+     * keeps the trigger free of database access. Under the confirmed audit definition that is
+     * also the moment a CRM login happens: a user who obtains Cognito tokens but never
+     * establishes a session has authenticated with the identity provider, not logged into the
+     * CRM.
      *
-     * @param authenticatedAt the token's {@code auth_time}, not the current
-     *                        instant — the absolute deadline runs from when the
-     *                        user actually signed in, so a lazily created row
-     *                        cannot silently extend it
-    */
-    @Transactional
-    public CrmSession open(UUID sessionId, UUID userId, SessionIdentity identity) {
-        return sessions.findByOriginJti(identity.originJti())
-                .map(session -> matchingSession(session, userId, identity))
-                .orElseGet(() -> sessions.save(CrmSession.open(
-                        sessionId, userId, identity, clock.instant())));
-    }
+     * <p>The session and its {@link AuditAction#LOGIN_SUCCEEDED} event are written in the
+     * caller's transaction, so neither can commit without the other. The session is anchored at
+     * the token's original {@code auth_time}, and the login event is dated at it too, so a
+     * lazily created row can extend neither the absolute deadline nor the recorded login time.
+     *
+     * <p>{@link Propagation#MANDATORY}: the caller must already hold the user row lock that
+     * serialises concurrent first requests and has decided the user may hold a session. The
+     * checks below are a backstop against a caller that did not, not the policy.
+     *
+     * @throws IllegalStateException if the user may not hold protected access or the token
+     *         subject is not bound to this user
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CrmSession establish(CrmUser user, SessionIdentity identity, CorrelationId correlationId) {
+        Objects.requireNonNull(user, "user must not be null");
+        Objects.requireNonNull(identity, "identity must not be null");
+        Objects.requireNonNull(correlationId, "correlationId must not be null");
+        if (!user.permitsProtectedAccess()) {
+            throw new IllegalStateException("a session can only be established for a user with protected access: " + user.id());
+        }
+        if (!identity.subject().equals(user.cognitoSub())) {
+            throw new IllegalStateException("the token subject is not bound to user " + user.id());
+        }
 
-    private static CrmSession matchingSession(
-            CrmSession session, UUID userId, SessionIdentity identity) {
-        session.requireIdentity(userId, identity);
+        // Flushed so a duplicate origin_jti surfaces here, against uq_crm_session_origin_jti,
+        // rather than at a later commit.
+        CrmSession session = sessions.saveAndFlush(CrmSession.open(
+                UUID.randomUUID(), user.id(), identity, clock.instant().truncatedTo(ChronoUnit.MICROS)));
+
+        auditAppend.appendOccurredAt(
+                AuditIdempotencyKey.forSession(AuditAction.LOGIN_SUCCEEDED, identity),
+                AuditAction.LOGIN_SUCCEEDED,
+                AuditOutcome.SUCCEEDED,
+                user.id(),
+                user.id(),
+                identity.authenticatedAt(),
+                correlationId,
+                AuditPayload.empty());
         return session;
     }
 
@@ -74,7 +104,8 @@ public class SessionLifecycleService {
      *
      * <p>Required after a password change, a completed reset, an activated email
      * change, disabling, deletion and MFA recovery. The rows are locked for
-     * update so a sign-in racing this call cannot slip a new session past it.
+     * update; a sign-in racing this call is ordered against it by the user row lock
+     * that session establishment takes.
      *
      * @return how many sessions were ended, for the audit record
      */

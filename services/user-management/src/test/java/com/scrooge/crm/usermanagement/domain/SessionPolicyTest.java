@@ -133,6 +133,38 @@ class SessionPolicyTest {
         }
     }
 
+    /**
+     * The cutoffs feed the database predicate that guards the activity update, so they must
+     * agree with {@link SessionPolicy#evaluate} at the exact instant, not approximately.
+     */
+    @Nested
+    class Cutoffs {
+
+        @Test
+        void activityExactlyAtTheInactivityCutoffIsExpiredAndOneInstantLaterIsValid() {
+            Instant now = SIGN_IN.plus(Duration.ofMinutes(30));
+            Instant cutoff = policy.inactivityCutoff(now);
+
+            assertThat(cutoff).isEqualTo(SIGN_IN);
+            assertThat(policy.evaluate(SessionStatus.ACTIVE, SIGN_IN, cutoff, now))
+                    .isEqualTo(SessionValidity.EXPIRED_INACTIVITY);
+            assertThat(policy.evaluate(SessionStatus.ACTIVE, SIGN_IN, cutoff.plusNanos(1), now))
+                    .isEqualTo(SessionValidity.VALID);
+        }
+
+        @Test
+        void authenticationExactlyAtTheAbsoluteCutoffIsExpiredAndOneInstantLaterIsValid() {
+            Instant now = SIGN_IN.plus(Duration.ofHours(8));
+            Instant cutoff = policy.absoluteCutoff(now);
+
+            assertThat(cutoff).isEqualTo(SIGN_IN);
+            assertThat(policy.evaluate(SessionStatus.ACTIVE, cutoff, now.minusSeconds(1), now))
+                    .isEqualTo(SessionValidity.EXPIRED_ABSOLUTE);
+            assertThat(policy.evaluate(SessionStatus.ACTIVE, cutoff.plusNanos(1), now.minusSeconds(1), now))
+                    .isEqualTo(SessionValidity.VALID);
+        }
+    }
+
     @Nested
     class Configuration {
 

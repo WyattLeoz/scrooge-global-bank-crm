@@ -143,8 +143,39 @@ public class AuditAppendService {
             CorrelationId correlationId,
             AuditPayload payload) {
 
+        Instant now = clock.instant();
         return appendInCurrentTransaction(
-                idempotencyKey, action, outcome, actorUserId, targetUserId, correlationId, payload);
+                idempotencyKey, action, outcome, actorUserId, targetUserId, now, now, correlationId, payload);
+    }
+
+    /**
+     * Appends an event dated by what happened rather than by when this service ran, in the
+     * caller's business transaction.
+     *
+     * <p>Exists for {@link AuditAction#LOGIN_SUCCEEDED}. The confirmed definition dates a CRM
+     * login at the token's original {@code auth_time}, although the session that makes it a CRM
+     * login is established later, by the first protected request. Every other event is dated by
+     * this service's clock through {@link #append}.
+     *
+     * <p>The record's creation time still comes from the clock. Its dispatch eligibility is the
+     * occurrence time, which is in the past, so it is dispatchable the instant this commits.
+     *
+     * @param occurredAt stored to the microsecond, as TIMESTAMPTZ holds it
+     * @throws AuditAppendConflictException if the key already holds different content
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public AuditOutbox appendOccurredAt(
+            AuditIdempotencyKey idempotencyKey,
+            AuditAction action,
+            AuditOutcome outcome,
+            UUID actorUserId,
+            UUID targetUserId,
+            Instant occurredAt,
+            CorrelationId correlationId,
+            AuditPayload payload) {
+
+        return appendInCurrentTransaction(idempotencyKey, action, outcome, actorUserId, targetUserId,
+                occurredAt, clock.instant(), correlationId, payload);
     }
 
     /**
@@ -170,8 +201,9 @@ public class AuditAppendService {
             throw new IllegalArgumentException(
                     "a succeeded outcome must be appended in its business transaction, not a separate one");
         }
+        Instant now = clock.instant();
         return appendInCurrentTransaction(
-                idempotencyKey, action, outcome, actorUserId, targetUserId, correlationId, payload);
+                idempotencyKey, action, outcome, actorUserId, targetUserId, now, now, correlationId, payload);
     }
 
     /**
@@ -185,6 +217,8 @@ public class AuditAppendService {
             AuditOutcome outcome,
             UUID actorUserId,
             UUID targetUserId,
+            Instant occurredAt,
+            Instant createdAt,
             CorrelationId correlationId,
             AuditPayload payload) {
 
@@ -193,6 +227,8 @@ public class AuditAppendService {
         Objects.requireNonNull(outcome, "outcome must not be null");
         Objects.requireNonNull(correlationId, "correlationId must not be null");
         Objects.requireNonNull(payload, "payload must not be null");
+        Objects.requireNonNull(occurredAt, "occurredAt must not be null");
+        Objects.requireNonNull(createdAt, "createdAt must not be null");
         // actorUserId and targetUserId are legitimately absent: a system-originated event has
         // no actor, and an event may concern no single user.
 
@@ -210,15 +246,16 @@ public class AuditAppendService {
         // recomputes the digest from the reloaded value - so an honest retry would produce a
         // different digest and be refused as a conflict, on whichever platforms the clock
         // happens to offer nanosecond precision.
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Instant occurred = occurredAt.truncatedTo(ChronoUnit.MICROS);
+        Instant created = createdAt.truncatedTo(ChronoUnit.MICROS);
 
         AuditEvent event = AuditEvent.of(
-                UUID.randomUUID(), action, outcome, actorUserId, targetUserId, now, correlationId, payload);
+                UUID.randomUUID(), action, outcome, actorUserId, targetUserId, occurred, correlationId, payload);
 
-        // One instant for both the occurrence and the creation time, so they cannot disagree.
+        // An ordinary append passes one clock reading as both times, so they cannot disagree.
         // AuditOutbox.pending makes nextAttemptAt the occurrence time, so the row is
         // dispatchable the instant this transaction commits.
-        return outbox.saveAndFlush(AuditOutbox.pending(event, idempotencyKey, now));
+        return outbox.saveAndFlush(AuditOutbox.pending(event, idempotencyKey, created));
     }
 
     /**

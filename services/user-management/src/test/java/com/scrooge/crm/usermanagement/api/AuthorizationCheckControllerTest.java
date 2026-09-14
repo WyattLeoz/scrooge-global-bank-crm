@@ -11,6 +11,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import com.scrooge.crm.usermanagement.domain.AccountStatus;
 import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.AuthorizationDecision;
+import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.Role;
 import com.scrooge.crm.usermanagement.domain.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.SessionIdentity;
@@ -96,7 +97,7 @@ class AuthorizationCheckControllerTest {
     @Test
     void grantedCheckReturnsRoleAndStatus() {
         UUID userId = UUID.randomUUID();
-        when(authorizationChecks.check(any(SessionIdentity.class), any(SessionActivity.class)))
+        when(authorizationChecks.check(any(SessionIdentity.class), any(SessionActivity.class), any(CorrelationId.class)))
                 .thenReturn(AuthorizationDecision.granted(userId, Role.AGENT, AccountStatus.ACTIVE));
 
         assertThat(mvc.post()
@@ -115,7 +116,7 @@ class AuthorizationCheckControllerTest {
         // The check itself succeeded; it produced an authoritative negative.
         // The caller turns that into a status for its own end user, and needs
         // to distinguish "denied" from "could not determine".
-        when(authorizationChecks.check(any(SessionIdentity.class), any(SessionActivity.class)))
+        when(authorizationChecks.check(any(SessionIdentity.class), any(SessionActivity.class), any(CorrelationId.class)))
                 .thenReturn(AuthorizationDecision.denied(
                         AuthorizationDecision.DenialReason.SESSION_EXPIRED_ABSOLUTE));
 
@@ -134,7 +135,7 @@ class AuthorizationCheckControllerTest {
     void deniedCheckDisclosesNoRoleOrAccountStatus() {
         // A denied check must not let a caller probe whether a user exists or
         // what role they hold.
-        when(authorizationChecks.check(any(SessionIdentity.class), any(SessionActivity.class)))
+        when(authorizationChecks.check(any(SessionIdentity.class), any(SessionActivity.class), any(CorrelationId.class)))
                 .thenReturn(AuthorizationDecision.denied(
                         AuthorizationDecision.DenialReason.SESSION_UNKNOWN));
 
@@ -157,7 +158,7 @@ class AuthorizationCheckControllerTest {
                         .content(body()))
                 .hasStatus(401);
 
-        verify(authorizationChecks, never()).check(any(), any());
+        verify(authorizationChecks, never()).check(any(), any(), any());
     }
 
     @Test
@@ -171,7 +172,7 @@ class AuthorizationCheckControllerTest {
                         .with(jwt().authorities(SERVICE_CALLER, new SimpleGrantedAuthority("SCOPE_openid"))))
                 .hasStatus(403);
 
-        verify(authorizationChecks, never()).check(any(), any());
+        verify(authorizationChecks, never()).check(any(), any(), any());
     }
 
     @Test
@@ -183,7 +184,7 @@ class AuthorizationCheckControllerTest {
                         .with(jwt().authorities(SERVICE_CALLER, INTERNAL_SCOPE_AUTHORITY)))
                 .hasStatus(400);
 
-        verify(authorizationChecks, never()).check(any(), any());
+        verify(authorizationChecks, never()).check(any(), any(), any());
     }
 
     @Test
@@ -193,7 +194,7 @@ class AuthorizationCheckControllerTest {
         SessionIdentity identity = new SessionIdentity(
                 "subject-1", "family-1", Instant.parse("2026-09-10T08:00:00Z"));
         SessionActivity activity = new SessionActivity(false, true);
-        when(authorizationChecks.check(eq(identity), eq(activity)))
+        when(authorizationChecks.check(eq(identity), eq(activity), any(CorrelationId.class)))
                 .thenReturn(AuthorizationDecision.granted(
                         UUID.randomUUID(), Role.ADMIN, AccountStatus.ACTIVE));
 
@@ -206,6 +207,7 @@ class AuthorizationCheckControllerTest {
                         .with(jwt().authorities(SERVICE_CALLER, INTERNAL_SCOPE_AUTHORITY)))
                 .hasStatusOk();
 
-        verify(authorizationChecks).check(identity, activity);
+        // The correlation ID is server-minted, so only its presence is asserted.
+        verify(authorizationChecks).check(eq(identity), eq(activity), any(CorrelationId.class));
     }
 }

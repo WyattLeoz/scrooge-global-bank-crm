@@ -91,4 +91,21 @@ public record SessionPolicy(Duration inactivityTimeout, Duration absoluteTimeout
     public Instant absoluteDeadline(Instant authenticatedAt) {
         return authenticatedAt.plus(absoluteTimeout);
     }
+
+    /**
+     * A session is inside its inactivity window at {@code now} only if its last activity is
+     * strictly after this instant.
+     *
+     * <p>Equivalent to {@link #evaluate} at the boundary - {@code now < last + timeout} exactly
+     * when {@code last > now - timeout} - so a database predicate built from it cannot disagree
+     * with the in-memory verdict.
+     */
+    public Instant inactivityCutoff(Instant now) {
+        return now.minus(inactivityTimeout);
+    }
+
+    /** A session is inside its absolute lifetime at {@code now} only if it authenticated strictly after this. */
+    public Instant absoluteCutoff(Instant now) {
+        return now.minus(absoluteTimeout);
+    }
 }

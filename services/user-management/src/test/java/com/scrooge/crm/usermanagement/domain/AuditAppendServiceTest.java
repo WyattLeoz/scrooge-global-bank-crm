@@ -152,6 +152,21 @@ class AuditAppendServiceTest {
             // field diff. Refusing an empty payload here would silently stop auditing them.
             assertThat(appended.asEvent().payload().isEmpty()).isTrue();
         }
+
+        @Test
+        void anEventDatedByWhatHappenedKeepsThatTimeButIsCreatedByTheClock() {
+            Instant authTime = OCCURRED_AT.minusSeconds(90);
+            AuditIdempotencyKey loginKey = AuditIdempotencyKey.forSession(
+                    AuditAction.LOGIN_SUCCEEDED, new SessionIdentity("subject-1", "jti-2", authTime));
+
+            AuditOutbox appended = serviceAt(LATER).appendOccurredAt(loginKey, AuditAction.LOGIN_SUCCEEDED,
+                    AuditOutcome.SUCCEEDED, ACTOR_ID, ACTOR_ID, authTime, CORRELATION, AuditPayload.empty());
+
+            // A CRM login is dated at the token's auth_time, not when the session was established.
+            assertThat(appended.occurredAt()).isEqualTo(authTime);
+            assertThat(appended.createdAt()).isEqualTo(LATER);
+            assertThat(appended.nextAttemptAt()).isEqualTo(authTime);
+        }
     }
 
     @Nested

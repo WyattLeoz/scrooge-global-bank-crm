@@ -1,6 +1,7 @@
 package com.scrooge.crm.usermanagement.domain;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -9,14 +10,28 @@ import java.util.UUID;
  * <p>A snapshot of committed state at read time — not a decision, and not
  * cacheable. Callers must re-read on every protected request; reusing a previous
  * positive result across requests is exactly what the freshness policy forbids.
+ *
+ * @param sessionSubject the Cognito subject the session was established for
+ * @param authenticatedAt the original {@code auth_time} the session was established with
  */
 public record AuthorizationSnapshot(
         UUID sessionId,
+        String sessionSubject,
+        Instant authenticatedAt,
+        Instant lastActivityAt,
+        SessionStatus sessionStatus,
         UUID userId,
         Role role,
         AccountStatus accountStatus,
-        UUID credentialTransitionId,
-        SessionStatus sessionStatus,
-        Instant authenticatedAt,
-        Instant lastActivityAt) {
+        UUID credentialTransitionId) {
+
+    /**
+     * Whether this session was established for the token presenting it. Both the subject and
+     * the original authentication time must match; the {@code origin_jti} already did, or this
+     * snapshot would not have been found.
+     */
+    public boolean belongsTo(SessionIdentity identity) {
+        return Objects.equals(sessionSubject, identity.subject())
+                && Objects.equals(authenticatedAt, identity.authenticatedAt());
+    }
 }

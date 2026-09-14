@@ -18,6 +18,19 @@ public interface CrmUserRepository extends JpaRepository<CrmUser, UUID> {
     Optional<CrmUser> findByCognitoSub(String cognitoSub);
 
     /**
+     * The user a token subject is bound to, locked for update.
+     *
+     * <p>Taken only when a first protected request establishes a session, never on an ordinary
+     * check. The lock serialises concurrent first requests for one user - the second waits, then
+     * finds the session the first created - and orders establishment against lifecycle changes
+     * that lock the same row, so a session cannot be established for an account being disabled
+     * at that moment.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from CrmUser u where u.cognitoSub = :cognitoSub")
+    Optional<CrmUser> findByCognitoSubForUpdate(@Param("cognitoSub") String cognitoSub);
+
+    /**
      * Whether this address is already spoken for.
      *
      * <p>Deliberately unfiltered by status. Disabled and soft-deleted accounts

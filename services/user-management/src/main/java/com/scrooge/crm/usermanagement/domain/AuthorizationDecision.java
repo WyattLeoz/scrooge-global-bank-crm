@@ -20,6 +20,17 @@ public record AuthorizationDecision(
         SESSION_TERMINATED,
         SESSION_EXPIRED_INACTIVITY,
         SESSION_EXPIRED_ABSOLUTE,
+
+        /**
+         * A session exists for this {@code origin_jti} but was established for another subject
+         * or authentication time. It is never reopened or replaced; a refreshed token that
+         * changed {@code auth_time} lands here rather than silently creating a new session.
+         */
+        SESSION_IDENTITY_MISMATCH,
+
+        /** No CRM user is bound to the token's subject, so no session can be established. */
+        ACCOUNT_UNKNOWN,
+
         ACCOUNT_NOT_ACTIVE,
         CREDENTIAL_TRANSITION_ACTIVE
     }

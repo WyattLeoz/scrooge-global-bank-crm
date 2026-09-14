@@ -110,22 +110,6 @@ public class CrmSession {
         }
     }
 
-    /**
-     * Advances the inactivity deadline.
-     *
-     * <p>Call only when {@link SessionPolicy#qualifiesAsActivity} has approved the
-     * request. A terminated session is never revived, and the timestamp never moves
-     * backwards.
-     */
-    public void recordActivity(Instant at) {
-        if (status == SessionStatus.TERMINATED) {
-            throw new IllegalStateException("cannot record activity on a terminated session: " + id);
-        }
-        if (at.isAfter(lastActivityAt)) {
-            this.lastActivityAt = at;
-        }
-    }
-
     /** Ends this session. Idempotent: the first reason and time are kept. */
     public void terminate(SessionTerminationReason reason, Instant at) {
         if (status == SessionStatus.TERMINATED) {

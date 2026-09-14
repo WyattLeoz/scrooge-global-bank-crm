@@ -188,7 +188,7 @@ class SecurityConfigTest {
                         .content("{}"))
                 .hasStatus(403);
 
-        verify(authorizationChecks, never()).check(any(), any());
+        verify(authorizationChecks, never()).check(any(), any(), any());
     }
 
     @Test
@@ -202,7 +202,7 @@ class SecurityConfigTest {
                                 """))
                 .hasStatus(403);
 
-        verify(authorizationChecks, never()).check(any(), any());
+        verify(authorizationChecks, never()).check(any(), any(), any());
     }
 
     @Test
