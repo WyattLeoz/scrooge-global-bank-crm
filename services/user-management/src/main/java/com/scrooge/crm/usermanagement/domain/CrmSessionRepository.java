@@ -40,6 +40,17 @@ public interface CrmSessionRepository extends JpaRepository<CrmSession, UUID> {
     boolean existsByOriginJti(String originJti);
 
     /**
+     * An actor's session, locked for update, for the final pre-commit recheck.
+     *
+     * <p>Always taken after the affected user rows, never before: every competing role, status and
+     * session mutation follows the same user-then-session order, so none can deadlock against it
+     * or slip between the recheck and the commit.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from CrmSession s where s.originJti = :originJti")
+    Optional<CrmSession> findByOriginJtiForUpdate(@Param("originJti") String originJti);
+
+    /**
      * Advances the inactivity deadline if, and only if, the session is still valid at
      * {@code at}.
      *

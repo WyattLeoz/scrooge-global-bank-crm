@@ -2,6 +2,7 @@ package com.scrooge.crm.usermanagement.infrastructure.config;
 
 import com.scrooge.crm.usermanagement.domain.AuditDispatchPolicy;
 import com.scrooge.crm.usermanagement.domain.SessionPolicy;
+import com.scrooge.crm.usermanagement.domain.UserPermissionPolicy;
 import java.time.Clock;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -37,6 +38,12 @@ public class DomainConfig {
     @Bean
     public SessionPolicy sessionPolicy(SessionProperties properties) {
         return new SessionPolicy(properties.inactivityTimeout(), properties.absoluteTimeout());
+    }
+
+    /** Stateless and configuration-free; a bean only so services receive it by injection. */
+    @Bean
+    public UserPermissionPolicy userPermissionPolicy() {
+        return new UserPermissionPolicy();
     }
 
     /**

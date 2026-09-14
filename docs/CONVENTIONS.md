@@ -182,6 +182,8 @@ Bind config to these, never `@Value` on a field.
 ## 5. API conventions
 
 - Public endpoints: `/api/v1/...`. Service-to-service: `/internal/v1/...`. Version in the path, always.
+- Every `/api/**` request passes the current-state authorisation check before any controller runs, and reaches the controller as a domain `Actor` through `@AuthenticationPrincipal`. All User Management `/api/**` routes are activity-eligible; only the `X-CRM-User-Initiated: true` header, sent by the shared frontend for a user action and never for polling, prefetching or token refresh, makes a request count as activity.
+- A controller never decides permissions. Rules live in `UserPermissionPolicy`. Every user-initiated mutation calls `MutationAuthorizationService` inside its own transaction before changing anything, and changes only the locked rows it returns.
 - Resource paths are plural nouns, lowercase, hyphenated: `/api/v1/users`, `/internal/v1/authorization-checks`.
 - Request and response bodies are records in `api/dto/`. **Never expose an entity over HTTP** — it leaks schema and risks leaking fields that must never travel (password state, MFA secrets, Cognito internals).
 - Validate with Jakarta Validation annotations on the request record plus `@Valid` on the parameter.

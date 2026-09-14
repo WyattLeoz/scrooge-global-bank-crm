@@ -1,5 +1,6 @@
 package com.scrooge.crm.usermanagement.infrastructure.security;
 
+import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -8,6 +9,7 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
@@ -23,7 +25,9 @@ import org.springframework.security.web.SecurityFilterChain;
  *
  * <p>Two caller kinds, two surfaces, and nothing crosses between them:
  * <ul>
- *   <li>{@code /api/**} admits only a CRM user's access token from the public app client;</li>
+ *   <li>{@code /api/**} admits only a CRM user's access token from the public app client, and
+ *       only once {@link CurrentStateAuthorizationFilter} has confirmed current session and
+ *       account state;</li>
  *   <li>{@code /internal/**} admits only a configured machine client's access token that also
  *       carries the internal scope;</li>
  *   <li>everything else except health is denied, authenticated or not.</li>
@@ -41,9 +45,11 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfig {
 
     private final ServiceAuthProperties serviceAuth;
+    private final AuthorizationCheckService authorizationChecks;
 
-    public SecurityConfig(ServiceAuthProperties serviceAuth) {
+    public SecurityConfig(ServiceAuthProperties serviceAuth, AuthorizationCheckService authorizationChecks) {
         this.serviceAuth = serviceAuth;
+        this.authorizationChecks = authorizationChecks;
     }
 
     /**
@@ -97,6 +103,11 @@ public class SecurityConfig {
                                 .jwtAuthenticationConverter(new CognitoAuthenticationConverter(serviceAuth)))
                         .authenticationEntryPoint(problems)
                         .accessDeniedHandler(problems))
+
+                // A valid CRM user token is not yet access: every /api/** request must pass the
+                // current-state check before any controller runs.
+                .addFilterAfter(new CurrentStateAuthorizationFilter(authorizationChecks, problems),
+                        BearerTokenAuthenticationFilter.class)
 
                 // No server-side HTTP session and no auth cookie. Every request
                 // carries its own bearer token.

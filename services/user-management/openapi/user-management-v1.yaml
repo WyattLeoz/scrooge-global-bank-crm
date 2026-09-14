@@ -7,6 +7,15 @@ info:
     Authoritative CRM user role, account-status and session-validity API. Cognito
     owns credentials, MFA challenges and token issuance; this service does not
     expose an authentication-token endpoint.
+
+    Every /api operation is checked against the caller's current role, account
+    status and session validity before it runs: 401 when the CRM session is no
+    longer valid, 403 when the account is not permitted. User Management classifies
+    all of its /api routes as activity-eligible. A request counts as user activity
+    only when it carries the UserInitiated header (X-CRM-User-Initiated: true), which
+    the shared frontend sends for user-initiated requests and never for polling,
+    prefetching or token refresh. Consuming services report that header's presence
+    as userInitiated in the authorization check.
 servers:
   - url: https://api.scrooge.example
 security:
@@ -16,6 +25,7 @@ paths:
     get:
       operationId: listUsers
       summary: List non-deleted users
+      parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '200': { description: Page of users, content: { application/json: { schema: { $ref: '#/components/schemas/UserPage' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -23,7 +33,7 @@ paths:
     post:
       operationId: createUser
       summary: Invite an Agent or, for root, a non-root Admin
-      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateUserRequest' } } } }
       responses:
         '202': { description: Invitation creation accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
@@ -34,13 +44,14 @@ paths:
     get:
       operationId: getUser
       summary: Read one non-deleted user
+      parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '200': { description: User, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
         '404': { $ref: '#/components/responses/UserNotFound' }
     patch:
       operationId: updateUserName
       summary: Update permitted name fields only
-      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpdateUserNameRequest' } } } }
       responses:
         '200': { description: Updated user, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
@@ -49,7 +60,7 @@ paths:
     delete:
       operationId: deleteUser
       summary: Soft-delete an authorized non-root user
-      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '202': { description: Deletion accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
         '404': { $ref: '#/components/responses/UserNotFound' }
@@ -58,7 +69,7 @@ paths:
     post:
       operationId: resendInvitation
       summary: Resend an authorized pending-user invitation
-      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' } ]
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '202': { description: Resend accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
         '404': { $ref: '#/components/responses/UserNotFound' }
@@ -67,7 +78,7 @@ paths:
     post:
       operationId: disableUser
       summary: Disable an authorized non-root user and terminate sessions
-      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' } ]
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '202': { description: Disable accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
         '404': { $ref: '#/components/responses/UserNotFound' }
@@ -76,7 +87,7 @@ paths:
     post:
       operationId: enableUser
       summary: Re-enable an eligible disabled user
-      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' } ]
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '202': { description: Enable accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
         '404': { $ref: '#/components/responses/UserNotFound' }
@@ -85,7 +96,7 @@ paths:
     post:
       operationId: startPromotionTransition
       summary: Start root-authorized Agent-to-Admin handover
-      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' } ]
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '202': { description: Transition accepted, content: { application/json: { schema: { $ref: '#/components/schemas/PromotionTransitionResponse' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
@@ -93,7 +104,7 @@ paths:
     post:
       operationId: completePromotionTransition
       summary: Complete a handover after Client Service reports zero assignments
-      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/TransitionId' }, { $ref: '#/components/parameters/IdempotencyKey' } ]
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/TransitionId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '200': { description: Promoted user, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
@@ -101,13 +112,14 @@ paths:
     get:
       operationId: getMyProfile
       summary: Read the authenticated user's own profile
+      parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '200': { description: Current user, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
         '404': { $ref: '#/components/responses/UserNotFound' }
     patch:
       operationId: updateMyName
       summary: Update the authenticated user's own name
-      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpdateUserNameRequest' } } } }
       responses:
         '200': { description: Updated user, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
@@ -116,7 +128,7 @@ paths:
     post:
       operationId: completeOnboarding
       summary: Complete matching-subject setup after verified Cognito TOTP enrollment
-      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '200': { description: Active user, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
@@ -124,7 +136,7 @@ paths:
     post:
       operationId: logoutCurrentSession
       summary: Terminate only the authenticated origin_jti session family
-      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '204': { description: Session is terminated; repeat requests are idempotent. }
         '409': { $ref: '#/components/responses/Conflict' }
@@ -132,7 +144,7 @@ paths:
     post:
       operationId: requestEmailChange
       summary: Start an authorized administrator email-change workflow
-      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' } ]
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RequestEmailChangeRequest' } } } }
       responses:
         '202': { description: Verification delivery accepted, content: { application/json: { schema: { $ref: '#/components/schemas/EmailChangeRequestResponse' } } } }
@@ -141,7 +153,7 @@ paths:
     post:
       operationId: verifyEmailChange
       summary: Redeem a single-use email-change verification code
-      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/RequestId' }, { $ref: '#/components/parameters/IdempotencyKey' } ]
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/RequestId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/VerificationCodeRequest' } } } }
       responses:
         '200': { description: Updated user, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
@@ -150,7 +162,7 @@ paths:
     post:
       operationId: changeMyPassword
       summary: Record a provider-verified password transition after required reauthentication
-      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '202': { description: Controlled Cognito password change accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
@@ -175,7 +187,7 @@ paths:
     post:
       operationId: startMfaRecovery
       summary: Start authorized lost-TOTP recovery
-      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' } ]
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '202': { description: Recovery accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
@@ -183,6 +195,7 @@ paths:
     get:
       operationId: listAuditEvents
       summary: Read-only administrator audit search
+      parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '200': { description: Page of sanitized audit events, content: { application/json: { schema: { $ref: '#/components/schemas/AuditEventPage' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -190,7 +203,7 @@ paths:
     get:
       operationId: getAuditEvent
       summary: Read one sanitized audit event
-      parameters: [ { $ref: '#/components/parameters/EventId' } ]
+      parameters: [ { $ref: '#/components/parameters/EventId' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '200': { description: Audit event, content: { application/json: { schema: { $ref: '#/components/schemas/AuditEventResponse' } } } }
         '404': { $ref: '#/components/responses/UserNotFound' }
@@ -210,6 +223,7 @@ components:
     humanBearer: { type: http, scheme: bearer, bearerFormat: JWT, description: Cognito human access token only. }
     machineBearer: { type: oauth2, flows: { clientCredentials: { tokenUrl: https://cognito.example/oauth2/token, scopes: { user-management/authorization.check: Perform authorization checks. } } } }
   parameters:
+    UserInitiated: { name: X-CRM-User-Initiated, in: header, required: false, schema: { type: string }, description: 'Send the value true only for a request the user initiated. Any other value is accepted but, like an absent header, means the request does not count as user activity. Never send it for polling, prefetching or token refresh.' }
     UserId: { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
     TransitionId: { name: transitionId, in: path, required: true, schema: { type: string, format: uuid } }
     RequestId: { name: requestId, in: path, required: true, schema: { type: string, format: uuid } }

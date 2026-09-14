@@ -1,10 +1,16 @@
 package com.scrooge.crm.usermanagement.api.error;
 
+import com.scrooge.crm.usermanagement.domain.ActorAuthorizationException;
+import com.scrooge.crm.usermanagement.domain.OperationNotPermittedException;
+import com.scrooge.crm.usermanagement.domain.UserDeletedException;
+import com.scrooge.crm.usermanagement.domain.UserNotFoundException;
 import java.net.URI;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -28,6 +34,11 @@ public class GlobalExceptionHandler {
     private static final URI VALIDATION = URI.create("urn:crm:problem:validation-failed");
     private static final URI CONFLICT = URI.create("urn:crm:problem:conflicting-state");
     private static final URI INTERNAL = URI.create("urn:crm:problem:internal-error");
+    private static final URI FORBIDDEN = URI.create("urn:crm:problem:forbidden");
+    private static final URI USER_NOT_FOUND = URI.create("urn:crm:problem:user-not-found");
+    private static final URI USER_DELETED = URI.create("urn:crm:problem:user-deleted");
+    private static final URI SESSION_INVALID = URI.create("urn:crm:problem:session-invalid");
+    private static final String NOT_PERMITTED_DETAIL = "The caller is not permitted to perform this operation.";
 
     /**
      * Request body failed validation. Reports which fields, since the caller
@@ -79,6 +90,60 @@ public class GlobalExceptionHandler {
                 HttpStatus.BAD_REQUEST, "The request could not be processed.");
         problem.setType(VALIDATION);
         problem.setTitle("Invalid request");
+        return problem;
+    }
+
+    /**
+     * The actor's current role does not permit the operation on this target. Neither is named,
+     * so a refusal cannot be used to map what a caller may not do, or to whom.
+     */
+    @ExceptionHandler(OperationNotPermittedException.class)
+    public ProblemDetail handleNotPermitted(OperationNotPermittedException ex) {
+        log.info("operation refused by permission policy: {}", ex.operation());
+        return problem(HttpStatus.FORBIDDEN, FORBIDDEN, "Forbidden", "FORBIDDEN", NOT_PERMITTED_DETAIL);
+    }
+
+    /**
+     * An unknown user - and, on a normal read, a deleted one. Both produce this same problem, so a
+     * read never reveals that a deleted row exists.
+     */
+    @ExceptionHandler(UserNotFoundException.class)
+    public ProblemDetail handleUserNotFound(UserNotFoundException ex) {
+        return problem(HttpStatus.NOT_FOUND, USER_NOT_FOUND, "User not found", "USER_NOT_FOUND", "The user was not found.");
+    }
+
+    /**
+     * A mutation on a soft-deleted user, which is never modified, restored or re-enabled. Reached
+     * only after the actor's permission to manage the target was confirmed.
+     */
+    @ExceptionHandler(UserDeletedException.class)
+    public ProblemDetail handleUserDeleted(UserDeletedException ex) {
+        return problem(HttpStatus.CONFLICT, USER_DELETED, "User deleted", "USER_DELETED", "The user has been deleted.");
+    }
+
+    /**
+     * The actor lost authorised access while the request was in flight, found by the final
+     * pre-commit recheck. A session refusal is 401, so the frontend signs the user in again; an
+     * account refusal is 403. The specific reason stays in the log.
+     */
+    @ExceptionHandler(ActorAuthorizationException.class)
+    public ResponseEntity<ProblemDetail> handleActorAuthorization(ActorAuthorizationException ex) {
+        log.info("actor refused at final authorisation recheck: {}", ex.reason());
+        if (ex.reason().concernsSession()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+                    .body(problem(HttpStatus.UNAUTHORIZED, SESSION_INVALID, "Session invalid", "SESSION_INVALID",
+                            "A valid CRM session is required."));
+        }
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(problem(HttpStatus.FORBIDDEN, FORBIDDEN, "Forbidden", "FORBIDDEN", NOT_PERMITTED_DETAIL));
+    }
+
+    private static ProblemDetail problem(HttpStatus status, URI type, String title, String code, String detail) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setType(type);
+        problem.setTitle(title);
+        problem.setProperty("code", code);
         return problem;
     }
 

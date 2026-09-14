@@ -32,7 +32,20 @@ public record AuthorizationDecision(
         ACCOUNT_UNKNOWN,
 
         ACCOUNT_NOT_ACTIVE,
-        CREDENTIAL_TRANSITION_ACTIVE
+        CREDENTIAL_TRANSITION_ACTIVE;
+
+        /**
+         * Whether the refusal concerns the session rather than the account. A session refusal
+         * means the user must sign in again (401); an account refusal means they are forbidden
+         * (403), and signing in again would not help.
+         */
+        public boolean concernsSession() {
+            return switch (this) {
+                case SESSION_UNKNOWN, SESSION_TERMINATED, SESSION_EXPIRED_INACTIVITY, SESSION_EXPIRED_ABSOLUTE,
+                        SESSION_IDENTITY_MISMATCH -> true;
+                case ACCOUNT_UNKNOWN, ACCOUNT_NOT_ACTIVE, CREDENTIAL_TRANSITION_ACTIVE -> false;
+            };
+        }
     }
 
     public static AuthorizationDecision granted(UUID userId, Role role, AccountStatus accountStatus) {

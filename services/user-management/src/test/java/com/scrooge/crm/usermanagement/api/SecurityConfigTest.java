@@ -2,13 +2,22 @@ package com.scrooge.crm.usermanagement.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.CallingService;
+import com.scrooge.crm.usermanagement.domain.AccountStatus;
+import com.scrooge.crm.usermanagement.domain.Actor;
+import com.scrooge.crm.usermanagement.domain.AuthorizationDecision;
+import com.scrooge.crm.usermanagement.domain.AuthorizationDecision.DenialReason;
+import com.scrooge.crm.usermanagement.domain.Role;
+import com.scrooge.crm.usermanagement.domain.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.SessionIdentity;
+import java.util.UUID;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
 import java.time.Clock;
 import java.time.Instant;
@@ -57,6 +66,7 @@ class SecurityConfigTest {
     private static final String HUMAN_CLIENT = "test-human-client";
     private static final String CLIENT_SERVICE_CLIENT = "test-client-service";
     private static final String INTERNAL_SCOPE = "user-management/authorization.check";
+    private static final UUID USER_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
 
     @TestConfiguration
     static class TestClock {
@@ -71,8 +81,8 @@ class SecurityConfigTest {
     static class ProbeController {
 
         @GetMapping("/api/v1/security-probe")
-        String humanProbe(@AuthenticationPrincipal SessionIdentity caller) {
-            return caller.subject();
+        String humanProbe(@AuthenticationPrincipal Actor caller) {
+            return caller.session().subject() + ":" + caller.role();
         }
 
         @PostMapping("/internal/v1/security-probe")
@@ -120,6 +130,8 @@ class SecurityConfigTest {
 
     @BeforeEach
     void preparedTokens() {
+        when(authorizationChecks.check(any(), any(), any()))
+                .thenReturn(AuthorizationDecision.granted(USER_ID, Role.ADMIN, AccountStatus.ACTIVE));
         when(jwtDecoder.decode("human-token")).thenReturn(humanToken("openid email"));
         when(jwtDecoder.decode("human-token-claiming-internal-scope")).thenReturn(humanToken("openid " + INTERNAL_SCOPE));
         when(jwtDecoder.decode("service-token")).thenReturn(serviceToken(INTERNAL_SCOPE));
@@ -152,11 +164,90 @@ class SecurityConfigTest {
     }
 
     @Test
-    void aHumanTokenReachesUserApisAsItsSessionIdentity() {
+    void aHumanTokenReachesUserApisAsTheActorTheCurrentStateCheckReturned() {
         assertThat(mvc.get().uri("/api/v1/security-probe").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
                 .hasStatusOk()
                 .bodyText()
-                .isEqualTo("user-sub-1");
+                .isEqualTo("user-sub-1:ADMIN");
+
+        verify(authorizationChecks).check(
+                eq(new SessionIdentity("user-sub-1", "family-1", AUTH_TIME)), any(SessionActivity.class), any());
+    }
+
+    @Test
+    void onlyTheUserInitiatedHeaderMakesAUserApiRequestCountAsActivity() {
+        mvc.get().uri("/api/v1/security-probe").header(HttpHeaders.AUTHORIZATION, bearer("human-token"))
+                .header("X-CRM-User-Initiated", "true").exchange();
+        verify(authorizationChecks).check(any(), eq(new SessionActivity(true, true)), any());
+
+        mvc.get().uri("/api/v1/security-probe").header(HttpHeaders.AUTHORIZATION, bearer("human-token"))
+                .header("X-CRM-User-Initiated", "yes").exchange();
+        mvc.get().uri("/api/v1/security-probe").header(HttpHeaders.AUTHORIZATION, bearer("human-token")).exchange();
+        verify(authorizationChecks, times(2)).check(any(), eq(new SessionActivity(true, false)), any());
+    }
+
+    @Test
+    void aUserWhoseSessionIsNoLongerValidMustSignInAgain() {
+        when(authorizationChecks.check(any(), any(), any()))
+                .thenReturn(AuthorizationDecision.denied(DenialReason.SESSION_EXPIRED_INACTIVITY));
+
+        assertThat(mvc.get().uri("/api/v1/security-probe").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(401)
+                .hasHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+                .bodyText()
+                .doesNotContain("EXPIRED");
+    }
+
+    @Test
+    void aUserWhoseAccountIsNotActiveIsForbidden() {
+        when(authorizationChecks.check(any(), any(), any()))
+                .thenReturn(AuthorizationDecision.denied(DenialReason.ACCOUNT_NOT_ACTIVE));
+
+        assertThat(mvc.get().uri("/api/v1/security-probe").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403)
+                .bodyText()
+                .doesNotContain("ACCOUNT");
+    }
+
+    @Test
+    void aCurrentStateCheckThatCannotCompleteFailsClosed() {
+        when(authorizationChecks.check(any(), any(), any())).thenThrow(new IllegalStateException("database unavailable"));
+
+        assertThat(mvc.get().uri("/api/v1/security-probe").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(503)
+                .bodyText()
+                .doesNotContain("database");
+    }
+
+    @Test
+    void theBareApiPathIsCheckedLikeEveryPathBeneathIt() {
+        // A session refusal is 401. The chain's default denial for an unmatched path is 403, so a
+        // 401 here can only have come from the current-state check.
+        when(authorizationChecks.check(any(), any(), any()))
+                .thenReturn(AuthorizationDecision.denied(DenialReason.SESSION_EXPIRED_INACTIVITY));
+
+        assertThat(mvc.get().uri("/api").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(401);
+
+        verify(authorizationChecks).check(
+                eq(new SessionIdentity("user-sub-1", "family-1", AUTH_TIME)), any(SessionActivity.class), any());
+    }
+
+    @Test
+    void aPathThatMerelyStartsWithApiIsNotTreatedAsTheUserApi() {
+        assertThat(mvc.get().uri("/apiary").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+
+        verify(authorizationChecks, never()).check(any(), any(), any());
+    }
+
+    @Test
+    void machineCallersAndInternalRoutesNeverTriggerTheUserCurrentStateCheck() {
+        mvc.get().uri("/api/v1/security-probe").header(HttpHeaders.AUTHORIZATION, bearer("service-token")).exchange();
+        mvc.post().uri("/internal/v1/security-probe").header(HttpHeaders.AUTHORIZATION, bearer("service-token"))
+                .contentType(MediaType.APPLICATION_JSON).content("{}").exchange();
+
+        verify(authorizationChecks, never()).check(any(), any(), any());
     }
 
     @Test
