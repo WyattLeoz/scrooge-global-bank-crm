@@ -1,0 +1,228 @@
+package com.scrooge.crm.usermanagement.infrastructure.cognito;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.scrooge.crm.usermanagement.domain.IdentityCommandResult;
+import com.scrooge.crm.usermanagement.domain.IdentityProfile;
+import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableException;
+import com.scrooge.crm.usermanagement.infrastructure.config.IdentityProperties;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
+import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.services.cognitoidentityprovider.CognitoIdentityProviderClient;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminCreateUserRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminCreateUserResponse;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminDisableUserRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminEnableUserRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserResponse;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminUserGlobalSignOutRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AliasExistsException;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AttributeType;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.CognitoIdentityProviderException;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.DeliveryMediumType;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.MessageActionType;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.NotAuthorizedException;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.UnsupportedUserStateException;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.UserNotFoundException;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.UserStatusType;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.UserType;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.UsernameExistsException;
+
+/**
+ * Request mapping and failure classification for the Cognito adapter, against a mocked SDK client.
+ *
+ * <p><b>Not evidence of Cognito behaviour.</b> Cognito has no free local emulator, so this proves
+ * what the adapter sends and how it reads each documented error (API reference, verified
+ * 2026-09-15). Real user-pool evidence - invitation delivery, one-day expiry, RESEND replacing the
+ * credential - is UM-026's.
+ */
+class CognitoIdentityProviderAdapterTest {
+
+    private static final String POOL = "ap-southeast-1_TestPool";
+    private static final UUID USER = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final String EMAIL = "ada@example.test";
+
+    private final CognitoIdentityProviderClient cognito = mock(CognitoIdentityProviderClient.class);
+    private final CognitoIdentityProviderAdapter adapter = new CognitoIdentityProviderAdapter(cognito, properties());
+
+    private static IdentityProperties properties() {
+        return new IdentityProperties(POOL, "ap-southeast-1", null, 10, Duration.ofSeconds(30), Duration.ofMinutes(15),
+                5, Duration.ofMinutes(2), Duration.ofSeconds(5), false);
+    }
+
+    private static AttributeType attribute(String name, String value) {
+        return AttributeType.builder().name(name).value(value).build();
+    }
+
+    private static AdminCreateUserResponse created(String subject) {
+        return AdminCreateUserResponse.builder()
+                .user(UserType.builder().username(USER.toString()).attributes(attribute("sub", subject)).build())
+                .build();
+    }
+
+    private AdminCreateUserRequest sentCreateRequest() {
+        ArgumentCaptor<AdminCreateUserRequest> captor = ArgumentCaptor.forClass(AdminCreateUserRequest.class);
+        verify(cognito).adminCreateUser(captor.capture());
+        return captor.getValue();
+    }
+
+    private static Map<String, String> attributes(List<AttributeType> attributes) {
+        return attributes.stream().collect(Collectors.toMap(AttributeType::name, AttributeType::value));
+    }
+
+    private static CognitoIdentityProviderException serviceError(int status, String errorCode) {
+        return (CognitoIdentityProviderException) CognitoIdentityProviderException.builder()
+                .statusCode(status)
+                .awsErrorDetails(AwsErrorDetails.builder().errorCode(errorCode).build())
+                .build();
+    }
+
+    @Test
+    void provisioningCreatesTheProfileUnderTheStableIdWithAVerifiedEmailAndNoPassword() {
+        when(cognito.adminCreateUser(any(AdminCreateUserRequest.class))).thenReturn(created("subject-1"));
+
+        assertThat(adapter.createUser(USER, EMAIL)).isEqualTo(IdentityCommandResult.succeeded("subject-1"));
+
+        AdminCreateUserRequest request = sentCreateRequest();
+        assertThat(request.userPoolId()).isEqualTo(POOL);
+        assertThat(request.username()).isEqualTo(USER.toString());
+        assertThat(attributes(request.userAttributes())).containsExactlyInAnyOrderEntriesOf(
+                Map.of("email", EMAIL, "email_verified", "true"));
+        assertThat(request.desiredDeliveryMediums()).containsExactly(DeliveryMediumType.EMAIL);
+        // Cognito generates and delivers the temporary credential; this service never sees one.
+        assertThat(request.temporaryPassword()).isNull();
+        assertThat(request.messageAction()).isNull();
+        // An alias held by another profile is refused, never migrated.
+        assertThat(request.forceAliasCreation()).isNotEqualTo(Boolean.TRUE);
+    }
+
+    @Test
+    void aProfileLeftByAnUncertainEarlierAttemptIsReconciledNotRecreated() {
+        when(cognito.adminCreateUser(any(AdminCreateUserRequest.class)))
+                .thenThrow(UsernameExistsException.builder().message("exists").build());
+        when(cognito.adminGetUser(any(AdminGetUserRequest.class))).thenReturn(AdminGetUserResponse.builder()
+                .username(USER.toString()).userAttributes(attribute("sub", "subject-1")).build());
+
+        assertThat(adapter.createUser(USER, EMAIL)).isEqualTo(IdentityCommandResult.succeeded("subject-1"));
+        verify(cognito, times(1)).adminCreateUser(any(AdminCreateUserRequest.class));
+    }
+
+    @Test
+    void aReconciliationReadThatFailsIsRetriedLater() {
+        when(cognito.adminCreateUser(any(AdminCreateUserRequest.class)))
+                .thenThrow(UsernameExistsException.builder().message("exists").build());
+        when(cognito.adminGetUser(any(AdminGetUserRequest.class)))
+                .thenThrow(SdkClientException.builder().message("timeout").build());
+
+        assertThat(adapter.createUser(USER, EMAIL))
+                .isEqualTo(IdentityCommandResult.transientFailure(CognitoIdentityProviderAdapter.RECONCILE_READ_FAILED));
+    }
+
+    @Test
+    void aResendAsksCognitoToReplaceTheTemporaryCredential() {
+        when(cognito.adminCreateUser(any(AdminCreateUserRequest.class))).thenReturn(created("subject-1"));
+
+        assertThat(adapter.resendInvitation(USER)).isEqualTo(IdentityCommandResult.succeeded());
+
+        AdminCreateUserRequest request = sentCreateRequest();
+        assertThat(request.username()).isEqualTo(USER.toString());
+        assertThat(request.messageAction()).isEqualTo(MessageActionType.RESEND);
+        assertThat(request.desiredDeliveryMediums()).containsExactly(DeliveryMediumType.EMAIL);
+        assertThat(request.temporaryPassword()).isNull();
+    }
+
+    @Test
+    void disableEnableAndSignOutAddressTheProfileByItsStableId() {
+        assertThat(adapter.disableUser(USER)).isEqualTo(IdentityCommandResult.succeeded());
+        assertThat(adapter.enableUser(USER)).isEqualTo(IdentityCommandResult.succeeded());
+        assertThat(adapter.signOutEverywhere(USER)).isEqualTo(IdentityCommandResult.succeeded());
+
+        ArgumentCaptor<AdminDisableUserRequest> disable = ArgumentCaptor.forClass(AdminDisableUserRequest.class);
+        ArgumentCaptor<AdminEnableUserRequest> enable = ArgumentCaptor.forClass(AdminEnableUserRequest.class);
+        ArgumentCaptor<AdminUserGlobalSignOutRequest> signOut = ArgumentCaptor.forClass(AdminUserGlobalSignOutRequest.class);
+        verify(cognito).adminDisableUser(disable.capture());
+        verify(cognito).adminEnableUser(enable.capture());
+        verify(cognito).adminUserGlobalSignOut(signOut.capture());
+        assertThat(List.of(disable.getValue().username(), enable.getValue().username(), signOut.getValue().username()))
+                .containsOnly(USER.toString());
+        assertThat(List.of(disable.getValue().userPoolId(), enable.getValue().userPoolId(), signOut.getValue().userPoolId()))
+                .containsOnly(POOL);
+    }
+
+    @Test
+    void aMissingProfileIsReportedAndNeverRecreated() {
+        when(cognito.adminDisableUser(any(AdminDisableUserRequest.class)))
+                .thenThrow(UserNotFoundException.builder().message("missing").build());
+        when(cognito.adminCreateUser(any(AdminCreateUserRequest.class)))
+                .thenThrow(UserNotFoundException.builder().message("missing").build());
+
+        assertThat(adapter.disableUser(USER)).isEqualTo(IdentityCommandResult.profileMissing());
+        assertThat(adapter.resendInvitation(USER)).isEqualTo(IdentityCommandResult.profileMissing());
+    }
+
+    @Test
+    void refusalsOnTheMeritsAreTerminal() {
+        when(cognito.adminCreateUser(any(AdminCreateUserRequest.class)))
+                .thenThrow(AliasExistsException.builder().message("alias").build())
+                .thenThrow(UnsupportedUserStateException.builder().message("confirmed").build());
+
+        assertThat(adapter.createUser(USER, EMAIL))
+                .isEqualTo(IdentityCommandResult.rejected(CognitoIdentityProviderAdapter.ALIAS_EXISTS));
+        assertThat(adapter.resendInvitation(USER))
+                .isEqualTo(IdentityCommandResult.rejected(CognitoIdentityProviderAdapter.UNSUPPORTED_USER_STATE));
+    }
+
+    @Test
+    void throttlingServerErrorsConfigurationErrorsAndOutagesAreTransient() {
+        when(cognito.adminDisableUser(any(AdminDisableUserRequest.class)))
+                .thenThrow(serviceError(400, "TooManyRequestsException"))
+                .thenThrow(serviceError(500, "InternalErrorException"))
+                .thenThrow(NotAuthorizedException.builder().statusCode(400).message("denied").build())
+                .thenThrow(SdkClientException.builder().message("connection reset").build());
+
+        assertThat(adapter.disableUser(USER))
+                .isEqualTo(IdentityCommandResult.transientFailure(CognitoIdentityProviderAdapter.PROVIDER_THROTTLED));
+        assertThat(adapter.disableUser(USER))
+                .isEqualTo(IdentityCommandResult.transientFailure(CognitoIdentityProviderAdapter.PROVIDER_SERVER_ERROR));
+        // A misconfigured pool or permission is retried and alerted, so repaired configuration converges.
+        assertThat(adapter.disableUser(USER))
+                .isEqualTo(IdentityCommandResult.transientFailure(CognitoIdentityProviderAdapter.PROVIDER_CONFIGURATION_ERROR));
+        assertThat(adapter.disableUser(USER))
+                .isEqualTo(IdentityCommandResult.transientFailure(CognitoIdentityProviderAdapter.PROVIDER_UNREACHABLE));
+    }
+
+    @Test
+    void theProfileReadReportsWhetherOnboardingHasFinishedAtCognito() {
+        when(cognito.adminGetUser(any(AdminGetUserRequest.class)))
+                .thenReturn(AdminGetUserResponse.builder().userAttributes(attribute("sub", "subject-1"))
+                        .enabled(true).userStatus(UserStatusType.FORCE_CHANGE_PASSWORD).userMFASettingList(List.of()).build())
+                .thenReturn(AdminGetUserResponse.builder().userAttributes(attribute("sub", "subject-1"))
+                        .enabled(true).userStatus(UserStatusType.CONFIRMED).userMFASettingList("SOFTWARE_TOKEN_MFA").build());
+
+        assertThat(adapter.findUser(USER)).contains(new IdentityProfile("subject-1", true, true, false));
+        assertThat(adapter.findUser(USER)).contains(new IdentityProfile("subject-1", true, false, true));
+    }
+
+    @Test
+    void theProfileReadReportsAMissingProfileAsEmptyAndAnOutageAsUnavailable() {
+        when(cognito.adminGetUser(any(AdminGetUserRequest.class)))
+                .thenThrow(UserNotFoundException.builder().message("missing").build())
+                .thenThrow(SdkClientException.builder().message("timeout").build());
+
+        assertThat(adapter.findUser(USER)).isEmpty();
+        assertThatThrownBy(() -> adapter.findUser(USER)).isInstanceOf(IdentityProviderUnavailableException.class);
+    }
+}

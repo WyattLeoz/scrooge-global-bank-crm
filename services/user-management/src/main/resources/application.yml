@@ -116,6 +116,31 @@ crm:
     # because it would put a database poll on every latency-critical API task.
     dispatcher-enabled: ${AUDIT_DISPATCHER_ENABLED:false}
 
+  identity:
+    # The Cognito user pool CRM users live in. An identifier, not a secret.
+    user-pool-id: ${COGNITO_USER_POOL_ID}
+    region: ${AWS_REGION}
+    # No endpoint-override key: a local endpoint belongs to test fixtures only.
+
+    # 10 x two calls x the 3s provider-call ceiling is 60s, inside the 2m claim
+    # timeout. IdentityProperties fails startup if an edit breaks that.
+    batch-size: 10
+    # Transient provider failures retry indefinitely - the spec requires a
+    # command to be retained and retried until it reconciles - backing off from
+    # retry-backoff to max-backoff. A pending command becomes overdue for an
+    # operator at alert-after-attempts; the crm.identity.commands.overdue gauge
+    # is the alert signal.
+    retry-backoff: 30s
+    max-backoff: 15m
+    alert-after-attempts: 5
+    claim-timeout: 2m
+    poll-interval: 5s
+    # Off unless a task is explicitly a dispatcher task, as for audit dispatch.
+    # A deployment that enables it nowhere reaches Cognito for nothing: invited
+    # users are never provisioned and deleted users stay enabled at the
+    # provider. The PENDING gauge must catch that.
+    dispatcher-enabled: ${IDENTITY_DISPATCHER_ENABLED:false}
+
 management:
   endpoints:
     web:

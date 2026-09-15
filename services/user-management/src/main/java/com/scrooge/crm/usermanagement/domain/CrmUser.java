@@ -79,6 +79,10 @@ public class CrmUser {
     @Column(name = "credential_transition_started_at")
     private Instant credentialTransitionStartedAt;
 
+    /** The last place allocated in this user's identity-command commit order. */
+    @Column(name = "identity_command_sequence", nullable = false)
+    private long identityCommandSequence;
+
     /**
      * Optimistic lock. Sensitive writes must be ordered against concurrent role
      * and account-status changes; a bare read-then-write inside one transaction is
@@ -147,6 +151,47 @@ public class CrmUser {
         this.firstName = requiredFirstName;
         this.lastName = requiredLastName;
         this.updatedAt = changedAt;
+    }
+
+    /**
+     * Records the identity-provider subject once the provider profile exists.
+     *
+     * <p>Set when the dispatcher's {@code CREATE_USER} succeeds, while the account is still
+     * pending. Binding the same subject again is a no-op, so a replayed provisioning converges; a
+     * different subject means the provider holds a profile that is not this user's, and is refused
+     * rather than overwritten. {@code uq_crm_user_cognito_sub} is the database guard against two
+     * users holding one subject.
+     */
+    public void bindIdentitySubject(String subject, Instant now) {
+        requireNotDeleted("bind an identity subject to");
+        if (subject == null || subject.isBlank()) {
+            throw new IllegalArgumentException("subject must not be blank");
+        }
+        Instant boundAt = Objects.requireNonNull(now, "now");
+        if (subject.equals(cognitoSub)) {
+            return;
+        }
+        if (cognitoSub != null) {
+            throw new IllegalStateException("a different identity subject is already bound to user " + id);
+        }
+        this.cognitoSub = subject;
+        this.updatedAt = boundAt;
+    }
+
+    /**
+     * Allocates the next place in this user's identity-command commit order.
+     *
+     * <p>Only {@link IdentityCommandService} calls this, and only while its transaction holds this
+     * row's pessimistic lock. That lock is held until the transaction commits, so no other
+     * transaction can allocate the next place until this one has committed or rolled back: the
+     * order allocated is the order committed, and a rolled-back allocation is undone with the
+     * command it numbered. Deliberately allowed on a deleted user, whose deletion enqueues its
+     * provider disable after the status change, in the same transaction. Not a profile change, so
+     * {@code updatedAt} is left alone.
+     */
+    public long allocateIdentityCommandSequence() {
+        identityCommandSequence++;
+        return identityCommandSequence;
     }
 
     /** Completes onboarding once password setup and TOTP enrolment are verified. */
@@ -308,5 +353,9 @@ public class CrmUser {
 
     public Instant credentialTransitionStartedAt() {
         return credentialTransitionStartedAt;
+    }
+
+    public long identityCommandSequence() {
+        return identityCommandSequence;
     }
 }

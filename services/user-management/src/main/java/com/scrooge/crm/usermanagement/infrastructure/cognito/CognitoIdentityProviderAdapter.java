@@ -1,0 +1,229 @@
+package com.scrooge.crm.usermanagement.infrastructure.cognito;
+
+import com.scrooge.crm.usermanagement.domain.IdentityCommandResult;
+import com.scrooge.crm.usermanagement.domain.IdentityProfile;
+import com.scrooge.crm.usermanagement.domain.IdentityProviderPort;
+import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableException;
+import com.scrooge.crm.usermanagement.infrastructure.config.IdentityProperties;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.services.cognitoidentityprovider.CognitoIdentityProviderClient;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminCreateUserRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminCreateUserResponse;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminDisableUserRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminEnableUserRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserResponse;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminUserGlobalSignOutRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AliasExistsException;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AttributeType;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.CognitoIdentityProviderException;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.DeliveryMediumType;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.MessageActionType;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.TooManyRequestsException;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.UnsupportedUserStateException;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.UserNotFoundException;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.UserStatusType;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.UsernameExistsException;
+
+/**
+ * {@link IdentityProviderPort} on Amazon Cognito user pools.
+ *
+ * <p>Every profile's Cognito username is the stable CRM user ID; the email is the sign-in alias.
+ * Creation sets {@code email_verified=true} and no temporary password, so Cognito generates the
+ * credential and delivers it itself, and never sets {@code ForceAliasCreation} - an address held by
+ * another profile is refused, never migrated. Behaviour is taken from the Cognito API reference
+ * (verified 2026-09-15) and proven here only against a mocked client.
+ *
+ * <p><b>Uncertain creation converges.</b> {@code UsernameExistsException} means an earlier attempt
+ * created the profile before its outcome was recorded, so the adapter reads the existing profile's
+ * subject back rather than creating another.
+ *
+ * <p><b>Never throws a provider exception from a command.</b> Every failure is classified into a
+ * fixed code, and nothing a provider returns - message text can quote an email - reaches a log line
+ * or {@code last_error}. The client is built with retries disabled, so one call is one attempt.
+ */
+@Component
+public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
+
+    private static final Logger log = LoggerFactory.getLogger(CognitoIdentityProviderAdapter.class);
+
+    static final String RECONCILE_READ_FAILED = "RECONCILE_READ_FAILED";
+    static final String ALIAS_EXISTS = "ALIAS_EXISTS";
+    static final String UNSUPPORTED_USER_STATE = "UNSUPPORTED_USER_STATE";
+    static final String PROVIDER_THROTTLED = "PROVIDER_THROTTLED";
+    static final String PROVIDER_SERVER_ERROR = "PROVIDER_SERVER_ERROR";
+    static final String PROVIDER_CONFIGURATION_ERROR = "PROVIDER_CONFIGURATION_ERROR";
+    static final String PROVIDER_UNREACHABLE = "PROVIDER_UNREACHABLE";
+    static final String SUBJECT_NOT_RETURNED = "SUBJECT_NOT_RETURNED";
+
+    private static final String SUBJECT_ATTRIBUTE = "sub";
+    private static final String EMAIL_ATTRIBUTE = "email";
+    private static final String EMAIL_VERIFIED_ATTRIBUTE = "email_verified";
+    private static final String SOFTWARE_TOKEN_MFA = "SOFTWARE_TOKEN_MFA";
+
+    private final CognitoIdentityProviderClient cognito;
+    private final String userPoolId;
+
+    public CognitoIdentityProviderAdapter(CognitoIdentityProviderClient cognito, IdentityProperties identity) {
+        this.cognito = cognito;
+        this.userPoolId = identity.userPoolId();
+    }
+
+    @Override
+    public IdentityCommandResult createUser(UUID userId, String email) {
+        AdminCreateUserRequest request = AdminCreateUserRequest.builder()
+                .userPoolId(userPoolId)
+                .username(userId.toString())
+                .userAttributes(attribute(EMAIL_ATTRIBUTE, email), attribute(EMAIL_VERIFIED_ATTRIBUTE, "true"))
+                .desiredDeliveryMediums(DeliveryMediumType.EMAIL)
+                .build();
+        try {
+            AdminCreateUserResponse response = cognito.adminCreateUser(request);
+            List<AttributeType> attributes = response.user() == null ? List.of() : response.user().attributes();
+            return subjectOf(attributes)
+                    .map(IdentityCommandResult::succeeded)
+                    // Created, but without the subject in the answer: read it back rather than guess.
+                    .orElseGet(() -> reconcile(userId));
+        } catch (UsernameExistsException alreadyCreated) {
+            log.info("Cognito already holds the profile for user {}; reconciling its subject", userId);
+            return reconcile(userId);
+        } catch (SdkException failure) {
+            return classify("AdminCreateUser", userId, failure);
+        }
+    }
+
+    @Override
+    public IdentityCommandResult resendInvitation(UUID userId) {
+        AdminCreateUserRequest request = AdminCreateUserRequest.builder()
+                .userPoolId(userPoolId)
+                .username(userId.toString())
+                .messageAction(MessageActionType.RESEND)
+                .desiredDeliveryMediums(DeliveryMediumType.EMAIL)
+                .build();
+        try {
+            cognito.adminCreateUser(request);
+            return IdentityCommandResult.succeeded();
+        } catch (SdkException failure) {
+            return classify("AdminCreateUser RESEND", userId, failure);
+        }
+    }
+
+    @Override
+    public IdentityCommandResult disableUser(UUID userId) {
+        try {
+            cognito.adminDisableUser(AdminDisableUserRequest.builder().userPoolId(userPoolId).username(userId.toString()).build());
+            return IdentityCommandResult.succeeded();
+        } catch (SdkException failure) {
+            return classify("AdminDisableUser", userId, failure);
+        }
+    }
+
+    @Override
+    public IdentityCommandResult enableUser(UUID userId) {
+        try {
+            cognito.adminEnableUser(AdminEnableUserRequest.builder().userPoolId(userPoolId).username(userId.toString()).build());
+            return IdentityCommandResult.succeeded();
+        } catch (SdkException failure) {
+            return classify("AdminEnableUser", userId, failure);
+        }
+    }
+
+    @Override
+    public IdentityCommandResult signOutEverywhere(UUID userId) {
+        try {
+            cognito.adminUserGlobalSignOut(
+                    AdminUserGlobalSignOutRequest.builder().userPoolId(userPoolId).username(userId.toString()).build());
+            return IdentityCommandResult.succeeded();
+        } catch (SdkException failure) {
+            return classify("AdminUserGlobalSignOut", userId, failure);
+        }
+    }
+
+    @Override
+    public Optional<IdentityProfile> findUser(UUID userId) {
+        AdminGetUserResponse response;
+        try {
+            response = cognito.adminGetUser(getUser(userId));
+        } catch (UserNotFoundException missing) {
+            return Optional.empty();
+        } catch (SdkException failure) {
+            log.warn("Cognito profile read failed for user {}: {}", userId, failure.getClass().getSimpleName());
+            throw new IdentityProviderUnavailableException(PROVIDER_UNREACHABLE);
+        }
+        String subject = subjectOf(response.userAttributes())
+                .orElseThrow(() -> new IdentityProviderUnavailableException(SUBJECT_NOT_RETURNED));
+        return Optional.of(new IdentityProfile(
+                subject,
+                Boolean.TRUE.equals(response.enabled()),
+                response.userStatus() == UserStatusType.FORCE_CHANGE_PASSWORD,
+                response.hasUserMFASettingList() && response.userMFASettingList().contains(SOFTWARE_TOKEN_MFA)));
+    }
+
+    private IdentityCommandResult reconcile(UUID userId) {
+        try {
+            return subjectOf(cognito.adminGetUser(getUser(userId)).userAttributes())
+                    .map(IdentityCommandResult::succeeded)
+                    .orElseGet(() -> IdentityCommandResult.transientFailure(RECONCILE_READ_FAILED));
+        } catch (SdkException failure) {
+            log.warn("Cognito reconciliation read failed for user {}: {}", userId, failure.getClass().getSimpleName());
+            return IdentityCommandResult.transientFailure(RECONCILE_READ_FAILED);
+        }
+    }
+
+    private static IdentityCommandResult classify(String operation, UUID userId, SdkException failure) {
+        if (failure instanceof UserNotFoundException) {
+            log.error("Cognito holds no profile for user {} on {}; it is never recreated", userId, operation);
+            return IdentityCommandResult.profileMissing();
+        }
+        if (failure instanceof AliasExistsException) {
+            log.error("Cognito refused {} for user {}: the email alias belongs to another profile", operation, userId);
+            return IdentityCommandResult.rejected(ALIAS_EXISTS);
+        }
+        if (failure instanceof UnsupportedUserStateException) {
+            log.error("Cognito refused {} for user {}: the profile is in an unsupported state", operation, userId);
+            return IdentityCommandResult.rejected(UNSUPPORTED_USER_STATE);
+        }
+        if (failure instanceof CognitoIdentityProviderException service) {
+            if (service instanceof TooManyRequestsException || service.isThrottlingException()) {
+                log.warn("Cognito throttled {} for user {}", operation, userId);
+                return IdentityCommandResult.transientFailure(PROVIDER_THROTTLED);
+            }
+            if (service.statusCode() >= 500) {
+                log.warn("Cognito server error on {} for user {}: status={}", operation, userId, service.statusCode());
+                return IdentityCommandResult.transientFailure(PROVIDER_SERVER_ERROR);
+            }
+            // A missing pool, a denied permission or an invalid parameter: retried and alerted, so a
+            // repaired configuration converges instead of stranding the command.
+            log.error("Cognito rejected {} for user {}: status={} code={}", operation, userId, service.statusCode(),
+                    service.awsErrorDetails() == null ? null : service.awsErrorDetails().errorCode());
+            return IdentityCommandResult.transientFailure(PROVIDER_CONFIGURATION_ERROR);
+        }
+        log.warn("Cognito unreachable on {} for user {}: {}", operation, userId, failure.getClass().getSimpleName());
+        return IdentityCommandResult.transientFailure(PROVIDER_UNREACHABLE);
+    }
+
+    private AdminGetUserRequest getUser(UUID userId) {
+        return AdminGetUserRequest.builder().userPoolId(userPoolId).username(userId.toString()).build();
+    }
+
+    private static Optional<String> subjectOf(List<AttributeType> attributes) {
+        if (attributes == null) {
+            return Optional.empty();
+        }
+        return attributes.stream()
+                .filter(attribute -> SUBJECT_ATTRIBUTE.equals(attribute.name()))
+                .map(AttributeType::value)
+                .filter(value -> value != null && !value.isBlank())
+                .findFirst();
+    }
+
+    private static AttributeType attribute(String name, String value) {
+        return AttributeType.builder().name(name).value(value).build();
+    }
+}

@@ -104,6 +104,20 @@
       </exclusions>
     </dependency>
 
+    <!-- Identity provider (UM-008). Every Cognito type stays inside
+         infrastructure/cognito; the domain sees only IdentityProviderPort. -->
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>cognitoidentityprovider</artifactId>
+      <exclusions>
+        <!-- Synchronous client only, as for DynamoDB. -->
+        <exclusion>
+          <groupId>software.amazon.awssdk</groupId>
+          <artifactId>netty-nio-client</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>

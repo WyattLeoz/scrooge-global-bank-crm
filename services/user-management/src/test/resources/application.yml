@@ -44,3 +44,17 @@ crm:
     # No scheduler in tests. Integration tests drive one dispatch pass by hand so
     # that "after the claim timeout" is a clock advance rather than a real wait.
     dispatcher-enabled: false
+  identity:
+    # Inert: no Cognito endpoint is ever contacted. The client is built but never
+    # called, because integration tests replace IdentityProviderPort with an
+    # in-memory fake. Present because IdentityProperties rejects a blank pool.
+    user-pool-id: us-east-1_TestPool
+    region: us-east-1
+    batch-size: 10
+    retry-backoff: 30s
+    max-backoff: 15m
+    alert-after-attempts: 5
+    claim-timeout: 2m
+    poll-interval: 5s
+    # No scheduler in tests; integration tests drive one dispatch pass by hand.
+    dispatcher-enabled: false

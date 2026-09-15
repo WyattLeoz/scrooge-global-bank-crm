@@ -93,6 +93,53 @@ class CrmUserTest {
                 .isInstanceOf(NullPointerException.class);
     }
 
+    @Test
+    void anIdentitySubjectIsBoundOnceAndRebindingTheSameSubjectChangesNothing() {
+        CrmUser user = CrmUser.invite(UUID.randomUUID(), "Pending", "User", "bind@bank.com", Role.AGENT, NOW);
+
+        user.bindIdentitySubject("subject-1", NOW.plusSeconds(1));
+        user.bindIdentitySubject("subject-1", NOW.plusSeconds(2));
+
+        assertThat(user.cognitoSub()).isEqualTo("subject-1");
+        assertThat(user.updatedAt()).isEqualTo(NOW.plusSeconds(1));
+        assertThat(user.status()).isEqualTo(AccountStatus.PENDING);
+    }
+
+    @Test
+    void aDifferentSubjectIsRefusedAndTheBoundOneIsKept() {
+        CrmUser user = CrmUser.invite(UUID.randomUUID(), "Pending", "User", "rebind@bank.com", Role.AGENT, NOW);
+        user.bindIdentitySubject("subject-1", NOW.plusSeconds(1));
+
+        assertThatThrownBy(() -> user.bindIdentitySubject("subject-2", NOW.plusSeconds(2)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(user.cognitoSub()).isEqualTo("subject-1");
+    }
+
+    @Test
+    void aDeletedUserOrABlankSubjectCannotBeBound() {
+        CrmUser deleted = CrmUser.invite(UUID.randomUUID(), "Gone", "User", "gone-bind@bank.com", Role.AGENT, NOW);
+        deleted.softDelete(NOW.plusSeconds(1));
+        CrmUser pending = CrmUser.invite(UUID.randomUUID(), "Pending", "User", "blank-bind@bank.com", Role.AGENT, NOW);
+
+        assertThatThrownBy(() -> deleted.bindIdentitySubject("subject-1", NOW.plusSeconds(2)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(deleted.cognitoSub()).isNull();
+        assertThatThrownBy(() -> pending.bindIdentitySubject(" ", NOW.plusSeconds(2)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void identityCommandSequencesAreAllocatedInOrderEvenAfterDeletion() {
+        CrmUser user = CrmUser.invite(UUID.randomUUID(), "Sequence", "User", "sequence@bank.com", Role.AGENT, NOW);
+
+        assertThat(user.allocateIdentityCommandSequence()).isEqualTo(1);
+        assertThat(user.allocateIdentityCommandSequence()).isEqualTo(2);
+        user.softDelete(NOW.plusSeconds(1));
+        // Deletion enqueues its DISABLE_USER command after the status change, in the same transaction.
+        assertThat(user.allocateIdentityCommandSequence()).isEqualTo(3);
+        assertThat(user.identityCommandSequence()).isEqualTo(3);
+    }
+
     private static CrmUser activeAgent() {
         CrmUser user = CrmUser.invite(
                 UUID.randomUUID(), "Active", "User", "active@bank.com", Role.AGENT, NOW);

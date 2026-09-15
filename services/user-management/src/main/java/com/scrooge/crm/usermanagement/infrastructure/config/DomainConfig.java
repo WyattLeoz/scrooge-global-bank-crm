@@ -1,6 +1,7 @@
 package com.scrooge.crm.usermanagement.infrastructure.config;
 
 import com.scrooge.crm.usermanagement.domain.AuditDispatchPolicy;
+import com.scrooge.crm.usermanagement.domain.IdentityCommandPolicy;
 import com.scrooge.crm.usermanagement.domain.SessionPolicy;
 import com.scrooge.crm.usermanagement.domain.UserPermissionPolicy;
 import java.time.Clock;
@@ -56,5 +57,11 @@ public class DomainConfig {
     @Bean
     public AuditDispatchPolicy auditDispatchPolicy(AuditProperties properties) {
         return properties.dispatchPolicy();
+    }
+
+    /** The identity-command dispatcher's backoff, alert and claim rules, from {@link IdentityProperties}. */
+    @Bean
+    public IdentityCommandPolicy identityCommandPolicy(IdentityProperties properties) {
+        return properties.identityCommandPolicy();
     }
 }

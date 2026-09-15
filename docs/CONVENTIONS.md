@@ -223,6 +223,7 @@ Three tiers, three locations, three speeds.
 - Slice tests use `MockMvcTester` (the 4.x idiom) and `@WithMockUser` for role cases.
 - Integration tests use Testcontainers with `@ServiceConnection` and `@Testcontainers(disabledWithoutDocker = true)`, against the same PostgreSQL major as Aurora. **Never** test against H2 — it will not reproduce partial indexes or `TIMESTAMPTZ` behaviour, and both matter here.
 - Name the mocked boundary explicitly. A test using a fake Cognito must not be reported as evidence of real Cognito behaviour.
+- Cognito has no free local emulator (LocalStack's Cognito requires a Pro licence), so `CognitoIdentityProviderAdapter` is unit-tested against a mocked SDK client, and integration tests replace `IdentityProviderPort` with `InMemoryIdentityProvider` through a differently named `@Primary` bean. Real user-pool evidence belongs to UM-026.
 - Every permission rule gets both an allow case and a deny case. A deny case that only checks the UI is not a test.
 
 ---

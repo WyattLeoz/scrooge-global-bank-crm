@@ -82,6 +82,60 @@ class SchemaMigrationIT {
     }
 
     @Test
+    void v5AddsIdentityDispatchBookkeepingColumnsAndIndexes() throws SQLException {
+        assertThat(columnExists("identity_command_outbox", "claimed_at")).isTrue();
+        assertThat(columnExists("identity_command_outbox", "claimed_by")).isTrue();
+        assertThat(columnExists("identity_command_outbox", "last_error")).isTrue();
+        assertThat(columnExists("identity_command_outbox", "failed_at")).isTrue();
+        assertThat(columnExists("identity_command_outbox", "user_sequence")).isTrue();
+        assertThat(columnExists("crm_user", "identity_command_sequence")).isTrue();
+
+        assertThat(indexExists("ix_identity_command_outbox_stale_claim")).isTrue();
+        // The unique index on (user_id, user_sequence) serves the per-user ordering predicate.
+        assertThat(indexExists("uq_identity_command_outbox_user_sequence")).isTrue();
+    }
+
+    @Test
+    void aUsersCommandSequenceCannotRepeatOrStartBelowOne() throws SQLException {
+        UUID user = UUID.randomUUID();
+        insertUserRaw(user, "identity-sequence@bank.com", "AGENT", "PENDING", null);
+        insertIdentityCommand(user, "sequence-first", 1);
+
+        // Two commands in one place of a user's commit order would make their order undefined.
+        assertThatThrownBy(() -> insertIdentityCommand(user, "sequence-repeated", 1))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("uq_identity_command_outbox_user_sequence");
+        assertThatThrownBy(() -> insertIdentityCommand(user, "sequence-zero", 0))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("ck_identity_command_outbox_user_sequence");
+        assertThatThrownBy(() -> execute("update crm_user set identity_command_sequence = -1 where id = '" + user + "'"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("ck_crm_user_identity_command_sequence");
+    }
+
+    @Test
+    void identityCommandBookkeepingMustAgreeWithItsStatus() throws SQLException {
+        UUID user = UUID.randomUUID();
+        insertUserRaw(user, "identity-state@bank.com", "AGENT", "PENDING", null);
+
+        assertThatThrownBy(() -> insertIdentityCommandWith(user, "claim-missing", "status", "'CLAIMED'"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("ck_identity_command_outbox_claim_consistent");
+        assertThatThrownBy(() -> insertIdentityCommandWith(user, "claim-half", "claimed_by", "'dispatcher'"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("ck_identity_command_outbox_claim_consistent");
+        assertThatThrownBy(() -> insertIdentityCommandWith(user, "completed-no-timestamp", "status", "'COMPLETED'"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("ck_identity_command_outbox_completed_consistent");
+        assertThatThrownBy(() -> insertIdentityCommandWith(user, "failed-no-timestamp", "status", "'FAILED'"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("ck_identity_command_outbox_failed_consistent");
+
+        // Any command type is accepted: UM-016 and UM-018 still add types.
+        insertIdentityCommandWith(user, "future-type", "command_type", "'SOME_FUTURE_COMMAND'");
+    }
+
+    @Test
     void anUnknownAuditOutcomeIsRejectedWhileTheClosedVocabularyIsAccepted() throws SQLException {
         assertThatThrownBy(() -> insertAuditOutbox("outcome-unknown", "USER_CREATED", "MAYBE"))
                 .isInstanceOf(SQLException.class)
@@ -183,10 +237,10 @@ class SchemaMigrationIT {
         assertThatThrownBy(() -> execute("insert into audit_outbox (id, event_id, idempotency_key, action, outcome, occurred_at, correlation_id) values ('"
                 + UUID.randomUUID() + "', '" + UUID.randomUUID() + "', 'audit-key', 'USER_CREATED', 'SUCCEEDED', now(), 'correlation')"))
                 .isInstanceOf(SQLException.class).hasMessageContaining("uq_audit_outbox_idempotency_key");
-        execute("insert into identity_command_outbox (id, idempotency_key, user_id, command_type) values ('"
-                + UUID.randomUUID() + "', 'identity-key', '" + user + "', 'CREATE_USER')");
-        assertThatThrownBy(() -> execute("insert into identity_command_outbox (id, idempotency_key, user_id, command_type) values ('"
-                + UUID.randomUUID() + "', 'identity-key', '" + user + "', 'CREATE_USER')"))
+        execute("insert into identity_command_outbox (id, idempotency_key, user_id, command_type, user_sequence) values ('"
+                + UUID.randomUUID() + "', 'identity-key', '" + user + "', 'CREATE_USER', 1)");
+        assertThatThrownBy(() -> execute("insert into identity_command_outbox (id, idempotency_key, user_id, command_type, user_sequence) values ('"
+                + UUID.randomUUID() + "', 'identity-key', '" + user + "', 'CREATE_USER', 2)"))
                 .isInstanceOf(SQLException.class).hasMessageContaining("uq_identity_command_outbox_idempotency");
         execute("insert into promotion_transition (id, idempotency_key, target_user_id, initiated_by_user_id) values ('"
                 + UUID.randomUUID() + "', 'promotion-key', '" + user + "', '" + user + "')");
@@ -302,6 +356,24 @@ class SchemaMigrationIT {
         execute("insert into audit_outbox (id, event_id, idempotency_key, action, outcome, occurred_at, correlation_id, "
                 + extraColumn + ") values ('" + UUID.randomUUID() + "', '" + UUID.randomUUID() + "', '"
                 + idempotencyKey + "', 'USER_CREATED', 'SUCCEEDED', now(), 'correlation', " + extraValue + ")");
+    }
+
+    /** Distinct places in a user's command order, so a probe only ever trips the constraint it targets. */
+    private static long identityCommandSequence;
+
+    private static void insertIdentityCommand(UUID userId, String idempotencyKey, long userSequence) throws SQLException {
+        execute("insert into identity_command_outbox (id, idempotency_key, user_id, command_type, user_sequence) values ('"
+                + UUID.randomUUID() + "', '" + idempotencyKey + "', '" + userId + "', 'CREATE_USER', " + userSequence + ")");
+    }
+
+    /** Inserts an otherwise valid identity command with one extra column set, to probe a single check constraint. */
+    private static void insertIdentityCommandWith(UUID userId, String idempotencyKey, String extraColumn, String extraValue)
+            throws SQLException {
+        String commandType = "command_type".equals(extraColumn) ? "" : ", command_type";
+        String commandTypeValue = "command_type".equals(extraColumn) ? "" : ", 'CREATE_USER'";
+        execute("insert into identity_command_outbox (id, idempotency_key, user_id, user_sequence" + commandType + ", "
+                + extraColumn + ") values ('" + UUID.randomUUID() + "', '" + idempotencyKey + "', '" + userId + "', "
+                + ++identityCommandSequence + commandTypeValue + ", " + extraValue + ")");
     }
 
     private static boolean columnExists(String table, String column) throws SQLException {
