@@ -68,12 +68,15 @@ paths:
         '409': { $ref: '#/components/responses/NameUpdateConflict' }
     delete:
       operationId: deleteUser
-      summary: Soft-delete an authorized non-root user
+      summary: Irreversibly soft-delete a pending, active or disabled user the caller administers; root is never deletable. Ends every session, keeps the email reserved and disables, never deletes, the identity-provider profile
       parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
-        '202': { description: Deletion accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '202': { description: Deletion accepted; replays with the same Idempotency-Key return the original command, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/UserNotFound' }
-        '409': { $ref: '#/components/responses/UserDeleted' }
+        '409': { $ref: '#/components/responses/LifecycleConflict' }
   /api/v1/users/{userId}/invitation-resends:
     post:
       operationId: resendInvitation
@@ -89,21 +92,27 @@ paths:
   /api/v1/users/{userId}/disable:
     post:
       operationId: disableUser
-      summary: Disable an authorized non-root user and terminate sessions
+      summary: Disable an active user the caller administers and end every one of their sessions; root is never disableable and nobody disables themselves
       parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
-        '202': { description: Disable accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '202': { description: Disable accepted; replays with the same Idempotency-Key return the original command and never disable a user re-enabled since, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/UserNotFound' }
-        '409': { $ref: '#/components/responses/UserDeleted' }
+        '409': { $ref: '#/components/responses/LifecycleConflict' }
   /api/v1/users/{userId}/enable:
     post:
       operationId: enableUser
-      summary: Re-enable an eligible disabled user
+      summary: Re-enable a disabled user the caller administers under the same identity; no earlier session is revived, so the user must sign in again with password and TOTP
       parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
-        '202': { description: Enable accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '202': { description: Enable accepted; replays with the same Idempotency-Key return the original command, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/UserNotFound' }
-        '409': { $ref: '#/components/responses/UserDeleted' }
+        '409': { $ref: '#/components/responses/LifecycleConflict' }
   /api/v1/users/{userId}/promotion-transitions:
     post:
       operationId: startPromotionTransition
@@ -266,6 +275,7 @@ components:
     Conflict: { description: Current state prevents the command, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     CreateUserConflict: { description: 'Email already reserved, case-insensitively and including disabled or deleted owners (code EMAIL_UNAVAILABLE); this Idempotency-Key was already used for a different creation; or a concurrent creation reserved the email first', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     ResendConflict: { description: 'Target is deleted (code USER_DELETED) or has no pending invitation (code USER_NOT_PENDING)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    LifecycleConflict: { description: 'Target is deleted (code USER_DELETED; a deleted user is never disabled, enabled or deleted again, though the original deletion''s replay still returns 202); disable needs an active user and enable a disabled one (code USER_STATUS_CONFLICT); or this Idempotency-Key already recorded this action for another actor or target', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     OnboardingConflict: { description: 'Password setup and TOTP enrolment are not both verified at the identity provider (code ONBOARDING_INCOMPLETE); the user stays PENDING', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     ServiceUnavailable: { description: 'The identity provider could not be read (code IDENTITY_PROVIDER_UNAVAILABLE); nothing changed', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   schemas:

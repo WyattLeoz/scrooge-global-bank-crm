@@ -12,6 +12,7 @@ import com.scrooge.crm.usermanagement.domain.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.UserNotFoundException;
 import com.scrooge.crm.usermanagement.domain.UserNotPendingException;
 import com.scrooge.crm.usermanagement.domain.UserOperation;
+import com.scrooge.crm.usermanagement.domain.UserStatusConflictException;
 import java.sql.SQLException;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -63,6 +64,17 @@ class GlobalExceptionHandlerTest {
         assertThat(problem.getStatus()).isEqualTo(409);
         assertThat(problem.getProperties()).containsEntry("code", "USER_DELETED");
         assertThat(problem.getDetail()).doesNotContain(USER_ID.toString());
+    }
+
+    @Test
+    void aLifecycleActionTheTargetsStatusDoesNotAllowConflictsWithoutNamingTheStatus() {
+        ProblemDetail problem = handler.handleUserStatusConflict(new UserStatusConflictException(USER_ID));
+
+        assertThat(problem.getStatus()).isEqualTo(409);
+        assertThat(problem.getProperties()).containsEntry("code", "USER_STATUS_CONFLICT");
+        assertThat(problem.getDetail())
+                .doesNotContain(USER_ID.toString())
+                .doesNotContain("ACTIVE").doesNotContain("DISABLED").doesNotContain("PENDING");
     }
 
     @Test

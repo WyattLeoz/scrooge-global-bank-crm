@@ -9,6 +9,7 @@ import com.scrooge.crm.usermanagement.domain.Actor;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.UserDirectoryService;
 import com.scrooge.crm.usermanagement.domain.UserInvitationService;
+import com.scrooge.crm.usermanagement.domain.UserLifecycleService;
 import com.scrooge.crm.usermanagement.domain.UserProfileService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -19,6 +20,7 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,11 +33,13 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The user directory, direct user reads, administrative name edits and invitations.
+ * The user directory, direct user reads, administrative name edits, invitations and account lifecycle
+ * changes.
  *
  * <p>Every request reaches here only after the current-state entry check, as its {@link Actor}.
  * Nothing here decides a permission: the domain services do, and their refusals become problems in
- * {@code GlobalExceptionHandler}.
+ * {@code GlobalExceptionHandler}. The lifecycle routes take no body - the route alone names the change,
+ * so no payload can choose a status or role.
  */
 @RestController
 @RequestMapping(path = "/api/v1/users", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -48,11 +52,14 @@ public class UserController {
     private final UserDirectoryService directory;
     private final UserProfileService profiles;
     private final UserInvitationService invitations;
+    private final UserLifecycleService lifecycle;
 
-    public UserController(UserDirectoryService directory, UserProfileService profiles, UserInvitationService invitations) {
+    public UserController(UserDirectoryService directory, UserProfileService profiles, UserInvitationService invitations,
+            UserLifecycleService lifecycle) {
         this.directory = directory;
         this.profiles = profiles;
         this.invitations = invitations;
+        this.lifecycle = lifecycle;
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -72,6 +79,33 @@ public class UserController {
             @PathVariable UUID userId,
             @RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey) {
         return UserCommandResponse.accepted(invitations.resend(actor, userId, idempotencyKey, CorrelationId.fresh()));
+    }
+
+    @PostMapping("/{userId}/disable")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public UserCommandResponse disable(
+            @AuthenticationPrincipal Actor actor,
+            @PathVariable UUID userId,
+            @RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey) {
+        return UserCommandResponse.accepted(lifecycle.disable(actor, userId, idempotencyKey, CorrelationId.fresh()));
+    }
+
+    @PostMapping("/{userId}/enable")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public UserCommandResponse enable(
+            @AuthenticationPrincipal Actor actor,
+            @PathVariable UUID userId,
+            @RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey) {
+        return UserCommandResponse.accepted(lifecycle.enable(actor, userId, idempotencyKey, CorrelationId.fresh()));
+    }
+
+    @DeleteMapping("/{userId}")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public UserCommandResponse delete(
+            @AuthenticationPrincipal Actor actor,
+            @PathVariable UUID userId,
+            @RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey) {
+        return UserCommandResponse.accepted(lifecycle.delete(actor, userId, idempotencyKey, CorrelationId.fresh()));
     }
 
     @GetMapping

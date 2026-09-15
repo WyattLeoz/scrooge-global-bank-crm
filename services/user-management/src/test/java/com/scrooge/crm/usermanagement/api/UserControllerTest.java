@@ -23,11 +23,13 @@ import com.scrooge.crm.usermanagement.domain.Role;
 import com.scrooge.crm.usermanagement.domain.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.UserDirectoryService;
 import com.scrooge.crm.usermanagement.domain.UserInvitationService;
+import com.scrooge.crm.usermanagement.domain.UserLifecycleService;
 import com.scrooge.crm.usermanagement.domain.UserName;
 import com.scrooge.crm.usermanagement.domain.UserNotFoundException;
 import com.scrooge.crm.usermanagement.domain.UserNotPendingException;
 import com.scrooge.crm.usermanagement.domain.UserOperation;
 import com.scrooge.crm.usermanagement.domain.UserProfileService;
+import com.scrooge.crm.usermanagement.domain.UserStatusConflictException;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
 import java.util.List;
 import java.util.UUID;
@@ -46,8 +48,8 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 /**
- * Transport for the directory, administrative name edits and invitations: routing, binding,
- * validation, status mapping and what a response may never contain.
+ * Transport for the directory, administrative name edits, invitations and account lifecycle: routing,
+ * binding, validation, status mapping and what a response may never contain.
  *
  * <p><b>The domain services are Mockito mocks.</b> Permission decisions belong to
  * {@code UserPermissionPolicyTest} and the services' own tests; this proves that a refusal reaches
@@ -57,7 +59,7 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 @WebMvcTest({UserController.class, CurrentUserController.class})
 @Import(SecurityConfig.class)
 @MockitoBean(types = {AuthorizationCheckService.class, JwtDecoder.class, UserDirectoryService.class, UserProfileService.class,
-        UserInvitationService.class, LogoutService.class})
+        UserInvitationService.class, UserLifecycleService.class, LogoutService.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class UserControllerTest {
 
@@ -69,16 +71,19 @@ class UserControllerTest {
     private final UserDirectoryService directory;
     private final UserProfileService profiles;
     private final UserInvitationService invitations;
+    private final UserLifecycleService lifecycle;
     private Actor admin;
 
     UserControllerTest(MockMvcTester mvc, JwtDecoder jwtDecoder, AuthorizationCheckService checks,
-            UserDirectoryService directory, UserProfileService profiles, UserInvitationService invitations) {
+            UserDirectoryService directory, UserProfileService profiles, UserInvitationService invitations,
+            UserLifecycleService lifecycle) {
         this.mvc = mvc;
         this.jwtDecoder = jwtDecoder;
         this.checks = checks;
         this.directory = directory;
         this.profiles = profiles;
         this.invitations = invitations;
+        this.lifecycle = lifecycle;
     }
 
     @BeforeEach
@@ -332,5 +337,94 @@ class UserControllerTest {
         assertThat(post("/api/v1/users/" + UUID.randomUUID() + "/invitation-resends", null, null)).hasStatus(400);
         assertThat(post("/api/v1/users/not-a-uuid/invitation-resends", "key-1", null)).hasStatus(400);
         verifyNoInteractions(invitations);
+    }
+
+    private MvcTestResult delete(String target, String idempotencyKey) {
+        var request = mvc.delete().uri("/api/v1/users/" + target).header(HttpHeaders.AUTHORIZATION, HumanCaller.BEARER);
+        if (idempotencyKey != null) {
+            request = request.header("Idempotency-Key", idempotencyKey);
+        }
+        return request.exchange();
+    }
+
+    @Test
+    void disableEnableAndDeleteAreAcceptedWithTheirCommandsForTheActorTargetAndKey() {
+        UUID target = UUID.randomUUID();
+        IdentityCommandOutbox disable = command(IdentityCommandType.DISABLE_USER);
+        IdentityCommandOutbox enable = command(IdentityCommandType.ENABLE_USER);
+        IdentityCommandOutbox deletion = command(IdentityCommandType.DISABLE_USER);
+        when(lifecycle.disable(eq(admin), eq(target), eq("key-1"), any(CorrelationId.class))).thenReturn(disable);
+        when(lifecycle.enable(eq(admin), eq(target), eq("key-2"), any(CorrelationId.class))).thenReturn(enable);
+        when(lifecycle.delete(eq(admin), eq(target), eq("key-3"), any(CorrelationId.class))).thenReturn(deletion);
+
+        assertThat(post("/api/v1/users/" + target + "/disable", "key-1", null))
+                .hasStatus(202).bodyJson().extractingPath("$.commandId").isEqualTo(disable.id().toString());
+        assertThat(post("/api/v1/users/" + target + "/enable", "key-2", null))
+                .hasStatus(202).bodyJson().extractingPath("$.commandId").isEqualTo(enable.id().toString());
+        MvcTestResult deleted = delete(target.toString(), "key-3");
+        assertThat(deleted).hasStatus(202).bodyJson().extractingPath("$.commandId").isEqualTo(deletion.id().toString());
+        assertThat(deleted).bodyJson().extractingPath("$.status").isEqualTo("ACCEPTED");
+    }
+
+    @Test
+    void aStatusInTheRequestBodyIsNeverASourceForTheLifecycleChange() {
+        UUID target = UUID.randomUUID();
+        when(lifecycle.disable(eq(admin), eq(target), eq("key-1"), any(CorrelationId.class)))
+                .thenReturn(command(IdentityCommandType.DISABLE_USER));
+
+        // The operations take no body; the route alone names the change.
+        assertThat(post("/api/v1/users/" + target + "/disable", "key-1", "{\"status\":\"ACTIVE\",\"role\":\"ROOT_ADMIN\"}"))
+                .hasStatus(202);
+        verify(lifecycle).disable(eq(admin), eq(target), eq("key-1"), any(CorrelationId.class));
+    }
+
+    @Test
+    void aLifecycleRequestWithoutAValidIdempotencyKeyOrWithAMalformedIdIsABadRequest() {
+        String target = UUID.randomUUID().toString();
+        for (String key : java.util.Arrays.asList(null, " ", "k".repeat(129))) {
+            assertThat(post("/api/v1/users/" + target + "/disable", key, null)).as("disable key " + key).hasStatus(400);
+            assertThat(post("/api/v1/users/" + target + "/enable", key, null)).as("enable key " + key).hasStatus(400);
+            assertThat(delete(target, key)).as("delete key " + key).hasStatus(400);
+        }
+        assertThat(post("/api/v1/users/not-a-uuid/disable", "key-1", null)).hasStatus(400);
+        assertThat(post("/api/v1/users/not-a-uuid/enable", "key-1", null)).hasStatus(400);
+        assertThat(delete("not-a-uuid", "key-1")).hasStatus(400);
+        verifyNoInteractions(lifecycle);
+    }
+
+    @Test
+    void aLifecycleRefusalIsForbiddenNotFoundDeletedOrAStatusConflict() {
+        UUID refused = UUID.randomUUID();
+        UUID missing = UUID.randomUUID();
+        UUID deleted = UUID.randomUUID();
+        UUID notActive = UUID.randomUUID();
+        when(lifecycle.disable(any(), eq(refused), any(), any())).thenThrow(new OperationNotPermittedException(UserOperation.DISABLE_USER));
+        when(lifecycle.disable(any(), eq(missing), any(), any())).thenThrow(new UserNotFoundException(missing));
+        when(lifecycle.disable(any(), eq(notActive), any(), any())).thenThrow(new UserStatusConflictException(notActive));
+        when(lifecycle.enable(any(), eq(deleted), any(), any())).thenThrow(new UserDeletedException(deleted));
+        when(lifecycle.delete(any(), eq(deleted), any(), any())).thenThrow(new UserDeletedException(deleted));
+        when(lifecycle.delete(any(), eq(refused), any(), any())).thenThrow(new OperationNotPermittedException(UserOperation.DELETE_USER));
+
+        assertThat(post("/api/v1/users/" + refused + "/disable", "key-1", null))
+                .hasStatus(403).bodyJson().extractingPath("$.code").isEqualTo("FORBIDDEN");
+        assertThat(post("/api/v1/users/" + missing + "/disable", "key-1", null))
+                .hasStatus(404).bodyJson().extractingPath("$.code").isEqualTo("USER_NOT_FOUND");
+        assertThat(post("/api/v1/users/" + notActive + "/disable", "key-1", null))
+                .hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("USER_STATUS_CONFLICT");
+        assertThat(post("/api/v1/users/" + deleted + "/enable", "key-1", null))
+                .hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("USER_DELETED");
+        assertThat(delete(deleted.toString(), "key-1"))
+                .hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("USER_DELETED");
+        assertThat(delete(refused.toString(), "key-1")).hasStatus(403);
+    }
+
+    @Test
+    void anUnauthenticatedLifecycleRequestNeverReachesTheService() {
+        String target = "/api/v1/users/" + UUID.randomUUID();
+
+        assertThat(mvc.post().uri(target + "/disable").header("Idempotency-Key", "key-1")).hasStatus(401);
+        assertThat(mvc.post().uri(target + "/enable").header("Idempotency-Key", "key-1")).hasStatus(401);
+        assertThat(mvc.delete().uri(target).header("Idempotency-Key", "key-1")).hasStatus(401);
+        verifyNoInteractions(lifecycle);
     }
 }

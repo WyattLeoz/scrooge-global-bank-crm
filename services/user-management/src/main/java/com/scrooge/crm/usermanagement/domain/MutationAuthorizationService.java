@@ -68,6 +68,28 @@ public class MutationAuthorizationService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public AuthorizedTarget authorize(Actor actor, UserOperation operation, UUID targetUserId) {
+        AuthorizedTarget authorized = lockAndPermit(actor, operation, targetUserId);
+        if (authorized.target().status().isTerminal()) {
+            throw new UserDeletedException(targetUserId);
+        }
+        return authorized;
+    }
+
+    /**
+     * Rechecks a deletion exactly as {@link #authorize} does, except that an already deleted target is
+     * returned rather than refused.
+     *
+     * <p>Only so a replay of the original successful deletion can be answered with its stored outcome:
+     * refusing here would mark the caller's transaction rollback-only before it could look the replay
+     * up. The caller must refuse anything else against a deleted target. Permission is still decided
+     * first, so an actor who may not manage the target learns nothing about its state.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public AuthorizedTarget authorizeDeletion(Actor actor, UUID targetUserId) {
+        return lockAndPermit(actor, UserOperation.DELETE_USER, targetUserId);
+    }
+
+    private AuthorizedTarget lockAndPermit(Actor actor, UserOperation operation, UUID targetUserId) {
         requireTargetKind(operation, UserOperation.TargetKind.USER);
         Objects.requireNonNull(targetUserId, "targetUserId must not be null");
 
@@ -79,9 +101,6 @@ public class MutationAuthorizationService {
         // the conflict to learn that it is deleted.
         if (!permissions.permits(actingUser.role(), actingUser.id(), operation, target.role(), target.id())) {
             throw new OperationNotPermittedException(operation);
-        }
-        if (target.status().isTerminal()) {
-            throw new UserDeletedException(targetUserId);
         }
         return new AuthorizedTarget(actingUser, target);
     }

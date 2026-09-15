@@ -248,6 +248,48 @@ class MutationAuthorizationServiceTest {
     }
 
     @Test
+    void deletionReturnsAnAlreadyDeletedTargetSoItsReplayCanBeAnswered() {
+        CrmUser admin = active(Role.ADMIN);
+        CrmUser agent = active(Role.AGENT);
+        agent.softDelete(NOW);
+        Actor actor = signedIn(admin);
+        sessionOf(actor);
+        locked(admin, agent);
+
+        AuthorizedTarget authorized = service.authorizeDeletion(actor, agent.id());
+
+        assertThat(authorized.actor()).isSameAs(admin);
+        assertThat(authorized.target()).isSameAs(agent);
+    }
+
+    @Test
+    void deletionStillRefusesATargetTheActorMayNotManageBeforeRevealingItsState() {
+        CrmUser admin = active(Role.ADMIN);
+        CrmUser root = active(Role.ROOT_ADMIN);
+        CrmUser deletedAdmin = active(Role.ADMIN);
+        deletedAdmin.softDelete(NOW);
+        Actor actor = signedIn(admin);
+        sessionOf(actor);
+        locked(admin, root, deletedAdmin);
+
+        assertThatThrownBy(() -> service.authorizeDeletion(actor, root.id())).isInstanceOf(OperationNotPermittedException.class);
+        assertThatThrownBy(() -> service.authorizeDeletion(actor, admin.id())).isInstanceOf(OperationNotPermittedException.class);
+        assertThatThrownBy(() -> service.authorizeDeletion(actor, deletedAdmin.id())).isInstanceOf(OperationNotPermittedException.class);
+        assertThatThrownBy(() -> service.authorizeDeletion(actor, UUID.randomUUID())).isInstanceOf(UserNotFoundException.class);
+    }
+
+    @Test
+    void deletionRechecksTheActorLikeEveryOtherMutation() {
+        CrmUser admin = active(Role.ADMIN);
+        CrmUser agent = active(Role.AGENT);
+        Actor actor = signedIn(admin);
+        sessionOf(actor).terminate(SessionTerminationReason.LOGOUT, NOW);
+        locked(admin, agent);
+
+        assertActorDenied(() -> service.authorizeDeletion(actor, agent.id()), DenialReason.SESSION_TERMINATED);
+    }
+
+    @Test
     void anOrdinaryAdministratorCannotDisableAnotherAdministrator() {
         CrmUser admin = active(Role.ADMIN);
         CrmUser otherAdmin = active(Role.ADMIN);

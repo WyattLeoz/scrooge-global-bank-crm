@@ -8,6 +8,7 @@ import com.scrooge.crm.usermanagement.domain.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.UserNotFoundException;
 import com.scrooge.crm.usermanagement.domain.UserNotPendingException;
+import com.scrooge.crm.usermanagement.domain.UserStatusConflictException;
 import java.net.URI;
 import java.sql.SQLException;
 import org.slf4j.Logger;
@@ -50,6 +51,7 @@ public class GlobalExceptionHandler {
     private static final URI SESSION_INVALID = URI.create("urn:crm:problem:session-invalid");
     private static final URI EMAIL_UNAVAILABLE = URI.create("urn:crm:problem:email-unavailable");
     private static final URI USER_NOT_PENDING = URI.create("urn:crm:problem:user-not-pending");
+    private static final URI USER_STATUS_CONFLICT = URI.create("urn:crm:problem:user-status-conflict");
     private static final URI ONBOARDING_INCOMPLETE = URI.create("urn:crm:problem:onboarding-incomplete");
     private static final URI PROVIDER_UNAVAILABLE = URI.create("urn:crm:problem:identity-provider-unavailable");
     private static final String NOT_PERMITTED_DETAIL = "The caller is not permitted to perform this operation.";
@@ -180,6 +182,17 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleEmailUnavailable(EmailUnavailableException ex) {
         return problem(HttpStatus.CONFLICT, EMAIL_UNAVAILABLE, "Email unavailable", "EMAIL_UNAVAILABLE",
                 "The email address cannot be assigned to a new user.");
+    }
+
+    /**
+     * The target's current status does not allow the lifecycle action: disabling a user who is not
+     * active, or enabling one who is not disabled. Reached only after the actor was confirmed to manage
+     * the target, and the status itself is still not named.
+     */
+    @ExceptionHandler(UserStatusConflictException.class)
+    public ProblemDetail handleUserStatusConflict(UserStatusConflictException ex) {
+        return problem(HttpStatus.CONFLICT, USER_STATUS_CONFLICT, "User status conflict", "USER_STATUS_CONFLICT",
+                "The user's current status does not allow this operation.");
     }
 
     @ExceptionHandler(UserNotPendingException.class)
