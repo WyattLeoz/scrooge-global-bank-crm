@@ -97,6 +97,50 @@ public class MutationAuthorizationService {
         return actingUser;
     }
 
+    /**
+     * Rechecks logout from the token identity itself.
+     *
+     * <p>Unlike another mutation, a logout retry must reach the transaction after its own session
+     * has been ended. The session remains identity-bound and its owning user is still rechecked
+     * under the ordinary user-then-session lock ordering; only {@code TERMINATED} is accepted as
+     * the endpoint's idempotent replay state. It never grants the terminated session access to
+     * any other operation.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CrmSession authorizeOwnLogout(SessionIdentity identity) {
+        Objects.requireNonNull(identity, "identity must not be null");
+        CrmSession observed = sessions.findByOriginJti(identity.originJti())
+                .orElseThrow(() -> new ActorAuthorizationException(DenialReason.SESSION_UNKNOWN));
+        CrmUser actingUser = find(lockUsers(observed.userId()), observed.userId())
+                .orElseThrow(() -> new ActorAuthorizationException(DenialReason.ACCOUNT_UNKNOWN));
+        CrmSession session = sessions.findByOriginJtiForUpdate(identity.originJti())
+                .orElseThrow(() -> new ActorAuthorizationException(DenialReason.SESSION_UNKNOWN));
+        if (!session.userId().equals(actingUser.id())
+                || !Objects.equals(session.cognitoSub(), identity.subject())
+                || !session.authenticatedAt().equals(identity.authenticatedAt().truncatedTo(ChronoUnit.MICROS))) {
+            throw new ActorAuthorizationException(DenialReason.SESSION_IDENTITY_MISMATCH);
+        }
+
+        if (session.status() != SessionStatus.TERMINATED) {
+            Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+            SessionValidity validity = sessionPolicy.evaluate(
+                    session.status(), session.authenticatedAt(), session.lastActivityAt(), now);
+            if (!validity.permitsAccess()) {
+                throw new ActorAuthorizationException(AuthorizationDecision.deniedBySession(validity).denialReason());
+            }
+        }
+        if (!actingUser.status().permitsProtectedAccess()) {
+            throw new ActorAuthorizationException(DenialReason.ACCOUNT_NOT_ACTIVE);
+        }
+        if (actingUser.credentialTransitionId() != null) {
+            throw new ActorAuthorizationException(DenialReason.CREDENTIAL_TRANSITION_ACTIVE);
+        }
+        if (!permissions.permits(actingUser.role(), UserOperation.LOG_OUT)) {
+            throw new OperationNotPermittedException(UserOperation.LOG_OUT);
+        }
+        return session;
+    }
+
     /** Rechecks that the actor may create an account with the requested role, and returns the actor, locked. */
     @Transactional(propagation = Propagation.MANDATORY)
     public CrmUser authorizeCreation(Actor actor, Role requestedRole) {

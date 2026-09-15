@@ -4,15 +4,19 @@ import com.scrooge.crm.usermanagement.api.dto.UpdateUserNameRequest;
 import com.scrooge.crm.usermanagement.api.dto.UserResponse;
 import com.scrooge.crm.usermanagement.domain.Actor;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
+import com.scrooge.crm.usermanagement.domain.LogoutService;
+import com.scrooge.crm.usermanagement.domain.SessionIdentity;
 import com.scrooge.crm.usermanagement.domain.UserDirectoryService;
 import com.scrooge.crm.usermanagement.domain.UserProfileService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -30,10 +34,12 @@ public class CurrentUserController {
 
     private final UserDirectoryService directory;
     private final UserProfileService profiles;
+    private final LogoutService logout;
 
-    public CurrentUserController(UserDirectoryService directory, UserProfileService profiles) {
+    public CurrentUserController(UserDirectoryService directory, UserProfileService profiles, LogoutService logout) {
         this.directory = directory;
         this.profiles = profiles;
+        this.logout = logout;
     }
 
     @GetMapping
@@ -48,5 +54,14 @@ public class CurrentUserController {
                     @NotBlank @Size(max = UserController.MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey,
             @Valid @RequestBody UpdateUserNameRequest request) {
         return UserResponse.from(profiles.renameOwn(actor, request.toUserName(), idempotencyKey, CorrelationId.fresh()));
+    }
+
+    @PostMapping(path = "/logout")
+    public ResponseEntity<Void> logout(
+            @AuthenticationPrincipal SessionIdentity identity,
+            @RequestHeader(UserController.IDEMPOTENCY_KEY)
+                    @NotBlank @Size(max = UserController.MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey) {
+        logout.logout(identity, CorrelationId.fresh());
+        return ResponseEntity.noContent().build();
     }
 }

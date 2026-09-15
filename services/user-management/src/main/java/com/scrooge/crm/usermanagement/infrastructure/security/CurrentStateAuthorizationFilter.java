@@ -28,9 +28,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * whether the token's session and account currently permit protected access, establishing the
  * session on its first request. On success the caller reaches the controller as an {@link Actor}
  * via {@code @AuthenticationPrincipal}; no controller can forget to check, because none is ever
- * reached without it. The single exception is onboarding completion, see
- * {@link #ONBOARDING_COMPLETION_PATH}: the caller there reaches the controller as their token's
- * {@code SessionIdentity}, never as an Actor.
+ * reached without it. The exact-route exceptions are onboarding completion and logout: both
+ * controllers receive the token's {@code SessionIdentity}, never an {@link Actor}.
  *
  * <p>User Management classifies all of its own {@code /api/**} routes as activity-eligible. The
  * only per-request activity signal is the agreed {@value #USER_INITIATED_HEADER} header with the
@@ -59,6 +58,9 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
      */
     static final String ONBOARDING_COMPLETION_PATH = "/api/v1/me/onboarding-completions";
 
+    /** The one idempotent replay route a terminated session may reach. */
+    static final String LOGOUT_PATH = "/api/v1/me/logout";
+
     private final AuthorizationCheckService authorizationChecks;
     private final SecurityProblemResponses problems;
     private final SecurityContextHolderStrategy contexts = SecurityContextHolder.getContextHolderStrategy();
@@ -75,7 +77,7 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
         // admits. A prefix test on "/api/" alone would let the bare path through unchecked, while
         // a bare "/api" prefix would wrongly claim unrelated paths such as "/apiary".
         boolean userApi = path.equals("/api") || path.startsWith("/api/");
-        return !userApi || isOnboardingCompletion(request, path);
+        return !userApi || isOnboardingCompletion(request, path) || isLogout(request, path);
     }
 
     /**
@@ -84,6 +86,10 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
      */
     private static boolean isOnboardingCompletion(HttpServletRequest request, String path) {
         return "POST".equals(request.getMethod()) && ONBOARDING_COMPLETION_PATH.equals(path);
+    }
+
+    private static boolean isLogout(HttpServletRequest request, String path) {
+        return "POST".equals(request.getMethod()) && LOGOUT_PATH.equals(path);
     }
 
     @Override

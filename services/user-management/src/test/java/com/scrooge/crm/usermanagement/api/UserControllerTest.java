@@ -18,6 +18,7 @@ import com.scrooge.crm.usermanagement.domain.IdentityCommandOutbox;
 import com.scrooge.crm.usermanagement.domain.IdentityCommandType;
 import com.scrooge.crm.usermanagement.domain.NewUser;
 import com.scrooge.crm.usermanagement.domain.OperationNotPermittedException;
+import com.scrooge.crm.usermanagement.domain.LogoutService;
 import com.scrooge.crm.usermanagement.domain.Role;
 import com.scrooge.crm.usermanagement.domain.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.UserDirectoryService;
@@ -56,7 +57,7 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 @WebMvcTest({UserController.class, CurrentUserController.class})
 @Import(SecurityConfig.class)
 @MockitoBean(types = {AuthorizationCheckService.class, JwtDecoder.class, UserDirectoryService.class, UserProfileService.class,
-        UserInvitationService.class})
+        UserInvitationService.class, LogoutService.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class UserControllerTest {
 

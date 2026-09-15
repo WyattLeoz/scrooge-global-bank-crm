@@ -157,6 +157,23 @@ class MutationAuthorizationServiceTest {
     }
 
     @Test
+    void anAlreadyTerminatedMatchingSessionIsPermittedOnlyForItsLogoutReplay() {
+        CrmUser agent = active(Role.AGENT);
+        SessionIdentity identity = signedIn(agent).session();
+        CrmSession session = CrmSession.open(UUID.randomUUID(), agent.id(), identity, AUTH_TIME);
+        session.terminate(SessionTerminationReason.LOGOUT, NOW);
+        when(sessions.findByOriginJti(identity.originJti())).thenReturn(Optional.of(session));
+        when(sessions.findByOriginJtiForUpdate(identity.originJti())).thenReturn(Optional.of(session));
+        locked(agent);
+
+        assertThat(service.authorizeOwnLogout(identity)).isSameAs(session);
+
+        InOrder order = inOrder(users, sessions);
+        order.verify(users).findAllByIdForUpdate(any());
+        order.verify(sessions).findByOriginJtiForUpdate(identity.originJti());
+    }
+
+    @Test
     void anActorWhoseSessionPassedItsAbsoluteDeadlineIsRefused() {
         CrmUser admin = active(Role.ADMIN);
         CrmUser agent = active(Role.AGENT);

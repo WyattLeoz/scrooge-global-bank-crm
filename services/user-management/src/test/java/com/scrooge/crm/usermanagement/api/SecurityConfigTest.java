@@ -108,6 +108,11 @@ class SecurityConfigTest {
         String onboardingProbe(@AuthenticationPrincipal SessionIdentity caller) {
             return "pending:" + caller.subject();
         }
+
+        @PostMapping("/api/v1/me/logout")
+        String logoutProbe(@AuthenticationPrincipal SessionIdentity caller) {
+            return "logout:" + caller.subject();
+        }
     }
 
     private final MockMvcTester mvc;
@@ -186,6 +191,33 @@ class SecurityConfigTest {
 
         verify(authorizationChecks).check(
                 eq(new SessionIdentity("user-sub-1", "family-1", AUTH_TIME)), any(SessionActivity.class), any());
+    }
+
+    @Test
+    void logoutReachesItsHandlerAsTheTokenIdentityWithoutTheNormalStateCheck() {
+        assertThat(mvc.post().uri("/api/v1/me/logout").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatusOk().bodyText().isEqualTo("logout:user-sub-1");
+
+        verify(authorizationChecks, never()).check(any(), any(), any());
+    }
+
+    @Test
+    void theLogoutExemptionMatchesOnlyTheExactMethodAndPath() {
+        when(authorizationChecks.check(any(), any(), any()))
+                .thenReturn(AuthorizationDecision.denied(DenialReason.ACCOUNT_NOT_ACTIVE));
+
+        assertThat(mvc.get().uri("/api/v1/me/logout").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+        assertThat(mvc.put().uri("/api/v1/me/logout").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+        assertThat(mvc.post().uri("/api/v1/me/logout/").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+        assertThat(mvc.post().uri("/api/v1/me/logout/extra").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+        assertThat(mvc.post().uri("/api/v1/me/Logout").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+
+        verify(authorizationChecks, times(5)).check(any(), any(), any());
     }
 
     @Test
@@ -347,7 +379,7 @@ class SecurityConfigTest {
     }
 
     @Test
-    void onboardingCompletionIsTheOneUserApiRouteThatSkipsTheCurrentStateCheck() {
+    void onboardingCompletionSkipsTheCurrentStateCheck() {
         assertThat(mvc.post().uri(ONBOARDING_PATH).header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
                 .hasStatusOk()
                 .bodyText()
@@ -378,13 +410,14 @@ class SecurityConfigTest {
     }
 
     @Test
-    void aPendingUserIsRefusedOnEveryOtherContractOperationBeforeAnyHandlerRuns() throws IOException {
+    void aPendingUserIsRefusedOnEveryContractOperationExceptItsNarrowExemptionsBeforeAnyHandlerRuns() throws IOException {
         when(authorizationChecks.check(any(), any(), any()))
                 .thenReturn(AuthorizationDecision.denied(DenialReason.ACCOUNT_NOT_ACTIVE));
         List<ApiOperation> others = contractApiOperations().stream()
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, ONBOARDING_PATH)))
+                .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, "/api/v1/me/logout")))
                 .toList();
-        assertThat(others).hasSizeGreaterThanOrEqualTo(21).contains(new ApiOperation(HttpMethod.POST, "/api/v1/users"));
+        assertThat(others).hasSize(20).contains(new ApiOperation(HttpMethod.POST, "/api/v1/users"));
 
         for (ApiOperation operation : others) {
             assertThat(mvc.method(operation.method()).uri(operation.path())

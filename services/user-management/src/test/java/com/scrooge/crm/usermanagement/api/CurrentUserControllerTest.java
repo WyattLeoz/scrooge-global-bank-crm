@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.usermanagement.domain.Actor;
@@ -11,6 +12,7 @@ import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.CrmUser;
 import com.scrooge.crm.usermanagement.domain.Role;
+import com.scrooge.crm.usermanagement.domain.LogoutService;
 import com.scrooge.crm.usermanagement.domain.UserDirectoryService;
 import com.scrooge.crm.usermanagement.domain.UserInvitationService;
 import com.scrooge.crm.usermanagement.domain.UserName;
@@ -37,7 +39,7 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 @WebMvcTest({UserController.class, CurrentUserController.class})
 @Import(SecurityConfig.class)
 @MockitoBean(types = {AuthorizationCheckService.class, JwtDecoder.class, UserDirectoryService.class, UserProfileService.class,
-        UserInvitationService.class})
+        UserInvitationService.class, LogoutService.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class CurrentUserControllerTest {
 
@@ -48,15 +50,17 @@ class CurrentUserControllerTest {
     private final AuthorizationCheckService checks;
     private final UserDirectoryService directory;
     private final UserProfileService profiles;
+    private final LogoutService logout;
     private Actor agent;
 
     CurrentUserControllerTest(MockMvcTester mvc, JwtDecoder jwtDecoder, AuthorizationCheckService checks,
-            UserDirectoryService directory, UserProfileService profiles) {
+            UserDirectoryService directory, UserProfileService profiles, LogoutService logout) {
         this.mvc = mvc;
         this.jwtDecoder = jwtDecoder;
         this.checks = checks;
         this.directory = directory;
         this.profiles = profiles;
+        this.logout = logout;
     }
 
     @BeforeEach
@@ -109,6 +113,15 @@ class CurrentUserControllerTest {
                         .contentType(MediaType.APPLICATION_JSON).content(NAME))
                 .hasStatus(400);
         verifyNoInteractions(profiles);
+    }
+
+    @Test
+    void logoutUsesTheTokenSessionIdentityAndReturnsNoContent() {
+        assertThat(mvc.post().uri("/api/v1/me/logout").header(HttpHeaders.AUTHORIZATION, HumanCaller.BEARER)
+                        .header("Idempotency-Key", "key-1"))
+                .hasStatus(204);
+
+        verify(logout).logout(eq(HumanCaller.SESSION), any(CorrelationId.class));
     }
 
     @Test
