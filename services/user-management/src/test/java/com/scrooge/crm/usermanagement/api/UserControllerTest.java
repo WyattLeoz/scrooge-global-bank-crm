@@ -12,12 +12,19 @@ import com.scrooge.crm.usermanagement.domain.Actor;
 import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.CrmUser;
+import com.scrooge.crm.usermanagement.domain.EmailUnavailableException;
+import com.scrooge.crm.usermanagement.domain.IdentityCommandKey;
+import com.scrooge.crm.usermanagement.domain.IdentityCommandOutbox;
+import com.scrooge.crm.usermanagement.domain.IdentityCommandType;
+import com.scrooge.crm.usermanagement.domain.NewUser;
 import com.scrooge.crm.usermanagement.domain.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.Role;
 import com.scrooge.crm.usermanagement.domain.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.UserDirectoryService;
+import com.scrooge.crm.usermanagement.domain.UserInvitationService;
 import com.scrooge.crm.usermanagement.domain.UserName;
 import com.scrooge.crm.usermanagement.domain.UserNotFoundException;
+import com.scrooge.crm.usermanagement.domain.UserNotPendingException;
 import com.scrooge.crm.usermanagement.domain.UserOperation;
 import com.scrooge.crm.usermanagement.domain.UserProfileService;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
@@ -38,8 +45,8 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 /**
- * Transport for the directory and administrative name edits: routing, binding, validation,
- * status mapping and what a response may never contain.
+ * Transport for the directory, administrative name edits and invitations: routing, binding,
+ * validation, status mapping and what a response may never contain.
  *
  * <p><b>The domain services are Mockito mocks.</b> Permission decisions belong to
  * {@code UserPermissionPolicyTest} and the services' own tests; this proves that a refusal reaches
@@ -48,7 +55,8 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
  */
 @WebMvcTest({UserController.class, CurrentUserController.class})
 @Import(SecurityConfig.class)
-@MockitoBean(types = {AuthorizationCheckService.class, JwtDecoder.class, UserDirectoryService.class, UserProfileService.class})
+@MockitoBean(types = {AuthorizationCheckService.class, JwtDecoder.class, UserDirectoryService.class, UserProfileService.class,
+        UserInvitationService.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class UserControllerTest {
 
@@ -59,15 +67,17 @@ class UserControllerTest {
     private final AuthorizationCheckService checks;
     private final UserDirectoryService directory;
     private final UserProfileService profiles;
+    private final UserInvitationService invitations;
     private Actor admin;
 
     UserControllerTest(MockMvcTester mvc, JwtDecoder jwtDecoder, AuthorizationCheckService checks,
-            UserDirectoryService directory, UserProfileService profiles) {
+            UserDirectoryService directory, UserProfileService profiles, UserInvitationService invitations) {
         this.mvc = mvc;
         this.jwtDecoder = jwtDecoder;
         this.checks = checks;
         this.directory = directory;
         this.profiles = profiles;
+        this.invitations = invitations;
     }
 
     @BeforeEach
@@ -209,5 +219,117 @@ class UserControllerTest {
         assertThat(rename("/api/v1/users/" + refused, "key-1", NAME)).hasStatus(403);
         assertThat(rename("/api/v1/users/" + deleted, "key-2", NAME))
                 .hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("USER_DELETED");
+    }
+
+    private static final String NEW_AGENT =
+            "{\"firstName\":\"Grace\",\"lastName\":\"Hopper\",\"email\":\"  Grace@Example.test \",\"role\":\"AGENT\"}";
+
+    private MvcTestResult post(String path, String idempotencyKey, String body) {
+        var request = mvc.post().uri(path).header(HttpHeaders.AUTHORIZATION, HumanCaller.BEARER);
+        if (body != null) {
+            request = request.contentType(MediaType.APPLICATION_JSON).content(body);
+        }
+        if (idempotencyKey != null) {
+            request = request.header("Idempotency-Key", idempotencyKey);
+        }
+        return request.exchange();
+    }
+
+    private static IdentityCommandOutbox command(IdentityCommandType type) {
+        UUID userId = UUID.randomUUID();
+        return IdentityCommandOutbox.pending(userId, type, IdentityCommandKey.forRequest(type, userId, "key-1"), 1, HumanCaller.NOW);
+    }
+
+    @Test
+    void aCreationIsAcceptedWithItsCommandAndPassesTheActorTrimmedDetailsAndKeyThrough() {
+        IdentityCommandOutbox command = command(IdentityCommandType.CREATE_USER);
+        when(invitations.create(eq(admin), eq(new NewUser(new UserName("Grace", "Hopper"), "Grace@Example.test", Role.AGENT)),
+                eq("key-1"), any(CorrelationId.class))).thenReturn(command);
+
+        MvcTestResult response = post("/api/v1/users", "key-1", NEW_AGENT);
+
+        assertThat(response).hasStatus(202).bodyJson().extractingPath("$.commandId").isEqualTo(command.id().toString());
+        assertThat(response).bodyJson().extractingPath("$.status").isEqualTo("ACCEPTED");
+    }
+
+    @Test
+    void aCreationCarryingAnyFieldOutsideTheAllowlistIsRejectedBeforeAnyChange() {
+        for (String field : List.of("\"status\":\"ACTIVE\"", "\"id\":\"" + UUID.randomUUID() + "\"",
+                "\"cognitoSub\":\"sub\"", "\"onboardingCompletedAt\":\"2026-09-15T00:00:00Z\"")) {
+            assertThat(post("/api/v1/users", "key-1", NEW_AGENT.replace("}", "," + field + "}")))
+                    .as(field)
+                    .hasStatus(400);
+        }
+        verifyNoInteractions(invitations);
+    }
+
+    @Test
+    void rootCannotBeRequestedAndAnInvalidCreationIsABadRequest() {
+        String valid = "{\"firstName\":\"Grace\",\"lastName\":\"Hopper\",\"email\":\"grace@example.test\",\"role\":\"AGENT\"}";
+
+        assertThat(post("/api/v1/users", "key-1", valid.replace("AGENT", "ROOT_ADMIN")))
+                .as("root").hasStatus(400).bodyText().doesNotContain("ROOT_ADMIN");
+        assertThat(post("/api/v1/users", "key-1", valid.replace("AGENT", "SUPERUSER"))).as("unknown role").hasStatus(400);
+        assertThat(post("/api/v1/users", "key-1", valid.replace(",\"role\":\"AGENT\"", ""))).as("missing role").hasStatus(400);
+        assertThat(post("/api/v1/users", "key-1", valid.replace("grace@example.test", "not-an-email"))).as("email").hasStatus(400);
+        assertThat(post("/api/v1/users", "key-1", valid.replace("grace@example.test", "a".repeat(244) + "@example.test")))
+                .as("overlong email").hasStatus(400);
+        assertThat(post("/api/v1/users", "key-1", valid.replace("\"Grace\"", "\" \""))).as("blank name").hasStatus(400);
+        assertThat(post("/api/v1/users", null, valid)).as("missing key").hasStatus(400);
+        verifyNoInteractions(invitations);
+    }
+
+    @Test
+    void aRefusedCreationIsForbidden() {
+        when(invitations.create(any(), any(), any(), any())).thenThrow(new OperationNotPermittedException(UserOperation.CREATE_USER));
+
+        assertThat(post("/api/v1/users", "key-1", NEW_AGENT.replace("AGENT", "ADMIN")))
+                .hasStatus(403).bodyJson().extractingPath("$.code").isEqualTo("FORBIDDEN");
+    }
+
+    @Test
+    void aReservedEmailConflictsWithoutEchoingTheAddress() {
+        when(invitations.create(any(), any(), any(), any())).thenThrow(new EmailUnavailableException());
+
+        MvcTestResult response = post("/api/v1/users", "key-1", NEW_AGENT);
+
+        assertThat(response).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("EMAIL_UNAVAILABLE");
+        assertThat(response).bodyText().doesNotContainIgnoringCase("example.test");
+    }
+
+    @Test
+    void aResendIsAcceptedForTheTargetWithTheActorAndKey() {
+        IdentityCommandOutbox command = command(IdentityCommandType.RESEND_INVITATION);
+        UUID target = command.userId();
+        when(invitations.resend(eq(admin), eq(target), eq("key-1"), any(CorrelationId.class))).thenReturn(command);
+
+        assertThat(post("/api/v1/users/" + target + "/invitation-resends", "key-1", null))
+                .hasStatus(202).bodyJson().extractingPath("$.commandId").isEqualTo(command.id().toString());
+    }
+
+    @Test
+    void aResendRefusalIsForbiddenNotFoundDeletedOrNotPending() {
+        UUID refused = UUID.randomUUID();
+        UUID missing = UUID.randomUUID();
+        UUID deleted = UUID.randomUUID();
+        UUID onboarded = UUID.randomUUID();
+        when(invitations.resend(any(), eq(refused), any(), any())).thenThrow(new OperationNotPermittedException(UserOperation.RESEND_INVITATION));
+        when(invitations.resend(any(), eq(missing), any(), any())).thenThrow(new UserNotFoundException(missing));
+        when(invitations.resend(any(), eq(deleted), any(), any())).thenThrow(new UserDeletedException(deleted));
+        when(invitations.resend(any(), eq(onboarded), any(), any())).thenThrow(new UserNotPendingException(onboarded));
+
+        assertThat(post("/api/v1/users/" + refused + "/invitation-resends", "key-1", null)).hasStatus(403);
+        assertThat(post("/api/v1/users/" + missing + "/invitation-resends", "key-1", null)).hasStatus(404);
+        assertThat(post("/api/v1/users/" + deleted + "/invitation-resends", "key-1", null))
+                .hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("USER_DELETED");
+        assertThat(post("/api/v1/users/" + onboarded + "/invitation-resends", "key-1", null))
+                .hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("USER_NOT_PENDING");
+    }
+
+    @Test
+    void aResendWithoutAnIdempotencyKeyOrWithAMalformedIdIsABadRequest() {
+        assertThat(post("/api/v1/users/" + UUID.randomUUID() + "/invitation-resends", null, null)).hasStatus(400);
+        assertThat(post("/api/v1/users/not-a-uuid/invitation-resends", "key-1", null)).hasStatus(400);
+        verifyNoInteractions(invitations);
     }
 }

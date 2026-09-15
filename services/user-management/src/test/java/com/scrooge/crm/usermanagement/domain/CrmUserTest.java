@@ -140,6 +140,50 @@ class CrmUserTest {
         assertThat(user.identityCommandSequence()).isEqualTo(3);
     }
 
+    @Test
+    void activationKeepsTheSubjectProvisioningBound() {
+        CrmUser user = CrmUser.invite(UUID.randomUUID(), "Pending", "User", "bound@bank.com", Role.AGENT, NOW);
+        user.bindIdentitySubject("subject-1", NOW.plusSeconds(1));
+
+        user.activate("subject-1", NOW.plusSeconds(2));
+
+        assertThat(user.status()).isEqualTo(AccountStatus.ACTIVE);
+        assertThat(user.cognitoSub()).isEqualTo("subject-1");
+        assertThat(user.onboardingCompletedAt()).isEqualTo(NOW.plusSeconds(2));
+    }
+
+    @Test
+    void activationWithADifferentSubjectIsRefusedAndChangesNothing() {
+        CrmUser user = CrmUser.invite(UUID.randomUUID(), "Pending", "User", "takeover@bank.com", Role.AGENT, NOW);
+        user.bindIdentitySubject("subject-1", NOW.plusSeconds(1));
+
+        assertThatThrownBy(() -> user.activate("subject-2", NOW.plusSeconds(2)))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(user.status()).isEqualTo(AccountStatus.PENDING);
+        assertThat(user.cognitoSub()).isEqualTo("subject-1");
+        assertThat(user.onboardingCompletedAt()).isNull();
+        assertThat(user.updatedAt()).isEqualTo(NOW.plusSeconds(1));
+    }
+
+    @Test
+    void activatingAnUnboundUserBindsTheVerifiedSubject() {
+        CrmUser user = CrmUser.invite(UUID.randomUUID(), "Pending", "User", "unbound@bank.com", Role.AGENT, NOW);
+
+        user.activate("subject-1", NOW.plusSeconds(1));
+
+        assertThat(user.cognitoSub()).isEqualTo("subject-1");
+        assertThat(user.status()).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    @Test
+    void thePresentationEmailIsStoredTrimmedWithACaseInsensitiveKey() {
+        CrmUser user = CrmUser.invite(UUID.randomUUID(), "Ada", "Lovelace", "  Ada@Bank.com ", Role.AGENT, NOW);
+
+        assertThat(user.email()).isEqualTo("Ada@Bank.com");
+        assertThat(user.emailNormalized()).isEqualTo("ada@bank.com");
+    }
+
     private static CrmUser activeAgent() {
         CrmUser user = CrmUser.invite(
                 UUID.randomUUID(), "Active", "User", "active@bank.com", Role.AGENT, NOW);

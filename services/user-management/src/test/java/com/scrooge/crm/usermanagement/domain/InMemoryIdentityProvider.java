@@ -53,9 +53,18 @@ public final class InMemoryIdentityProvider implements IdentityProviderPort {
             return enabled;
         }
 
-        public void completeOnboarding() {
+        /** The permanent password replaced the temporary one; TOTP is still unverified. */
+        public void completePasswordSetup() {
             passwordChangeRequired = false;
+        }
+
+        public void verifyTotp() {
             totpActive = true;
+        }
+
+        public void completeOnboarding() {
+            completePasswordSetup();
+            verifyTotp();
         }
     }
 
@@ -75,6 +84,17 @@ public final class InMemoryIdentityProvider implements IdentityProviderPort {
     public void scriptThrow(Operation operation, UUID userId, RuntimeException failure) {
         queue(operation, userId).addLast(() -> {
             throw failure;
+        });
+    }
+
+    /**
+     * Runs {@code check} during the next {@link #findUser} for {@code userId}, then answers normally - so a
+     * test can observe what is true while the provider is being called, such as whether a transaction is open.
+     */
+    public void scriptFindUserCheck(UUID userId, Runnable check) {
+        queue(Operation.FIND_USER, userId).addLast(() -> {
+            check.run();
+            return null;
         });
     }
 
@@ -133,9 +153,15 @@ public final class InMemoryIdentityProvider implements IdentityProviderPort {
                 () -> profiles.containsKey(userId) ? IdentityCommandResult.succeeded() : IdentityCommandResult.profileMissing());
     }
 
+    /** Only {@link #scriptThrow} applies to this read: a queued supplier throws before any result exists. */
     @Override
     public Optional<IdentityProfile> findUser(UUID userId) {
         record(Operation.FIND_USER, userId);
+        Deque<Supplier<IdentityCommandResult>> queued = scripted.get(key(Operation.FIND_USER, userId));
+        Supplier<IdentityCommandResult> next = queued == null ? null : queued.pollFirst();
+        if (next != null) {
+            next.get();
+        }
         return Optional.ofNullable(profiles.get(userId)).map(profile -> new IdentityProfile(
                 profile.subject, profile.enabled, profile.passwordChangeRequired, profile.totpActive));
     }

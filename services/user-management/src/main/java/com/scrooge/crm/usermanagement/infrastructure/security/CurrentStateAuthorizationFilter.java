@@ -28,7 +28,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * whether the token's session and account currently permit protected access, establishing the
  * session on its first request. On success the caller reaches the controller as an {@link Actor}
  * via {@code @AuthenticationPrincipal}; no controller can forget to check, because none is ever
- * reached without it.
+ * reached without it. The single exception is onboarding completion, see
+ * {@link #ONBOARDING_COMPLETION_PATH}: the caller there reaches the controller as their token's
+ * {@code SessionIdentity}, never as an Actor.
  *
  * <p>User Management classifies all of its own {@code /api/**} routes as activity-eligible. The
  * only per-request activity signal is the agreed {@value #USER_INITIATED_HEADER} header with the
@@ -51,6 +53,12 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
 
     static final String USER_INITIATED_HEADER = "X-CRM-User-Initiated";
 
+    /**
+     * The one user API route a PENDING user may reach. {@code OnboardingService} makes every decision
+     * the check would have, and sends any caller who is not pending through the check itself.
+     */
+    static final String ONBOARDING_COMPLETION_PATH = "/api/v1/me/onboarding-completions";
+
     private final AuthorizationCheckService authorizationChecks;
     private final SecurityProblemResponses problems;
     private final SecurityContextHolderStrategy contexts = SecurityContextHolder.getContextHolderStrategy();
@@ -67,7 +75,15 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
         // admits. A prefix test on "/api/" alone would let the bare path through unchecked, while
         // a bare "/api" prefix would wrongly claim unrelated paths such as "/apiary".
         boolean userApi = path.equals("/api") || path.startsWith("/api/");
-        return !userApi;
+        return !userApi || isOnboardingCompletion(request, path);
+    }
+
+    /**
+     * Exact method and exact path. A trailing slash, a sub-path, another method or another letter case
+     * stays checked - and is refused for a pending user - rather than widening the exemption.
+     */
+    private static boolean isOnboardingCompletion(HttpServletRequest request, String path) {
+        return "POST".equals(request.getMethod()) && ONBOARDING_COMPLETION_PATH.equals(path);
     }
 
     @Override

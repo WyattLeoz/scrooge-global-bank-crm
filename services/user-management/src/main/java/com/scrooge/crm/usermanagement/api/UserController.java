@@ -1,11 +1,14 @@
 package com.scrooge.crm.usermanagement.api;
 
+import com.scrooge.crm.usermanagement.api.dto.CreateUserRequest;
 import com.scrooge.crm.usermanagement.api.dto.UpdateUserNameRequest;
+import com.scrooge.crm.usermanagement.api.dto.UserCommandResponse;
 import com.scrooge.crm.usermanagement.api.dto.UserPage;
 import com.scrooge.crm.usermanagement.api.dto.UserResponse;
 import com.scrooge.crm.usermanagement.domain.Actor;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.UserDirectoryService;
+import com.scrooge.crm.usermanagement.domain.UserInvitationService;
 import com.scrooge.crm.usermanagement.domain.UserProfileService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -13,19 +16,22 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The user directory, direct user reads and administrative name edits.
+ * The user directory, direct user reads, administrative name edits and invitations.
  *
  * <p>Every request reaches here only after the current-state entry check, as its {@link Actor}.
  * Nothing here decides a permission: the domain services do, and their refusals become problems in
@@ -41,10 +47,31 @@ public class UserController {
 
     private final UserDirectoryService directory;
     private final UserProfileService profiles;
+    private final UserInvitationService invitations;
 
-    public UserController(UserDirectoryService directory, UserProfileService profiles) {
+    public UserController(UserDirectoryService directory, UserProfileService profiles, UserInvitationService invitations) {
         this.directory = directory;
         this.profiles = profiles;
+        this.invitations = invitations;
+    }
+
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public UserCommandResponse create(
+            @AuthenticationPrincipal Actor actor,
+            @RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey,
+            @Valid @RequestBody CreateUserRequest request) {
+        return UserCommandResponse.accepted(
+                invitations.create(actor, request.toNewUser(), idempotencyKey, CorrelationId.fresh()));
+    }
+
+    @PostMapping("/{userId}/invitation-resends")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public UserCommandResponse resendInvitation(
+            @AuthenticationPrincipal Actor actor,
+            @PathVariable UUID userId,
+            @RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey) {
+        return UserCommandResponse.accepted(invitations.resend(actor, userId, idempotencyKey, CorrelationId.fresh()));
     }
 
     @GetMapping

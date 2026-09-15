@@ -27,7 +27,9 @@ import org.springframework.security.web.SecurityFilterChain;
  * <ul>
  *   <li>{@code /api/**} admits only a CRM user's access token from the public app client, and
  *       only once {@link CurrentStateAuthorizationFilter} has confirmed current session and
- *       account state;</li>
+ *       account state - except {@code POST /api/v1/me/onboarding-completions}, which still requires
+ *       a CRM user token here but whose current-state decisions {@code OnboardingService} makes
+ *       itself;</li>
  *   <li>{@code /internal/**} admits only a configured machine client's access token that also
  *       carries the internal scope;</li>
  *   <li>everything else except health is denied, authenticated or not.</li>

@@ -19,9 +19,17 @@ import com.scrooge.crm.usermanagement.domain.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.SessionIdentity;
 import java.util.UUID;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -29,6 +37,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.BadJwtException;
@@ -93,6 +102,11 @@ class SecurityConfigTest {
         @GetMapping("/outside-the-declared-surfaces")
         String outside() {
             return "reached";
+        }
+
+        @PostMapping("/api/v1/me/onboarding-completions")
+        String onboardingProbe(@AuthenticationPrincipal SessionIdentity caller) {
+            return "pending:" + caller.subject();
         }
     }
 
@@ -300,5 +314,87 @@ class SecurityConfigTest {
     void aPathOutsideTheDeclaredSurfacesIsDeniedEvenToAValidCaller() {
         assertThat(mvc.get().uri("/outside-the-declared-surfaces").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
                 .hasStatus(403);
+    }
+
+    private static final String ONBOARDING_PATH = "/api/v1/me/onboarding-completions";
+
+    private record ApiOperation(HttpMethod method, String path) {
+    }
+
+    /**
+     * Every /api operation the published contract declares, path parameters filled with a UUID. Read
+     * from the file, like {@code InternalScopeContractTest}, so an operation added to the contract is
+     * covered here without anyone remembering to list it.
+     */
+    private static List<ApiOperation> contractApiOperations() throws IOException {
+        Pattern pathLine = Pattern.compile("^  (/\\S+):\\s*$");
+        Pattern methodLine = Pattern.compile("^    (get|post|put|patch|delete):\\s*$");
+        List<ApiOperation> operations = new ArrayList<>();
+        String path = null;
+        for (String line : Files.readAllLines(Path.of("openapi/user-management-v1.yaml"))) {
+            Matcher pathMatch = pathLine.matcher(line);
+            if (pathMatch.matches()) {
+                path = pathMatch.group(1);
+                continue;
+            }
+            Matcher methodMatch = methodLine.matcher(line);
+            if (methodMatch.matches() && path != null && path.startsWith("/api/")) {
+                operations.add(new ApiOperation(HttpMethod.valueOf(methodMatch.group(1).toUpperCase(Locale.ROOT)),
+                        path.replaceAll("\\{[^}]+}", USER_ID.toString())));
+            }
+        }
+        return operations;
+    }
+
+    @Test
+    void onboardingCompletionIsTheOneUserApiRouteThatSkipsTheCurrentStateCheck() {
+        assertThat(mvc.post().uri(ONBOARDING_PATH).header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatusOk()
+                .bodyText()
+                .isEqualTo("pending:user-sub-1");
+
+        verify(authorizationChecks, never()).check(any(), any(), any());
+    }
+
+    @Test
+    void theOnboardingExemptionMatchesOnlyTheExactMethodAndPath() {
+        when(authorizationChecks.check(any(), any(), any()))
+                .thenReturn(AuthorizationDecision.denied(DenialReason.ACCOUNT_NOT_ACTIVE));
+
+        assertThat(mvc.get().uri(ONBOARDING_PATH).header(HttpHeaders.AUTHORIZATION, bearer("human-token"))).hasStatus(403);
+        assertThat(mvc.put().uri(ONBOARDING_PATH).header(HttpHeaders.AUTHORIZATION, bearer("human-token"))).hasStatus(403);
+        assertThat(mvc.post().uri(ONBOARDING_PATH + "/").header(HttpHeaders.AUTHORIZATION, bearer("human-token"))).hasStatus(403);
+        assertThat(mvc.post().uri(ONBOARDING_PATH + "/extra").header(HttpHeaders.AUTHORIZATION, bearer("human-token"))).hasStatus(403);
+        assertThat(mvc.post().uri("/api/v1/me/Onboarding-Completions").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+
+        verify(authorizationChecks, times(5)).check(any(), any(), any());
+    }
+
+    @Test
+    void onboardingCompletionStillRequiresACrmUserToken() {
+        assertThat(mvc.post().uri(ONBOARDING_PATH)).hasStatus(401);
+        assertThat(mvc.post().uri(ONBOARDING_PATH).header(HttpHeaders.AUTHORIZATION, bearer("service-token"))).hasStatus(403);
+    }
+
+    @Test
+    void aPendingUserIsRefusedOnEveryOtherContractOperationBeforeAnyHandlerRuns() throws IOException {
+        when(authorizationChecks.check(any(), any(), any()))
+                .thenReturn(AuthorizationDecision.denied(DenialReason.ACCOUNT_NOT_ACTIVE));
+        List<ApiOperation> others = contractApiOperations().stream()
+                .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, ONBOARDING_PATH)))
+                .toList();
+        assertThat(others).hasSizeGreaterThanOrEqualTo(21).contains(new ApiOperation(HttpMethod.POST, "/api/v1/users"));
+
+        for (ApiOperation operation : others) {
+            assertThat(mvc.method(operation.method()).uri(operation.path())
+                            .header(HttpHeaders.AUTHORIZATION, bearer("human-token"))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .as(operation.toString())
+                    .hasStatus(403);
+        }
+        // Each 403 came from the check, not from routing: no handler here serves these paths.
+        verify(authorizationChecks, times(others.size())).check(any(), any(), any());
     }
 }

@@ -12,6 +12,7 @@ import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.CrmUser;
 import com.scrooge.crm.usermanagement.domain.Role;
 import com.scrooge.crm.usermanagement.domain.UserDirectoryService;
+import com.scrooge.crm.usermanagement.domain.UserInvitationService;
 import com.scrooge.crm.usermanagement.domain.UserName;
 import com.scrooge.crm.usermanagement.domain.UserProfileService;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
@@ -35,7 +36,8 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
  */
 @WebMvcTest({UserController.class, CurrentUserController.class})
 @Import(SecurityConfig.class)
-@MockitoBean(types = {AuthorizationCheckService.class, JwtDecoder.class, UserDirectoryService.class, UserProfileService.class})
+@MockitoBean(types = {AuthorizationCheckService.class, JwtDecoder.class, UserDirectoryService.class, UserProfileService.class,
+        UserInvitationService.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class CurrentUserControllerTest {
 

@@ -4,13 +4,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.scrooge.crm.usermanagement.domain.ActorAuthorizationException;
 import com.scrooge.crm.usermanagement.domain.AuthorizationDecision.DenialReason;
+import com.scrooge.crm.usermanagement.domain.EmailUnavailableException;
+import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableException;
+import com.scrooge.crm.usermanagement.domain.OnboardingIncompleteException;
 import com.scrooge.crm.usermanagement.domain.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.UserNotFoundException;
+import com.scrooge.crm.usermanagement.domain.UserNotPendingException;
 import com.scrooge.crm.usermanagement.domain.UserOperation;
+import java.sql.SQLException;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -99,6 +105,66 @@ class GlobalExceptionHandlerTest {
 
         assertThat(problem.getStatus()).isEqualTo(400);
         assertThat(problem.getType()).hasToString("urn:crm:problem:validation-failed");
+    }
+
+    @Test
+    void aReservedEmailConflictsWithoutEchoingAnyAddress() {
+        ProblemDetail problem = handler.handleEmailUnavailable(new EmailUnavailableException());
+
+        assertThat(problem.getStatus()).isEqualTo(409);
+        assertThat(problem.getProperties()).containsEntry("code", "EMAIL_UNAVAILABLE");
+        assertThat(problem.getDetail()).doesNotContain("@");
+    }
+
+    @Test
+    void resendingForAUserWhoIsNoLongerPendingConflicts() {
+        ProblemDetail problem = handler.handleUserNotPending(new UserNotPendingException(USER_ID));
+
+        assertThat(problem.getStatus()).isEqualTo(409);
+        assertThat(problem.getProperties()).containsEntry("code", "USER_NOT_PENDING");
+        assertThat(problem.getDetail()).doesNotContain(USER_ID.toString());
+    }
+
+    @Test
+    void incompleteProviderSetupConflictsAndLeavesTheCallerToFinishIt() {
+        ProblemDetail problem = handler.handleOnboardingIncomplete(new OnboardingIncompleteException(USER_ID));
+
+        assertThat(problem.getStatus()).isEqualTo(409);
+        assertThat(problem.getProperties()).containsEntry("code", "ONBOARDING_INCOMPLETE");
+        assertThat(problem.getDetail()).doesNotContain(USER_ID.toString());
+    }
+
+    @Test
+    void anUnavailableIdentityProviderFailsClosedAsServiceUnavailable() {
+        ProblemDetail problem = handler.handleIdentityProviderUnavailable(
+                new IdentityProviderUnavailableException("PROVIDER_UNREACHABLE"));
+
+        assertThat(problem.getStatus()).isEqualTo(503);
+        assertThat(problem.getProperties()).containsEntry("code", "IDENTITY_PROVIDER_UNAVAILABLE");
+        assertThat(problem.getDetail()).doesNotContain("PROVIDER_UNREACHABLE");
+    }
+
+    @Test
+    void aUniqueConstraintViolationConflictsWithoutQuotingTheConflictingKey() {
+        ProblemDetail problem = handler.handleIntegrityViolation(new DataIntegrityViolationException(
+                "could not execute statement", new SQLException(
+                        "ERROR: duplicate key value violates unique constraint \"uq_crm_user_email_normalized\" "
+                                + "Detail: Key (email_normalized)=(ada@bank.com) already exists.", "23505")));
+
+        assertThat(problem.getStatus()).isEqualTo(409);
+        assertThat(problem.getType()).hasToString("urn:crm:problem:conflicting-state");
+        assertThat(problem.getDetail()).doesNotContain("ada@bank.com").doesNotContain("email_normalized");
+    }
+
+    @Test
+    void anyOtherConstraintViolationIsAnInternalErrorRatherThanAClientConflict() {
+        ProblemDetail problem = handler.handleIntegrityViolation(new DataIntegrityViolationException(
+                "could not execute statement", new SQLException(
+                        "ERROR: null value in column \"email\" of relation \"crm_user\" violates not-null constraint", "23502")));
+
+        assertThat(problem.getStatus()).isEqualTo(500);
+        assertThat(problem.getType()).hasToString("urn:crm:problem:internal-error");
+        assertThat(problem.getDetail()).doesNotContain("email").doesNotContain("crm_user");
     }
 
     @SuppressWarnings("unused")

@@ -100,7 +100,9 @@ public class CrmUser {
         this.id = Objects.requireNonNull(id, "id");
         this.firstName = Objects.requireNonNull(firstName, "firstName");
         this.lastName = Objects.requireNonNull(lastName, "lastName");
-        this.email = Objects.requireNonNull(email, "email");
+        // Trimmed, as the reservation policy trims before validating: the stored presentation value and
+        // its comparison key must describe the same address.
+        this.email = Objects.requireNonNull(email, "email").trim();
         this.emailNormalized = normalizeEmail(email);
         this.role = Objects.requireNonNull(role, "role");
         this.status = AccountStatus.PENDING;
@@ -194,14 +196,20 @@ public class CrmUser {
         return identityCommandSequence;
     }
 
-    /** Completes onboarding once password setup and TOTP enrolment are verified. */
+    /**
+     * Completes onboarding once password setup and TOTP enrolment are verified.
+     *
+     * <p>The verified subject must be the one provisioning bound. Binding goes through
+     * {@link #bindIdentitySubject}, so an equal subject is a no-op, an unbound user is bound, and a
+     * different subject is refused before anything changes - a token for another provider profile can
+     * never take over this account.
+     */
     public void activate(String verifiedCognitoSub, Instant now) {
         if (status != AccountStatus.PENDING) {
             throw new IllegalStateException("only a pending account can be activated, was " + status);
         }
-        String requiredCognitoSub = Objects.requireNonNull(verifiedCognitoSub, "verifiedCognitoSub");
         Instant completedAt = Objects.requireNonNull(now, "now");
-        this.cognitoSub = requiredCognitoSub;
+        bindIdentitySubject(verifiedCognitoSub, completedAt);
         this.status = AccountStatus.ACTIVE;
         this.onboardingCompletedAt = completedAt;
         this.updatedAt = completedAt;

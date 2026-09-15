@@ -34,8 +34,11 @@ final class HumanCaller {
     private HumanCaller() {
     }
 
-    /** Signs the caller in with {@code role}, returning the Actor a controller should receive. */
-    static Actor signIn(JwtDecoder jwtDecoder, AuthorizationCheckService checks, Role role) {
+    /**
+     * Presents the caller's token without stubbing the current-state check - what the onboarding
+     * route sees, since the filter skips the check there.
+     */
+    static SessionIdentity authenticate(JwtDecoder jwtDecoder) {
         when(jwtDecoder.decode("human-token")).thenReturn(Jwt.withTokenValue("decoded")
                 .header("alg", "RS256")
                 .issuedAt(NOW)
@@ -46,6 +49,12 @@ final class HumanCaller {
                 .claim("origin_jti", SESSION.originJti())
                 .claim("auth_time", AUTH_TIME.getEpochSecond())
                 .build());
+        return SESSION;
+    }
+
+    /** Signs the caller in with {@code role}, returning the Actor a controller should receive. */
+    static Actor signIn(JwtDecoder jwtDecoder, AuthorizationCheckService checks, Role role) {
+        authenticate(jwtDecoder);
         when(checks.check(any(), any(), any())).thenReturn(AuthorizationDecision.granted(USER_ID, role, AccountStatus.ACTIVE));
         return new Actor(USER_ID, role, SESSION);
     }

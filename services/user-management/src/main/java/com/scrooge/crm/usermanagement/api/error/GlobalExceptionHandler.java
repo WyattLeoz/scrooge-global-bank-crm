@@ -1,12 +1,18 @@
 package com.scrooge.crm.usermanagement.api.error;
 
 import com.scrooge.crm.usermanagement.domain.ActorAuthorizationException;
+import com.scrooge.crm.usermanagement.domain.EmailUnavailableException;
+import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableException;
+import com.scrooge.crm.usermanagement.domain.OnboardingIncompleteException;
 import com.scrooge.crm.usermanagement.domain.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.UserNotFoundException;
+import com.scrooge.crm.usermanagement.domain.UserNotPendingException;
 import java.net.URI;
+import java.sql.SQLException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -42,6 +48,10 @@ public class GlobalExceptionHandler {
     private static final URI USER_NOT_FOUND = URI.create("urn:crm:problem:user-not-found");
     private static final URI USER_DELETED = URI.create("urn:crm:problem:user-deleted");
     private static final URI SESSION_INVALID = URI.create("urn:crm:problem:session-invalid");
+    private static final URI EMAIL_UNAVAILABLE = URI.create("urn:crm:problem:email-unavailable");
+    private static final URI USER_NOT_PENDING = URI.create("urn:crm:problem:user-not-pending");
+    private static final URI ONBOARDING_INCOMPLETE = URI.create("urn:crm:problem:onboarding-incomplete");
+    private static final URI PROVIDER_UNAVAILABLE = URI.create("urn:crm:problem:identity-provider-unavailable");
     private static final String NOT_PERMITTED_DETAIL = "The caller is not permitted to perform this operation.";
 
     /**
@@ -160,6 +170,67 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(UserDeletedException.class)
     public ProblemDetail handleUserDeleted(UserDeletedException ex) {
         return problem(HttpStatus.CONFLICT, USER_DELETED, "User deleted", "USER_DELETED", "The user has been deleted.");
+    }
+
+    /**
+     * The login email is reserved. Reached only after the actor was confirmed as an administrator
+     * allowed to create this role, so an Agent cannot use creation to probe which addresses exist.
+     */
+    @ExceptionHandler(EmailUnavailableException.class)
+    public ProblemDetail handleEmailUnavailable(EmailUnavailableException ex) {
+        return problem(HttpStatus.CONFLICT, EMAIL_UNAVAILABLE, "Email unavailable", "EMAIL_UNAVAILABLE",
+                "The email address cannot be assigned to a new user.");
+    }
+
+    @ExceptionHandler(UserNotPendingException.class)
+    public ProblemDetail handleUserNotPending(UserNotPendingException ex) {
+        return problem(HttpStatus.CONFLICT, USER_NOT_PENDING, "User not pending", "USER_NOT_PENDING",
+                "The user has no pending invitation.");
+    }
+
+    /** The caller has not finished password setup and authenticator enrolment; they stay pending. */
+    @ExceptionHandler(OnboardingIncompleteException.class)
+    public ProblemDetail handleOnboardingIncomplete(OnboardingIncompleteException ex) {
+        return problem(HttpStatus.CONFLICT, ONBOARDING_INCOMPLETE, "Onboarding incomplete", "ONBOARDING_INCOMPLETE",
+                "Password setup and authenticator enrolment are not both complete.");
+    }
+
+    /**
+     * Fail closed: onboarding never completes on a provider state nobody could read. The message is a
+     * fixed classification code, so it is safe to log.
+     */
+    @ExceptionHandler(IdentityProviderUnavailableException.class)
+    public ProblemDetail handleIdentityProviderUnavailable(IdentityProviderUnavailableException ex) {
+        log.warn("identity provider unavailable: {}", ex.getMessage());
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, PROVIDER_UNAVAILABLE, "Identity provider unavailable",
+                "IDENTITY_PROVIDER_UNAVAILABLE", "The request could not be verified. Try again.");
+    }
+
+    /** PostgreSQL's SQLState for a unique-constraint violation. */
+    private static final String UNIQUE_VIOLATION = "23505";
+
+    /**
+     * A unique constraint refused a concurrent write - above all the loser of two simultaneous creations
+     * for one email, which passes the reservation pre-check and then loses on
+     * {@code uq_crm_user_email_normalized}. 409, like any other state conflict.
+     *
+     * <p>Only a unique violation. A NOT NULL, foreign-key or check violation means a defect rather than a
+     * client conflict, so it goes to the internal-error path and its alerting. Class name and SQLState only
+     * in the log: PostgreSQL's detail quotes the conflicting key, and that key can be an email.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ProblemDetail handleIntegrityViolation(DataIntegrityViolationException ex) {
+        String sqlState = ex.getMostSpecificCause() instanceof SQLException sql ? sql.getSQLState() : null;
+        if (!UNIQUE_VIOLATION.equals(sqlState)) {
+            return handleUnexpected(ex);
+        }
+        log.warn("rejected by unique constraint: {} sqlState={}", ex.getClass().getSimpleName(), sqlState);
+
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, "The requested operation is not permitted in the current state.");
+        problem.setType(CONFLICT);
+        problem.setTitle("Conflicting state");
+        return problem;
     }
 
     /**
