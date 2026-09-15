@@ -11,6 +11,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.http.HttpMethod;
 
 /**
  * HTTP security for the service.
@@ -78,6 +79,14 @@ public class SecurityConfig {
                         // readiness only; details are suppressed so an
                         // unauthenticated caller learns nothing about dependencies.
                         .requestMatchers("/actuator/health", "/actuator/health/**")
+                        .permitAll()
+
+                        // Password-reset initiation and completion are deliberately public but
+                        // only at their exact POST paths. The current-state filter makes the
+                        // same raw-path decision, so encoded or suffixed variants are never
+                        // widened accidentally.
+                        .requestMatchers(HttpMethod.POST, "/api/v1/password-reset-requests",
+                                "/api/v1/password-reset-completions")
                         .permitAll()
 
                         // Service-to-service only. Both authorities are required: the

@@ -46,6 +46,9 @@ public interface IdentityProviderPort {
      */
     CredentialOperationResult setPermanentPassword(UUID userId, String newPassword);
 
+    /** Ask Cognito to deliver its own one-hour reset code to the verified address. */
+    CredentialOperationResult requestPasswordReset(UUID userId);
+
     /**
      * A synchronous read of the profile, for onboarding completion.
      *

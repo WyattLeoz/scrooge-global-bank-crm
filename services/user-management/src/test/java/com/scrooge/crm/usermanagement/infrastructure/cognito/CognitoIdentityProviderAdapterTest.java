@@ -12,6 +12,9 @@ import com.scrooge.crm.usermanagement.domain.IdentityCommandResult;
 import com.scrooge.crm.usermanagement.domain.IdentityProfile;
 import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.infrastructure.config.IdentityProperties;
+import com.scrooge.crm.usermanagement.infrastructure.security.ServiceAuthProperties;
+import com.scrooge.crm.usermanagement.domain.CallingService;
+import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -57,11 +60,18 @@ class CognitoIdentityProviderAdapterTest {
     private static final String EMAIL = "ada@example.test";
 
     private final CognitoIdentityProviderClient cognito = mock(CognitoIdentityProviderClient.class);
-    private final CognitoIdentityProviderAdapter adapter = new CognitoIdentityProviderAdapter(cognito, properties());
+    private final CognitoIdentityProviderAdapter adapter = new CognitoIdentityProviderAdapter(cognito, properties(), serviceAuth());
 
     private static IdentityProperties properties() {
         return new IdentityProperties(POOL, "ap-southeast-1", null, 10, Duration.ofSeconds(30), Duration.ofMinutes(15),
                 5, Duration.ofMinutes(2), Duration.ofSeconds(5), false);
+    }
+
+    private static ServiceAuthProperties serviceAuth() {
+        return new ServiceAuthProperties(URI.create("https://cognito-idp.ap-southeast-1.amazonaws.com/" + POOL),
+                "human-web-client", "user-management/authorization.check", Map.of(
+                        CallingService.CLIENT_SERVICE, "client-service", CallingService.ACCOUNT_SERVICE, "account-service",
+                        CallingService.TRANSACTION_SERVICE, "transaction-service"));
     }
 
     private static AttributeType attribute(String name, String value) {

@@ -64,6 +64,8 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
 
     /** A newly authenticated user may settle a marker left by an uncertain credential call. */
     static final String CREDENTIAL_TRANSITION_COMPLETION_PATH = "/api/v1/me/credential-transition-completions";
+    static final String PASSWORD_RESET_REQUEST_PATH = "/api/v1/password-reset-requests";
+    static final String PASSWORD_RESET_COMPLETION_PATH = "/api/v1/password-reset-completions";
 
     private static final Pattern EMAIL_CHANGE_VERIFICATION_PATH = Pattern.compile(
             "^/api/v1/users/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -86,7 +88,8 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
         // a bare "/api" prefix would wrongly claim unrelated paths such as "/apiary".
         boolean userApi = path.equals("/api") || path.startsWith("/api/");
         return !userApi || isOnboardingCompletion(request, path) || isLogout(request, path)
-                || isCredentialTransitionCompletion(request, path) || isEmailChangeVerification(request, path);
+                || isCredentialTransitionCompletion(request, path) || isEmailChangeVerification(request, path)
+                || isPublicPasswordReset(request, path);
     }
 
     /**
@@ -103,6 +106,11 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
 
     private static boolean isCredentialTransitionCompletion(HttpServletRequest request, String path) {
         return "POST".equals(request.getMethod()) && CREDENTIAL_TRANSITION_COMPLETION_PATH.equals(path);
+    }
+
+    private static boolean isPublicPasswordReset(HttpServletRequest request, String path) {
+        return "POST".equals(request.getMethod())
+                && (PASSWORD_RESET_REQUEST_PATH.equals(path) || PASSWORD_RESET_COMPLETION_PATH.equals(path));
     }
 
     private static boolean isEmailChangeVerification(HttpServletRequest request, String path) {

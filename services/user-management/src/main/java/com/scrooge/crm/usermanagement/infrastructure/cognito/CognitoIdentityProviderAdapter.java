@@ -6,6 +6,7 @@ import com.scrooge.crm.usermanagement.domain.IdentityProfile;
 import com.scrooge.crm.usermanagement.domain.IdentityProviderPort;
 import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.infrastructure.config.IdentityProperties;
+import com.scrooge.crm.usermanagement.infrastructure.security.ServiceAuthProperties;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,6 +30,7 @@ import software.amazon.awssdk.services.cognitoidentityprovider.model.CognitoIden
 import software.amazon.awssdk.services.cognitoidentityprovider.model.DeliveryMediumType;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.MessageActionType;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.InvalidPasswordException;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.ForgotPasswordRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.TooManyRequestsException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.UnsupportedUserStateException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.UserNotFoundException;
@@ -73,10 +75,13 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
 
     private final CognitoIdentityProviderClient cognito;
     private final String userPoolId;
+    private final String humanClientId;
 
-    public CognitoIdentityProviderAdapter(CognitoIdentityProviderClient cognito, IdentityProperties identity) {
+    public CognitoIdentityProviderAdapter(CognitoIdentityProviderClient cognito, IdentityProperties identity,
+            ServiceAuthProperties serviceAuth) {
         this.cognito = cognito;
         this.userPoolId = identity.userPoolId();
+        this.humanClientId = serviceAuth.humanClientId();
     }
 
     @Override
@@ -173,6 +178,18 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
             return CredentialOperationResult.passwordPolicyRejected();
         } catch (SdkException failure) {
             return CredentialOperationResult.transientFailure(classify("AdminSetUserPassword", userId, failure).code());
+        }
+    }
+
+    @Override
+    public CredentialOperationResult requestPasswordReset(UUID userId) {
+        try {
+            cognito.forgotPassword(ForgotPasswordRequest.builder()
+                    .clientId(humanClientId).username(userId.toString()).build());
+            return CredentialOperationResult.succeeded();
+        } catch (SdkException failure) {
+            // This result is deliberately collapsed to 202 by the public endpoint.
+            return CredentialOperationResult.transientFailure(classify("ForgotPassword", userId, failure).code());
         }
     }
 

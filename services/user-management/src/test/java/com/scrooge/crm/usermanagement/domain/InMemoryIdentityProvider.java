@@ -33,6 +33,7 @@ public final class InMemoryIdentityProvider implements IdentityProviderPort {
         ACTIVATE_EMAIL,
         SIGN_OUT_EVERYWHERE,
         SET_PERMANENT_PASSWORD,
+        REQUEST_PASSWORD_RESET,
         FIND_USER
     }
 
@@ -164,6 +165,15 @@ public final class InMemoryIdentityProvider implements IdentityProviderPort {
     @Override
     public CredentialOperationResult setPermanentPassword(UUID userId, String newPassword) {
         IdentityCommandResult result = answer(Operation.SET_PERMANENT_PASSWORD, userId,
+                () -> profiles.containsKey(userId) ? IdentityCommandResult.succeeded() : IdentityCommandResult.profileMissing());
+        return result.outcome() == IdentityOutcome.SUCCEEDED
+                ? CredentialOperationResult.succeeded()
+                : CredentialOperationResult.rejected(result.code());
+    }
+
+    @Override
+    public CredentialOperationResult requestPasswordReset(UUID userId) {
+        IdentityCommandResult result = answer(Operation.REQUEST_PASSWORD_RESET, userId,
                 () -> profiles.containsKey(userId) ? IdentityCommandResult.succeeded() : IdentityCommandResult.profileMissing());
         return result.outcome() == IdentityOutcome.SUCCEEDED
                 ? CredentialOperationResult.succeeded()

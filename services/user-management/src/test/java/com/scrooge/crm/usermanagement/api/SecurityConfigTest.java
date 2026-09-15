@@ -119,6 +119,16 @@ class SecurityConfigTest {
             return "recovery:" + caller.subject();
         }
 
+        @PostMapping("/api/v1/password-reset-requests")
+        String passwordResetRequestProbe() {
+            return "reset-request";
+        }
+
+        @PostMapping("/api/v1/password-reset-completions")
+        String passwordResetCompletionProbe() {
+            return "reset-completion";
+        }
+
         @PostMapping("/api/v1/users/{userId}/email-change-requests/{requestId}/verifications")
         String emailChangeVerificationProbe(@AuthenticationPrincipal SessionIdentity caller) {
             return "verify:" + caller.subject();
@@ -360,6 +370,8 @@ class SecurityConfigTest {
 
     private static final String ONBOARDING_PATH = "/api/v1/me/onboarding-completions";
     private static final String CREDENTIAL_TRANSITION_COMPLETION_PATH = "/api/v1/me/credential-transition-completions";
+    private static final String PASSWORD_RESET_REQUEST_PATH = "/api/v1/password-reset-requests";
+    private static final String PASSWORD_RESET_COMPLETION_PATH = "/api/v1/password-reset-completions";
     private static final String EMAIL_CHANGE_VERIFICATION_PATH = "/api/v1/users/" + USER_ID
             + "/email-change-requests/" + USER_ID + "/verifications";
 
@@ -440,6 +452,20 @@ class SecurityConfigTest {
     }
 
     @Test
+    void publicPasswordResetExemptionsMatchOnlyTheirExactPostPaths() {
+        when(authorizationChecks.check(any(), any(), any()))
+                .thenReturn(AuthorizationDecision.denied(DenialReason.ACCOUNT_NOT_ACTIVE));
+
+        assertThat(mvc.post().uri(PASSWORD_RESET_REQUEST_PATH)).hasStatusOk().bodyText().isEqualTo("reset-request");
+        assertThat(mvc.post().uri(PASSWORD_RESET_COMPLETION_PATH)).hasStatusOk().bodyText().isEqualTo("reset-completion");
+        assertThat(mvc.get().uri(PASSWORD_RESET_REQUEST_PATH).header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+        assertThat(mvc.post().uri(PASSWORD_RESET_REQUEST_PATH + "/").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+        verify(authorizationChecks, times(2)).check(any(), any(), any());
+    }
+
+    @Test
     void emailChangeVerificationExemptionMatchesOnlyTheExactMethodAndPath() {
         when(authorizationChecks.check(any(), any(), any()))
                 .thenReturn(AuthorizationDecision.denied(DenialReason.ACCOUNT_NOT_ACTIVE));
@@ -467,8 +493,10 @@ class SecurityConfigTest {
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, "/api/v1/me/logout")))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, CREDENTIAL_TRANSITION_COMPLETION_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, EMAIL_CHANGE_VERIFICATION_PATH)))
+                .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, PASSWORD_RESET_REQUEST_PATH)))
+                .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, PASSWORD_RESET_COMPLETION_PATH)))
                 .toList();
-        assertThat(others).hasSize(19).contains(new ApiOperation(HttpMethod.POST, "/api/v1/users"));
+        assertThat(others).hasSize(17).contains(new ApiOperation(HttpMethod.POST, "/api/v1/users"));
 
         for (ApiOperation operation : others) {
             assertThat(mvc.method(operation.method()).uri(operation.path())
