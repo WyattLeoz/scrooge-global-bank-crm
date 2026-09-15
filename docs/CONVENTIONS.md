@@ -189,6 +189,8 @@ Bind config to these, never `@Value` on a field.
 - Validate with Jakarta Validation annotations on the request record plus `@Valid` on the parameter.
 - Errors use RFC 9457 `ProblemDetail`, produced centrally in `api/error/`. Controllers throw; they do not build error bodies.
 - JSON is camelCase. Lists are paginated. Never return a bare array as a top-level body.
+- List endpoints take `page` (zero-based, default 0) and `size` (default 20, maximum 100), order by a total order so pages never overlap, and return `{ items, page, size, totalItems }`. Out-of-range values are 400.
+- Request bodies fail on unknown properties (`spring.jackson.deserialization.fail-on-unknown-properties: true`, set in both the main and the test `application.yml`, because the test file shadows the main one). A request record is therefore the editable-field allowlist: a payload carrying role, email or status is refused, never silently ignored.
 - No endpoint returns a different shape based on caller role — filter the _set_, not the schema.
 
 ---

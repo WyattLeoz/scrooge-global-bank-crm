@@ -24,10 +24,11 @@ paths:
   /api/v1/users:
     get:
       operationId: listUsers
-      summary: List non-deleted users
-      parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
+      summary: List non-deleted users, disabled ones included; Admins and root only
+      parameters: [ { $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/Size' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '200': { description: Page of users, content: { application/json: { schema: { $ref: '#/components/schemas/UserPage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
     post:
@@ -43,20 +44,26 @@ paths:
     parameters: [ { $ref: '#/components/parameters/UserId' } ]
     get:
       operationId: getUser
-      summary: Read one non-deleted user
+      summary: Read one non-deleted user; an Agent may read only themselves
       parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '200': { description: User, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/UserNotFound' }
     patch:
       operationId: updateUserName
-      summary: Update permitted name fields only
+      summary: Update first and last name only, on oneself or a user the caller administers
       parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpdateUserNameRequest' } } } }
       responses:
         '200': { description: Updated user, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/UserNotFound' }
-        '409': { $ref: '#/components/responses/UserDeleted' }
+        '409': { $ref: '#/components/responses/NameUpdateConflict' }
     delete:
       operationId: deleteUser
       summary: Soft-delete an authorized non-root user
@@ -115,15 +122,20 @@ paths:
       parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
         '200': { description: Current user, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/UserNotFound' }
     patch:
       operationId: updateMyName
-      summary: Update the authenticated user's own name
+      summary: Update the authenticated user's own first and last name only
       parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpdateUserNameRequest' } } } }
       responses:
         '200': { description: Updated user, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
-        '409': { $ref: '#/components/responses/UserDeleted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/NameUpdateConflict' }
   /api/v1/me/onboarding-completions:
     post:
       operationId: completeOnboarding
@@ -229,7 +241,11 @@ components:
     RequestId: { name: requestId, in: path, required: true, schema: { type: string, format: uuid } }
     EventId: { name: eventId, in: path, required: true, schema: { type: string, format: uuid } }
     IdempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 128 }, description: Stable caller-generated key. Replays return the original accepted result and never duplicate local or provider effects. }
+    Page: { name: page, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 }, description: Zero-based page number. }
+    Size: { name: size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 }, description: 'Page size. Results are ordered by lastName, firstName, id.' }
   responses:
+    BadRequest: { description: 'Malformed request: invalid parameter, unknown or invalid body property, or missing or blank Idempotency-Key', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    NameUpdateConflict: { description: 'Target is deleted (code USER_DELETED), or this Idempotency-Key was already used for different names', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     Unauthorized: { description: 'Missing, invalid or expired token', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     Forbidden: { description: Authenticated caller lacks permission or machine scope, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     UserNotFound: { description: Unknown or deleted normal-read target, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }

@@ -1,0 +1,72 @@
+package com.scrooge.crm.usermanagement.api;
+
+import com.scrooge.crm.usermanagement.api.dto.UpdateUserNameRequest;
+import com.scrooge.crm.usermanagement.api.dto.UserPage;
+import com.scrooge.crm.usermanagement.api.dto.UserResponse;
+import com.scrooge.crm.usermanagement.domain.Actor;
+import com.scrooge.crm.usermanagement.domain.CorrelationId;
+import com.scrooge.crm.usermanagement.domain.UserDirectoryService;
+import com.scrooge.crm.usermanagement.domain.UserProfileService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import java.util.UUID;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * The user directory, direct user reads and administrative name edits.
+ *
+ * <p>Every request reaches here only after the current-state entry check, as its {@link Actor}.
+ * Nothing here decides a permission: the domain services do, and their refusals become problems in
+ * {@code GlobalExceptionHandler}.
+ */
+@RestController
+@RequestMapping(path = "/api/v1/users", produces = MediaType.APPLICATION_JSON_VALUE)
+public class UserController {
+
+    static final String IDEMPOTENCY_KEY = "Idempotency-Key";
+    static final int MAX_IDEMPOTENCY_KEY_LENGTH = 128;
+    static final int MAX_PAGE_SIZE = 100;
+
+    private final UserDirectoryService directory;
+    private final UserProfileService profiles;
+
+    public UserController(UserDirectoryService directory, UserProfileService profiles) {
+        this.directory = directory;
+        this.profiles = profiles;
+    }
+
+    @GetMapping
+    public UserPage list(
+            @AuthenticationPrincipal Actor actor,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(MAX_PAGE_SIZE) int size) {
+        return UserPage.from(directory.list(actor, page, size));
+    }
+
+    @GetMapping("/{userId}")
+    public UserResponse get(@AuthenticationPrincipal Actor actor, @PathVariable UUID userId) {
+        return UserResponse.from(directory.view(actor, userId));
+    }
+
+    @PatchMapping(path = "/{userId}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public UserResponse updateName(
+            @AuthenticationPrincipal Actor actor,
+            @PathVariable UUID userId,
+            @RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey,
+            @Valid @RequestBody UpdateUserNameRequest request) {
+        return UserResponse.from(
+                profiles.renameUser(actor, userId, request.toUserName(), idempotencyKey, CorrelationId.fresh()));
+    }
+}

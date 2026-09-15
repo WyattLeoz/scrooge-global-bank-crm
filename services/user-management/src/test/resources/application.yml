@@ -11,6 +11,10 @@ spring:
     url: jdbc:postgresql://localhost:5432/placeholder
     username: placeholder
     password: placeholder
+  # Mirrors main/application.yml, which this file shadows on the test classpath.
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
 
 crm:
   service-auth:

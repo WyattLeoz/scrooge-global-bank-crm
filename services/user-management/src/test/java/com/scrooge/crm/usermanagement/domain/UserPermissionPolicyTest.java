@@ -143,6 +143,31 @@ class UserPermissionPolicyTest {
         }
     }
 
+    @ParameterizedTest(name = "{0} viewing (self={1}) permitted={2}")
+    @MethodSource("viewingCases")
+    void viewingAUserIsDecidedWithoutTheTargetsRole(Role actor, boolean self, boolean expected) {
+        assertThat(POLICY.permitsViewing(actor, ACTOR, self ? ACTOR : OTHER)).isEqualTo(expected);
+    }
+
+    /**
+     * Must agree with VIEW_USER for every target role, which is what lets a read refuse before
+     * looking the target up.
+     */
+    static Stream<Arguments> viewingCases() {
+        List<Arguments> cases = new ArrayList<>();
+        for (Role actor : Role.values()) {
+            cases.add(Arguments.of(actor, true, ALLOWED.get(VIEW_USER).contains(actor + "=self")));
+            boolean everyTarget = Arrays.stream(Role.values())
+                    .filter(target -> !(actor == Role.ROOT_ADMIN && target == Role.ROOT_ADMIN))
+                    .allMatch(target -> ALLOWED.get(VIEW_USER).contains(actor + ">" + target));
+            boolean noTarget = Arrays.stream(Role.values())
+                    .noneMatch(target -> ALLOWED.get(VIEW_USER).contains(actor + ">" + target));
+            assertThat(everyTarget || noTarget).as("VIEW_USER must not depend on the target role for %s", actor).isTrue();
+            cases.add(Arguments.of(actor, false, everyTarget));
+        }
+        return cases.stream();
+    }
+
     @Test
     void anOperationIsRefusedThroughTheWrongOverload() {
         assertThatIllegalArgumentException().isThrownBy(() -> POLICY.permits(Role.ROOT_ADMIN, DISABLE_USER));

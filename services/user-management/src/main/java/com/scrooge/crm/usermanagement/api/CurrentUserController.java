@@ -1,0 +1,52 @@
+package com.scrooge.crm.usermanagement.api;
+
+import com.scrooge.crm.usermanagement.api.dto.UpdateUserNameRequest;
+import com.scrooge.crm.usermanagement.api.dto.UserResponse;
+import com.scrooge.crm.usermanagement.domain.Actor;
+import com.scrooge.crm.usermanagement.domain.CorrelationId;
+import com.scrooge.crm.usermanagement.domain.UserDirectoryService;
+import com.scrooge.crm.usermanagement.domain.UserProfileService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * The signed-in user's own profile: read it, and edit their own first and last name.
+ *
+ * <p>Available to every role, root included. The account acted on is always the entry-check
+ * Actor's - no user ID is accepted - so this route cannot reach another user.
+ */
+@RestController
+@RequestMapping(path = "/api/v1/me", produces = MediaType.APPLICATION_JSON_VALUE)
+public class CurrentUserController {
+
+    private final UserDirectoryService directory;
+    private final UserProfileService profiles;
+
+    public CurrentUserController(UserDirectoryService directory, UserProfileService profiles) {
+        this.directory = directory;
+        this.profiles = profiles;
+    }
+
+    @GetMapping
+    public UserResponse get(@AuthenticationPrincipal Actor actor) {
+        return UserResponse.from(directory.viewOwnProfile(actor));
+    }
+
+    @PatchMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    public UserResponse updateName(
+            @AuthenticationPrincipal Actor actor,
+            @RequestHeader(UserController.IDEMPOTENCY_KEY)
+                    @NotBlank @Size(max = UserController.MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey,
+            @Valid @RequestBody UpdateUserNameRequest request) {
+        return UserResponse.from(profiles.renameOwn(actor, request.toUserName(), idempotencyKey, CorrelationId.fresh()));
+    }
+}

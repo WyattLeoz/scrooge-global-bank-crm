@@ -11,9 +11,13 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * Turns exceptions into RFC 9457 problem responses.
@@ -55,6 +59,43 @@ public class GlobalExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, fields);
         problem.setType(VALIDATION);
         problem.setTitle("Validation failed");
+        return problem;
+    }
+
+    /**
+     * A constraint on a handler parameter failed - a header, a query value, or a body validated
+     * alongside them. Names the parameters only, never their values.
+     */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ProblemDetail handleParameterValidation(HandlerMethodValidationException ex) {
+        String parameters = ex.getParameterValidationResults().stream()
+                .map(result -> result.getMethodParameter().getParameterName())
+                .distinct()
+                .sorted()
+                .reduce((a, b) -> a + ", " + b)
+                .orElse("request");
+
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "invalid: " + parameters);
+        problem.setType(VALIDATION);
+        problem.setTitle("Validation failed");
+        return problem;
+    }
+
+    /**
+     * A request Spring MVC could not bind: an unreadable or unknown-property body, a missing
+     * required header, a path or query value of the wrong type. Generic detail, because these
+     * exceptions' messages quote the offending input.
+     */
+    @ExceptionHandler({
+            HttpMessageNotReadableException.class,
+            MissingRequestHeaderException.class,
+            MethodArgumentTypeMismatchException.class})
+    public ProblemDetail handleMalformedRequest(Exception ex) {
+        log.info("rejected malformed request: {}", ex.getClass().getSimpleName());
+
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "The request could not be read.");
+        problem.setType(VALIDATION);
+        problem.setTitle("Invalid request");
         return problem;
     }
 

@@ -10,15 +10,21 @@ import com.scrooge.crm.usermanagement.domain.UserNotFoundException;
 import com.scrooge.crm.usermanagement.domain.UserOperation;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.mock.http.MockHttpInputMessage;
+import org.springframework.web.bind.MissingRequestHeaderException;
 
 /**
- * Status, problem code and disclosure for the authorisation outcomes a mutation can end in.
+ * Status, problem code and disclosure for the authorisation outcomes a mutation can end in, and
+ * for requests too malformed to reach a controller.
  *
  * <p>Calls the advice methods directly: what matters here is the mapping and that no detail names
- * the operation, the target's state or the user ID, not Spring MVC's dispatch to the advice.
+ * the operation, the target's state, the user ID or the submitted input, not Spring MVC's dispatch
+ * to the advice.
  */
 class GlobalExceptionHandlerTest {
 
@@ -72,5 +78,30 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getStatusCode().value()).isEqualTo(403);
         assertThat(response.getBody().getProperties()).containsEntry("code", "FORBIDDEN");
         assertThat(response.getBody().getDetail()).doesNotContain("ACCOUNT");
+    }
+
+    @Test
+    void anUnreadableBodyIsABadRequestThatDoesNotEchoTheInput() {
+        ProblemDetail problem = handler.handleMalformedRequest(new HttpMessageNotReadableException(
+                "Unrecognized property \"role\" with value ROOT_ADMIN", new MockHttpInputMessage(new byte[0])));
+
+        assertThat(problem.getStatus()).isEqualTo(400);
+        assertThat(problem.getType()).hasToString("urn:crm:problem:validation-failed");
+        assertThat(problem.getDetail()).doesNotContain("role").doesNotContain("ROOT_ADMIN");
+    }
+
+    @Test
+    void aMissingRequiredHeaderIsABadRequest() throws NoSuchMethodException {
+        MethodParameter parameter = new MethodParameter(
+                GlobalExceptionHandlerTest.class.getDeclaredMethod("headerProbe", String.class), 0);
+
+        ProblemDetail problem = handler.handleMalformedRequest(new MissingRequestHeaderException("Idempotency-Key", parameter));
+
+        assertThat(problem.getStatus()).isEqualTo(400);
+        assertThat(problem.getType()).hasToString("urn:crm:problem:validation-failed");
+    }
+
+    @SuppressWarnings("unused")
+    private void headerProbe(String idempotencyKey) {
     }
 }

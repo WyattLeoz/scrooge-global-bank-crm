@@ -58,7 +58,7 @@ public final class UserPermissionPolicy {
         boolean self = actorUserId.equals(targetUserId);
 
         return switch (operation) {
-            case VIEW_USER -> self || actorRole.isAdministrator();
+            case VIEW_USER -> permitsViewing(actorRole, actorUserId, targetUserId);
             case UPDATE_USER_NAME -> self || administers(actorRole, targetRole);
             case START_PROMOTION, COMPLETE_PROMOTION -> actorRole == Role.ROOT_ADMIN && targetRole == Role.AGENT;
             // Root's own change additionally requires a fresh authentication, enforced by that workflow.
@@ -67,6 +67,18 @@ public final class UserPermissionPolicy {
                     !self && administers(actorRole, targetRole);
             default -> throw new IllegalArgumentException(operation + " does not act on another user");
         };
+    }
+
+    /**
+     * Whether the actor may read this user's profile. Decided by the actor alone - their own
+     * profile, or any profile for an administrator - so a read can refuse before looking the
+     * target up, and an Agent cannot learn whether another user ID exists.
+     */
+    public boolean permitsViewing(Role actorRole, UUID actorUserId, UUID targetUserId) {
+        Objects.requireNonNull(actorRole, "actorRole must not be null");
+        Objects.requireNonNull(actorUserId, "actorUserId must not be null");
+        Objects.requireNonNull(targetUserId, "targetUserId must not be null");
+        return actorUserId.equals(targetUserId) || actorRole.isAdministrator();
     }
 
     /** Admins and root manage Agents; only root manages Admins; nobody manages root. */

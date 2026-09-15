@@ -37,6 +37,14 @@ spring:
     # Migrations must roll forward. A container rollback does not reverse one.
     clean-disabled: true
 
+  jackson:
+    deserialization:
+      # Request bodies are additionalProperties: false in the contract. Refusing
+      # unknown fields is what stops a name edit from carrying role, email or
+      # status - silently ignoring them would look like success. Spring Boot's
+      # Jackson defaults can disable this, so it is set explicitly.
+      fail-on-unknown-properties: true
+
   # No spring.security.oauth2.resourceserver keys. SecurityConfig builds the
   # JWT decoder itself, because Cognito access tokens need client_id and
   # token_use checks the auto-configuration cannot express.
