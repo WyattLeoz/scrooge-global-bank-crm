@@ -114,6 +114,11 @@ class SecurityConfigTest {
             return "logout:" + caller.subject();
         }
 
+        @PostMapping("/api/v1/me/credential-transition-completions")
+        String credentialTransitionCompletionProbe(@AuthenticationPrincipal SessionIdentity caller) {
+            return "recovery:" + caller.subject();
+        }
+
         @PostMapping("/api/v1/users/{userId}/email-change-requests/{requestId}/verifications")
         String emailChangeVerificationProbe(@AuthenticationPrincipal SessionIdentity caller) {
             return "verify:" + caller.subject();
@@ -354,6 +359,7 @@ class SecurityConfigTest {
     }
 
     private static final String ONBOARDING_PATH = "/api/v1/me/onboarding-completions";
+    private static final String CREDENTIAL_TRANSITION_COMPLETION_PATH = "/api/v1/me/credential-transition-completions";
     private static final String EMAIL_CHANGE_VERIFICATION_PATH = "/api/v1/users/" + USER_ID
             + "/email-change-requests/" + USER_ID + "/verifications";
 
@@ -417,6 +423,23 @@ class SecurityConfigTest {
     }
 
     @Test
+    void credentialTransitionCompletionExemptionMatchesOnlyTheExactMethodAndPath() {
+        when(authorizationChecks.check(any(), any(), any()))
+                .thenReturn(AuthorizationDecision.denied(DenialReason.ACCOUNT_NOT_ACTIVE));
+
+        assertThat(mvc.post().uri(CREDENTIAL_TRANSITION_COMPLETION_PATH)
+                        .header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatusOk().bodyText().isEqualTo("recovery:user-sub-1");
+        assertThat(mvc.get().uri(CREDENTIAL_TRANSITION_COMPLETION_PATH)
+                        .header(HttpHeaders.AUTHORIZATION, bearer("human-token"))).hasStatus(403);
+        assertThat(mvc.post().uri(CREDENTIAL_TRANSITION_COMPLETION_PATH + "/")
+                        .header(HttpHeaders.AUTHORIZATION, bearer("human-token"))).hasStatus(403);
+        assertThat(mvc.post().uri(CREDENTIAL_TRANSITION_COMPLETION_PATH + "/extra")
+                        .header(HttpHeaders.AUTHORIZATION, bearer("human-token"))).hasStatus(403);
+        verify(authorizationChecks, times(3)).check(any(), any(), any());
+    }
+
+    @Test
     void emailChangeVerificationExemptionMatchesOnlyTheExactMethodAndPath() {
         when(authorizationChecks.check(any(), any(), any()))
                 .thenReturn(AuthorizationDecision.denied(DenialReason.ACCOUNT_NOT_ACTIVE));
@@ -442,6 +465,7 @@ class SecurityConfigTest {
         List<ApiOperation> others = contractApiOperations().stream()
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, ONBOARDING_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, "/api/v1/me/logout")))
+                .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, CREDENTIAL_TRANSITION_COMPLETION_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, EMAIL_CHANGE_VERIFICATION_PATH)))
                 .toList();
         assertThat(others).hasSize(19).contains(new ApiOperation(HttpMethod.POST, "/api/v1/users"));

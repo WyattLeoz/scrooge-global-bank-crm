@@ -41,6 +41,11 @@ public class PasswordChangeService {
         }
     }
 
+    /** Settles a marker after a fresh Cognito authentication made an uncertain outcome safe to close. */
+    public void completePendingTransition(SessionIdentity identity, CorrelationId correlationId) {
+        transitions.completeAfterFreshAuthentication(identity, correlationId);
+    }
+
     /** Transactional pieces are isolated so the provider call never holds a DB transaction. */
     @Service
     public static class PasswordTransitionTransaction {
@@ -100,6 +105,25 @@ public class PasswordChangeService {
             CrmUser user = users.findAllByIdForUpdate(java.util.List.of(userId)).stream().findFirst()
                     .orElseThrow(() -> new IllegalStateException("password transition user disappeared"));
             user.clearCredentialTransition(transitionId, clock.instant().truncatedTo(ChronoUnit.MICROS));
+        }
+
+        @Transactional(propagation = Propagation.REQUIRES_NEW)
+        public void completeAfterFreshAuthentication(SessionIdentity identity, CorrelationId correlationId) {
+            Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+            CrmUser user = users.findByCognitoSubForUpdate(identity.subject())
+                    .orElseThrow(() -> new ActorAuthorizationException(DenialReason.ACCOUNT_UNKNOWN));
+            if (user.credentialTransitionId() == null || user.credentialTransitionType() != CredentialTransitionType.PASSWORD_CHANGE
+                    || user.credentialTransitionStartedAt() == null
+                    || !identity.authenticatedAt().truncatedTo(ChronoUnit.MICROS)
+                            .isAfter(user.credentialTransitionStartedAt())) {
+                throw new IllegalStateException("no password transition eligible for completion");
+            }
+            UUID transitionId = user.credentialTransitionId();
+            lifecycle.terminateAllForUser(user.id(), SessionTerminationReason.PASSWORD_CHANGED);
+            user.clearCredentialTransition(transitionId, now);
+            audit.append(AuditIdempotencyKey.forRequest(AuditAction.PASSWORD_CHANGED, "recovered:" + transitionId),
+                    AuditAction.PASSWORD_CHANGED, AuditOutcome.SUCCEEDED, user.id(), user.id(), correlationId,
+                    AuditPayload.empty());
         }
     }
 

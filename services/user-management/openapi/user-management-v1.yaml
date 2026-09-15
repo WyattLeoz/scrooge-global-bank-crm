@@ -203,6 +203,15 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/me/credential-transition-completions:
+    post:
+      operationId: completeCredentialTransition
+      summary: Settle a password-change transition after a newer same-user Cognito authentication
+      parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '204': { description: The pending transition is settled and prior CRM sessions are terminated. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /api/v1/password-reset-requests:
     post:
       operationId: requestPasswordReset

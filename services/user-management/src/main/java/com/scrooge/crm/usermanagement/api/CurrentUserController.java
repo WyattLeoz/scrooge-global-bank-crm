@@ -76,4 +76,10 @@ public class CurrentUserController {
         passwords.change(identity, request.newPassword(), CorrelationId.fresh());
         return ResponseEntity.noContent().build();
     }
+
+    @PostMapping(path = "/credential-transition-completions")
+    public ResponseEntity<Void> completeCredentialTransition(@AuthenticationPrincipal SessionIdentity identity) {
+        passwords.completePendingTransition(identity, CorrelationId.fresh());
+        return ResponseEntity.noContent().build();
+    }
 }
