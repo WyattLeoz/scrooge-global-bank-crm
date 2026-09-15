@@ -1,6 +1,35 @@
 package com.scrooge.crm.usermanagement.domain;
 
+import jakarta.persistence.LockModeType;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
-public interface EmailChangeRequestRepository extends JpaRepository<EmailChangeRequest, UUID> {}
+public interface EmailChangeRequestRepository extends JpaRepository<EmailChangeRequest, UUID> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from EmailChangeRequest r where r.id = :id")
+    Optional<EmailChangeRequest> findByIdForUpdate(@Param("id") UUID id);
+
+    /** At most one request is PENDING or APPLYING per user, guarded again by the partial unique index. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select r from EmailChangeRequest r
+            where r.userId = :userId
+              and r.status in (com.scrooge.crm.usermanagement.domain.EmailChangeStatus.PENDING,
+                  com.scrooge.crm.usermanagement.domain.EmailChangeStatus.APPLYING)
+            """)
+    Optional<EmailChangeRequest> findCurrentByUserIdForUpdate(@Param("userId") UUID userId);
+
+    /** Locks the originally accepted request so a client retry cannot issue a new code. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select r from EmailChangeRequest r
+            where r.userId = :userId and r.initiationIdempotencyKey = :initiationIdempotencyKey
+            """)
+    Optional<EmailChangeRequest> findByUserIdAndInitiationIdempotencyKeyForUpdate(
+            @Param("userId") UUID userId, @Param("initiationIdempotencyKey") String initiationIdempotencyKey);
+}

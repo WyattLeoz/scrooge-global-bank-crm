@@ -35,11 +35,14 @@ public class IdentityCommandDispatchService {
 
     private final IdentityCommandClaimService claims;
     private final CrmUserRepository users;
+    private final EmailChangeRequestRepository emailChanges;
     private final IdentityProviderPort provider;
 
-    public IdentityCommandDispatchService(IdentityCommandClaimService claims, CrmUserRepository users, IdentityProviderPort provider) {
+    public IdentityCommandDispatchService(IdentityCommandClaimService claims, CrmUserRepository users,
+            EmailChangeRequestRepository emailChanges, IdentityProviderPort provider) {
         this.claims = claims;
         this.users = users;
+        this.emailChanges = emailChanges;
         this.provider = provider;
     }
 
@@ -71,7 +74,7 @@ public class IdentityCommandDispatchService {
         CrmUser user = users.findById(command.userId())
                 .orElseThrow(() -> new IllegalStateException("identity command references no user: " + command.id()));
 
-        if (supersededByCrmState(command.commandType(), user.status())) {
+        if (supersededByCrmState(command.commandType(), user)) {
             return claims.supersede(command.id(), claimToken, IdentityCommandClaimService.SUPERSEDED_BY_CRM_STATE);
         }
 
@@ -90,10 +93,15 @@ public class IdentityCommandDispatchService {
         return claims.settle(command.id(), claimToken, result);
     }
 
-    private static boolean supersededByCrmState(IdentityCommandType type, AccountStatus status) {
+    private boolean supersededByCrmState(IdentityCommandType type, CrmUser user) {
         return switch (type) {
-            case RESEND_INVITATION -> status != AccountStatus.PENDING;
-            case ENABLE_USER -> status != AccountStatus.ACTIVE;
+            case RESEND_INVITATION -> user.status() != AccountStatus.PENDING;
+            case ENABLE_USER -> user.status() != AccountStatus.ACTIVE;
+            case ACTIVATE_EMAIL -> user.credentialTransitionType() != CredentialTransitionType.EMAIL_CHANGE
+                    || user.credentialTransitionId() == null
+                    || emailChanges.findById(user.credentialTransitionId())
+                            .filter(request -> request.userId().equals(user.id()) && request.status() == EmailChangeStatus.APPLYING)
+                            .isEmpty();
             case CREATE_USER, DISABLE_USER, GLOBAL_SIGN_OUT -> false;
         };
     }
@@ -104,6 +112,10 @@ public class IdentityCommandDispatchService {
             case RESEND_INVITATION -> provider.resendInvitation(user.id());
             case DISABLE_USER -> provider.disableUser(user.id());
             case ENABLE_USER -> provider.enableUser(user.id());
+            case ACTIVATE_EMAIL -> provider.activateEmail(user.id(), emailChanges.findById(user.credentialTransitionId())
+                    .filter(request -> request.userId().equals(user.id()) && request.status() == EmailChangeStatus.APPLYING)
+                    .orElseThrow(() -> new IllegalStateException("email-change command lost its applying request"))
+                    .proposedEmail());
             case GLOBAL_SIGN_OUT -> provider.signOutEverywhere(user.id());
         };
     }

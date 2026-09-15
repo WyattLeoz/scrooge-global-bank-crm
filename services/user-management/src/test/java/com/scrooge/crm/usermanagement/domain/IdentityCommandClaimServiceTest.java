@@ -33,7 +33,7 @@ class IdentityCommandClaimServiceTest {
     private final IdentityCommandOutboxRepository outbox = mock(IdentityCommandOutboxRepository.class);
     private final CrmUserRepository users = mock(CrmUserRepository.class);
     private final IdentityCommandClaimService claims =
-            new IdentityCommandClaimService(outbox, users, POLICY, Clock.fixed(NOW, ZoneOffset.UTC));
+            new IdentityCommandClaimService(outbox, users, POLICY, mock(EmailChangeFinalisationService.class), Clock.fixed(NOW, ZoneOffset.UTC));
 
     private static CrmUser pendingUser() {
         UUID id = UUID.randomUUID();

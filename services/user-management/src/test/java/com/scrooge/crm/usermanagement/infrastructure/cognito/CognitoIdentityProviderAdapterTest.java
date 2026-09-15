@@ -28,6 +28,7 @@ import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminDisabl
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminEnableUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserResponse;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminUpdateUserAttributesRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminUserGlobalSignOutRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AliasExistsException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AttributeType;
@@ -160,6 +161,19 @@ class CognitoIdentityProviderAdapterTest {
                 .containsOnly(USER.toString());
         assertThat(List.of(disable.getValue().userPoolId(), enable.getValue().userPoolId(), signOut.getValue().userPoolId()))
                 .containsOnly(POOL);
+    }
+
+    @Test
+    void activatingAnEmailChangesTheAliasAndMarksItVerified() {
+        assertThat(adapter.activateEmail(USER, EMAIL)).isEqualTo(IdentityCommandResult.succeeded());
+
+        ArgumentCaptor<AdminUpdateUserAttributesRequest> update =
+                ArgumentCaptor.forClass(AdminUpdateUserAttributesRequest.class);
+        verify(cognito).adminUpdateUserAttributes(update.capture());
+        assertThat(update.getValue().userPoolId()).isEqualTo(POOL);
+        assertThat(update.getValue().username()).isEqualTo(USER.toString());
+        assertThat(attributes(update.getValue().userAttributes()))
+                .containsExactlyInAnyOrderEntriesOf(Map.of("email", EMAIL, "email_verified", "true"));
     }
 
     @Test

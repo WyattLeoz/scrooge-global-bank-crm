@@ -113,6 +113,11 @@ class SecurityConfigTest {
         String logoutProbe(@AuthenticationPrincipal SessionIdentity caller) {
             return "logout:" + caller.subject();
         }
+
+        @PostMapping("/api/v1/users/{userId}/email-change-requests/{requestId}/verifications")
+        String emailChangeVerificationProbe(@AuthenticationPrincipal SessionIdentity caller) {
+            return "verify:" + caller.subject();
+        }
     }
 
     private final MockMvcTester mvc;
@@ -349,6 +354,8 @@ class SecurityConfigTest {
     }
 
     private static final String ONBOARDING_PATH = "/api/v1/me/onboarding-completions";
+    private static final String EMAIL_CHANGE_VERIFICATION_PATH = "/api/v1/users/" + USER_ID
+            + "/email-change-requests/" + USER_ID + "/verifications";
 
     private record ApiOperation(HttpMethod method, String path) {
     }
@@ -410,14 +417,34 @@ class SecurityConfigTest {
     }
 
     @Test
+    void emailChangeVerificationExemptionMatchesOnlyTheExactMethodAndPath() {
+        when(authorizationChecks.check(any(), any(), any()))
+                .thenReturn(AuthorizationDecision.denied(DenialReason.ACCOUNT_NOT_ACTIVE));
+
+        assertThat(mvc.post().uri(EMAIL_CHANGE_VERIFICATION_PATH).header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatusOk().bodyText().isEqualTo("verify:user-sub-1");
+        assertThat(mvc.get().uri(EMAIL_CHANGE_VERIFICATION_PATH).header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+        assertThat(mvc.post().uri(EMAIL_CHANGE_VERIFICATION_PATH + "/").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+        assertThat(mvc.post().uri(EMAIL_CHANGE_VERIFICATION_PATH + "/extra").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+        assertThat(mvc.post().uri(EMAIL_CHANGE_VERIFICATION_PATH.replace("verifications", "Verifications"))
+                        .header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+        verify(authorizationChecks, times(4)).check(any(), any(), any());
+    }
+
+    @Test
     void aPendingUserIsRefusedOnEveryContractOperationExceptItsNarrowExemptionsBeforeAnyHandlerRuns() throws IOException {
         when(authorizationChecks.check(any(), any(), any()))
                 .thenReturn(AuthorizationDecision.denied(DenialReason.ACCOUNT_NOT_ACTIVE));
         List<ApiOperation> others = contractApiOperations().stream()
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, ONBOARDING_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, "/api/v1/me/logout")))
+                .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, EMAIL_CHANGE_VERIFICATION_PATH)))
                 .toList();
-        assertThat(others).hasSize(20).contains(new ApiOperation(HttpMethod.POST, "/api/v1/users"));
+        assertThat(others).hasSize(19).contains(new ApiOperation(HttpMethod.POST, "/api/v1/users"));
 
         for (ApiOperation operation : others) {
             assertThat(mvc.method(operation.method()).uri(operation.path())

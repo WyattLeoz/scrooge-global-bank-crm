@@ -23,6 +23,9 @@ public enum IdentityCommandType {
     /** Allow provider sign-in again, only for a CRM user who is currently active. */
     ENABLE_USER,
 
+    /** Makes a verified email-change request the provider login alias. */
+    ACTIVATE_EMAIL,
+
     /** Revoke the user's provider refresh tokens, as defence in depth after account-wide termination. */
     GLOBAL_SIGN_OUT
 }

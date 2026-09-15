@@ -19,6 +19,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextHolderStrategy;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.filter.OncePerRequestFilter;
+import java.util.regex.Pattern;
 
 /**
  * The entry authorisation check for every {@code /api/**} request from a CRM user.
@@ -61,6 +62,10 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
     /** The one idempotent replay route a terminated session may reach. */
     static final String LOGOUT_PATH = "/api/v1/me/logout";
 
+    private static final Pattern EMAIL_CHANGE_VERIFICATION_PATH = Pattern.compile(
+            "^/api/v1/users/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+                    + "/email-change-requests/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/verifications$");
+
     private final AuthorizationCheckService authorizationChecks;
     private final SecurityProblemResponses problems;
     private final SecurityContextHolderStrategy contexts = SecurityContextHolder.getContextHolderStrategy();
@@ -77,7 +82,7 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
         // admits. A prefix test on "/api/" alone would let the bare path through unchecked, while
         // a bare "/api" prefix would wrongly claim unrelated paths such as "/apiary".
         boolean userApi = path.equals("/api") || path.startsWith("/api/");
-        return !userApi || isOnboardingCompletion(request, path) || isLogout(request, path);
+        return !userApi || isOnboardingCompletion(request, path) || isLogout(request, path) || isEmailChangeVerification(request, path);
     }
 
     /**
@@ -90,6 +95,10 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
 
     private static boolean isLogout(HttpServletRequest request, String path) {
         return "POST".equals(request.getMethod()) && LOGOUT_PATH.equals(path);
+    }
+
+    private static boolean isEmailChangeVerification(HttpServletRequest request, String path) {
+        return "POST".equals(request.getMethod()) && EMAIL_CHANGE_VERIFICATION_PATH.matcher(path).matches();
     }
 
     @Override

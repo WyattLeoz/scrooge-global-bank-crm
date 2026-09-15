@@ -31,8 +31,9 @@ class IdentityCommandDispatchServiceTest {
 
     private final IdentityCommandClaimService claims = mock(IdentityCommandClaimService.class);
     private final CrmUserRepository users = mock(CrmUserRepository.class);
+    private final EmailChangeRequestRepository emailChanges = mock(EmailChangeRequestRepository.class);
     private final InMemoryIdentityProvider provider = new InMemoryIdentityProvider();
-    private final IdentityCommandDispatchService dispatch = new IdentityCommandDispatchService(claims, users, provider);
+    private final IdentityCommandDispatchService dispatch = new IdentityCommandDispatchService(claims, users, emailChanges, provider);
 
     private CrmUser user(AccountStatus status) {
         UUID id = UUID.randomUUID();

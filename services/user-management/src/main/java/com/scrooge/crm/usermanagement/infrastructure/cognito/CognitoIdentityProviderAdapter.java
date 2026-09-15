@@ -20,6 +20,7 @@ import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminEnable
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserResponse;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminUserGlobalSignOutRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminUpdateUserAttributesRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AliasExistsException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AttributeType;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.CognitoIdentityProviderException;
@@ -131,6 +132,20 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
             return IdentityCommandResult.succeeded();
         } catch (SdkException failure) {
             return classify("AdminEnableUser", userId, failure);
+        }
+    }
+
+    @Override
+    public IdentityCommandResult activateEmail(UUID userId, String email) {
+        try {
+            cognito.adminUpdateUserAttributes(AdminUpdateUserAttributesRequest.builder()
+                    .userPoolId(userPoolId)
+                    .username(userId.toString())
+                    .userAttributes(attribute(EMAIL_ATTRIBUTE, email), attribute(EMAIL_VERIFIED_ATTRIBUTE, "true"))
+                    .build());
+            return IdentityCommandResult.succeeded();
+        } catch (SdkException failure) {
+            return classify("AdminUpdateUserAttributes", userId, failure);
         }
     }
 

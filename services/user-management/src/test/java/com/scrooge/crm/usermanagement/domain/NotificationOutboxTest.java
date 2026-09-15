@@ -28,4 +28,17 @@ class NotificationOutboxTest {
         assertThat(notification.claimedAt()).isNull();
         assertThat(notification.claimedBy()).isNull();
     }
+
+    @Test
+    void aTransientDeliveryFailureReleasesTheClaimForItsScheduledRetry() {
+        NotificationOutbox notification = NotificationOutbox.pending(
+                NotificationType.EMAIL_CHANGE_CODE, REQUEST_ID, NotificationKey.codeFor(REQUEST_ID, NOW), NOW);
+        notification.claim("dispatcher-1", NOW);
+
+        notification.retryAt(NOW.plusSeconds(30), "PROVIDER_UNAVAILABLE");
+
+        assertThat(notification.status()).isEqualTo(NotificationStatus.PENDING);
+        assertThat(notification.nextAttemptAt()).isEqualTo(NOW.plusSeconds(30));
+        assertThat(notification.claimedBy()).isNull();
+    }
 }

@@ -1,0 +1,91 @@
+package com.scrooge.crm.usermanagement.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+/** Redemption behaviour at the service seam; transaction persistence is covered by the API integration tier. */
+class EmailChangeVerificationServiceTest {
+
+    private static final Instant NOW = Instant.parse("2026-09-15T12:00:00Z");
+    private final CrmUserRepository users = mock(CrmUserRepository.class);
+    private final CrmSessionRepository sessions = mock(CrmSessionRepository.class);
+    private final EmailChangeRequestRepository requests = mock(EmailChangeRequestRepository.class);
+    private final CrmEmailReservationRepository reservations = mock(CrmEmailReservationRepository.class);
+    private final SessionLifecycleService lifecycle = mock(SessionLifecycleService.class);
+    private final IdentityCommandService commands = mock(IdentityCommandService.class);
+    private final AuditAppendService audit = mock(AuditAppendService.class);
+    private final EmailChangeCodes codes = new EmailChangeCodes(() -> "test-secret".getBytes(StandardCharsets.UTF_8));
+    private final EmailChangeVerificationService service = new EmailChangeVerificationService(users, sessions, requests, reservations,
+            codes, SessionPolicy.defaults(), lifecycle, commands, audit, Clock.fixed(NOW, ZoneOffset.UTC));
+
+    @Test
+    void aCorrectCodeBeginsApplyingTerminatesAllSessionsAndQueuesProviderActivation() {
+        CrmUser user = activeUser();
+        SessionIdentity identity = new SessionIdentity(user.cognitoSub(), "family", NOW.minusSeconds(60));
+        CrmSession session = CrmSession.open(UUID.randomUUID(), user.id(), identity, NOW.minusSeconds(60));
+        UUID requestId = UUID.randomUUID();
+        String code = codes.codeFor(requestId, NOW.plusSeconds(60));
+        EmailChangeRequest request = EmailChangeRequest.pending(requestId, user.id(), user.id(), "new@bank.com",
+                codes.verificationHash(requestId, code), NOW.plusSeconds(60), NOW.minusSeconds(1));
+        when(users.findAllByIdForUpdate(List.of(user.id()))).thenReturn(List.of(user));
+        when(sessions.findByOriginJtiForUpdate(identity.originJti())).thenReturn(Optional.of(session));
+        when(requests.findByIdForUpdate(requestId)).thenReturn(Optional.of(request));
+
+        assertThat(service.verify(identity, user.id(), requestId, code)).isSameAs(request);
+
+        assertThat(request.status()).isEqualTo(EmailChangeStatus.APPLYING);
+        assertThat(user.credentialTransitionId()).isEqualTo(requestId);
+        verify(lifecycle).terminateAllForUser(user.id(), SessionTerminationReason.EMAIL_CHANGE_ACTIVATED);
+        verify(commands).enqueue(eq(user.id()), eq(IdentityCommandType.ACTIVATE_EMAIL), any(IdentityCommandKey.class));
+    }
+
+    @Test
+    void aFifthWrongCodeFailsTheRequestAndReleasesANewPendingReservation() {
+        CrmUser user = activeUser();
+        SessionIdentity identity = new SessionIdentity(user.cognitoSub(), "family", NOW.minusSeconds(60));
+        CrmSession session = CrmSession.open(UUID.randomUUID(), user.id(), identity, NOW.minusSeconds(60));
+        UUID requestId = UUID.randomUUID();
+        String correct = codes.codeFor(requestId, NOW.plusSeconds(60));
+        EmailChangeRequest request = EmailChangeRequest.pending(requestId, user.id(), user.id(), "new@bank.com",
+                codes.verificationHash(requestId, correct), NOW.plusSeconds(60), NOW.minusSeconds(1));
+        CrmEmailReservation reservation = CrmEmailReservation.pending("new@bank.com", user.id(), requestId, NOW);
+        when(users.findAllByIdForUpdate(List.of(user.id()))).thenReturn(List.of(user));
+        when(sessions.findByOriginJtiForUpdate(identity.originJti())).thenReturn(Optional.of(session));
+        when(requests.findByIdForUpdate(requestId)).thenReturn(Optional.of(request));
+        when(reservations.findByPendingRequestIdForUpdate(requestId)).thenReturn(Optional.of(reservation));
+
+        for (int attempt = 0; attempt < 4; attempt++) {
+            assertThatThrownBy(() -> service.verify(identity, user.id(), requestId, "00000000"))
+                    .isInstanceOf(EmailChangeVerificationException.class)
+                    .hasMessage("VERIFICATION_CODE_INVALID");
+        }
+        assertThatThrownBy(() -> service.verify(identity, user.id(), requestId, "00000000"))
+                .isInstanceOf(EmailChangeVerificationException.class)
+                .hasMessage("VERIFICATION_ATTEMPTS_EXHAUSTED");
+
+        assertThat(request.status()).isEqualTo(EmailChangeStatus.FAILED);
+        assertThat(request.failedAttempts()).isEqualTo(5);
+        verify(reservations).delete(reservation);
+    }
+
+    private static CrmUser activeUser() {
+        UUID id = UUID.randomUUID();
+        CrmUser user = CrmUser.invite(id, "Ada", "Lovelace", id + "@bank.com", Role.AGENT, NOW.minusSeconds(3600));
+        user.activate("sub-" + id, NOW.minusSeconds(1800));
+        return user;
+    }
+}

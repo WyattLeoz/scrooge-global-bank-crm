@@ -48,6 +48,16 @@ public class EmailChangeRequest {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "failed_attempts", nullable = false)
+    private int failedAttempts;
+
+    @Column(name = "previous_email", length = 255)
+    private String previousEmail;
+
+    /** Derived request key used only to converge retries of initiation. */
+    @Column(name = "initiation_idempotency_key", updatable = false, length = AuditIdempotencyKey.MAX_LENGTH)
+    private String initiationIdempotencyKey;
+
     /** For JPA only. */
     protected EmailChangeRequest() {
     }
@@ -55,8 +65,21 @@ public class EmailChangeRequest {
     /** Creates a pending request whose verification secret is stored only as a one-way HMAC. */
     public static EmailChangeRequest pending(
             UUID userId, UUID initiatedByUserId, String proposedEmail, byte[] verificationCodeHash, Instant expiresAt, Instant now) {
+        return pending(UUID.randomUUID(), userId, initiatedByUserId, proposedEmail, verificationCodeHash, expiresAt, now, null);
+    }
+
+    /** Uses the caller-allocated ID so code derivation and persistence share one stable request identity. */
+    public static EmailChangeRequest pending(
+            UUID id, UUID userId, UUID initiatedByUserId, String proposedEmail, byte[] verificationCodeHash, Instant expiresAt, Instant now) {
+        return pending(id, userId, initiatedByUserId, proposedEmail, verificationCodeHash, expiresAt, now, null);
+    }
+
+    /** Creates a request with the stable, derived key that identifies an initiation retry. */
+    public static EmailChangeRequest pending(
+            UUID id, UUID userId, UUID initiatedByUserId, String proposedEmail, byte[] verificationCodeHash, Instant expiresAt,
+            Instant now, AuditIdempotencyKey initiationIdempotencyKey) {
         EmailChangeRequest request = new EmailChangeRequest();
-        request.id = UUID.randomUUID();
+        request.id = Objects.requireNonNull(id, "id");
         request.userId = Objects.requireNonNull(userId, "userId");
         request.initiatedByUserId = Objects.requireNonNull(initiatedByUserId, "initiatedByUserId");
         request.proposedEmail = Objects.requireNonNull(proposedEmail, "proposedEmail").trim();
@@ -66,6 +89,7 @@ public class EmailChangeRequest {
         request.status = EmailChangeStatus.PENDING;
         request.createdAt = Objects.requireNonNull(now, "now");
         request.updatedAt = now;
+        request.initiationIdempotencyKey = initiationIdempotencyKey == null ? null : initiationIdempotencyKey.value();
         return request;
     }
 
@@ -77,6 +101,48 @@ public class EmailChangeRequest {
         this.verificationCodeHash = encode(verificationCodeHash);
         this.expiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
         this.updatedAt = Objects.requireNonNull(now, "now");
+    }
+
+    public void expire(Instant now) {
+        if (status == EmailChangeStatus.PENDING) {
+            status = EmailChangeStatus.EXPIRED;
+            updatedAt = Objects.requireNonNull(now, "now");
+        }
+    }
+
+    public void beginApplying(Instant now) {
+        if (status != EmailChangeStatus.PENDING) {
+            throw new IllegalStateException("only a pending request can begin applying");
+        }
+        status = EmailChangeStatus.APPLYING;
+        updatedAt = Objects.requireNonNull(now, "now");
+    }
+
+    public void complete(String previousEmail, Instant now) {
+        if (status != EmailChangeStatus.APPLYING) {
+            throw new IllegalStateException("only an applying request can complete");
+        }
+        this.previousEmail = Objects.requireNonNull(previousEmail, "previousEmail").trim();
+        status = EmailChangeStatus.COMPLETED;
+        updatedAt = Objects.requireNonNull(now, "now");
+    }
+
+    public void fail(Instant now) {
+        if (status != EmailChangeStatus.PENDING && status != EmailChangeStatus.APPLYING) {
+            throw new IllegalStateException("only a pending or applying request can fail");
+        }
+        status = EmailChangeStatus.FAILED;
+        updatedAt = Objects.requireNonNull(now, "now");
+    }
+
+    /** Returns the committed number of failed redemption attempts. */
+    public int recordFailedAttempt(Instant now) {
+        if (status != EmailChangeStatus.PENDING) {
+            throw new IllegalStateException("only a pending request can record a failed attempt");
+        }
+        failedAttempts++;
+        updatedAt = Objects.requireNonNull(now, "now");
+        return failedAttempts;
     }
 
     private static String encode(byte[] hash) {
@@ -93,4 +159,7 @@ public class EmailChangeRequest {
     public EmailChangeStatus status() { return status; }
     public Instant createdAt() { return createdAt; }
     public Instant updatedAt() { return updatedAt; }
+    public int failedAttempts() { return failedAttempts; }
+    public String previousEmail() { return previousEmail; }
+    public String initiationIdempotencyKey() { return initiationIdempotencyKey; }
 }

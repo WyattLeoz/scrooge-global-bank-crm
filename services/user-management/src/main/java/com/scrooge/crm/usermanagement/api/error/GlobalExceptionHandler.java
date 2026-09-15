@@ -2,9 +2,11 @@ package com.scrooge.crm.usermanagement.api.error;
 
 import com.scrooge.crm.usermanagement.domain.ActorAuthorizationException;
 import com.scrooge.crm.usermanagement.domain.EmailUnavailableException;
+import com.scrooge.crm.usermanagement.domain.EmailChangeVerificationException;
 import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.domain.OnboardingIncompleteException;
 import com.scrooge.crm.usermanagement.domain.OperationNotPermittedException;
+import com.scrooge.crm.usermanagement.domain.ReauthenticationRequiredException;
 import com.scrooge.crm.usermanagement.domain.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.UserNotFoundException;
 import com.scrooge.crm.usermanagement.domain.UserNotPendingException;
@@ -129,6 +131,22 @@ public class GlobalExceptionHandler {
         problem.setType(CONFLICT);
         problem.setTitle("Conflicting state");
         return problem;
+    }
+
+    /** Verification failures intentionally commit their attempt count, expiry, or reservation release. */
+    @ExceptionHandler(EmailChangeVerificationException.class)
+    public ProblemDetail handleEmailChangeVerification(EmailChangeVerificationException ex) {
+        return problem(HttpStatus.CONFLICT, CONFLICT, "Conflicting state", ex.code(),
+                "The verification could not be accepted.");
+    }
+
+    /** A root user must establish a fresh session before changing its own login email. */
+    @ExceptionHandler(ReauthenticationRequiredException.class)
+    public ResponseEntity<ProblemDetail> handleReauthenticationRequired(ReauthenticationRequiredException ex) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+                .body(problem(HttpStatus.UNAUTHORIZED, SESSION_INVALID, "Reauthentication required",
+                        "REAUTHENTICATION_REQUIRED", "Authenticate again before performing this operation."));
     }
 
     /**

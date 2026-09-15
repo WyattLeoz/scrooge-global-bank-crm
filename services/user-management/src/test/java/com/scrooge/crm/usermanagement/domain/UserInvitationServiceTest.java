@@ -40,8 +40,10 @@ class UserInvitationServiceTest {
     private final IdentityCommandOutboxRepository identityCommandOutbox = mock(IdentityCommandOutboxRepository.class);
     private final AuditAppendService audit = mock(AuditAppendService.class);
     private final AuditOutboxRepository auditOutbox = mock(AuditOutboxRepository.class);
+    private final CrmEmailReservationRepository reservations = mock(CrmEmailReservationRepository.class);
     private final UserInvitationService invitations = new UserInvitationService(
-            authorization, users, identityCommands, identityCommandOutbox, audit, auditOutbox, Clock.fixed(NOW, ZoneOffset.UTC));
+            authorization, users, identityCommands, identityCommandOutbox, audit, auditOutbox, reservations,
+            Clock.fixed(NOW, ZoneOffset.UTC));
 
     private static CrmUser active(Role role) {
         UUID id = UUID.randomUUID();
@@ -86,6 +88,7 @@ class UserInvitationServiceTest {
         assertThat(created.cognitoSub()).isNull();
         assertThat(created.id()).isNotEqualTo(admin.id());
         assertThat(result.userId()).isEqualTo(created.id());
+        verify(reservations).saveAndFlush(any(CrmEmailReservation.class));
         verify(users).existsByEmailNormalized("grace@example.test");
         verify(identityCommands).enqueue(created.id(), IdentityCommandType.CREATE_USER,
                 IdentityCommandKey.once(IdentityCommandType.CREATE_USER, created.id()));

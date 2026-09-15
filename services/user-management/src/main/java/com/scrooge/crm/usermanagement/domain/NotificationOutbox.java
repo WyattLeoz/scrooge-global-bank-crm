@@ -90,6 +90,34 @@ public class NotificationOutbox {
         claimedBy = null;
     }
 
+    public void deliver(Instant now) {
+        requireClaimed();
+        status = NotificationStatus.DELIVERED;
+        completedAt = Objects.requireNonNull(now, "now");
+        lastError = null;
+        claimedAt = null;
+        claimedBy = null;
+    }
+
+    /** Delivery failures retry indefinitely; an expired request will later supersede the row. */
+    public void retryAt(Instant nextAttemptAt, String code) {
+        requireClaimed();
+        status = NotificationStatus.PENDING;
+        this.nextAttemptAt = Objects.requireNonNull(nextAttemptAt, "nextAttemptAt");
+        lastError = code;
+        claimedAt = null;
+        claimedBy = null;
+    }
+
+    public void fail(String code, Instant now) {
+        requireClaimed();
+        status = NotificationStatus.FAILED;
+        failedAt = Objects.requireNonNull(now, "now");
+        lastError = code;
+        claimedAt = null;
+        claimedBy = null;
+    }
+
     public UUID id() { return id; }
     public NotificationType notificationType() { return notificationType; }
     public UUID emailChangeRequestId() { return emailChangeRequestId; }

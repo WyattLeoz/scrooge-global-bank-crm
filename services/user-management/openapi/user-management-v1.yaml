@@ -187,10 +187,10 @@ paths:
     post:
       operationId: verifyEmailChange
       summary: Redeem a single-use email-change verification code
-      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/RequestId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/RequestId' }, { $ref: '#/components/parameters/UserInitiated' } ]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/VerificationCodeRequest' } } } }
       responses:
-        '200': { description: Updated user, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
+        '202': { description: Verification accepted; the provider update is pending or has completed, content: { application/json: { schema: { $ref: '#/components/schemas/EmailChangeRequestResponse' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
   /api/v1/me/password-changes:
     post:
@@ -299,8 +299,8 @@ components:
     UserCommandResponse: { type: object, required: [ commandId, status ], properties: { commandId: { type: string, format: uuid }, status: { type: string, enum: [ ACCEPTED, COMPLETED ] } } }
     PromotionTransitionResponse: { type: object, required: [ transitionId, status ], properties: { transitionId: { type: string, format: uuid }, status: { type: string, enum: [ PENDING, BLOCKED, READY, COMPLETED, CANCELLED ] } } }
     RequestEmailChangeRequest: { type: object, additionalProperties: false, required: [ email ], properties: { email: { type: string, format: email, maxLength: 255 } } }
-    EmailChangeRequestResponse: { type: object, required: [ requestId, expiresAt ], properties: { requestId: { type: string, format: uuid }, expiresAt: { type: string, format: date-time } } }
-    VerificationCodeRequest: { type: object, additionalProperties: false, required: [ code ], properties: { code: { type: string, minLength: 1, maxLength: 64, writeOnly: true } } }
+    EmailChangeRequestResponse: { type: object, required: [ requestId, status, expiresAt ], properties: { requestId: { type: string, format: uuid }, status: { type: string, enum: [ PENDING, APPLYING, COMPLETED, FAILED, EXPIRED ] }, expiresAt: { type: string, format: date-time } } }
+    VerificationCodeRequest: { type: object, additionalProperties: false, required: [ code ], properties: { code: { type: string, pattern: '^\\d{8}$', writeOnly: true } } }
     PasswordResetRequest: { type: object, additionalProperties: false, required: [ email ], properties: { email: { type: string, format: email } } }
     AuthorizationCheckRequest:
       type: object

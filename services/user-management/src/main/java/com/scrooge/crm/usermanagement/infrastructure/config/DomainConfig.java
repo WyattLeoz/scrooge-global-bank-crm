@@ -1,9 +1,11 @@
 package com.scrooge.crm.usermanagement.infrastructure.config;
 
 import com.scrooge.crm.usermanagement.domain.AuditDispatchPolicy;
+import com.scrooge.crm.usermanagement.domain.EmailChangeCodes;
 import com.scrooge.crm.usermanagement.domain.IdentityCommandPolicy;
 import com.scrooge.crm.usermanagement.domain.SessionPolicy;
 import com.scrooge.crm.usermanagement.domain.UserPermissionPolicy;
+import com.scrooge.crm.usermanagement.domain.VerificationSecretPort;
 import java.time.Clock;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -45,6 +47,11 @@ public class DomainConfig {
     @Bean
     public UserPermissionPolicy userPermissionPolicy() {
         return new UserPermissionPolicy();
+    }
+
+    @Bean
+    public EmailChangeCodes emailChangeCodes(VerificationSecretPort secrets) {
+        return new EmailChangeCodes(secrets);
     }
 
     /**

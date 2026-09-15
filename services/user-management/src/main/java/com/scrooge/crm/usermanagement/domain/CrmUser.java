@@ -289,6 +289,19 @@ public class CrmUser {
         updatedAt = completedAt;
     }
 
+    /** Replaces the verified login identifier while retaining the immutable CRM identity. */
+    public void changeLoginEmail(String newEmail, Instant now) {
+        requireNotDeleted("change the login email of");
+        String requiredEmail = Objects.requireNonNull(newEmail, "newEmail").trim();
+        String normalized = normalizeEmail(requiredEmail);
+        if (normalized.equals(emailNormalized)) {
+            throw new IllegalArgumentException("login email is already current");
+        }
+        email = requiredEmail;
+        emailNormalized = normalized;
+        updatedAt = Objects.requireNonNull(now, "now");
+    }
+
     public void promoteToAdmin(Instant now) {
         requireNotDeleted("promote");
         if (role != Role.AGENT || status != AccountStatus.ACTIVE) {

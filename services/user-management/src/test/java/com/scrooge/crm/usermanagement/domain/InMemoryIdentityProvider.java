@@ -30,6 +30,7 @@ public final class InMemoryIdentityProvider implements IdentityProviderPort {
         RESEND_INVITATION,
         DISABLE_USER,
         ENABLE_USER,
+        ACTIVATE_EMAIL,
         SIGN_OUT_EVERYWHERE,
         FIND_USER
     }
@@ -145,6 +146,12 @@ public final class InMemoryIdentityProvider implements IdentityProviderPort {
     @Override
     public IdentityCommandResult enableUser(UUID userId) {
         return answer(Operation.ENABLE_USER, userId, () -> setEnabled(userId, true));
+    }
+
+    @Override
+    public IdentityCommandResult activateEmail(UUID userId, String email) {
+        return answer(Operation.ACTIVATE_EMAIL, userId,
+                () -> profiles.containsKey(userId) ? IdentityCommandResult.succeeded() : IdentityCommandResult.profileMissing());
     }
 
     @Override

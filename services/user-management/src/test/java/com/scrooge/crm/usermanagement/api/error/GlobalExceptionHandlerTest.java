@@ -8,6 +8,7 @@ import com.scrooge.crm.usermanagement.domain.EmailUnavailableException;
 import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.domain.OnboardingIncompleteException;
 import com.scrooge.crm.usermanagement.domain.OperationNotPermittedException;
+import com.scrooge.crm.usermanagement.domain.ReauthenticationRequiredException;
 import com.scrooge.crm.usermanagement.domain.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.UserNotFoundException;
 import com.scrooge.crm.usermanagement.domain.UserNotPendingException;
@@ -96,6 +97,16 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getStatusCode().value()).isEqualTo(403);
         assertThat(response.getBody().getProperties()).containsEntry("code", "FORBIDDEN");
         assertThat(response.getBody().getDetail()).doesNotContain("ACCOUNT");
+    }
+
+    @Test
+    void aSensitiveOperationWithoutFreshAuthenticationRequiresSignInAgain() {
+        ResponseEntity<ProblemDetail> response = handler.handleReauthenticationRequired(new ReauthenticationRequiredException());
+
+        assertThat(response.getStatusCode().value()).isEqualTo(401);
+        assertThat(response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer");
+        assertThat(response.getBody().getProperties()).containsEntry("code", "REAUTHENTICATION_REQUIRED");
+        assertThat(response.getBody().getDetail()).doesNotContain("recent");
     }
 
     @Test

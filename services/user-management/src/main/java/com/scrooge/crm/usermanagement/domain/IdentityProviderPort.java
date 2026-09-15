@@ -34,6 +34,9 @@ public interface IdentityProviderPort {
 
     IdentityCommandResult enableUser(UUID userId);
 
+    /** Changes the provider login alias after CRM has verified possession of the new address. */
+    IdentityCommandResult activateEmail(UUID userId, String email);
+
     /** Revokes the user's provider refresh tokens. Defence in depth: CRM sessions are the authority. */
     IdentityCommandResult signOutEverywhere(UUID userId);
 

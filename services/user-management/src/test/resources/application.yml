@@ -58,3 +58,11 @@ crm:
     poll-interval: 5s
     # No scheduler in tests; integration tests drive one dispatch pass by hand.
     dispatcher-enabled: false
+  verification:
+    secret-id: verification-secret-test
+    region: us-east-1
+  notification:
+    sender-address: notifications@example.test
+    region: us-east-1
+    dispatch:
+      poll-interval: 5s

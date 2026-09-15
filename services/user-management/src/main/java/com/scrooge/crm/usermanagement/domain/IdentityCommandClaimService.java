@@ -40,13 +40,16 @@ public class IdentityCommandClaimService {
     private final IdentityCommandOutboxRepository outbox;
     private final CrmUserRepository users;
     private final IdentityCommandPolicy policy;
+    private final EmailChangeFinalisationService emailChanges;
     private final Clock clock;
 
     public IdentityCommandClaimService(
-            IdentityCommandOutboxRepository outbox, CrmUserRepository users, IdentityCommandPolicy policy, Clock clock) {
+            IdentityCommandOutboxRepository outbox, CrmUserRepository users, IdentityCommandPolicy policy,
+            EmailChangeFinalisationService emailChanges, Clock clock) {
         this.outbox = outbox;
         this.users = users;
         this.policy = policy;
+        this.emailChanges = emailChanges;
         this.clock = clock;
     }
 
@@ -89,11 +92,20 @@ public class IdentityCommandClaimService {
         IdentityCommandOutbox command = owned.get();
         Instant now = now();
         return switch (result.outcome()) {
-            case SUCCEEDED -> command.commandType() == IdentityCommandType.CREATE_USER
-                    ? settleProvisioning(command, result.subject(), now)
-                    : complete(command, now);
+            case SUCCEEDED -> switch (command.commandType()) {
+                case CREATE_USER -> settleProvisioning(command, result.subject(), now);
+                case ACTIVATE_EMAIL -> emailChanges.succeed(command.userId())
+                        ? complete(command, now)
+                        : supersede(command, SUPERSEDED_BY_CRM_STATE, now);
+                default -> complete(command, now);
+            };
             case TRANSIENT -> retry(command, result.code(), now);
             case PROFILE_MISSING, REJECTED -> {
+                if (command.commandType() == IdentityCommandType.ACTIVATE_EMAIL) {
+                    if (!emailChanges.fail(command.userId(), result.code())) {
+                        yield supersede(command, SUPERSEDED_BY_CRM_STATE, now);
+                    }
+                }
                 command.fail(result.code(), now);
                 yield IdentityCommandSettlement.FAILED;
             }
@@ -156,6 +168,12 @@ public class IdentityCommandClaimService {
         command.complete(now);
         return IdentityCommandSettlement.COMPLETED;
     }
+
+    private static IdentityCommandSettlement supersede(IdentityCommandOutbox command, String code, Instant now) {
+        command.supersede(code, now);
+        return IdentityCommandSettlement.SUPERSEDED;
+    }
+
 
     private IdentityCommandSettlement retry(IdentityCommandOutbox command, String code, Instant now) {
         command.retryLater(policy, code, now);

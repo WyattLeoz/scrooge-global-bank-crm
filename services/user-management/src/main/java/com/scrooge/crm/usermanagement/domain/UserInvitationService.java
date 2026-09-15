@@ -34,6 +34,7 @@ public class UserInvitationService {
     private final IdentityCommandOutboxRepository identityCommandOutbox;
     private final AuditAppendService audit;
     private final AuditOutboxRepository auditOutbox;
+    private final CrmEmailReservationRepository reservations;
     private final Clock clock;
 
     public UserInvitationService(
@@ -43,6 +44,7 @@ public class UserInvitationService {
             IdentityCommandOutboxRepository identityCommandOutbox,
             AuditAppendService audit,
             AuditOutboxRepository auditOutbox,
+            CrmEmailReservationRepository reservations,
             Clock clock) {
         this.authorization = authorization;
         this.users = users;
@@ -50,6 +52,7 @@ public class UserInvitationService {
         this.identityCommandOutbox = identityCommandOutbox;
         this.audit = audit;
         this.auditOutbox = auditOutbox;
+        this.reservations = reservations;
         this.clock = clock;
     }
 
@@ -80,6 +83,8 @@ public class UserInvitationService {
         // managed one, because an assigned ID makes save a merge.
         CrmUser created = users.saveAndFlush(CrmUser.invite(UUID.randomUUID(), newUser.name().firstName(),
                 newUser.name().lastName(), newUser.email(), newUser.role(), clock.instant().truncatedTo(ChronoUnit.MICROS)));
+        reservations.saveAndFlush(CrmEmailReservation.retained(created.email(), created.id(),
+                clock.instant().truncatedTo(ChronoUnit.MICROS)));
         IdentityCommandOutbox command = identityCommands.enqueue(created.id(), IdentityCommandType.CREATE_USER,
                 IdentityCommandKey.once(IdentityCommandType.CREATE_USER, created.id()));
         audit.append(auditKey, AuditAction.USER_CREATED, AuditOutcome.SUCCEEDED,

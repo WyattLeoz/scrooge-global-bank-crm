@@ -141,6 +141,16 @@ crm:
     # provider. The PENDING gauge must catch that.
     dispatcher-enabled: ${IDENTITY_DISPATCHER_ENABLED:false}
 
+  verification:
+    secret-id: ${VERIFICATION_SECRET_ID}
+    region: ${AWS_REGION}
+  notification:
+    sender-address: ${NOTIFICATION_SENDER_ADDRESS}
+    region: ${AWS_REGION}
+    dispatch:
+      poll-interval: 5s
+    dispatcher-enabled: ${NOTIFICATION_DISPATCHER_ENABLED:false}
+
 management:
   endpoints:
     web:
