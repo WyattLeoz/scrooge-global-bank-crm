@@ -1,0 +1,190 @@
+package com.scrooge.crm.clientmanagement.integration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.scrooge.crm.clientmanagement.domain.Client;
+import com.scrooge.crm.clientmanagement.domain.ClientId;
+import com.scrooge.crm.clientmanagement.domain.ClientLifecycle;
+import com.scrooge.crm.clientmanagement.domain.ClientProfile;
+import com.scrooge.crm.clientmanagement.domain.ClientRepository;
+import com.scrooge.crm.clientmanagement.domain.EmailAddress;
+import com.scrooge.crm.clientmanagement.domain.Gender;
+import com.scrooge.crm.clientmanagement.domain.PersonName;
+import com.scrooge.crm.clientmanagement.domain.PhoneNumber;
+import com.scrooge.crm.clientmanagement.domain.PostalAddress;
+import com.scrooge.crm.clientmanagement.domain.SingaporeRegionPolicy;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.test.context.ActiveProfiles;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+@SpringBootTest
+@ActiveProfiles("test")
+@Testcontainers(disabledWithoutDocker = true)
+class ClientPersistenceIT {
+
+    @Container
+    @ServiceConnection
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.9-alpine");
+
+    private final ClientRepository clients;
+    private final JdbcTemplate jdbc;
+
+    @Autowired
+    ClientPersistenceIT(ClientRepository clients, JdbcTemplate jdbc) {
+        this.clients = clients;
+        this.jdbc = jdbc;
+    }
+
+    @BeforeEach
+    void clearDatabase() {
+        clients.deleteAll();
+    }
+
+    @Test
+    void migrationAndJpaMappingPersistAClient() {
+        Client saved = clients.saveAndFlush(client("entity-sg", "agent-1", "person@example.com", "+6581234567"));
+
+        assertThat(saved.recordId()).isNotNull();
+        assertThat(saved.lifecycle()).isEqualTo(ClientLifecycle.INACTIVE);
+        assertThat(saved.recordVersion()).isZero();
+    }
+
+    @Test
+    void databaseRejectsRequiredAndCheckConstraintViolations() {
+        Client saved = clients.saveAndFlush(client(
+            "entity-sg", "agent-1", "person@example.com", "+6581234567"
+        ));
+
+        assertThatThrownBy(() -> jdbc.update(
+            "UPDATE client SET first_name = NULL WHERE record_id = ?",
+            saved.recordId()
+        )).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update(
+            "UPDATE client SET lifecycle = 'ACTIVE' WHERE record_id = ?",
+            saved.recordId()
+        )).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update(
+            "UPDATE client SET postal_code = 'ABC123' WHERE record_id = ?",
+            saved.recordId()
+        )).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void normalizedEmailAndPhoneAreUniqueInsideALegalEntity() {
+        clients.saveAndFlush(client("entity-sg", "agent-1", "person@example.com", "+6581234567"));
+
+        assertThatThrownBy(() -> clients.saveAndFlush(
+            client("entity-sg", "agent-2", "person@example.com", "+6581234567")
+        )).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void sameContactKeysCanExistInIsolatedLegalEntities() {
+        clients.saveAndFlush(client("entity-sg", "agent-1", "person@example.com", "+6581234567"));
+        clients.saveAndFlush(client("entity-hk", "agent-2", "person@example.com", "+6581234567"));
+
+        assertThat(clients.count()).isEqualTo(2);
+    }
+
+    @Test
+    void sameClientIdCanExistInIsolatedLegalEntities() {
+        ClientId sharedId = ClientId.generate();
+        clients.saveAndFlush(client(sharedId, "entity-sg", "agent-1", "one@example.com", "+6581234567"));
+        clients.saveAndFlush(client(sharedId, "entity-hk", "agent-2", "two@example.com", "+6587654321"));
+
+        assertThat(clients.count()).isEqualTo(2);
+    }
+
+    @Test
+    void concurrentDuplicateEmailAllowsOnlyOneCommit() throws Exception {
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<Boolean> first = executor.submit(() -> saveAfter(start, "+6581234567"));
+            Future<Boolean> second = executor.submit(() -> saveAfter(start, "+6587654321"));
+            start.countDown();
+
+            assertThat(first.get() ^ second.get()).isTrue();
+            assertThat(clients.count()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void ordinaryLookupExcludesDeletedLifecycle() {
+        Client saved = clients.saveAndFlush(client("entity-sg", "agent-1", "person@example.com", "+6581234567"));
+
+        assertThat(clients.findByLegalEntityIdAndClientIdAndLifecycleNot(
+            "entity-sg",
+            saved.clientId().value(),
+            ClientLifecycle.DELETED
+        )).isPresent();
+        assertThat(clients.findByLegalEntityIdAndClientIdAndLifecycleNot(
+            "entity-hk",
+            saved.clientId().value(),
+            ClientLifecycle.DELETED
+        )).isEmpty();
+    }
+
+    @Test
+    void staleRecordVersionCannotOverwriteAConcurrentChange() {
+        Client stale = clients.saveAndFlush(client(
+            "entity-sg", "agent-1", "person@example.com", "+6581234567"
+        ));
+        jdbc.update(
+            "UPDATE client SET record_version = record_version + 1, updated_at = updated_at + INTERVAL '1 second' WHERE record_id = ?",
+            stale.recordId()
+        );
+
+        assertThatThrownBy(() -> clients.saveAndFlush(stale))
+            .isInstanceOf(ObjectOptimisticLockingFailureException.class);
+    }
+
+    private boolean saveAfter(CountDownLatch start, String phone) throws InterruptedException {
+        start.await();
+        try {
+            clients.saveAndFlush(client("entity-sg", UUID.randomUUID().toString(), "same@example.com", phone));
+            return true;
+        } catch (DataIntegrityViolationException exception) {
+            return false;
+        }
+    }
+
+    private Client client(String entity, String agent, String email, String phone) {
+        return client(ClientId.generate(), entity, agent, email, phone);
+    }
+
+    private Client client(ClientId clientId, String entity, String agent, String email, String phone) {
+        PostalAddress postalAddress = new SingaporeRegionPolicy("Singapore", "Singapore").validate(new PostalAddress(
+            "1 Marina Boulevard",
+            "Singapore",
+            "Singapore",
+            "Singapore",
+            "018989"
+        ));
+        ClientProfile profile = new ClientProfile(
+            PersonName.of("Jane", "firstName"),
+            PersonName.of("Tan", "lastName"),
+            LocalDate.of(1990, 1, 1),
+            Gender.FEMALE,
+            new EmailAddress(email),
+            new PhoneNumber(phone),
+            postalAddress
+        );
+        return Client.create(clientId, entity, agent, profile, Instant.parse("2026-09-15T00:00:00Z"));
+    }
+}

@@ -1,0 +1,39 @@
+# Maven / Java build output
+target/
+*.class
+*.jar
+*.war
+*.ear
+
+# IDE metadata
+.idea/
+*.iml
+.project
+.classpath
+.settings/
+.vscode/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Application and test logs
+*.log
+logs/
+
+# Coverage and test reports
+coverage/
+.nyc_output/
+
+# OS-generated files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local Docker overrides and persistent data
+docker-compose.override.yml
+docker-data/
+
+# docs
+docs/

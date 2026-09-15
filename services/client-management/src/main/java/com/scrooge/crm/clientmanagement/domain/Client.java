@@ -1,0 +1,183 @@
+package com.scrooge.crm.clientmanagement.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.UUID;
+
+@Entity
+@Table(name = "client")
+public class Client {
+
+    @Id
+    @Column(name = "record_id", nullable = false, updatable = false)
+    private UUID recordId;
+
+    @Column(name = "client_id", nullable = false, updatable = false)
+    private UUID clientId;
+
+    @Column(name = "legal_entity_id", nullable = false, updatable = false, length = 64)
+    private String legalEntityId;
+
+    @Column(name = "owning_agent_id", nullable = false, updatable = false, length = 100)
+    private String owningAgentId;
+
+    @Column(name = "first_name", nullable = false, length = 50)
+    private String firstName;
+
+    @Column(name = "last_name", nullable = false, length = 50)
+    private String lastName;
+
+    @Column(name = "date_of_birth", nullable = false)
+    private LocalDate dateOfBirth;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "gender", nullable = false, length = 20)
+    private Gender gender;
+
+    @Column(name = "email_normalized", nullable = false, length = 254)
+    private String emailNormalized;
+
+    @Column(name = "phone_canonical", nullable = false, length = 16)
+    private String phoneCanonical;
+
+    @Column(name = "address", nullable = false, length = 100)
+    private String address;
+
+    @Column(name = "city", nullable = false, length = 50)
+    private String city;
+
+    @Column(name = "state", nullable = false, length = 50)
+    private String state;
+
+    @Column(name = "country", nullable = false, length = 50)
+    private String country;
+
+    @Column(name = "postal_code", nullable = false, length = 10)
+    private String postalCode;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "lifecycle", nullable = false, length = 16)
+    private ClientLifecycle lifecycle;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "verification_status", nullable = false, length = 16)
+    private VerificationStatus verificationStatus;
+
+    @Column(name = "verified_by", length = 100)
+    private String verifiedBy;
+
+    @Column(name = "verified_at")
+    private Instant verifiedAt;
+
+    @Column(name = "verified_profile_version")
+    private Long verifiedProfileVersion;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    // Nullable because active records have not been soft-deleted.
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    @Version
+    @Column(name = "record_version", nullable = false)
+    private long recordVersion;
+
+    protected Client() {
+    }
+
+    private Client(
+        UUID recordId,
+        ClientId clientId,
+        String legalEntityId,
+        String owningAgentId,
+        ClientProfile profile,
+        Instant now
+    ) {
+        this.recordId = recordId;
+        this.clientId = clientId.value();
+        this.legalEntityId = legalEntityId;
+        this.owningAgentId = owningAgentId;
+        this.firstName = profile.firstName().value();
+        this.lastName = profile.lastName().value();
+        this.dateOfBirth = profile.dateOfBirth();
+        this.gender = profile.gender();
+        this.emailNormalized = profile.email().value();
+        this.phoneCanonical = profile.phoneNumber().value();
+        this.address = profile.postalAddress().address();
+        this.city = profile.postalAddress().city();
+        this.state = profile.postalAddress().state();
+        this.country = profile.postalAddress().country();
+        this.postalCode = profile.postalAddress().postalCode();
+        this.lifecycle = ClientLifecycle.INACTIVE;
+        this.verificationStatus = VerificationStatus.UNVERIFIED;
+        this.createdAt = now;
+        this.updatedAt = now;
+    }
+
+    public static Client create(
+        ClientId clientId,
+        String legalEntityId,
+        String owningAgentId,
+        ClientProfile profile,
+        Instant now
+    ) {
+        if (legalEntityId == null || legalEntityId.isBlank()) {
+            throw new IllegalArgumentException("legal entity ID is required");
+        }
+        if (owningAgentId == null || owningAgentId.isBlank()) {
+            throw new IllegalArgumentException("owning agent ID is required");
+        }
+        if (profile == null || now == null) {
+            throw new IllegalArgumentException("profile and time are required");
+        }
+        return new Client(UUID.randomUUID(), clientId, legalEntityId, owningAgentId, profile, now);
+    }
+
+    public UUID recordId() {
+        return recordId;
+    }
+
+    public ClientId clientId() {
+        return new ClientId(clientId);
+    }
+
+    public String legalEntityId() {
+        return legalEntityId;
+    }
+
+    public String owningAgentId() {
+        return owningAgentId;
+    }
+
+    public ClientLifecycle lifecycle() {
+        return lifecycle;
+    }
+
+    public VerificationStatus verificationStatus() {
+        return verificationStatus;
+    }
+
+    public String emailNormalized() {
+        return emailNormalized;
+    }
+
+    public String phoneCanonical() {
+        return phoneCanonical;
+    }
+
+    public long recordVersion() {
+        return recordVersion;
+    }
+}
+

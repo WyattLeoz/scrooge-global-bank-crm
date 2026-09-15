@@ -1,0 +1,6 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/client_management
+    username: client_management
+    password: client_management_local_only
+
