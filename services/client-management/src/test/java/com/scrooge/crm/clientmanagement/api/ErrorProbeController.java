@@ -11,8 +11,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.context.annotation.Profile;
 
 @RestController
+@Profile("error-probe")
 class ErrorProbeController {
 
     @GetMapping("/errors/not-found")
@@ -52,4 +54,3 @@ class ErrorProbeController {
     record ProbeRequest(@NotBlank String name) {
     }
 }
-

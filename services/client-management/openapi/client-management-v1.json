@@ -1,0 +1,143 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Scrooge CRM Client Management API",
+    "description": "Internal APIs for client-management profiles and service coordination.",
+    "version": "v1"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080",
+      "description": "Generated server url"
+    }
+  ],
+  "paths": {},
+  "components": {
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "description": "RFC 9457 problem details with stable service extensions.",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://api.scrooge.example/problems/validation-error"
+          },
+          "title": {
+            "type": "string",
+            "example": "Bad Request"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "example": 400
+          },
+          "detail": {
+            "type": "string",
+            "example": "Request validation failed"
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri-reference",
+            "example": "/api/v1/clients"
+          },
+          "code": {
+            "type": "string",
+            "example": "validation-error"
+          },
+          "correlationId": {
+            "type": "string",
+            "example": "req-01J7EXAMPLE"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "example": "firstName"
+                },
+                "message": {
+                  "type": "string",
+                  "example": "must contain 2 to 50 characters"
+                }
+              }
+            }
+          }
+        }
+      },
+      "PageMetadata": {
+        "type": "object",
+        "description": "Stable zero-based pagination metadata.",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "example": 0,
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32",
+            "example": 20,
+            "minimum": 1
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64",
+            "example": 37,
+            "minimum": 0
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "example": 2,
+            "minimum": 0
+          },
+          "hasNext": {
+            "type": "boolean",
+            "example": true
+          },
+          "hasPrevious": {
+            "type": "boolean",
+            "example": false
+          }
+        }
+      }
+    },
+    "parameters": {
+      "CorrelationId": {
+        "name": "X-Correlation-ID",
+        "in": "header",
+        "description": "Caller-supplied safe correlation ID; the service generates one when omitted.",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "example": "req-01J7EXAMPLE",
+          "maxLength": 64
+        }
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "description": "Stable caller key for operations that explicitly support idempotent retries.",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "example": "01J7EXAMPLE8V7A2X4K9Q",
+          "maxLength": 128
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "description": "Amazon Cognito OAuth 2.0 access token. ID tokens are rejected.",
+        "name": "Authorization",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  }
+}

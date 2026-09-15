@@ -24,7 +24,7 @@ import org.springframework.test.context.ActiveProfiles;
 @Import({SecurityConfig.class, SecurityProblemHandler.class, CorrelationIdFilter.class})
 @ImportAutoConfiguration({SecurityAutoConfiguration.class, ServletWebSecurityAutoConfiguration.class})
 @EnableConfigurationProperties(CognitoProperties.class)
-@ActiveProfiles("test")
+@ActiveProfiles({"test", "security-probe"})
 class SecurityConfigTest {
 
     @MockitoBean

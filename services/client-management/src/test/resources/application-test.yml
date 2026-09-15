@@ -7,3 +7,9 @@ crm:
       clients-read: client-management/clients.read
       clients-write: client-management/clients.write
       internal-access: client-management/internal.access
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

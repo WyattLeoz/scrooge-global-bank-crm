@@ -28,6 +28,16 @@ server:
 
 spring.lifecycle.timeout-per-shutdown-phase: 20s
 
+springdoc:
+  remove-broken-reference-definitions: false
+  api-docs:
+    enabled: false
+    version: OPENAPI_3_1
+  swagger-ui:
+    enabled: false
+    path: /swagger-ui.html
+  writer-with-default-pretty-printer: true
+
 crm:
   region:
     country: Singapore

@@ -19,3 +19,12 @@ mvn verify
 ```
 
 The API base path is `/api/v1`; business endpoints begin in Phase 2.
+
+With the local profile running, interactive documentation is available at `http://localhost:8080/swagger-ui.html`. The complete JSON and YAML contracts are at `/v3/api-docs` and `/v3/api-docs.yaml`; grouped contracts are at `/v3/api-docs/public` and `/v3/api-docs/internal`. Documentation endpoints are disabled in the default and production profiles.
+
+The generated consumer artifact is `openapi/client-management-v1.json`. Regenerate it from a running local profile after every application endpoint change:
+
+```powershell
+$contract = Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:8080/v3/api-docs'
+$contract.Content | ConvertFrom-Json | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath 'openapi/client-management-v1.json' -Encoding utf8
+```
