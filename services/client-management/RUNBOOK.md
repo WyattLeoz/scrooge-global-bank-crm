@@ -17,10 +17,10 @@ Start PostgreSQL and the local profile:
 
 ```powershell
 docker compose up -d postgres
-mvn spring-boot:run -Dspring-boot.run.profiles=local
+mvn spring-boot:run '-Dspring-boot.run.profiles=local'
 ```
 
-The local profile imports ignored `.env` configuration and exposes:
+The local profile imports ignored `.env` configuration. Docker Compose reads the same file for `DB_NAME`, `DB_USERNAME`, and `DB_PASSWORD`; Spring reads `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD`. Keep `.env` local and untracked. The profile exposes:
 
 - `/swagger-ui.html` for interactive Swagger UI;
 - `/v3/api-docs` and `/v3/api-docs.yaml` for the complete contract;

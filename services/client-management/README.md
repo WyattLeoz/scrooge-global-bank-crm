@@ -2,7 +2,7 @@
 
 Requires Java 25, Maven 3.9+, and PostgreSQL 17. Production secrets are supplied through the later Secrets Manager adapter; the local profile contains synthetic local-only database credentials.
 
-The local profile imports the ignored `.env` file. Configure the Cognito issuer, JWKS URI, and allowed frontend app-client ID there. The default custom scopes are:
+The local profile imports the ignored `.env` file. Copy `.env.example` to `.env`, then configure the PostgreSQL connection, Cognito issuer, JWKS URI, and allowed frontend app-client ID there. Compose reads the same `.env` automatically, so the database container and application share credentials without tracked secrets. The default custom scopes are:
 
 - `client-management/clients.read`
 - `client-management/clients.write`
@@ -14,7 +14,7 @@ Validation follows the official [Amazon Cognito JWT verification guidance](https
 
 ```powershell
 docker compose up -d postgres
-mvn spring-boot:run -Dspring-boot.run.profiles=local
+mvn spring-boot:run '-Dspring-boot.run.profiles=local'
 mvn verify
 ```
 
