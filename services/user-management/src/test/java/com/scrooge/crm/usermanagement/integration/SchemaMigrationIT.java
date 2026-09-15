@@ -48,7 +48,7 @@ class SchemaMigrationIT {
     }
 
     @Test
-    void migrationCreatesExactlySevenServiceOwnedTables() throws SQLException {
+    void migrationCreatesExactlyEightServiceOwnedTables() throws SQLException {
         assertThat(tableExists("crm_user")).isTrue();
         assertThat(tableExists("crm_session")).isTrue();
         assertThat(tableExists("crm_email_reservation")).isTrue();
@@ -56,7 +56,8 @@ class SchemaMigrationIT {
         assertThat(tableExists("identity_command_outbox")).isTrue();
         assertThat(tableExists("email_change_request")).isTrue();
         assertThat(tableExists("promotion_transition")).isTrue();
-        assertThat(serviceTableCount()).isEqualTo(7);
+        assertThat(tableExists("notification_outbox")).isTrue();
+        assertThat(serviceTableCount()).isEqualTo(8);
     }
 
     @Test
@@ -93,6 +94,15 @@ class SchemaMigrationIT {
         assertThat(indexExists("ix_identity_command_outbox_stale_claim")).isTrue();
         // The unique index on (user_id, user_sequence) serves the per-user ordering predicate.
         assertThat(indexExists("uq_identity_command_outbox_user_sequence")).isTrue();
+    }
+
+    @Test
+    void v6AddsEmailReservationAndNotificationDeliveryColumns() throws SQLException {
+        assertThat(columnExists("crm_email_reservation", "pending_request_id")).isTrue();
+        assertThat(columnExists("email_change_request", "failed_attempts")).isTrue();
+        assertThat(columnExists("email_change_request", "previous_email")).isTrue();
+        assertThat(indexExists("ix_notification_outbox_dispatch")).isTrue();
+        assertThat(indexExists("ix_notification_outbox_stale_claim")).isTrue();
     }
 
     @Test
