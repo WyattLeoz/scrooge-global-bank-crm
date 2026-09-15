@@ -1,0 +1,9 @@
+crm:
+  cognito:
+    issuer-uri: https://cognito-idp.us-east-1.amazonaws.com/us-east-1_TESTPOOL
+    jwk-set-uri: https://cognito-idp.us-east-1.amazonaws.com/us-east-1_TESTPOOL/.well-known/jwks.json
+    allowed-client-ids: test-frontend-client
+    scopes:
+      clients-read: client-management/clients.read
+      clients-write: client-management/clients.write
+      internal-access: client-management/internal.access

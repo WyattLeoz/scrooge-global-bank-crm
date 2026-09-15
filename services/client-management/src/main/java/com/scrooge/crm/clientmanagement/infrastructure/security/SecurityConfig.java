@@ -1,0 +1,44 @@
+package com.scrooge.crm.clientmanagement.infrastructure.security;
+
+import com.scrooge.crm.clientmanagement.infrastructure.config.CognitoProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+
+@Configuration
+public class SecurityConfig {
+
+    @Bean
+    SecurityFilterChain securityFilterChain(
+        HttpSecurity http,
+        CognitoProperties properties,
+        SecurityProblemHandler problemHandler
+    ) throws Exception {
+        String readAuthority = "SCOPE_" + properties.scopes().clientsRead();
+        String writeAuthority = "SCOPE_" + properties.scopes().clientsWrite();
+        String internalAuthority = "SCOPE_" + properties.scopes().internalAccess();
+
+        return http
+            .csrf(csrf -> csrf.disable())
+            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .authorizeHttpRequests(authorize -> authorize
+                .requestMatchers(HttpMethod.GET, "/api/**").hasAuthority(readAuthority)
+                .requestMatchers("/api/**").hasAuthority(writeAuthority)
+                .requestMatchers("/internal/**").hasAuthority(internalAuthority)
+                .anyRequest().permitAll()
+            )
+            .oauth2ResourceServer(oauth2 -> oauth2
+                .authenticationEntryPoint(problemHandler)
+                .accessDeniedHandler(problemHandler)
+                .jwt(jwt -> jwt.jwtAuthenticationConverter(new ActorJwtAuthenticationConverter()))
+            )
+            .exceptionHandling(exceptions -> exceptions
+                .authenticationEntryPoint(problemHandler)
+                .accessDeniedHandler(problemHandler)
+            )
+            .build();
+    }
+}

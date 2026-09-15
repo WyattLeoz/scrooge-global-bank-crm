@@ -33,4 +33,11 @@ crm:
     country: Singapore
     state: Singapore
     calendar-zone: Asia/Singapore
-
+  cognito:
+    issuer-uri: ${CRM_COGNITO_ISSUER_URI}
+    jwk-set-uri: ${CRM_COGNITO_JWK_SET_URI}
+    allowed-client-ids: ${CRM_COGNITO_ALLOWED_CLIENT_IDS}
+    scopes:
+      clients-read: ${CRM_COGNITO_SCOPE_CLIENTS_READ:client-management/clients.read}
+      clients-write: ${CRM_COGNITO_SCOPE_CLIENTS_WRITE:client-management/clients.write}
+      internal-access: ${CRM_COGNITO_SCOPE_INTERNAL_ACCESS:client-management/internal.access}
