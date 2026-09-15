@@ -1,6 +1,7 @@
 package com.scrooge.crm.usermanagement.infrastructure.cognito;
 
 import com.scrooge.crm.usermanagement.domain.IdentityCommandResult;
+import com.scrooge.crm.usermanagement.domain.CredentialOperationResult;
 import com.scrooge.crm.usermanagement.domain.IdentityProfile;
 import com.scrooge.crm.usermanagement.domain.IdentityProviderPort;
 import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableException;
@@ -18,6 +19,7 @@ import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminCreate
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminDisableUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminEnableUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminSetUserPasswordRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserResponse;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminUserGlobalSignOutRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminUpdateUserAttributesRequest;
@@ -26,6 +28,7 @@ import software.amazon.awssdk.services.cognitoidentityprovider.model.AttributeTy
 import software.amazon.awssdk.services.cognitoidentityprovider.model.CognitoIdentityProviderException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.DeliveryMediumType;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.MessageActionType;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.InvalidPasswordException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.TooManyRequestsException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.UnsupportedUserStateException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.UserNotFoundException;
@@ -157,6 +160,19 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
             return IdentityCommandResult.succeeded();
         } catch (SdkException failure) {
             return classify("AdminUserGlobalSignOut", userId, failure);
+        }
+    }
+
+    @Override
+    public CredentialOperationResult setPermanentPassword(UUID userId, String newPassword) {
+        try {
+            cognito.adminSetUserPassword(AdminSetUserPasswordRequest.builder()
+                    .userPoolId(userPoolId).username(userId.toString()).password(newPassword).permanent(true).build());
+            return CredentialOperationResult.succeeded();
+        } catch (InvalidPasswordException policy) {
+            return CredentialOperationResult.passwordPolicyRejected();
+        } catch (SdkException failure) {
+            return CredentialOperationResult.transientFailure(classify("AdminSetUserPassword", userId, failure).code());
         }
     }
 

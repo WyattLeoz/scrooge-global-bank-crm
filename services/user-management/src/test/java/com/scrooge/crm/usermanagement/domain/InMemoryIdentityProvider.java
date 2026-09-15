@@ -32,6 +32,7 @@ public final class InMemoryIdentityProvider implements IdentityProviderPort {
         ENABLE_USER,
         ACTIVATE_EMAIL,
         SIGN_OUT_EVERYWHERE,
+        SET_PERMANENT_PASSWORD,
         FIND_USER
     }
 
@@ -158,6 +159,15 @@ public final class InMemoryIdentityProvider implements IdentityProviderPort {
     public IdentityCommandResult signOutEverywhere(UUID userId) {
         return answer(Operation.SIGN_OUT_EVERYWHERE, userId,
                 () -> profiles.containsKey(userId) ? IdentityCommandResult.succeeded() : IdentityCommandResult.profileMissing());
+    }
+
+    @Override
+    public CredentialOperationResult setPermanentPassword(UUID userId, String newPassword) {
+        IdentityCommandResult result = answer(Operation.SET_PERMANENT_PASSWORD, userId,
+                () -> profiles.containsKey(userId) ? IdentityCommandResult.succeeded() : IdentityCommandResult.profileMissing());
+        return result.outcome() == IdentityOutcome.SUCCEEDED
+                ? CredentialOperationResult.succeeded()
+                : CredentialOperationResult.rejected(result.code());
     }
 
     /** Only {@link #scriptThrow} applies to this read: a queued supplier throws before any result exists. */

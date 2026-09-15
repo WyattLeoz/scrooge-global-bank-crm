@@ -18,6 +18,7 @@ import com.scrooge.crm.usermanagement.domain.UserInvitationService;
 import com.scrooge.crm.usermanagement.domain.UserLifecycleService;
 import com.scrooge.crm.usermanagement.domain.UserName;
 import com.scrooge.crm.usermanagement.domain.UserProfileService;
+import com.scrooge.crm.usermanagement.domain.PasswordChangeService;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,7 +41,7 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 @WebMvcTest({UserController.class, CurrentUserController.class})
 @Import(SecurityConfig.class)
 @MockitoBean(types = {AuthorizationCheckService.class, JwtDecoder.class, UserDirectoryService.class, UserProfileService.class,
-        UserInvitationService.class, UserLifecycleService.class, LogoutService.class})
+        UserInvitationService.class, UserLifecycleService.class, LogoutService.class, PasswordChangeService.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class CurrentUserControllerTest {
 

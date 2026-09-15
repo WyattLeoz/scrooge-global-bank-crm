@@ -41,6 +41,12 @@ public interface IdentityProviderPort {
     IdentityCommandResult signOutEverywhere(UUID userId);
 
     /**
+     * Replaces a password in the request path. The password is never retained
+     * after this call returns and therefore cannot be an identity-outbox command.
+     */
+    CredentialOperationResult setPermanentPassword(UUID userId, String newPassword);
+
+    /**
      * A synchronous read of the profile, for onboarding completion.
      *
      * @return empty when the provider holds no profile for this user

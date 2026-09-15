@@ -195,10 +195,13 @@ paths:
   /api/v1/me/password-changes:
     post:
       operationId: changeMyPassword
-      summary: Record a provider-verified password transition after required reauthentication
-      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      summary: Replace the authenticated user's password after fresh Cognito password-and-TOTP authentication
+      parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordChangeRequest' } } } }
       responses:
-        '202': { description: Controlled Cognito password change accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '204': { description: Password changed and all CRM sessions terminated. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
   /api/v1/password-reset-requests:
     post:
@@ -279,6 +282,12 @@ components:
     OnboardingConflict: { description: 'Password setup and TOTP enrolment are not both verified at the identity provider (code ONBOARDING_INCOMPLETE); the user stays PENDING', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     ServiceUnavailable: { description: 'The identity provider could not be read (code IDENTITY_PROVIDER_UNAVAILABLE); nothing changed', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   schemas:
+    PasswordChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [ newPassword ]
+      properties:
+        newPassword: { type: string, minLength: 1, maxLength: 256, writeOnly: true }
     UserRole: { type: string, enum: [ ROOT_ADMIN, ADMIN, AGENT ] }
     AccountStatus: { type: string, enum: [ PENDING, ACTIVE, DISABLED, DELETED ] }
     UserResponse:

@@ -67,4 +67,8 @@ public interface CrmUserRepository extends JpaRepository<CrmUser, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from CrmUser u where u.id in :ids order by u.id")
     List<CrmUser> findAllByIdForUpdate(@Param("ids") List<UUID> ids);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from CrmUser u where u.credentialTransitionId = :transitionId")
+    Optional<CrmUser> findByCredentialTransitionIdForUpdate(@Param("transitionId") UUID transitionId);
 }

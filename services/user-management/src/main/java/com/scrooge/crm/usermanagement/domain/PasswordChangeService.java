@@ -1,0 +1,108 @@
+package com.scrooge.crm.usermanagement.domain;
+
+import com.scrooge.crm.usermanagement.domain.AuthorizationDecision.DenialReason;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Objects;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Controlled synchronous password replacement for the token's own user. */
+@Service
+public class PasswordChangeService {
+    private static final long FRESHNESS_SECONDS = 5 * 60;
+
+    private final IdentityProviderPort provider;
+    private final PasswordTransitionTransaction transitions;
+
+    public PasswordChangeService(IdentityProviderPort provider, PasswordTransitionTransaction transitions) {
+        this.provider = provider;
+        this.transitions = transitions;
+    }
+
+    public void change(SessionIdentity identity, String newPassword, CorrelationId correlationId) {
+        Objects.requireNonNull(newPassword, "newPassword");
+        PasswordTransition transition = transitions.begin(identity);
+        CredentialOperationResult providerResult = provider.setPermanentPassword(transition.userId(), newPassword);
+        switch (providerResult.outcome()) {
+            case SUCCEEDED -> provider.signOutEverywhere(transitions.complete(transition.id(), identity, correlationId));
+            case PASSWORD_POLICY_REJECTED -> {
+                transitions.reject(transition.id());
+                throw new PasswordPolicyException();
+            }
+            case TRANSIENT_FAILURE -> throw new IdentityProviderUnavailableException(providerResult.code());
+            default -> {
+                transitions.reject(transition.id());
+                throw new IllegalStateException("password replacement rejected");
+            }
+        }
+    }
+
+    /** Transactional pieces are isolated so the provider call never holds a DB transaction. */
+    @Service
+    public static class PasswordTransitionTransaction {
+        private final CrmUserRepository users;
+        private final CrmSessionRepository sessions;
+        private final SessionPolicy sessionPolicy;
+        private final SessionLifecycleService lifecycle;
+        private final AuditAppendService audit;
+        private final Clock clock;
+
+        public PasswordTransitionTransaction(CrmUserRepository users, CrmSessionRepository sessions, SessionPolicy sessionPolicy,
+                SessionLifecycleService lifecycle, AuditAppendService audit, Clock clock) {
+            this.users = users;
+            this.sessions = sessions;
+            this.sessionPolicy = sessionPolicy;
+            this.lifecycle = lifecycle;
+            this.audit = audit;
+            this.clock = clock;
+        }
+
+        @Transactional(propagation = Propagation.REQUIRES_NEW)
+        public PasswordTransition begin(SessionIdentity identity) {
+            Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+            CrmUser user = users.findByCognitoSubForUpdate(identity.subject())
+                    .orElseThrow(() -> new ActorAuthorizationException(DenialReason.ACCOUNT_UNKNOWN));
+            CrmSession session = sessions.findByOriginJtiForUpdate(identity.originJti())
+                    .orElseThrow(() -> new ActorAuthorizationException(DenialReason.SESSION_UNKNOWN));
+            if (!session.userId().equals(user.id()) || !session.cognitoSub().equals(identity.subject())
+                    || !session.authenticatedAt().equals(identity.authenticatedAt().truncatedTo(ChronoUnit.MICROS))
+                    || !sessionPolicy.evaluate(session.status(), session.authenticatedAt(), session.lastActivityAt(), now).permitsAccess()
+                    || !user.permitsProtectedAccess()) {
+                throw new ActorAuthorizationException(DenialReason.SESSION_TERMINATED);
+            }
+            if (!identity.authenticatedAt().plusSeconds(FRESHNESS_SECONDS).isAfter(now)) {
+                throw new ReauthenticationRequiredException();
+            }
+            UUID id = UUID.randomUUID();
+            user.beginCredentialTransition(id, CredentialTransitionType.PASSWORD_CHANGE, now);
+            return new PasswordTransition(id, user.id());
+        }
+
+        @Transactional(propagation = Propagation.REQUIRES_NEW)
+        public UUID complete(UUID transitionId, SessionIdentity identity, CorrelationId correlationId) {
+            UUID userId = userId(transitionId);
+            CrmUser user = users.findAllByIdForUpdate(java.util.List.of(userId)).stream().findFirst()
+                    .orElseThrow(() -> new IllegalStateException("password transition user disappeared"));
+            user.clearCredentialTransition(transitionId, clock.instant().truncatedTo(ChronoUnit.MICROS));
+            lifecycle.terminateAllForUser(userId, SessionTerminationReason.PASSWORD_CHANGED);
+            audit.append(AuditIdempotencyKey.forSession(AuditAction.PASSWORD_CHANGED, identity), AuditAction.PASSWORD_CHANGED,
+                    AuditOutcome.SUCCEEDED, userId, userId, correlationId, AuditPayload.empty());
+            return userId;
+        }
+
+        @Transactional(propagation = Propagation.REQUIRES_NEW)
+        public void reject(UUID transitionId) {
+            UUID userId = userId(transitionId);
+            CrmUser user = users.findAllByIdForUpdate(java.util.List.of(userId)).stream().findFirst()
+                    .orElseThrow(() -> new IllegalStateException("password transition user disappeared"));
+            user.clearCredentialTransition(transitionId, clock.instant().truncatedTo(ChronoUnit.MICROS));
+        }
+    }
+
+    private record PasswordTransition(UUID id, UUID userId) {
+    }
+}

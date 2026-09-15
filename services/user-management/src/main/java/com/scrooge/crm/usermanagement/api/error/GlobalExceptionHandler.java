@@ -7,6 +7,7 @@ import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableExceptio
 import com.scrooge.crm.usermanagement.domain.OnboardingIncompleteException;
 import com.scrooge.crm.usermanagement.domain.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.ReauthenticationRequiredException;
+import com.scrooge.crm.usermanagement.domain.PasswordPolicyException;
 import com.scrooge.crm.usermanagement.domain.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.UserNotFoundException;
 import com.scrooge.crm.usermanagement.domain.UserNotPendingException;
@@ -147,6 +148,13 @@ public class GlobalExceptionHandler {
                 .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
                 .body(problem(HttpStatus.UNAUTHORIZED, SESSION_INVALID, "Reauthentication required",
                         "REAUTHENTICATION_REQUIRED", "Authenticate again before performing this operation."));
+    }
+
+    /** A password policy failure identifies the submitted replacement, not an account. */
+    @ExceptionHandler(PasswordPolicyException.class)
+    public ProblemDetail handlePasswordPolicy(PasswordPolicyException ex) {
+        return problem(HttpStatus.BAD_REQUEST, VALIDATION, "Invalid password", "PASSWORD_POLICY_REJECTED",
+                "The password does not meet the required policy.");
     }
 
     /**

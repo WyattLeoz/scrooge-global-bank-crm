@@ -1,6 +1,7 @@
 package com.scrooge.crm.usermanagement.api;
 
 import com.scrooge.crm.usermanagement.api.dto.UpdateUserNameRequest;
+import com.scrooge.crm.usermanagement.api.dto.PasswordChangeRequest;
 import com.scrooge.crm.usermanagement.api.dto.UserResponse;
 import com.scrooge.crm.usermanagement.domain.Actor;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
@@ -8,6 +9,7 @@ import com.scrooge.crm.usermanagement.domain.LogoutService;
 import com.scrooge.crm.usermanagement.domain.SessionIdentity;
 import com.scrooge.crm.usermanagement.domain.UserDirectoryService;
 import com.scrooge.crm.usermanagement.domain.UserProfileService;
+import com.scrooge.crm.usermanagement.domain.PasswordChangeService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -35,11 +37,14 @@ public class CurrentUserController {
     private final UserDirectoryService directory;
     private final UserProfileService profiles;
     private final LogoutService logout;
+    private final PasswordChangeService passwords;
 
-    public CurrentUserController(UserDirectoryService directory, UserProfileService profiles, LogoutService logout) {
+    public CurrentUserController(UserDirectoryService directory, UserProfileService profiles, LogoutService logout,
+            PasswordChangeService passwords) {
         this.directory = directory;
         this.profiles = profiles;
         this.logout = logout;
+        this.passwords = passwords;
     }
 
     @GetMapping
@@ -62,6 +67,13 @@ public class CurrentUserController {
             @RequestHeader(UserController.IDEMPOTENCY_KEY)
                     @NotBlank @Size(max = UserController.MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey) {
         logout.logout(identity, CorrelationId.fresh());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping(path = "/password-changes", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> changePassword(
+            @AuthenticationPrincipal SessionIdentity identity, @Valid @RequestBody PasswordChangeRequest request) {
+        passwords.change(identity, request.newPassword(), CorrelationId.fresh());
         return ResponseEntity.noContent().build();
     }
 }
