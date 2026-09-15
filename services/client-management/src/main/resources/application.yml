@@ -38,6 +38,11 @@ springdoc:
     path: /swagger-ui.html
   writer-with-default-pretty-printer: true
 
+logging:
+  level:
+    # PostgreSQL constraint details can contain normalized email or phone values.
+    org.hibernate.orm.jdbc.error: OFF
+
 crm:
   region:
     country: Singapore

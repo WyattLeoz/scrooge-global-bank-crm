@@ -30,3 +30,11 @@ The local profile imports ignored `.env` configuration and exposes:
 Swagger authorization accepts a real Cognito access token. It does not bypass issuer, signature, expiry, app-client, token-type, scope, or later live User Management authorization checks.
 
 The default and `prod` profiles disable both Swagger UI and API-doc endpoints. Production must keep these settings unless authenticated internal deployment controls are designed, reviewed, and tested.
+
+## Outbox ownership
+
+`audit_event`, `email_event`, and `email_recipient` are append-only local intent tables. `audit_outbox` and `email_outbox` hold mutable delivery state and attempt counts. A business transaction must persist its local event intent in the same PostgreSQL transaction; local intent failure rolls back the business change. Failure in the later external DynamoDB or SES delivery must not roll back committed business data.
+
+Do not operationally log change ciphertext, recipient ciphertext, access tokens, or raw client contact data. Failed records remain available for the T21/T22 redrive workflow.
+
+The design relies on PostgreSQL's documented [transaction atomicity](https://www.postgresql.org/docs/current/tutorial-transactions.html) and row-level [`BEFORE UPDATE OR DELETE` triggers](https://www.postgresql.org/docs/current/sql-createtrigger.html).

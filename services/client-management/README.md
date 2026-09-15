@@ -28,3 +28,7 @@ The generated consumer artifact is `openapi/client-management-v1.json`. Regenera
 $contract = Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:8080/v3/api-docs'
 $contract.Content | ConvertFrom-Json | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath 'openapi/client-management-v1.json' -Encoding utf8
 ```
+
+## Local event outboxes
+
+Business transactions append encrypted/minimized audit intent and encrypted notification recipients to PostgreSQL through provider-neutral domain ports. Immutable event history is separated from mutable delivery state. The DynamoDB and SES dispatchers, retries, redrive, and external-delivery evidence are delivered by T21 and T22; T10 only guarantees atomic local capture.

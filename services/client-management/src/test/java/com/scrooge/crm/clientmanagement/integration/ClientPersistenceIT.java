@@ -22,8 +22,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,6 +39,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
+@ExtendWith(OutputCaptureExtension.class)
 class ClientPersistenceIT {
 
     @Container
@@ -86,12 +90,13 @@ class ClientPersistenceIT {
     }
 
     @Test
-    void normalizedEmailAndPhoneAreUniqueInsideALegalEntity() {
+    void normalizedEmailAndPhoneAreUniqueInsideALegalEntity(CapturedOutput output) {
         clients.saveAndFlush(client("entity-sg", "agent-1", "person@example.com", "+6581234567"));
 
         assertThatThrownBy(() -> clients.saveAndFlush(
             client("entity-sg", "agent-2", "person@example.com", "+6581234567")
         )).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(output).doesNotContain("person@example.com", "+6581234567");
     }
 
     @Test
@@ -112,7 +117,7 @@ class ClientPersistenceIT {
     }
 
     @Test
-    void concurrentDuplicateEmailAllowsOnlyOneCommit() throws Exception {
+    void concurrentDuplicateEmailAllowsOnlyOneCommit(CapturedOutput output) throws Exception {
         CountDownLatch start = new CountDownLatch(1);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             Future<Boolean> first = executor.submit(() -> saveAfter(start, "+6581234567"));
@@ -121,6 +126,7 @@ class ClientPersistenceIT {
 
             assertThat(first.get() ^ second.get()).isTrue();
             assertThat(clients.count()).isEqualTo(1);
+            assertThat(output).doesNotContain("same@example.com");
         }
     }
 
