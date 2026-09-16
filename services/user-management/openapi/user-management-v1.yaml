@@ -89,6 +89,15 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/UserNotFound' }
         '409': { $ref: '#/components/responses/ResendConflict' }
+  /api/v1/users/{userId}/password-resets:
+    post:
+      operationId: initiatePasswordReset
+      summary: Authorize Cognito reset-code delivery for an Agent or non-root Admin
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '202': { description: Reset-code delivery accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /api/v1/users/{userId}/disable:
     post:
       operationId: disableUser

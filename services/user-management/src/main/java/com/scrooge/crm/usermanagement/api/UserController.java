@@ -11,6 +11,7 @@ import com.scrooge.crm.usermanagement.domain.UserDirectoryService;
 import com.scrooge.crm.usermanagement.domain.UserInvitationService;
 import com.scrooge.crm.usermanagement.domain.UserLifecycleService;
 import com.scrooge.crm.usermanagement.domain.UserProfileService;
+import com.scrooge.crm.usermanagement.domain.AdminPasswordResetService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -53,13 +54,15 @@ public class UserController {
     private final UserProfileService profiles;
     private final UserInvitationService invitations;
     private final UserLifecycleService lifecycle;
+    private final AdminPasswordResetService passwordResets;
 
     public UserController(UserDirectoryService directory, UserProfileService profiles, UserInvitationService invitations,
-            UserLifecycleService lifecycle) {
+            UserLifecycleService lifecycle, AdminPasswordResetService passwordResets) {
         this.directory = directory;
         this.profiles = profiles;
         this.invitations = invitations;
         this.lifecycle = lifecycle;
+        this.passwordResets = passwordResets;
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -79,6 +82,13 @@ public class UserController {
             @PathVariable UUID userId,
             @RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey) {
         return UserCommandResponse.accepted(invitations.resend(actor, userId, idempotencyKey, CorrelationId.fresh()));
+    }
+
+    @PostMapping("/{userId}/password-resets")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public UserCommandResponse resetPassword(@AuthenticationPrincipal Actor actor, @PathVariable UUID userId,
+            @RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey) {
+        return UserCommandResponse.accepted(passwordResets.initiate(actor, userId, idempotencyKey, CorrelationId.fresh()));
     }
 
     @PostMapping("/{userId}/disable")

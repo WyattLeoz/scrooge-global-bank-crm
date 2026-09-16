@@ -34,6 +34,7 @@ import software.amazon.awssdk.services.cognitoidentityprovider.model.ForgotPassw
 import software.amazon.awssdk.services.cognitoidentityprovider.model.ConfirmForgotPasswordRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.CodeMismatchException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.ExpiredCodeException;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminResetUserPasswordRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.TooManyRequestsException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.UnsupportedUserStateException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.UserNotFoundException;
@@ -208,6 +209,17 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
             return CredentialOperationResult.resetCodeInvalid();
         } catch (SdkException failure) {
             return CredentialOperationResult.transientFailure(classify("ConfirmForgotPassword", userId, failure).code());
+        }
+    }
+
+    @Override
+    public IdentityCommandResult adminResetPassword(UUID userId) {
+        try {
+            cognito.adminResetUserPassword(AdminResetUserPasswordRequest.builder()
+                    .userPoolId(userPoolId).username(userId.toString()).build());
+            return IdentityCommandResult.succeeded();
+        } catch (SdkException failure) {
+            return classify("AdminResetUserPassword", userId, failure);
         }
     }
 
