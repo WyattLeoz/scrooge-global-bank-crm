@@ -57,16 +57,19 @@ class CurrentUserControllerTest {
     private final UserDirectoryService directory;
     private final UserProfileService profiles;
     private final LogoutService logout;
+    private final MfaRecoveryCompletionService mfaRecoveries;
     private Actor agent;
 
     CurrentUserControllerTest(MockMvcTester mvc, JwtDecoder jwtDecoder, AuthorizationCheckService checks,
-            UserDirectoryService directory, UserProfileService profiles, LogoutService logout) {
+            UserDirectoryService directory, UserProfileService profiles, LogoutService logout,
+            MfaRecoveryCompletionService mfaRecoveries) {
         this.mvc = mvc;
         this.jwtDecoder = jwtDecoder;
         this.checks = checks;
         this.directory = directory;
         this.profiles = profiles;
         this.logout = logout;
+        this.mfaRecoveries = mfaRecoveries;
     }
 
     @BeforeEach
@@ -128,6 +131,15 @@ class CurrentUserControllerTest {
                 .hasStatus(204);
 
         verify(logout).logout(eq(HumanCaller.SESSION), any(CorrelationId.class));
+    }
+
+    @Test
+    void mfaRecoveryCompletionUsesOnlyTheAuthenticatedTokenIdentity() {
+        assertThat(mvc.post().uri("/api/v1/me/mfa-recovery-completions")
+                        .header(HttpHeaders.AUTHORIZATION, HumanCaller.BEARER))
+                .hasStatus(204);
+
+        verify(mfaRecoveries).complete(eq(HumanCaller.SESSION), any(CorrelationId.class));
     }
 
     @Test

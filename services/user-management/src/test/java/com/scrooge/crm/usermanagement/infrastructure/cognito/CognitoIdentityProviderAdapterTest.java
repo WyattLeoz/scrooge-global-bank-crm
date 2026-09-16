@@ -29,6 +29,7 @@ import software.amazon.awssdk.services.cognitoidentityprovider.CognitoIdentityPr
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminCreateUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminCreateUserResponse;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminDisableUserRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminDeleteSoftwareTokenRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminEnableUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserResponse;
@@ -201,6 +202,17 @@ class CognitoIdentityProviderAdapterTest {
 
         ArgumentCaptor<AdminResetUserPasswordRequest> request = ArgumentCaptor.forClass(AdminResetUserPasswordRequest.class);
         verify(cognito).adminResetUserPassword(request.capture());
+        assertThat(request.getValue().userPoolId()).isEqualTo(POOL);
+        assertThat(request.getValue().username()).isEqualTo(USER.toString());
+    }
+
+    @Test
+    void lostTotpRecoveryDeletesOnlyTheSoftwareTokenForTheStableProfile() {
+        assertThat(adapter.deleteSoftwareToken(USER)).isEqualTo(IdentityCommandResult.succeeded());
+
+        ArgumentCaptor<AdminDeleteSoftwareTokenRequest> request =
+                ArgumentCaptor.forClass(AdminDeleteSoftwareTokenRequest.class);
+        verify(cognito).adminDeleteSoftwareToken(request.capture());
         assertThat(request.getValue().userPoolId()).isEqualTo(POOL);
         assertThat(request.getValue().username()).isEqualTo(USER.toString());
     }
