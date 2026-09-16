@@ -10,6 +10,7 @@ import com.scrooge.crm.usermanagement.domain.SessionIdentity;
 import com.scrooge.crm.usermanagement.domain.UserDirectoryService;
 import com.scrooge.crm.usermanagement.domain.UserProfileService;
 import com.scrooge.crm.usermanagement.domain.PasswordChangeService;
+import com.scrooge.crm.usermanagement.domain.MfaRecoveryCompletionService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -38,13 +39,15 @@ public class CurrentUserController {
     private final UserProfileService profiles;
     private final LogoutService logout;
     private final PasswordChangeService passwords;
+    private final MfaRecoveryCompletionService mfaRecoveries;
 
     public CurrentUserController(UserDirectoryService directory, UserProfileService profiles, LogoutService logout,
-            PasswordChangeService passwords) {
+            PasswordChangeService passwords, MfaRecoveryCompletionService mfaRecoveries) {
         this.directory = directory;
         this.profiles = profiles;
         this.logout = logout;
         this.passwords = passwords;
+        this.mfaRecoveries = mfaRecoveries;
     }
 
     @GetMapping
@@ -80,6 +83,12 @@ public class CurrentUserController {
     @PostMapping(path = "/credential-transition-completions")
     public ResponseEntity<Void> completeCredentialTransition(@AuthenticationPrincipal SessionIdentity identity) {
         passwords.completePendingTransition(identity, CorrelationId.fresh());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping(path = "/mfa-recovery-completions")
+    public ResponseEntity<Void> completeMfaRecovery(@AuthenticationPrincipal SessionIdentity identity) {
+        mfaRecoveries.complete(identity, CorrelationId.fresh());
         return ResponseEntity.noContent().build();
     }
 }

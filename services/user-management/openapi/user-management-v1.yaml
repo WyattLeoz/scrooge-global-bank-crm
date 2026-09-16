@@ -221,6 +221,15 @@ paths:
         '204': { description: The pending transition is settled and prior CRM sessions are terminated. }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/me/mfa-recovery-completions:
+    post:
+      operationId: completeMfaRecovery
+      summary: Complete a lost-TOTP recovery after a newer verified Cognito authentication
+      parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '204': { description: Recovery completed; a final clean login is required. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /api/v1/password-reset-requests:
     post:
       operationId: requestPasswordReset

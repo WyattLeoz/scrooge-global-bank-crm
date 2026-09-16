@@ -119,6 +119,11 @@ class SecurityConfigTest {
             return "recovery:" + caller.subject();
         }
 
+        @PostMapping("/api/v1/me/mfa-recovery-completions")
+        String mfaRecoveryCompletionProbe(@AuthenticationPrincipal SessionIdentity caller) {
+            return "mfa-recovery:" + caller.subject();
+        }
+
         @PostMapping("/api/v1/password-reset-requests")
         String passwordResetRequestProbe() {
             return "reset-request";
@@ -370,6 +375,7 @@ class SecurityConfigTest {
 
     private static final String ONBOARDING_PATH = "/api/v1/me/onboarding-completions";
     private static final String CREDENTIAL_TRANSITION_COMPLETION_PATH = "/api/v1/me/credential-transition-completions";
+    private static final String MFA_RECOVERY_COMPLETION_PATH = "/api/v1/me/mfa-recovery-completions";
     private static final String PASSWORD_RESET_REQUEST_PATH = "/api/v1/password-reset-requests";
     private static final String PASSWORD_RESET_COMPLETION_PATH = "/api/v1/password-reset-completions";
     private static final String EMAIL_CHANGE_VERIFICATION_PATH = "/api/v1/users/" + USER_ID
@@ -492,6 +498,7 @@ class SecurityConfigTest {
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, ONBOARDING_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, "/api/v1/me/logout")))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, CREDENTIAL_TRANSITION_COMPLETION_PATH)))
+                .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, MFA_RECOVERY_COMPLETION_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, EMAIL_CHANGE_VERIFICATION_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, PASSWORD_RESET_REQUEST_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, PASSWORD_RESET_COMPLETION_PATH)))

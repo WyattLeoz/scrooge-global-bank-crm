@@ -26,6 +26,7 @@ import com.scrooge.crm.usermanagement.domain.UserInvitationService;
 import com.scrooge.crm.usermanagement.domain.UserLifecycleService;
 import com.scrooge.crm.usermanagement.domain.AdminPasswordResetService;
 import com.scrooge.crm.usermanagement.domain.MfaRecoveryService;
+import com.scrooge.crm.usermanagement.domain.MfaRecoveryCompletionService;
 import com.scrooge.crm.usermanagement.domain.PasswordChangeService;
 import com.scrooge.crm.usermanagement.domain.UserName;
 import com.scrooge.crm.usermanagement.domain.UserNotFoundException;
@@ -63,7 +64,7 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 @Import(SecurityConfig.class)
 @MockitoBean(types = {AuthorizationCheckService.class, JwtDecoder.class, UserDirectoryService.class, UserProfileService.class,
         UserInvitationService.class, UserLifecycleService.class, LogoutService.class, AdminPasswordResetService.class,
-        PasswordChangeService.class, MfaRecoveryService.class})
+        PasswordChangeService.class, MfaRecoveryService.class, MfaRecoveryCompletionService.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class UserControllerTest {
 
