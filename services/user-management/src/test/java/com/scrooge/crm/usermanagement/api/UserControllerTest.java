@@ -27,6 +27,7 @@ import com.scrooge.crm.usermanagement.domain.UserLifecycleService;
 import com.scrooge.crm.usermanagement.domain.AdminPasswordResetService;
 import com.scrooge.crm.usermanagement.domain.MfaRecoveryService;
 import com.scrooge.crm.usermanagement.domain.PromotionService;
+import com.scrooge.crm.usermanagement.domain.PromotionTransition;
 import com.scrooge.crm.usermanagement.domain.MfaRecoveryCompletionService;
 import com.scrooge.crm.usermanagement.domain.PasswordChangeService;
 import com.scrooge.crm.usermanagement.domain.UserName;
@@ -285,6 +286,49 @@ class UserControllerTest {
         verify(mfaRecoveries).start(eq(admin), eq(userId), eq("HD-1042"), eq("key-1"), any(CorrelationId.class));
         assertThat(post("/api/v1/users/" + userId + "/mfa-recoveries", "key-2", "{}"))
                 .hasStatus(400);
+    }
+
+    @Test
+    void promotionCancellationReturnsTheMinimalTransitionAndForwardsTheRootActor() {
+        UUID userId = UUID.randomUUID();
+        UUID transitionId = UUID.randomUUID();
+        Actor root = HumanCaller.signIn(jwtDecoder, checks, Role.ROOT_ADMIN);
+        PromotionTransition transition = PromotionTransition.start(transitionId, "promotion-1", userId,
+                UUID.randomUUID(), HumanCaller.NOW);
+        transition.cancel(HumanCaller.NOW.plusSeconds(1));
+        when(promotions.cancel(eq(root), eq(userId), eq(transitionId), any(CorrelationId.class))).thenReturn(transition);
+
+        MvcTestResult response = mvc.delete().uri("/api/v1/users/" + userId + "/promotion-transitions/" + transitionId)
+                .header(HttpHeaders.AUTHORIZATION, HumanCaller.BEARER).exchange();
+
+        assertThat(response).hasStatusOk().bodyJson().extractingPath("$.transitionId").isEqualTo(transitionId.toString());
+        assertThat(response).bodyJson().extractingPath("$.status").isEqualTo("CANCELLED");
+
+        verify(promotions).cancel(eq(root), eq(userId), eq(transitionId), any(CorrelationId.class));
+    }
+
+    @Test
+    void promotionStartAndCompletionForwardTheRootAndExposeOnlyTransitionState() {
+        UUID userId = UUID.randomUUID();
+        UUID transitionId = UUID.randomUUID();
+        Actor root = HumanCaller.signIn(jwtDecoder, checks, Role.ROOT_ADMIN);
+        PromotionTransition transition = PromotionTransition.start(transitionId, "promotion-1", userId,
+                UUID.randomUUID(), HumanCaller.NOW);
+        when(promotions.start(eq(root), eq(userId), eq("key-1"), any(CorrelationId.class))).thenReturn(transition);
+
+        assertThat(post("/api/v1/users/" + userId + "/promotion-transitions", "key-1", null))
+                .hasStatus(202).bodyJson().extractingPath("$.status").isEqualTo("PENDING");
+        verify(promotions).start(eq(root), eq(userId), eq("key-1"), any(CorrelationId.class));
+
+        transition.recordBlock(true, 0, HumanCaller.NOW);
+        transition.complete(HumanCaller.NOW);
+        when(promotions.complete(eq(root), eq(userId), eq(transitionId), any(CorrelationId.class))).thenReturn(transition);
+
+        MvcTestResult response = post("/api/v1/users/" + userId + "/promotion-transitions/" + transitionId + "/complete", null, null);
+
+        assertThat(response).hasStatusOk().bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
+        assertThat(response).bodyText().doesNotContain("assignment").doesNotContain("client");
+        verify(promotions).complete(eq(root), eq(userId), eq(transitionId), any(CorrelationId.class));
     }
 
     @Test

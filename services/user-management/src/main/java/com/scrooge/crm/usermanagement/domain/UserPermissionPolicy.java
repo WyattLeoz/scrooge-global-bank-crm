@@ -60,7 +60,8 @@ public final class UserPermissionPolicy {
         return switch (operation) {
             case VIEW_USER -> permitsViewing(actorRole, actorUserId, targetUserId);
             case UPDATE_USER_NAME -> self || administers(actorRole, targetRole);
-            case START_PROMOTION, COMPLETE_PROMOTION -> actorRole == Role.ROOT_ADMIN && targetRole == Role.AGENT;
+            case START_PROMOTION, COMPLETE_PROMOTION, CANCEL_PROMOTION -> actorRole == Role.ROOT_ADMIN && targetRole == Role.AGENT;
+            case COMPLETE_PROMOTION_REPLAY -> actorRole == Role.ROOT_ADMIN && targetRole == Role.ADMIN;
             // Root's own change additionally requires a fresh authentication, enforced by that workflow.
             case REQUEST_EMAIL_CHANGE -> self ? actorRole == Role.ROOT_ADMIN : administers(actorRole, targetRole);
             case DISABLE_USER, ENABLE_USER, DELETE_USER, INITIATE_PASSWORD_RESET, START_MFA_RECOVERY, RESEND_INVITATION ->

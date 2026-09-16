@@ -122,6 +122,12 @@ public class UserController {
         return PromotionTransitionResponse.from(promotions.complete(actor, userId, transitionId, CorrelationId.fresh()));
     }
 
+    @DeleteMapping("/{userId}/promotion-transitions/{transitionId}")
+    public PromotionTransitionResponse cancelPromotion(@AuthenticationPrincipal Actor actor, @PathVariable UUID userId,
+            @PathVariable UUID transitionId) {
+        return PromotionTransitionResponse.from(promotions.cancel(actor, userId, transitionId, CorrelationId.fresh()));
+    }
+
     @PostMapping("/{userId}/disable")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public UserCommandResponse disable(

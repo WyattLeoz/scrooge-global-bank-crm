@@ -61,6 +61,7 @@ public enum AuditAction {
 
     // Role changes.
     USER_PROMOTION_STARTED,
+    USER_PROMOTION_CANCELLED,
     USER_ROLE_CHANGED,
 
     // Deactivation and administrator deletion.

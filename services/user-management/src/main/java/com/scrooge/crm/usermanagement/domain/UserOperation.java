@@ -28,6 +28,8 @@ public enum UserOperation {
     DELETE_USER(TargetKind.USER),
     START_PROMOTION(TargetKind.USER),
     COMPLETE_PROMOTION(TargetKind.USER),
+    COMPLETE_PROMOTION_REPLAY(TargetKind.USER),
+    CANCEL_PROMOTION(TargetKind.USER),
     REQUEST_EMAIL_CHANGE(TargetKind.USER),
     INITIATE_PASSWORD_RESET(TargetKind.USER),
     START_MFA_RECOVERY(TargetKind.USER),

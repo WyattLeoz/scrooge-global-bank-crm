@@ -136,7 +136,15 @@ paths:
       summary: Complete a handover after Client Service reports zero assignments
       parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/TransitionId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       responses:
-        '200': { description: Promoted user, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
+        '200': { description: Completed transition; repeated completion is idempotent, content: { application/json: { schema: { $ref: '#/components/schemas/PromotionTransitionResponse' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/users/{userId}/promotion-transitions/{transitionId}:
+    delete:
+      operationId: cancelPromotionTransition
+      summary: Cancel an uncompleted Agent-to-Admin handover
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/TransitionId' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '200': { description: Cancelled transition, content: { application/json: { schema: { $ref: '#/components/schemas/PromotionTransitionResponse' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
   /api/v1/me:
     get:

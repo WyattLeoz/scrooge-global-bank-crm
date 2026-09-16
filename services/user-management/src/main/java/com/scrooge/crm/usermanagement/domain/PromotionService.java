@@ -3,7 +3,6 @@ package com.scrooge.crm.usermanagement.domain;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -49,6 +48,22 @@ public class PromotionService {
 
     /** Completes only when Client Service still reports an active block with zero assignments. */
     public PromotionTransition complete(Actor actor, UUID targetUserId, UUID transitionId, CorrelationId correlationId) {
+        PromotionTransition existing = transitions.findById(transitionId)
+                .orElseThrow(() -> new IllegalStateException("promotion transition not found"));
+        if (!existing.targetUserId().equals(targetUserId)) {
+            throw new IllegalStateException("promotion transition target does not match");
+        }
+        if (existing.status() == PromotionTransitionStatus.COMPLETED) {
+            return transactions.execute(status -> {
+                authorization.authorize(actor, UserOperation.COMPLETE_PROMOTION_REPLAY, targetUserId);
+                PromotionTransition locked = transitions.findByIdForUpdate(transitionId)
+                        .orElseThrow(() -> new IllegalStateException("promotion transition not found"));
+                if (locked.status() != PromotionTransitionStatus.COMPLETED) {
+                    throw new IllegalStateException("promotion transition completion changed during replay");
+                }
+                return locked;
+            });
+        }
         ClientTransitionState state = clientTransitions.findTransition(transitionId);
         if (!state.readyForPromotion()) {
             throw new IllegalStateException("promotion transition is not ready");
@@ -70,6 +85,31 @@ public class PromotionService {
                                 new AuditChange(AuditField.ROLE, Role.AGENT.name(), Role.ADMIN.name()))));
             }
             return transition;
+        });
+    }
+
+    /** Cancels only while the target remains an Agent and the transition is not completed. */
+    public PromotionTransition cancel(Actor actor, UUID targetUserId, UUID transitionId, CorrelationId correlationId) {
+        PromotionTransition transition = transactions.execute(status -> {
+            AuthorizedTarget authorized = authorization.authorize(actor, UserOperation.CANCEL_PROMOTION, targetUserId);
+            PromotionTransition found = transitions.findByIdForUpdate(transitionId)
+                    .orElseThrow(() -> new IllegalStateException("promotion transition not found"));
+            if (!found.targetUserId().equals(targetUserId)) {
+                throw new IllegalStateException("promotion transition target does not match");
+            }
+            if (found.status() == PromotionTransitionStatus.COMPLETED) {
+                throw new IllegalStateException("completed promotion cannot be cancelled");
+            }
+            return found;
+        });
+        clientTransitions.cancelTransition(transition.id(), transition.targetUserId());
+        return transactions.execute(status -> {
+            PromotionTransition found = transitions.findByIdForUpdate(transition.id()).orElseThrow();
+            found.cancel(now());
+            audit.append(AuditIdempotencyKey.forRequest(AuditAction.USER_PROMOTION_CANCELLED, found.id().toString()),
+                    AuditAction.USER_PROMOTION_CANCELLED, AuditOutcome.SUCCEEDED, actor.userId(), targetUserId,
+                    correlationId, AuditPayload.empty());
+            return found;
         });
     }
 

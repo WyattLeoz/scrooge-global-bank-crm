@@ -1,6 +1,8 @@
 package com.scrooge.crm.usermanagement.domain;
 
 import static com.scrooge.crm.usermanagement.domain.UserOperation.COMPLETE_PROMOTION;
+import static com.scrooge.crm.usermanagement.domain.UserOperation.COMPLETE_PROMOTION_REPLAY;
+import static com.scrooge.crm.usermanagement.domain.UserOperation.CANCEL_PROMOTION;
 import static com.scrooge.crm.usermanagement.domain.UserOperation.DELETE_USER;
 import static com.scrooge.crm.usermanagement.domain.UserOperation.DISABLE_USER;
 import static com.scrooge.crm.usermanagement.domain.UserOperation.ENABLE_USER;
@@ -58,6 +60,8 @@ class UserPermissionPolicyTest {
             entry(RESEND_INVITATION, ADMINISTERED),
             entry(START_PROMOTION, Set.of("ROOT_ADMIN>AGENT")),
             entry(COMPLETE_PROMOTION, Set.of("ROOT_ADMIN>AGENT")),
+            entry(COMPLETE_PROMOTION_REPLAY, Set.of("ROOT_ADMIN>ADMIN")),
+            entry(CANCEL_PROMOTION, Set.of("ROOT_ADMIN>AGENT")),
             entry(REQUEST_EMAIL_CHANGE, Set.of("ROOT_ADMIN=self", "ROOT_ADMIN>ADMIN", "ROOT_ADMIN>AGENT", "ADMIN>AGENT")));
 
     static Stream<Arguments> targetedCases() {
@@ -137,7 +141,7 @@ class UserPermissionPolicyTest {
     @Test
     void noOrdinaryOperationDisablesDeletesResetsOrRecoversRoot() {
         for (UserOperation operation : List.of(DISABLE_USER, ENABLE_USER, DELETE_USER, INITIATE_PASSWORD_RESET,
-                START_MFA_RECOVERY, RESEND_INVITATION, START_PROMOTION)) {
+                START_MFA_RECOVERY, RESEND_INVITATION, START_PROMOTION, CANCEL_PROMOTION)) {
             assertThat(POLICY.permits(Role.ADMIN, ACTOR, operation, Role.ROOT_ADMIN, OTHER)).as("admin: %s", operation).isFalse();
             assertThat(POLICY.permits(Role.ROOT_ADMIN, ACTOR, operation, Role.ROOT_ADMIN, ACTOR)).as("root self: %s", operation).isFalse();
         }
