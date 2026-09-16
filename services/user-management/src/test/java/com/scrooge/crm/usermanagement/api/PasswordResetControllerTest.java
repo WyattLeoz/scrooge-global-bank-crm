@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 
 import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.PasswordResetService;
+import com.scrooge.crm.usermanagement.domain.PasswordResetCompletionService;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -18,16 +19,19 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 @WebMvcTest(PasswordResetController.class)
 @Import(SecurityConfig.class)
-@MockitoBean(types = {AuthorizationCheckService.class, JwtDecoder.class, PasswordResetService.class})
+@MockitoBean(types = {AuthorizationCheckService.class, JwtDecoder.class, PasswordResetService.class,
+        PasswordResetCompletionService.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class PasswordResetControllerTest {
 
     private final MockMvcTester mvc;
     private final PasswordResetService resets;
+    private final PasswordResetCompletionService completions;
 
-    PasswordResetControllerTest(MockMvcTester mvc, PasswordResetService resets) {
+    PasswordResetControllerTest(MockMvcTester mvc, PasswordResetService resets, PasswordResetCompletionService completions) {
         this.mvc = mvc;
         this.resets = resets;
+        this.completions = completions;
     }
 
     @Test
@@ -43,5 +47,13 @@ class PasswordResetControllerTest {
         assertThat(mvc.post().uri("/api/v1/password-reset-requests")
                         .contentType("application/json").content("{\"email\":\"not-an-email\"}"))
                 .hasStatus(400);
+    }
+
+    @Test
+    void acceptsAnonymousResetCompletionWithoutExposingProviderState() {
+        assertThat(mvc.post().uri("/api/v1/password-reset-completions").contentType("application/json")
+                        .content("{\"email\":\"ada@example.test\",\"code\":\"123456\",\"newPassword\":\"new-password\"}"))
+                .hasStatus(204);
+        verify(completions).complete(eq("ada@example.test"), eq("123456"), eq("new-password"), any());
     }
 }

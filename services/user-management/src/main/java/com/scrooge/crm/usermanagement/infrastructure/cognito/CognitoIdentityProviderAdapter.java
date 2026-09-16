@@ -31,6 +31,9 @@ import software.amazon.awssdk.services.cognitoidentityprovider.model.DeliveryMed
 import software.amazon.awssdk.services.cognitoidentityprovider.model.MessageActionType;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.InvalidPasswordException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.ForgotPasswordRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.ConfirmForgotPasswordRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.CodeMismatchException;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.ExpiredCodeException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.TooManyRequestsException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.UnsupportedUserStateException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.UserNotFoundException;
@@ -190,6 +193,21 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
         } catch (SdkException failure) {
             // This result is deliberately collapsed to 202 by the public endpoint.
             return CredentialOperationResult.transientFailure(classify("ForgotPassword", userId, failure).code());
+        }
+    }
+
+    @Override
+    public CredentialOperationResult confirmPasswordReset(UUID userId, String code, String newPassword) {
+        try {
+            cognito.confirmForgotPassword(ConfirmForgotPasswordRequest.builder().clientId(humanClientId)
+                    .username(userId.toString()).confirmationCode(code).password(newPassword).build());
+            return CredentialOperationResult.succeeded();
+        } catch (InvalidPasswordException policy) {
+            return CredentialOperationResult.passwordPolicyRejected();
+        } catch (CodeMismatchException | ExpiredCodeException | UserNotFoundException invalid) {
+            return CredentialOperationResult.resetCodeInvalid();
+        } catch (SdkException failure) {
+            return CredentialOperationResult.transientFailure(classify("ConfirmForgotPassword", userId, failure).code());
         }
     }
 
