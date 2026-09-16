@@ -49,6 +49,11 @@ public interface IdentityProviderPort {
     /** Ask Cognito to deliver its own one-hour reset code to the verified address. */
     CredentialOperationResult requestPasswordReset(UUID userId);
 
+    /** Redeems Cognito's reset code without retaining either code or password. */
+    default CredentialOperationResult confirmPasswordReset(UUID userId, String code, String newPassword) {
+        throw new UnsupportedOperationException("password-reset completion is not configured");
+    }
+
     /**
      * A synchronous read of the profile, for onboarding completion.
      *

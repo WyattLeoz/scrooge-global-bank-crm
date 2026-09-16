@@ -8,6 +8,7 @@ import com.scrooge.crm.usermanagement.domain.OnboardingIncompleteException;
 import com.scrooge.crm.usermanagement.domain.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.ReauthenticationRequiredException;
 import com.scrooge.crm.usermanagement.domain.PasswordPolicyException;
+import com.scrooge.crm.usermanagement.domain.ResetCodeInvalidException;
 import com.scrooge.crm.usermanagement.domain.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.UserNotFoundException;
 import com.scrooge.crm.usermanagement.domain.UserNotPendingException;
@@ -155,6 +156,12 @@ public class GlobalExceptionHandler {
     public ProblemDetail handlePasswordPolicy(PasswordPolicyException ex) {
         return problem(HttpStatus.BAD_REQUEST, VALIDATION, "Invalid password", "PASSWORD_POLICY_REJECTED",
                 "The password does not meet the required policy.");
+    }
+
+    @ExceptionHandler(ResetCodeInvalidException.class)
+    public ProblemDetail handleResetCodeInvalid(ResetCodeInvalidException ex) {
+        return problem(HttpStatus.CONFLICT, CONFLICT, "Reset could not be completed", "RESET_CODE_INVALID",
+                "The reset code could not be accepted.");
     }
 
     /**

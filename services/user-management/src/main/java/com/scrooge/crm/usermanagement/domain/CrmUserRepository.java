@@ -15,6 +15,10 @@ public interface CrmUserRepository extends JpaRepository<CrmUser, UUID> {
 
     Optional<CrmUser> findByEmailNormalized(String emailNormalized);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from CrmUser u where u.emailNormalized = :emailNormalized")
+    Optional<CrmUser> findByEmailNormalizedForUpdate(@Param("emailNormalized") String emailNormalized);
+
     Optional<CrmUser> findByCognitoSub(String cognitoSub);
 
     /**
