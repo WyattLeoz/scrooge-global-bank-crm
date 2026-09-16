@@ -7,6 +7,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 @Entity
@@ -40,7 +41,82 @@ public class PromotionTransition {
     @Column(name = "completed_at")
     private Instant completedAt;
 
+    /** The only Client Service data retained by User Management. */
+    @Column(name = "block_active", nullable = false)
+    private boolean blockActive;
+
+    /** Never a client list: only the count needed to decide whether promotion may complete. */
+    @Column(name = "remaining_assignment_count", nullable = false)
+    private int remainingAssignmentCount;
+
     /** For JPA only. */
     protected PromotionTransition() {
     }
+
+    private PromotionTransition(UUID id, String idempotencyKey, UUID targetUserId, UUID initiatedByUserId, Instant now) {
+        this.id = Objects.requireNonNull(id, "id must not be null");
+        this.idempotencyKey = requireText(idempotencyKey, "idempotencyKey");
+        this.targetUserId = Objects.requireNonNull(targetUserId, "targetUserId must not be null");
+        this.initiatedByUserId = Objects.requireNonNull(initiatedByUserId, "initiatedByUserId must not be null");
+        this.status = PromotionTransitionStatus.PENDING;
+        this.createdAt = Objects.requireNonNull(now, "now must not be null");
+        this.updatedAt = now;
+    }
+
+    public static PromotionTransition start(UUID id, String idempotencyKey, UUID targetUserId, UUID initiatedByUserId,
+            Instant now) {
+        return new PromotionTransition(id, idempotencyKey, targetUserId, initiatedByUserId, now);
+    }
+
+    /** Records the minimal block response; only an active zero-count block is ready to promote. */
+    public void recordBlock(boolean active, int remainingCount, Instant now) {
+        if (remainingCount < 0) {
+            throw new IllegalArgumentException("remainingAssignmentCount must not be negative");
+        }
+        requireMutable("record a Client Service block for");
+        blockActive = active;
+        remainingAssignmentCount = remainingCount;
+        status = active && remainingCount == 0 ? PromotionTransitionStatus.READY : PromotionTransitionStatus.BLOCKED;
+        updatedAt = Objects.requireNonNull(now, "now must not be null");
+    }
+
+    public void complete(Instant now) {
+        if (status == PromotionTransitionStatus.COMPLETED) {
+            return;
+        }
+        if (status != PromotionTransitionStatus.READY || !blockActive || remainingAssignmentCount != 0) {
+            throw new IllegalStateException("promotion requires an active Client Service block with zero assignments");
+        }
+        completedAt = Objects.requireNonNull(now, "now must not be null");
+        updatedAt = completedAt;
+        status = PromotionTransitionStatus.COMPLETED;
+    }
+
+    public void cancel(Instant now) {
+        requireMutable("cancel");
+        status = PromotionTransitionStatus.CANCELLED;
+        updatedAt = Objects.requireNonNull(now, "now must not be null");
+    }
+
+    private void requireMutable(String operation) {
+        if (status == PromotionTransitionStatus.COMPLETED || status == PromotionTransitionStatus.CANCELLED) {
+            throw new IllegalStateException("cannot " + operation + " a terminal promotion");
+        }
+    }
+
+    private static String requireText(String value, String name) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(name + " must not be blank");
+        }
+        return value;
+    }
+
+    public UUID id() { return id; }
+    public String idempotencyKey() { return idempotencyKey; }
+    public UUID targetUserId() { return targetUserId; }
+    public UUID initiatedByUserId() { return initiatedByUserId; }
+    public PromotionTransitionStatus status() { return status; }
+    public boolean blockActive() { return blockActive; }
+    public int remainingAssignmentCount() { return remainingAssignmentCount; }
+    public Instant completedAt() { return completedAt; }
 }
