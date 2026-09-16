@@ -26,6 +26,7 @@ import com.scrooge.crm.usermanagement.domain.UserInvitationService;
 import com.scrooge.crm.usermanagement.domain.UserLifecycleService;
 import com.scrooge.crm.usermanagement.domain.AdminPasswordResetService;
 import com.scrooge.crm.usermanagement.domain.MfaRecoveryService;
+import com.scrooge.crm.usermanagement.domain.PromotionService;
 import com.scrooge.crm.usermanagement.domain.MfaRecoveryCompletionService;
 import com.scrooge.crm.usermanagement.domain.PasswordChangeService;
 import com.scrooge.crm.usermanagement.domain.UserName;
@@ -64,7 +65,7 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 @Import(SecurityConfig.class)
 @MockitoBean(types = {AuthorizationCheckService.class, JwtDecoder.class, UserDirectoryService.class, UserProfileService.class,
         UserInvitationService.class, UserLifecycleService.class, LogoutService.class, AdminPasswordResetService.class,
-        PasswordChangeService.class, MfaRecoveryService.class, MfaRecoveryCompletionService.class})
+        PasswordChangeService.class, MfaRecoveryService.class, MfaRecoveryCompletionService.class, PromotionService.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class UserControllerTest {
 
@@ -79,11 +80,13 @@ class UserControllerTest {
     private final UserLifecycleService lifecycle;
     private final AdminPasswordResetService passwordResets;
     private final MfaRecoveryService mfaRecoveries;
+    private final PromotionService promotions;
     private Actor admin;
 
     UserControllerTest(MockMvcTester mvc, JwtDecoder jwtDecoder, AuthorizationCheckService checks,
             UserDirectoryService directory, UserProfileService profiles, UserInvitationService invitations,
-            UserLifecycleService lifecycle, AdminPasswordResetService passwordResets, MfaRecoveryService mfaRecoveries) {
+            UserLifecycleService lifecycle, AdminPasswordResetService passwordResets, MfaRecoveryService mfaRecoveries,
+            PromotionService promotions) {
         this.mvc = mvc;
         this.jwtDecoder = jwtDecoder;
         this.checks = checks;
@@ -93,6 +96,7 @@ class UserControllerTest {
         this.lifecycle = lifecycle;
         this.passwordResets = passwordResets;
         this.mfaRecoveries = mfaRecoveries;
+        this.promotions = promotions;
     }
 
     @BeforeEach

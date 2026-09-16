@@ -2,6 +2,7 @@ package com.scrooge.crm.usermanagement.api;
 
 import com.scrooge.crm.usermanagement.api.dto.CreateUserRequest;
 import com.scrooge.crm.usermanagement.api.dto.MfaRecoveryRequest;
+import com.scrooge.crm.usermanagement.api.dto.PromotionTransitionResponse;
 import com.scrooge.crm.usermanagement.api.dto.UpdateUserNameRequest;
 import com.scrooge.crm.usermanagement.api.dto.UserCommandResponse;
 import com.scrooge.crm.usermanagement.api.dto.UserPage;
@@ -14,6 +15,7 @@ import com.scrooge.crm.usermanagement.domain.UserLifecycleService;
 import com.scrooge.crm.usermanagement.domain.UserProfileService;
 import com.scrooge.crm.usermanagement.domain.AdminPasswordResetService;
 import com.scrooge.crm.usermanagement.domain.MfaRecoveryService;
+import com.scrooge.crm.usermanagement.domain.PromotionService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -58,15 +60,18 @@ public class UserController {
     private final UserLifecycleService lifecycle;
     private final AdminPasswordResetService passwordResets;
     private final MfaRecoveryService mfaRecoveries;
+    private final PromotionService promotions;
 
     public UserController(UserDirectoryService directory, UserProfileService profiles, UserInvitationService invitations,
-            UserLifecycleService lifecycle, AdminPasswordResetService passwordResets, MfaRecoveryService mfaRecoveries) {
+            UserLifecycleService lifecycle, AdminPasswordResetService passwordResets, MfaRecoveryService mfaRecoveries,
+            PromotionService promotions) {
         this.directory = directory;
         this.profiles = profiles;
         this.invitations = invitations;
         this.lifecycle = lifecycle;
         this.passwordResets = passwordResets;
         this.mfaRecoveries = mfaRecoveries;
+        this.promotions = promotions;
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -102,6 +107,19 @@ public class UserController {
             @Valid @RequestBody MfaRecoveryRequest request) {
         return UserCommandResponse.accepted(mfaRecoveries.start(actor, userId, request.verificationReference(),
                 idempotencyKey, CorrelationId.fresh()));
+    }
+
+    @PostMapping("/{userId}/promotion-transitions")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public PromotionTransitionResponse startPromotion(@AuthenticationPrincipal Actor actor, @PathVariable UUID userId,
+            @RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey) {
+        return PromotionTransitionResponse.from(promotions.start(actor, userId, idempotencyKey, CorrelationId.fresh()));
+    }
+
+    @PostMapping("/{userId}/promotion-transitions/{transitionId}/complete")
+    public PromotionTransitionResponse completePromotion(@AuthenticationPrincipal Actor actor, @PathVariable UUID userId,
+            @PathVariable UUID transitionId) {
+        return PromotionTransitionResponse.from(promotions.complete(actor, userId, transitionId, CorrelationId.fresh()));
     }
 
     @PostMapping("/{userId}/disable")
