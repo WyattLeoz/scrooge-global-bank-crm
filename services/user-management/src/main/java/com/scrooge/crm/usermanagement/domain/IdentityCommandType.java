@@ -27,5 +27,8 @@ public enum IdentityCommandType {
     ACTIVATE_EMAIL,
 
     /** Revoke the user's provider refresh tokens, as defence in depth after account-wide termination. */
-    GLOBAL_SIGN_OUT
+    GLOBAL_SIGN_OUT,
+
+    /** Cognito sends a reset code; no password or code is stored in this outbox. */
+    RESET_PASSWORD
 }
