@@ -89,9 +89,9 @@ public class PasswordChangeService {
 
         @Transactional(propagation = Propagation.REQUIRES_NEW)
         public UUID complete(UUID transitionId, SessionIdentity identity, CorrelationId correlationId) {
-            UUID userId = userId(transitionId);
-            CrmUser user = users.findAllByIdForUpdate(java.util.List.of(userId)).stream().findFirst()
+            CrmUser user = users.findByCredentialTransitionIdForUpdate(transitionId)
                     .orElseThrow(() -> new IllegalStateException("password transition user disappeared"));
+            UUID userId = user.id();
             user.clearCredentialTransition(transitionId, clock.instant().truncatedTo(ChronoUnit.MICROS));
             lifecycle.terminateAllForUser(userId, SessionTerminationReason.PASSWORD_CHANGED);
             audit.append(AuditIdempotencyKey.forSession(AuditAction.PASSWORD_CHANGED, identity), AuditAction.PASSWORD_CHANGED,
@@ -101,8 +101,7 @@ public class PasswordChangeService {
 
         @Transactional(propagation = Propagation.REQUIRES_NEW)
         public void reject(UUID transitionId) {
-            UUID userId = userId(transitionId);
-            CrmUser user = users.findAllByIdForUpdate(java.util.List.of(userId)).stream().findFirst()
+            CrmUser user = users.findByCredentialTransitionIdForUpdate(transitionId)
                     .orElseThrow(() -> new IllegalStateException("password transition user disappeared"));
             user.clearCredentialTransition(transitionId, clock.instant().truncatedTo(ChronoUnit.MICROS));
         }
