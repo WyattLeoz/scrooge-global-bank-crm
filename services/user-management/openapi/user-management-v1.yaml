@@ -235,9 +235,11 @@ paths:
       operationId: completePasswordReset
       security: []
       summary: Finalize a provider-verified, Cognito-owned password reset
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordResetCompletionRequest' } } } }
       responses:
         '204': { description: Reset completion accepted without exposing provider state. }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /api/v1/users/{userId}/mfa-recoveries:
     post:
       operationId: startMfaRecovery
@@ -328,7 +330,8 @@ components:
     RequestEmailChangeRequest: { type: object, additionalProperties: false, required: [ email ], properties: { email: { type: string, format: email, maxLength: 255 } } }
     EmailChangeRequestResponse: { type: object, required: [ requestId, status, expiresAt ], properties: { requestId: { type: string, format: uuid }, status: { type: string, enum: [ PENDING, APPLYING, COMPLETED, FAILED, EXPIRED ] }, expiresAt: { type: string, format: date-time } } }
     VerificationCodeRequest: { type: object, additionalProperties: false, required: [ code ], properties: { code: { type: string, pattern: '^\\d{8}$', writeOnly: true } } }
-    PasswordResetRequest: { type: object, additionalProperties: false, required: [ email ], properties: { email: { type: string, format: email } } }
+    PasswordResetRequest: { type: object, additionalProperties: false, required: [ email ], properties: { email: { type: string, format: email, maxLength: 255 } } }
+    PasswordResetCompletionRequest: { type: object, additionalProperties: false, required: [ email, code, newPassword ], properties: { email: { type: string, format: email, maxLength: 255 }, code: { type: string, minLength: 1, maxLength: 256, writeOnly: true }, newPassword: { type: string, minLength: 1, maxLength: 256, writeOnly: true } } }
     AuthorizationCheckRequest:
       type: object
       additionalProperties: false

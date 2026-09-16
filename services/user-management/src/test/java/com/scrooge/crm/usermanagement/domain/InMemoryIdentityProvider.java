@@ -34,6 +34,8 @@ public final class InMemoryIdentityProvider implements IdentityProviderPort {
         SIGN_OUT_EVERYWHERE,
         SET_PERMANENT_PASSWORD,
         REQUEST_PASSWORD_RESET,
+        CONFIRM_PASSWORD_RESET,
+        ADMIN_RESET_PASSWORD,
         FIND_USER
     }
 
@@ -178,6 +180,21 @@ public final class InMemoryIdentityProvider implements IdentityProviderPort {
         return result.outcome() == IdentityOutcome.SUCCEEDED
                 ? CredentialOperationResult.succeeded()
                 : CredentialOperationResult.rejected(result.code());
+    }
+
+    @Override
+    public CredentialOperationResult confirmPasswordReset(UUID userId, String code, String newPassword) {
+        IdentityCommandResult result = answer(Operation.CONFIRM_PASSWORD_RESET, userId,
+                () -> profiles.containsKey(userId) ? IdentityCommandResult.succeeded() : IdentityCommandResult.profileMissing());
+        return result.outcome() == IdentityOutcome.SUCCEEDED
+                ? CredentialOperationResult.succeeded()
+                : CredentialOperationResult.rejected(result.code());
+    }
+
+    @Override
+    public IdentityCommandResult adminResetPassword(UUID userId) {
+        return answer(Operation.ADMIN_RESET_PASSWORD, userId,
+                () -> profiles.containsKey(userId) ? IdentityCommandResult.succeeded() : IdentityCommandResult.profileMissing());
     }
 
     /** Only {@link #scriptThrow} applies to this read: a queued supplier throws before any result exists. */

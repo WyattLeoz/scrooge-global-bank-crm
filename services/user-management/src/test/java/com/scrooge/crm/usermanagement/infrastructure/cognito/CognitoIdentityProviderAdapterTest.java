@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.usermanagement.domain.IdentityCommandResult;
+import com.scrooge.crm.usermanagement.domain.CredentialOperationResult;
 import com.scrooge.crm.usermanagement.domain.IdentityProfile;
 import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.infrastructure.config.IdentityProperties;
@@ -31,12 +32,15 @@ import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminDisabl
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminEnableUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserResponse;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminResetUserPasswordRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminUpdateUserAttributesRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminUserGlobalSignOutRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AliasExistsException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AttributeType;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.CognitoIdentityProviderException;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.ConfirmForgotPasswordRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.DeliveryMediumType;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.ForgotPasswordRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.MessageActionType;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.NotAuthorizedException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.UnsupportedUserStateException;
@@ -171,6 +175,34 @@ class CognitoIdentityProviderAdapterTest {
                 .containsOnly(USER.toString());
         assertThat(List.of(disable.getValue().userPoolId(), enable.getValue().userPoolId(), signOut.getValue().userPoolId()))
                 .containsOnly(POOL);
+    }
+
+    @Test
+    void publicPasswordResetCallsUseOnlyTheHumanClientAndStableUserId() {
+        assertThat(adapter.requestPasswordReset(USER)).isEqualTo(CredentialOperationResult.succeeded());
+        assertThat(adapter.confirmPasswordReset(USER, "123456", "new-password"))
+                .isEqualTo(CredentialOperationResult.succeeded());
+
+        ArgumentCaptor<ForgotPasswordRequest> request = ArgumentCaptor.forClass(ForgotPasswordRequest.class);
+        ArgumentCaptor<ConfirmForgotPasswordRequest> completion = ArgumentCaptor.forClass(ConfirmForgotPasswordRequest.class);
+        verify(cognito).forgotPassword(request.capture());
+        verify(cognito).confirmForgotPassword(completion.capture());
+        assertThat(request.getValue().clientId()).isEqualTo("human-web-client");
+        assertThat(request.getValue().username()).isEqualTo(USER.toString());
+        assertThat(completion.getValue().clientId()).isEqualTo("human-web-client");
+        assertThat(completion.getValue().username()).isEqualTo(USER.toString());
+        assertThat(completion.getValue().confirmationCode()).isEqualTo("123456");
+        assertThat(completion.getValue().password()).isEqualTo("new-password");
+    }
+
+    @Test
+    void anAdministratorResetAddressesTheProfileByStableIdWithoutAClientSecret() {
+        assertThat(adapter.adminResetPassword(USER)).isEqualTo(IdentityCommandResult.succeeded());
+
+        ArgumentCaptor<AdminResetUserPasswordRequest> request = ArgumentCaptor.forClass(AdminResetUserPasswordRequest.class);
+        verify(cognito).adminResetUserPassword(request.capture());
+        assertThat(request.getValue().userPoolId()).isEqualTo(POOL);
+        assertThat(request.getValue().username()).isEqualTo(USER.toString());
     }
 
     @Test

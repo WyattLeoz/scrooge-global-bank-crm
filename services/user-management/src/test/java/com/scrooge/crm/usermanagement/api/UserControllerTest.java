@@ -75,11 +75,12 @@ class UserControllerTest {
     private final UserProfileService profiles;
     private final UserInvitationService invitations;
     private final UserLifecycleService lifecycle;
+    private final AdminPasswordResetService passwordResets;
     private Actor admin;
 
     UserControllerTest(MockMvcTester mvc, JwtDecoder jwtDecoder, AuthorizationCheckService checks,
             UserDirectoryService directory, UserProfileService profiles, UserInvitationService invitations,
-            UserLifecycleService lifecycle) {
+            UserLifecycleService lifecycle, AdminPasswordResetService passwordResets) {
         this.mvc = mvc;
         this.jwtDecoder = jwtDecoder;
         this.checks = checks;
@@ -87,6 +88,7 @@ class UserControllerTest {
         this.profiles = profiles;
         this.invitations = invitations;
         this.lifecycle = lifecycle;
+        this.passwordResets = passwordResets;
     }
 
     @BeforeEach
@@ -247,6 +249,18 @@ class UserControllerTest {
     private static IdentityCommandOutbox command(IdentityCommandType type) {
         UUID userId = UUID.randomUUID();
         return IdentityCommandOutbox.pending(userId, type, IdentityCommandKey.forRequest(type, userId, "key-1"), 1, HumanCaller.NOW);
+    }
+
+    @Test
+    void anAdministratorPasswordResetIsAcceptedWithTheQueuedCommand() {
+        UUID userId = UUID.randomUUID();
+        IdentityCommandOutbox command = command(IdentityCommandType.RESET_PASSWORD);
+        when(passwordResets.initiate(eq(admin), eq(userId), eq("key-1"), any(CorrelationId.class))).thenReturn(command);
+
+        assertThat(post("/api/v1/users/" + userId + "/password-resets", "key-1", null))
+                .hasStatus(202).bodyJson().extractingPath("$.commandId").isEqualTo(command.id().toString());
+
+        verify(passwordResets).initiate(eq(admin), eq(userId), eq("key-1"), any(CorrelationId.class));
     }
 
     @Test
