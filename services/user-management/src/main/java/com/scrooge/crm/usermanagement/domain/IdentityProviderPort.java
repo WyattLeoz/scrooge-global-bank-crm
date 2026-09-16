@@ -54,6 +54,11 @@ public interface IdentityProviderPort {
         throw new UnsupportedOperationException("administrator password reset is not configured");
     }
 
+    /** Removes a lost software-token MFA factor through the durable identity-command outbox. */
+    default IdentityCommandResult deleteSoftwareToken(UUID userId) {
+        throw new UnsupportedOperationException("software-token MFA recovery is not configured");
+    }
+
     /** Redeems Cognito's reset code without retaining either code or password. */
     default CredentialOperationResult confirmPasswordReset(UUID userId, String code, String newPassword) {
         throw new UnsupportedOperationException("password-reset completion is not configured");

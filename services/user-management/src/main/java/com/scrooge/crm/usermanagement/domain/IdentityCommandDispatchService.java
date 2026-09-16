@@ -102,7 +102,7 @@ public class IdentityCommandDispatchService {
                     || emailChanges.findById(user.credentialTransitionId())
                             .filter(request -> request.userId().equals(user.id()) && request.status() == EmailChangeStatus.APPLYING)
                             .isEmpty();
-            case RESET_PASSWORD -> user.status() != AccountStatus.ACTIVE && user.status() != AccountStatus.DISABLED;
+            case RESET_PASSWORD, RESET_MFA -> user.status() != AccountStatus.ACTIVE && user.status() != AccountStatus.DISABLED;
             case CREATE_USER, DISABLE_USER, GLOBAL_SIGN_OUT -> false;
         };
     }
@@ -119,6 +119,7 @@ public class IdentityCommandDispatchService {
                     .proposedEmail());
             case GLOBAL_SIGN_OUT -> provider.signOutEverywhere(user.id());
             case RESET_PASSWORD -> provider.adminResetPassword(user.id());
+            case RESET_MFA -> provider.deleteSoftwareToken(user.id());
         };
     }
 }

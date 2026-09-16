@@ -245,6 +245,7 @@ paths:
       operationId: startMfaRecovery
       summary: Start authorized lost-TOTP recovery
       parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/MfaRecoveryRequest' } } } }
       responses:
         '202': { description: Recovery accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
@@ -332,6 +333,7 @@ components:
     VerificationCodeRequest: { type: object, additionalProperties: false, required: [ code ], properties: { code: { type: string, pattern: '^\\d{8}$', writeOnly: true } } }
     PasswordResetRequest: { type: object, additionalProperties: false, required: [ email ], properties: { email: { type: string, format: email, maxLength: 255 } } }
     PasswordResetCompletionRequest: { type: object, additionalProperties: false, required: [ email, code, newPassword ], properties: { email: { type: string, format: email, maxLength: 255 }, code: { type: string, minLength: 1, maxLength: 256, writeOnly: true }, newPassword: { type: string, minLength: 1, maxLength: 256, writeOnly: true } } }
+    MfaRecoveryRequest: { type: object, additionalProperties: false, required: [ verificationReference ], properties: { verificationReference: { type: string, minLength: 1, maxLength: 128, writeOnly: true } } }
     AuthorizationCheckRequest:
       type: object
       additionalProperties: false

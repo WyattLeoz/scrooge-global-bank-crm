@@ -36,6 +36,7 @@ public final class InMemoryIdentityProvider implements IdentityProviderPort {
         REQUEST_PASSWORD_RESET,
         CONFIRM_PASSWORD_RESET,
         ADMIN_RESET_PASSWORD,
+        DELETE_SOFTWARE_TOKEN,
         FIND_USER
     }
 
@@ -194,6 +195,12 @@ public final class InMemoryIdentityProvider implements IdentityProviderPort {
     @Override
     public IdentityCommandResult adminResetPassword(UUID userId) {
         return answer(Operation.ADMIN_RESET_PASSWORD, userId,
+                () -> profiles.containsKey(userId) ? IdentityCommandResult.succeeded() : IdentityCommandResult.profileMissing());
+    }
+
+    @Override
+    public IdentityCommandResult deleteSoftwareToken(UUID userId) {
+        return answer(Operation.DELETE_SOFTWARE_TOKEN, userId,
                 () -> profiles.containsKey(userId) ? IdentityCommandResult.succeeded() : IdentityCommandResult.profileMissing());
     }
 

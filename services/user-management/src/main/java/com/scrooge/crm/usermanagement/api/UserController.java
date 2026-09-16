@@ -1,6 +1,7 @@
 package com.scrooge.crm.usermanagement.api;
 
 import com.scrooge.crm.usermanagement.api.dto.CreateUserRequest;
+import com.scrooge.crm.usermanagement.api.dto.MfaRecoveryRequest;
 import com.scrooge.crm.usermanagement.api.dto.UpdateUserNameRequest;
 import com.scrooge.crm.usermanagement.api.dto.UserCommandResponse;
 import com.scrooge.crm.usermanagement.api.dto.UserPage;
@@ -12,6 +13,7 @@ import com.scrooge.crm.usermanagement.domain.UserInvitationService;
 import com.scrooge.crm.usermanagement.domain.UserLifecycleService;
 import com.scrooge.crm.usermanagement.domain.UserProfileService;
 import com.scrooge.crm.usermanagement.domain.AdminPasswordResetService;
+import com.scrooge.crm.usermanagement.domain.MfaRecoveryService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -55,14 +57,16 @@ public class UserController {
     private final UserInvitationService invitations;
     private final UserLifecycleService lifecycle;
     private final AdminPasswordResetService passwordResets;
+    private final MfaRecoveryService mfaRecoveries;
 
     public UserController(UserDirectoryService directory, UserProfileService profiles, UserInvitationService invitations,
-            UserLifecycleService lifecycle, AdminPasswordResetService passwordResets) {
+            UserLifecycleService lifecycle, AdminPasswordResetService passwordResets, MfaRecoveryService mfaRecoveries) {
         this.directory = directory;
         this.profiles = profiles;
         this.invitations = invitations;
         this.lifecycle = lifecycle;
         this.passwordResets = passwordResets;
+        this.mfaRecoveries = mfaRecoveries;
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -89,6 +93,15 @@ public class UserController {
     public UserCommandResponse resetPassword(@AuthenticationPrincipal Actor actor, @PathVariable UUID userId,
             @RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey) {
         return UserCommandResponse.accepted(passwordResets.initiate(actor, userId, idempotencyKey, CorrelationId.fresh()));
+    }
+
+    @PostMapping(path = "/{userId}/mfa-recoveries", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public UserCommandResponse startMfaRecovery(@AuthenticationPrincipal Actor actor, @PathVariable UUID userId,
+            @RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey,
+            @Valid @RequestBody MfaRecoveryRequest request) {
+        return UserCommandResponse.accepted(mfaRecoveries.start(actor, userId, request.verificationReference(),
+                idempotencyKey, CorrelationId.fresh()));
     }
 
     @PostMapping("/{userId}/disable")

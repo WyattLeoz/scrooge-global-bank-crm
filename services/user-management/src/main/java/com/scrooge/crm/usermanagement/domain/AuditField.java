@@ -32,5 +32,8 @@ public enum AuditField {
     DENIAL_REASON,
 
     REDRIVEN_EVENT_ID,
-    EXHAUSTED_ATTEMPT_COUNT
+    EXHAUSTED_ATTEMPT_COUNT,
+
+    /** A bounded helpdesk reference proving staff verification, never the underlying evidence. */
+    VERIFICATION_REFERENCE
 }

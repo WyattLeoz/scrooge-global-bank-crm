@@ -30,5 +30,8 @@ public enum IdentityCommandType {
     GLOBAL_SIGN_OUT,
 
     /** Cognito sends a reset code; no password or code is stored in this outbox. */
-    RESET_PASSWORD
+    RESET_PASSWORD,
+
+    /** Removes a lost Cognito software-token MFA factor before replacement enrollment. */
+    RESET_MFA
 }

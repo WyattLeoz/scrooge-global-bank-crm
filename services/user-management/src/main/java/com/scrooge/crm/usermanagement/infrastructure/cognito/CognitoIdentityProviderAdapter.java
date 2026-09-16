@@ -18,6 +18,7 @@ import software.amazon.awssdk.services.cognitoidentityprovider.CognitoIdentityPr
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminCreateUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminCreateUserResponse;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminDisableUserRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminDeleteSoftwareTokenRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminEnableUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminSetUserPasswordRequest;
@@ -220,6 +221,17 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
             return IdentityCommandResult.succeeded();
         } catch (SdkException failure) {
             return classify("AdminResetUserPassword", userId, failure);
+        }
+    }
+
+    @Override
+    public IdentityCommandResult deleteSoftwareToken(UUID userId) {
+        try {
+            cognito.adminDeleteSoftwareToken(AdminDeleteSoftwareTokenRequest.builder()
+                    .userPoolId(userPoolId).username(userId.toString()).build());
+            return IdentityCommandResult.succeeded();
+        } catch (SdkException failure) {
+            return classify("AdminDeleteSoftwareToken", userId, failure);
         }
     }
 
