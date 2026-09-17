@@ -67,6 +67,8 @@ public interface CrmUserRepository extends JpaRepository<CrmUser, UUID> {
 
     boolean existsByRole(Role role);
 
+    Optional<CrmUser> findByRole(Role role);
+
     /** Locks affected users in stable UUID order before the actor session lock. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from CrmUser u where u.id in :ids order by u.id")

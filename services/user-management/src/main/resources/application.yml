@@ -87,6 +87,9 @@ crm:
     # provider call has remained uncertain past this safety window.
     minimum-age: 15m
 
+  root-bootstrap:
+    email-secret-id: ${ROOT_BOOTSTRAP_EMAIL_SECRET_ID:}
+
   audit:
     # The final, immutable audit store. The outbox is only the delivery journal;
     # the project-lifetime history lives here.
