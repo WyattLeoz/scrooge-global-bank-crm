@@ -24,4 +24,9 @@ class SecurityProbeController {
     Map<String, String> internal() {
         return Map.of("result", "ok");
     }
+
+    @GetMapping("/unclassified/security-probe")
+    Map<String, String> unclassified() {
+        return Map.of("result", "must-not-be-reachable");
+    }
 }

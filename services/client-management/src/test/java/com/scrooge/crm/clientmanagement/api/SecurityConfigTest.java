@@ -108,4 +108,24 @@ class SecurityConfigTest {
         assertThat(denied).hasStatus(HttpStatus.FORBIDDEN);
         assertThat(allowed).hasStatusOk();
     }
+
+    @Test
+    void unclassifiedRouteIsDeniedEvenWithAnAuthenticatedToken() {
+        var result = mvc.get().uri("/unclassified/security-probe")
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "frontend-client")
+                .claim("scope", "client-management/clients.read client-management/clients.write")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(result).hasContentTypeCompatibleWith("application/problem+json");
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("insufficient-scope");
+    }
+
+    @Test
+    void documentedOperationalRoutesAreNotBlockedByAuthentication() {
+        assertThat(mvc.get().uri("/actuator/health").exchange()).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(mvc.get().uri("/actuator/info").exchange()).hasStatus(HttpStatus.NOT_FOUND);
+    }
 }

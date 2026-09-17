@@ -26,10 +26,11 @@ public class SecurityConfig {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(authorize -> authorize
                 .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/**").hasAuthority(readAuthority)
                 .requestMatchers("/api/**").hasAuthority(writeAuthority)
                 .requestMatchers("/internal/**").hasAuthority(internalAuthority)
-                .anyRequest().permitAll()
+                .anyRequest().denyAll()
             )
             .oauth2ResourceServer(oauth2 -> oauth2
                 .authenticationEntryPoint(problemHandler)
