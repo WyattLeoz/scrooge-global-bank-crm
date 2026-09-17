@@ -5,7 +5,7 @@ spring:
     hikari:
       maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
       minimum-idle: ${DB_POOL_MIN_IDLE:2}
-      connection-timeout: 3000
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:3000}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -24,9 +24,10 @@ management:
         enabled: true
 
 server:
+  port: ${SERVER_PORT:8080}
   shutdown: graceful
 
-spring.lifecycle.timeout-per-shutdown-phase: 20s
+spring.lifecycle.timeout-per-shutdown-phase: ${SERVER_SHUTDOWN_TIMEOUT:20s}
 
 springdoc:
   remove-broken-reference-definitions: false
@@ -45,9 +46,9 @@ logging:
 
 crm:
   region:
-    country: Singapore
-    state: Singapore
-    calendar-zone: Asia/Singapore
+    country: ${CRM_REGION_COUNTRY:Singapore}
+    state: ${CRM_REGION_STATE:Singapore}
+    calendar-zone: ${CRM_REGION_CALENDAR_ZONE:Asia/Singapore}
   cognito:
     issuer-uri: ${CRM_COGNITO_ISSUER_URI}
     jwk-set-uri: ${CRM_COGNITO_JWK_SET_URI}

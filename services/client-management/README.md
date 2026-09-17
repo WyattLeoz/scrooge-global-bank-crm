@@ -2,7 +2,7 @@
 
 Requires Java 25, Maven 3.9+, and PostgreSQL 17. Production secrets are supplied through the later Secrets Manager adapter; the local profile contains synthetic local-only database credentials.
 
-The local profile imports the ignored `.env` file. Copy `.env.example` to `.env`, then configure the PostgreSQL connection, Cognito issuer, JWKS URI, and allowed frontend app-client ID there. Compose reads the same `.env` automatically, so the database container and application share credentials without tracked secrets. The default custom scopes are:
+The local profile imports the ignored `.env` file. Copy `.env.example` to `.env`, then configure the PostgreSQL connection, host port, application port, timeouts, deployment region, Cognito issuer, JWKS URI, and allowed frontend app-client ID there. Compose reads the same `.env` automatically, so the database container and application share credentials without tracked secrets. `DB_URL` must use the same host port as `DB_HOST_PORT`. The committed example contains synthetic values only; production secrets must come from the deployment secret mechanism rather than an `.env` file. The default custom scopes are:
 
 - `client-management/clients.read`
 - `client-management/clients.write`
@@ -20,12 +20,13 @@ mvn verify
 
 The API base path is `/api/v1`; business endpoints begin in Phase 2.
 
-With the local profile running, interactive documentation is available at `http://localhost:8080/swagger-ui.html`. The complete JSON and YAML contracts are at `/v3/api-docs` and `/v3/api-docs.yaml`; grouped contracts are at `/v3/api-docs/public` and `/v3/api-docs/internal`. Documentation endpoints are disabled in the default and production profiles.
+With the local profile running, interactive documentation is available at `http://localhost:<SERVER_PORT>/swagger-ui.html`. The complete JSON and YAML contracts are at `/v3/api-docs` and `/v3/api-docs.yaml`; grouped contracts are at `/v3/api-docs/public` and `/v3/api-docs/internal`. Documentation endpoints are disabled in the default and production profiles.
 
 The generated consumer artifact is `openapi/client-management-v1.json`. Regenerate it from a running local profile after every application endpoint change:
 
 ```powershell
-$contract = Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:8080/v3/api-docs'
+$serverPort = 8080 # Use the SERVER_PORT value configured in .env.
+$contract = Invoke-WebRequest -UseBasicParsing -Uri "http://localhost:$serverPort/v3/api-docs"
 $contract.Content | ConvertFrom-Json | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath 'openapi/client-management-v1.json' -Encoding utf8
 ```
 

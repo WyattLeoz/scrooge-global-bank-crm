@@ -20,7 +20,7 @@ docker compose up -d postgres
 mvn spring-boot:run '-Dspring-boot.run.profiles=local'
 ```
 
-The local profile imports ignored `.env` configuration. Docker Compose reads the same file for `DB_NAME`, `DB_USERNAME`, and `DB_PASSWORD`; Spring reads `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD`. Keep `.env` local and untracked. The profile exposes:
+The local profile imports ignored `.env` configuration. Docker Compose reads the same file for `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, and `DB_HOST_PORT`; Spring reads the datasource, pool, server, shutdown, region, and Cognito variables documented in `.env.example`. Keep `.env` local and untracked, keep `DB_URL` aligned with `DB_HOST_PORT`, and never use `.env` for production secrets. The profile exposes:
 
 - `/swagger-ui.html` for interactive Swagger UI;
 - `/v3/api-docs` and `/v3/api-docs.yaml` for the complete contract;

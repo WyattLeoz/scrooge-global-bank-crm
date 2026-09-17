@@ -27,13 +27,43 @@ class DatabaseEnvironmentConfigTest {
         assertThat(compose)
             .contains("POSTGRES_DB: ${DB_NAME}")
             .contains("POSTGRES_USER: ${DB_USERNAME}")
-            .contains("POSTGRES_PASSWORD: ${DB_PASSWORD}");
+            .contains("POSTGRES_PASSWORD: ${DB_PASSWORD}")
+            .contains("${DB_HOST_PORT:-5432}:5432");
+    }
+
+    @Test
+    void mutableRuntimeSettingsCanBeOverriddenByEnvironment() throws IOException {
+        assertThat(property("application.yml", "server.port")).isEqualTo("${SERVER_PORT:8080}");
+        assertThat(property("application.yml", "spring.lifecycle.timeout-per-shutdown-phase"))
+            .isEqualTo("${SERVER_SHUTDOWN_TIMEOUT:20s}");
+        assertThat(property("application.yml", "spring.datasource.hikari.connection-timeout"))
+            .isEqualTo("${DB_CONNECTION_TIMEOUT_MS:3000}");
+        assertThat(property("application.yml", "crm.region.country"))
+            .isEqualTo("${CRM_REGION_COUNTRY:Singapore}");
+        assertThat(property("application.yml", "crm.region.state"))
+            .isEqualTo("${CRM_REGION_STATE:Singapore}");
+        assertThat(property("application.yml", "crm.region.calendar-zone"))
+            .isEqualTo("${CRM_REGION_CALENDAR_ZONE:Asia/Singapore}");
+    }
+
+    @Test
+    void exampleEnvironmentDocumentsEveryRuntimeOverride() throws IOException {
+        String example = Files.readString(Path.of(".env.example"));
+
+        assertThat(example)
+            .contains("DB_HOST_PORT=", "DB_POOL_MIN_IDLE=", "DB_POOL_MAX_SIZE=")
+            .contains("DB_CONNECTION_TIMEOUT_MS=", "SERVER_PORT=", "SERVER_SHUTDOWN_TIMEOUT=")
+            .contains("CRM_REGION_COUNTRY=", "CRM_REGION_STATE=", "CRM_REGION_CALENDAR_ZONE=");
     }
 
     private Object property(String name) throws IOException {
+        return property("application-local.yml", name);
+    }
+
+    private Object property(String resource, String name) throws IOException {
         return loader.load(
-            "application-local.yml",
-            new ClassPathResource("application-local.yml")
+            resource,
+            new ClassPathResource(resource)
         ).getFirst().getProperty(name);
     }
 }
