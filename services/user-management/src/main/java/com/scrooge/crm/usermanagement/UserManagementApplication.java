@@ -3,6 +3,7 @@ package com.scrooge.crm.usermanagement;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
+import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * Entry point for the User Management microservice.
@@ -15,6 +16,11 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 public class UserManagementApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(UserManagementApplication.class, args);
+        ConfigurableApplicationContext context = SpringApplication.run(UserManagementApplication.class, args);
+        // A maintenance task must end after its one command. Normal API and dispatcher tasks never
+        // set this property and therefore keep their existing lifecycle.
+        if (context.getEnvironment().containsProperty("crm.maintenance.command")) {
+            System.exit(SpringApplication.exit(context));
+        }
     }
 }

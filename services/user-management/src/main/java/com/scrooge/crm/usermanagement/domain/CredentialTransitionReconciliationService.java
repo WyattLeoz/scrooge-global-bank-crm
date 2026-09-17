@@ -1,0 +1,81 @@
+package com.scrooge.crm.usermanagement.domain;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Private maintenance recovery for a password operation whose provider outcome is unknowable.
+ *
+ * <p>The marker stays in place: only a subsequent fresh authentication can prove a credential
+ * transition safe to complete. Reconciliation therefore requests a new provider reset through the
+ * durable outbox rather than guessing whether the earlier password call succeeded.
+ */
+@Service
+public class CredentialTransitionReconciliationService {
+
+    private final CrmUserRepository users;
+    private final IdentityCommandService commands;
+    private final AuditAppendService audit;
+    private final Clock clock;
+    private final Duration minimumAge;
+
+    @Autowired
+    public CredentialTransitionReconciliationService(CrmUserRepository users, IdentityCommandService commands,
+            AuditAppendService audit, Clock clock, CredentialTransitionReconciliationProperties properties) {
+        this(users, commands, audit, clock, properties.minimumAge());
+    }
+
+    CredentialTransitionReconciliationService(CrmUserRepository users, IdentityCommandService commands,
+            AuditAppendService audit, Clock clock, Duration minimumAge) {
+        this.users = Objects.requireNonNull(users, "users");
+        this.commands = Objects.requireNonNull(commands, "commands");
+        this.audit = Objects.requireNonNull(audit, "audit");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        if (minimumAge == null || minimumAge.isNegative() || minimumAge.isZero()) {
+            throw new IllegalArgumentException("minimumAge must be positive");
+        }
+        this.minimumAge = minimumAge;
+    }
+
+    /** Queues one idempotent reset request for an eligible stale transition. */
+    @Transactional
+    public IdentityCommandOutbox reconcile(UUID userId, CorrelationId correlationId) {
+        Objects.requireNonNull(userId, "userId");
+        Objects.requireNonNull(correlationId, "correlationId");
+        CrmUser user = users.findAllByIdForUpdate(List.of(userId)).stream().findFirst()
+                .orElseThrow(CredentialTransitionReconciliationRefusedException::new);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        if (!eligible(user, now)) {
+            throw new CredentialTransitionReconciliationRefusedException();
+        }
+
+        UUID transitionId = user.credentialTransitionId();
+        String transitionKey = "credential-transition-reconciliation:" + transitionId;
+        IdentityCommandOutbox command = commands.enqueue(user.id(), IdentityCommandType.RESET_PASSWORD,
+                IdentityCommandKey.forRequest(IdentityCommandType.RESET_PASSWORD, user.id(), transitionKey));
+        audit.append(AuditIdempotencyKey.forRequest(AuditAction.CREDENTIAL_TRANSITION_RECONCILIATION_REQUESTED, transitionKey),
+                AuditAction.CREDENTIAL_TRANSITION_RECONCILIATION_REQUESTED, AuditOutcome.SUCCEEDED, null, user.id(),
+                correlationId, AuditPayload.empty());
+        return command;
+    }
+
+    private boolean eligible(CrmUser user, Instant now) {
+        if (user.status() == AccountStatus.DELETED || user.credentialTransitionId() == null
+                || user.credentialTransitionStartedAt() == null) {
+            return false;
+        }
+        if (user.credentialTransitionType() != CredentialTransitionType.PASSWORD_CHANGE
+                && user.credentialTransitionType() != CredentialTransitionType.PASSWORD_RESET) {
+            return false;
+        }
+        return !user.credentialTransitionStartedAt().plus(minimumAge).isAfter(now);
+    }
+}

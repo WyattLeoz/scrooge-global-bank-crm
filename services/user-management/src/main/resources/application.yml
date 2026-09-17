@@ -82,6 +82,11 @@ crm:
     inactivity-timeout: 30m
     absolute-timeout: 8h
 
+  credential-transition-reconciliation:
+    # A private maintenance command may only replace a transition whose synchronous
+    # provider call has remained uncertain past this safety window.
+    minimum-age: 15m
+
   audit:
     # The final, immutable audit store. The outbox is only the delivery journal;
     # the project-lifetime history lives here.
