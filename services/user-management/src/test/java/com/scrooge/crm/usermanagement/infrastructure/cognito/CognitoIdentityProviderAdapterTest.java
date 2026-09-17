@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
@@ -65,7 +66,9 @@ class CognitoIdentityProviderAdapterTest {
     private static final String EMAIL = "ada@example.test";
 
     private final CognitoIdentityProviderClient cognito = mock(CognitoIdentityProviderClient.class);
-    private final CognitoIdentityProviderAdapter adapter = new CognitoIdentityProviderAdapter(cognito, properties(), serviceAuth());
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    private final CognitoIdentityProviderAdapter adapter = new CognitoIdentityProviderAdapter(
+            cognito, properties(), serviceAuth(), new CognitoMetrics(meters));
 
     private static IdentityProperties properties() {
         return new IdentityProperties(POOL, "ap-southeast-1", null, 10, Duration.ofSeconds(30), Duration.ofMinutes(15),
@@ -270,6 +273,20 @@ class CognitoIdentityProviderAdapterTest {
                 .isEqualTo(IdentityCommandResult.transientFailure(CognitoIdentityProviderAdapter.PROVIDER_CONFIGURATION_ERROR));
         assertThat(adapter.disableUser(USER))
                 .isEqualTo(IdentityCommandResult.transientFailure(CognitoIdentityProviderAdapter.PROVIDER_UNREACHABLE));
+    }
+
+    @Test
+    void cognitoCallsPublishBoundedSuccessAndFailureTimers() {
+        adapter.disableUser(USER);
+        when(cognito.adminDisableUser(any(AdminDisableUserRequest.class)))
+                .thenThrow(SdkClientException.builder().message("timeout").build());
+
+        adapter.disableUser(USER);
+
+        assertThat(meters.find(CognitoMetrics.METRIC_NAME)
+                .tags("operation", "AdminDisableUser", "outcome", "success").timer().count()).isEqualTo(1);
+        assertThat(meters.find(CognitoMetrics.METRIC_NAME)
+                .tags("operation", "AdminDisableUser", "outcome", "failure").timer().count()).isEqualTo(1);
     }
 
     @Test

@@ -7,9 +7,12 @@ import com.scrooge.crm.usermanagement.domain.AuthorizationDecision;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.SessionIdentity;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Metrics;
 import jakarta.validation.Valid;
 import java.time.Clock;
 import org.springframework.http.MediaType;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -34,21 +37,25 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthorizationCheckController {
 
     private final AuthorizationCheckService authorizationChecks;
+    private final AuthorizationCheckMetrics metrics;
     private final Clock clock;
 
-    public AuthorizationCheckController(AuthorizationCheckService authorizationChecks, Clock clock) {
+    public AuthorizationCheckController(AuthorizationCheckService authorizationChecks,
+            ObjectProvider<MeterRegistry> meters, Clock clock) {
         this.authorizationChecks = authorizationChecks;
+        this.metrics = new AuthorizationCheckMetrics(meters.getIfAvailable(() -> Metrics.globalRegistry));
         this.clock = clock;
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public AuthorizationCheckResponse check(@Valid @RequestBody AuthorizationCheckRequest request) {
-        AuthorizationDecision decision = authorizationChecks.check(
+        SessionActivity activity = new SessionActivity(request.activityEligible(), request.userInitiated());
+        AuthorizationDecision decision = metrics.record(activity, () -> authorizationChecks.check(
                 new SessionIdentity(request.subject(), request.originJti(), request.authTime()),
-                new SessionActivity(request.activityEligible(), request.userInitiated()),
+                activity,
                 // Server-minted per request, never read from a caller header. It ties a login this
                 // check establishes to the protected request that caused it.
-                CorrelationId.fresh());
+                CorrelationId.fresh()));
         return AuthorizationCheckResponse.from(decision, clock.instant());
     }
 }

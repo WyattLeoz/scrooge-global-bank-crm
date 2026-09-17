@@ -79,12 +79,14 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
     private static final String SOFTWARE_TOKEN_MFA = "SOFTWARE_TOKEN_MFA";
 
     private final CognitoIdentityProviderClient cognito;
+    private final CognitoMetrics metrics;
     private final String userPoolId;
     private final String humanClientId;
 
     public CognitoIdentityProviderAdapter(CognitoIdentityProviderClient cognito, IdentityProperties identity,
-            ServiceAuthProperties serviceAuth) {
+            ServiceAuthProperties serviceAuth, CognitoMetrics metrics) {
         this.cognito = cognito;
+        this.metrics = metrics;
         this.userPoolId = identity.userPoolId();
         this.humanClientId = serviceAuth.humanClientId();
     }
@@ -98,7 +100,7 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
                 .desiredDeliveryMediums(DeliveryMediumType.EMAIL)
                 .build();
         try {
-            AdminCreateUserResponse response = cognito.adminCreateUser(request);
+            AdminCreateUserResponse response = call("AdminCreateUser", () -> cognito.adminCreateUser(request));
             List<AttributeType> attributes = response.user() == null ? List.of() : response.user().attributes();
             return subjectOf(attributes)
                     .map(IdentityCommandResult::succeeded)
@@ -121,7 +123,7 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
                 .desiredDeliveryMediums(DeliveryMediumType.EMAIL)
                 .build();
         try {
-            cognito.adminCreateUser(request);
+            call("AdminCreateUser", () -> cognito.adminCreateUser(request));
             return IdentityCommandResult.succeeded();
         } catch (SdkException failure) {
             return classify("AdminCreateUser RESEND", userId, failure);
@@ -131,7 +133,8 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
     @Override
     public IdentityCommandResult disableUser(UUID userId) {
         try {
-            cognito.adminDisableUser(AdminDisableUserRequest.builder().userPoolId(userPoolId).username(userId.toString()).build());
+            call("AdminDisableUser", () -> cognito.adminDisableUser(
+                    AdminDisableUserRequest.builder().userPoolId(userPoolId).username(userId.toString()).build()));
             return IdentityCommandResult.succeeded();
         } catch (SdkException failure) {
             return classify("AdminDisableUser", userId, failure);
@@ -141,7 +144,8 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
     @Override
     public IdentityCommandResult enableUser(UUID userId) {
         try {
-            cognito.adminEnableUser(AdminEnableUserRequest.builder().userPoolId(userPoolId).username(userId.toString()).build());
+            call("AdminEnableUser", () -> cognito.adminEnableUser(
+                    AdminEnableUserRequest.builder().userPoolId(userPoolId).username(userId.toString()).build()));
             return IdentityCommandResult.succeeded();
         } catch (SdkException failure) {
             return classify("AdminEnableUser", userId, failure);
@@ -151,11 +155,11 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
     @Override
     public IdentityCommandResult activateEmail(UUID userId, String email) {
         try {
-            cognito.adminUpdateUserAttributes(AdminUpdateUserAttributesRequest.builder()
+            call("AdminUpdateUserAttributes", () -> cognito.adminUpdateUserAttributes(AdminUpdateUserAttributesRequest.builder()
                     .userPoolId(userPoolId)
                     .username(userId.toString())
                     .userAttributes(attribute(EMAIL_ATTRIBUTE, email), attribute(EMAIL_VERIFIED_ATTRIBUTE, "true"))
-                    .build());
+                    .build()));
             return IdentityCommandResult.succeeded();
         } catch (SdkException failure) {
             return classify("AdminUpdateUserAttributes", userId, failure);
@@ -165,8 +169,8 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
     @Override
     public IdentityCommandResult signOutEverywhere(UUID userId) {
         try {
-            cognito.adminUserGlobalSignOut(
-                    AdminUserGlobalSignOutRequest.builder().userPoolId(userPoolId).username(userId.toString()).build());
+            call("AdminUserGlobalSignOut", () -> cognito.adminUserGlobalSignOut(
+                    AdminUserGlobalSignOutRequest.builder().userPoolId(userPoolId).username(userId.toString()).build()));
             return IdentityCommandResult.succeeded();
         } catch (SdkException failure) {
             return classify("AdminUserGlobalSignOut", userId, failure);
@@ -176,8 +180,8 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
     @Override
     public CredentialOperationResult setPermanentPassword(UUID userId, String newPassword) {
         try {
-            cognito.adminSetUserPassword(AdminSetUserPasswordRequest.builder()
-                    .userPoolId(userPoolId).username(userId.toString()).password(newPassword).permanent(true).build());
+            call("AdminSetUserPassword", () -> cognito.adminSetUserPassword(AdminSetUserPasswordRequest.builder()
+                    .userPoolId(userPoolId).username(userId.toString()).password(newPassword).permanent(true).build()));
             return CredentialOperationResult.succeeded();
         } catch (InvalidPasswordException policy) {
             return CredentialOperationResult.passwordPolicyRejected();
@@ -189,8 +193,8 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
     @Override
     public CredentialOperationResult requestPasswordReset(UUID userId) {
         try {
-            cognito.forgotPassword(ForgotPasswordRequest.builder()
-                    .clientId(humanClientId).username(userId.toString()).build());
+            call("ForgotPassword", () -> cognito.forgotPassword(
+                    ForgotPasswordRequest.builder().clientId(humanClientId).username(userId.toString()).build()));
             return CredentialOperationResult.succeeded();
         } catch (SdkException failure) {
             // This result is deliberately collapsed to 202 by the public endpoint.
@@ -201,8 +205,9 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
     @Override
     public CredentialOperationResult confirmPasswordReset(UUID userId, String code, String newPassword) {
         try {
-            cognito.confirmForgotPassword(ConfirmForgotPasswordRequest.builder().clientId(humanClientId)
-                    .username(userId.toString()).confirmationCode(code).password(newPassword).build());
+            call("ConfirmForgotPassword", () -> cognito.confirmForgotPassword(
+                    ConfirmForgotPasswordRequest.builder().clientId(humanClientId)
+                            .username(userId.toString()).confirmationCode(code).password(newPassword).build()));
             return CredentialOperationResult.succeeded();
         } catch (InvalidPasswordException policy) {
             return CredentialOperationResult.passwordPolicyRejected();
@@ -216,8 +221,8 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
     @Override
     public IdentityCommandResult adminResetPassword(UUID userId) {
         try {
-            cognito.adminResetUserPassword(AdminResetUserPasswordRequest.builder()
-                    .userPoolId(userPoolId).username(userId.toString()).build());
+            call("AdminResetUserPassword", () -> cognito.adminResetUserPassword(
+                    AdminResetUserPasswordRequest.builder().userPoolId(userPoolId).username(userId.toString()).build()));
             return IdentityCommandResult.succeeded();
         } catch (SdkException failure) {
             return classify("AdminResetUserPassword", userId, failure);
@@ -227,8 +232,8 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
     @Override
     public IdentityCommandResult deleteSoftwareToken(UUID userId) {
         try {
-            cognito.adminDeleteSoftwareToken(AdminDeleteSoftwareTokenRequest.builder()
-                    .userPoolId(userPoolId).username(userId.toString()).build());
+            call("AdminDeleteSoftwareToken", () -> cognito.adminDeleteSoftwareToken(
+                    AdminDeleteSoftwareTokenRequest.builder().userPoolId(userPoolId).username(userId.toString()).build()));
             return IdentityCommandResult.succeeded();
         } catch (SdkException failure) {
             return classify("AdminDeleteSoftwareToken", userId, failure);
@@ -239,7 +244,7 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
     public Optional<IdentityProfile> findUser(UUID userId) {
         AdminGetUserResponse response;
         try {
-            response = cognito.adminGetUser(getUser(userId));
+            response = call("AdminGetUser", () -> cognito.adminGetUser(getUser(userId)));
         } catch (UserNotFoundException missing) {
             return Optional.empty();
         } catch (SdkException failure) {
@@ -257,7 +262,7 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
 
     private IdentityCommandResult reconcile(UUID userId) {
         try {
-            return subjectOf(cognito.adminGetUser(getUser(userId)).userAttributes())
+            return subjectOf(call("AdminGetUser", () -> cognito.adminGetUser(getUser(userId))).userAttributes())
                     .map(IdentityCommandResult::succeeded)
                     .orElseGet(() -> IdentityCommandResult.transientFailure(RECONCILE_READ_FAILED));
         } catch (SdkException failure) {
@@ -300,6 +305,10 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
 
     private AdminGetUserRequest getUser(UUID userId) {
         return AdminGetUserRequest.builder().userPoolId(userPoolId).username(userId.toString()).build();
+    }
+
+    private <T> T call(String operation, java.util.function.Supplier<T> call) {
+        return metrics.record(operation, call);
     }
 
     private static Optional<String> subjectOf(List<AttributeType> attributes) {
