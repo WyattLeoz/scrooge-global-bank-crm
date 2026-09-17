@@ -22,6 +22,9 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
@@ -67,8 +70,22 @@ class CognitoIdentityProviderAdapterTest {
 
     private final CognitoIdentityProviderClient cognito = mock(CognitoIdentityProviderClient.class);
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    private final Tracer tracer = mock(Tracer.class);
+    private final Span.Builder spanBuilder = mock(Span.Builder.class);
+    private final Span span = mock(Span.class);
+    private final Tracer.SpanInScope scope = mock(Tracer.SpanInScope.class);
     private final CognitoIdentityProviderAdapter adapter = new CognitoIdentityProviderAdapter(
-            cognito, properties(), serviceAuth(), new CognitoMetrics(meters));
+            cognito, properties(), serviceAuth(), new CognitoMetrics(meters), new CognitoTracing(tracer));
+
+    @BeforeEach
+    void configureTracing() {
+        when(tracer.spanBuilder()).thenReturn(spanBuilder);
+        when(spanBuilder.name(any())).thenReturn(spanBuilder);
+        when(spanBuilder.kind(any())).thenReturn(spanBuilder);
+        when(spanBuilder.tag(any(), any())).thenReturn(spanBuilder);
+        when(spanBuilder.start()).thenReturn(span);
+        when(tracer.withSpan(span)).thenReturn(scope);
+    }
 
     private static IdentityProperties properties() {
         return new IdentityProperties(POOL, "ap-southeast-1", null, 10, Duration.ofSeconds(30), Duration.ofMinutes(15),

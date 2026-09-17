@@ -80,13 +80,15 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
 
     private final CognitoIdentityProviderClient cognito;
     private final CognitoMetrics metrics;
+    private final CognitoTracing tracing;
     private final String userPoolId;
     private final String humanClientId;
 
     public CognitoIdentityProviderAdapter(CognitoIdentityProviderClient cognito, IdentityProperties identity,
-            ServiceAuthProperties serviceAuth, CognitoMetrics metrics) {
+            ServiceAuthProperties serviceAuth, CognitoMetrics metrics, CognitoTracing tracing) {
         this.cognito = cognito;
         this.metrics = metrics;
+        this.tracing = tracing;
         this.userPoolId = identity.userPoolId();
         this.humanClientId = serviceAuth.humanClientId();
     }
@@ -308,7 +310,7 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
     }
 
     private <T> T call(String operation, java.util.function.Supplier<T> call) {
-        return metrics.record(operation, call);
+        return tracing.record(operation, () -> metrics.record(operation, call));
     }
 
     private static Optional<String> subjectOf(List<AttributeType> attributes) {
