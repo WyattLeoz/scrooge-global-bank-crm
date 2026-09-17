@@ -57,7 +57,7 @@ class PasswordWorkflowIT {
     @ServiceConnection
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
-    @MockitoBean(types = IdentityProviderPort.class)
+    @MockitoBean
     private IdentityProviderPort provider;
 
     private final CrmUserRepository users;

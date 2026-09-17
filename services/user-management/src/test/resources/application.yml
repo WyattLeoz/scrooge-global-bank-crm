@@ -17,6 +17,9 @@ spring:
       fail-on-unknown-properties: true
 
 crm:
+  retention:
+    project-record-expiry-enabled: false
+    operational-log-retention-days: 30
   service-auth:
     issuer-uri: https://issuer.invalid/placeholder
     human-client-id: test-human-client
