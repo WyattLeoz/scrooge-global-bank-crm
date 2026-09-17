@@ -11,12 +11,17 @@ import com.scrooge.crm.usermanagement.domain.AuditField;
 import com.scrooge.crm.usermanagement.domain.AuditOutcome;
 import com.scrooge.crm.usermanagement.domain.AuditPayload;
 import com.scrooge.crm.usermanagement.domain.AuditPort;
+import com.scrooge.crm.usermanagement.domain.AuditReadPort;
+import com.scrooge.crm.usermanagement.domain.AuditReadRecord;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.infrastructure.config.AuditProperties;
 import com.scrooge.crm.usermanagement.infrastructure.dynamodb.DynamoDbAuditAdapter;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.data.domain.PageRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -42,6 +47,9 @@ import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.BillingMode;
 import software.amazon.awssdk.services.dynamodb.model.KeySchemaElement;
 import software.amazon.awssdk.services.dynamodb.model.KeyType;
+import software.amazon.awssdk.services.dynamodb.model.GlobalSecondaryIndex;
+import software.amazon.awssdk.services.dynamodb.model.Projection;
+import software.amazon.awssdk.services.dynamodb.model.ProjectionType;
 import software.amazon.awssdk.services.dynamodb.model.ScalarAttributeType;
 
 /**
@@ -53,9 +61,9 @@ import software.amazon.awssdk.services.dynamodb.model.ScalarAttributeType;
  * DynamoDB-compatible endpoint. Conditional-write behaviour and least-privilege permissions on
  * the deployed table are verified separately against AWS (UM-024/UM-026).
  *
- * <p>The table is created here with only the event-ID key, because that is all the adapter
- * relies on. Its deployed definition, and any index for administrator paging, belongs to
- * infrastructure as code.
+ * <p>The table contains the event-ID primary key and the audit-list GSI used by the production
+ * reader. This verifies DynamoDB-compatible behaviour only; deployed AWS index and IAM evidence
+ * remains UM-026 work.
  */
 @SpringBootTest(properties = "spring.jpa.hibernate.ddl-auto=validate")
 @Import(DynamoDbAuditAdapterIT.TestAuditStoreConfiguration.class)
@@ -78,11 +86,14 @@ class DynamoDbAuditAdapterIT {
     private static final Instant NOW = Instant.parse("2026-09-13T02:00:00.123456Z");
 
     private final AuditPort auditPort;
+    private final AuditReadPort auditReadPort;
     private final DynamoDbClient dynamoDb;
     private final AuditProperties audit;
 
-    DynamoDbAuditAdapterIT(AuditPort auditPort, DynamoDbClient dynamoDb, AuditProperties audit) {
+    DynamoDbAuditAdapterIT(
+            AuditPort auditPort, AuditReadPort auditReadPort, DynamoDbClient dynamoDb, AuditProperties audit) {
         this.auditPort = auditPort;
+        this.auditReadPort = auditReadPort;
         this.dynamoDb = dynamoDb;
         this.audit = audit;
     }
@@ -120,8 +131,27 @@ class DynamoDbAuditAdapterIT {
             client.createTable(table -> table
                     .tableName(TABLE)
                     .keySchema(KeySchemaElement.builder().attributeName("event_id").keyType(KeyType.HASH).build())
-                    .attributeDefinitions(AttributeDefinition.builder()
-                            .attributeName("event_id").attributeType(ScalarAttributeType.S).build())
+                    .attributeDefinitions(
+                            AttributeDefinition.builder()
+                                    .attributeName("event_id").attributeType(ScalarAttributeType.S).build(),
+                            AttributeDefinition.builder()
+                                    .attributeName("audit_list_partition").attributeType(ScalarAttributeType.S).build(),
+                            AttributeDefinition.builder()
+                                    .attributeName("audit_list_sort").attributeType(ScalarAttributeType.S).build())
+                    .globalSecondaryIndexes(GlobalSecondaryIndex.builder()
+                            .indexName("audit-list-by-occurred-at")
+                            .keySchema(
+                                    KeySchemaElement.builder().attributeName("audit_list_partition")
+                                            .keyType(KeyType.HASH).build(),
+                                    KeySchemaElement.builder().attributeName("audit_list_sort")
+                                            .keyType(KeyType.RANGE).build())
+                            .projection(Projection.builder()
+                                    .projectionType(ProjectionType.INCLUDE)
+                                    .nonKeyAttributes(
+                                            "action", "outcome", "actor_user_id", "target_user_id",
+                                            "occurred_at", "correlation_id")
+                                    .build())
+                            .build())
                     .billingMode(BillingMode.PAY_PER_REQUEST));
             client.waiter().waitUntilTableExists(table -> table.tableName(TABLE));
             return client;
@@ -129,7 +159,11 @@ class DynamoDbAuditAdapterIT {
     }
 
     private static AuditEvent event(UUID eventId, AuditOutcome outcome, UUID actor, UUID target) {
-        return AuditEvent.of(eventId, AuditAction.USER_PROFILE_UPDATED, outcome, actor, target, NOW,
+        return event(eventId, outcome, actor, target, NOW);
+    }
+
+    private static AuditEvent event(UUID eventId, AuditOutcome outcome, UUID actor, UUID target, Instant occurredAt) {
+        return AuditEvent.of(eventId, AuditAction.USER_PROFILE_UPDATED, outcome, actor, target, occurredAt,
                 CorrelationId.fresh(),
                 AuditPayload.of(AuditChangeSet.of(new AuditChange(AuditField.FIRST_NAME, "Ada", "Grace"))));
     }
@@ -141,9 +175,16 @@ class DynamoDbAuditAdapterIT {
                 .consistentRead(true)).item();
     }
 
+    private void clearTable() {
+        dynamoDb.scanPaginator(scan -> scan.tableName(TABLE)).items().forEach(item -> dynamoDb.deleteItem(delete -> delete
+                .tableName(TABLE)
+                .key(Map.of("event_id", item.get("event_id")))));
+    }
+
     @Test
     void theContextDeliversAuditEventsThroughThisAdapter() {
         assertThat(auditPort).isInstanceOf(DynamoDbAuditAdapter.class);
+        assertThat(auditReadPort).isSameAs(auditPort);
     }
 
     @Test
@@ -204,5 +245,61 @@ class DynamoDbAuditAdapterIT {
 
         assertThat(misconfigured.deliver(event(UUID.randomUUID(), AuditOutcome.SUCCEEDED, null, null)))
                 .isEqualTo(AuditDeliveryOutcome.UNAVAILABLE);
+    }
+
+    @Test
+    void findsOneAuditEventByItsPrimaryKeyWithoutExposingPayload() {
+        AuditEvent event = event(UUID.randomUUID(), AuditOutcome.SUCCEEDED, UUID.randomUUID(), UUID.randomUUID());
+        auditPort.deliver(event);
+
+        AuditReadRecord record = auditReadPort.findById(event.eventId()).orElseThrow();
+
+        assertThat(record.eventId()).isEqualTo(event.eventId());
+        assertThat(record.action()).isEqualTo(event.action());
+        assertThat(record.outcome()).isEqualTo(event.outcome());
+        assertThat(record.actorUserId()).isEqualTo(event.actorUserId());
+        assertThat(record.targetUserId()).isEqualTo(event.targetUserId());
+        assertThat(Arrays.stream(AuditReadRecord.class.getRecordComponents()).map(component -> component.getName()))
+                .doesNotContain("payload", "contentDigest", "deliveryStatus", "retryCount");
+        assertThat(storedItem(event.eventId())).containsKeys("payload", "content_digest");
+    }
+
+    @Test
+    void listsNewestFirstAndUsesLastEvaluatedKeyToReachLaterPageBoundaries() {
+        clearTable();
+        List<AuditEvent> events = List.of(
+                event(UUID.randomUUID(), AuditOutcome.SUCCEEDED, null, null, NOW.minusSeconds(4)),
+                event(UUID.randomUUID(), AuditOutcome.SUCCEEDED, null, null, NOW.minusSeconds(3)),
+                event(UUID.randomUUID(), AuditOutcome.SUCCEEDED, null, null, NOW.minusSeconds(2)),
+                event(UUID.randomUUID(), AuditOutcome.SUCCEEDED, null, null, NOW.minusSeconds(1)),
+                event(UUID.randomUUID(), AuditOutcome.SUCCEEDED, null, null, NOW));
+        events.forEach(event -> assertThat(auditPort.deliver(event)).isEqualTo(AuditDeliveryOutcome.ACCEPTED));
+
+        var first = auditReadPort.list(PageRequest.of(0, 2));
+        var second = auditReadPort.list(PageRequest.of(1, 2));
+        var finalPage = auditReadPort.list(PageRequest.of(2, 2));
+        var beyondEnd = auditReadPort.list(PageRequest.of(3, 2));
+
+        assertThat(first.map(AuditReadRecord::eventId).getContent())
+                .containsExactly(events.get(4).eventId(), events.get(3).eventId());
+        assertThat(second.map(AuditReadRecord::eventId).getContent())
+                .containsExactly(events.get(2).eventId(), events.get(1).eventId());
+        assertThat(finalPage.map(AuditReadRecord::eventId).getContent()).containsExactly(events.get(0).eventId());
+        assertThat(beyondEnd.getContent()).isEmpty();
+    }
+
+    @Test
+    void aMissingAuditTableFailsClosedForReadOperations() {
+        AuditProperties absentTable = new AuditProperties("crm-audit-event-absent", audit.region(),
+                audit.endpointOverride(), audit.batchSize(), audit.maxAttempts(), audit.retryBackoff(),
+                audit.claimTimeout(), audit.pollInterval(), audit.dispatcherEnabled());
+        AuditReadPort misconfigured = new DynamoDbAuditAdapter(dynamoDb, absentTable);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> misconfigured.list(PageRequest.of(0, 20)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("audit store unavailable");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> misconfigured.findById(UUID.randomUUID()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("audit store unavailable");
     }
 }

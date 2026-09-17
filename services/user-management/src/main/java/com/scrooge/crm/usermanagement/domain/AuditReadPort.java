@@ -7,6 +7,6 @@ import org.springframework.data.domain.Pageable;
 
 /** Read-only boundary to the final immutable audit store. */
 public interface AuditReadPort {
-    Page<AuditEvent> list(Pageable pageable);
-    Optional<AuditEvent> findById(UUID eventId);
+    Page<AuditReadRecord> list(Pageable pageable);
+    Optional<AuditReadRecord> findById(UUID eventId);
 }

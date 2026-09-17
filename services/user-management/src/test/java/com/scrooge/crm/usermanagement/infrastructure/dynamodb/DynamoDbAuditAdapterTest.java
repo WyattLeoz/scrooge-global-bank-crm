@@ -24,6 +24,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.PageRequest;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 import software.amazon.awssdk.core.exception.SdkClientException;
@@ -35,6 +36,7 @@ import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.GetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.PutItemResponse;
+import software.amazon.awssdk.services.dynamodb.model.QueryRequest;
 import software.amazon.awssdk.services.dynamodb.model.ResourceNotFoundException;
 import software.amazon.awssdk.services.dynamodb.model.ReturnValuesOnConditionCheckFailure;
 
@@ -121,9 +123,13 @@ class DynamoDbAuditAdapterTest {
             assertThat(item.get("correlation_id").s()).isEqualTo("corr-1");
             assertThat(item.get("payload").s()).isEqualTo(event.payload().json());
             assertThat(item.get("content_digest").s()).isEqualTo(event.contentDigest());
+            assertThat(item.get("audit_list_partition").s()).isEqualTo("ALL");
+            assertThat(item.get("audit_list_sort").s())
+                    .isEqualTo("2026-09-13T02:00:00.000000000Z#" + event.eventId());
             // Retention is project-lifetime: nothing a TTL could key on.
             assertThat(item).containsOnlyKeys("event_id", "action", "outcome", "actor_user_id",
-                    "target_user_id", "occurred_at", "correlation_id", "payload", "content_digest");
+                    "target_user_id", "occurred_at", "correlation_id", "payload", "content_digest",
+                    "audit_list_partition", "audit_list_sort");
         }
 
         @Test
@@ -245,5 +251,14 @@ class DynamoDbAuditAdapterTest {
             assertThat(adapter.deliver(anEvent())).isEqualTo(AuditDeliveryOutcome.UNAVAILABLE);
             verify(dynamoDb, never()).getItem(any(GetItemRequest.class));
         }
+    }
+
+    @Test
+    void refusesAPagePastTheBoundedDynamoTraversalDepthBeforeCallingTheStore() {
+        assertThat(org.assertj.core.api.Assertions.catchThrowable(
+                        () -> adapter.list(PageRequest.of(DynamoDbAuditAdapter.MAX_AUDIT_LIST_PAGE + 1, 20))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("audit page exceeds the supported depth");
+        verify(dynamoDb, never()).query(any(QueryRequest.class));
     }
 }

@@ -10,6 +10,7 @@ import com.scrooge.crm.usermanagement.domain.AuditEvent;
 import com.scrooge.crm.usermanagement.domain.AuditOutcome;
 import com.scrooge.crm.usermanagement.domain.AuditPayload;
 import com.scrooge.crm.usermanagement.domain.AuditReadService;
+import com.scrooge.crm.usermanagement.domain.AuditReadRecord;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.Role;
 import com.scrooge.crm.usermanagement.domain.SessionIdentity;
@@ -26,7 +27,7 @@ class AuditControllerTest {
     @Test
     void listMapsTheSanitizedPageWithoutPayload() {
         Actor actor = actor();
-        AuditEvent event = event();
+        AuditReadRecord event = event();
         when(service.list(actor, 0, 20)).thenReturn(new PageImpl<>(java.util.List.of(event)));
 
         var response = controller.list(actor, 0, 20);
@@ -38,6 +39,6 @@ class AuditControllerTest {
         verify(service).list(actor, 0, 20);
     }
 
-    private static AuditEvent event() { return AuditEvent.of(UUID.randomUUID(), AuditAction.LOGIN_SUCCEEDED, AuditOutcome.SUCCEEDED, null, null, Instant.parse("2026-09-17T00:00:00Z"), new CorrelationId("audit-read"), AuditPayload.empty()); }
+    private static AuditReadRecord event() { return new AuditReadRecord(UUID.randomUUID(), AuditAction.LOGIN_SUCCEEDED, AuditOutcome.SUCCEEDED, null, null, Instant.parse("2026-09-17T00:00:00Z"), new CorrelationId("audit-read")); }
     private static Actor actor() { UUID id = UUID.randomUUID(); return new Actor(id, Role.ADMIN, new SessionIdentity("sub-" + id, "family-" + id, Instant.parse("2026-09-17T00:00:00Z"))); }
 }

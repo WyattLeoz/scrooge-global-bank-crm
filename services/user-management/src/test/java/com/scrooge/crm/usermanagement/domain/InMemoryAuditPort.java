@@ -71,18 +71,18 @@ public class InMemoryAuditPort implements AuditPort, AuditReadPort {
     }
 
     @Override
-    public Page<AuditEvent> list(Pageable pageable) {
+    public Page<AuditReadRecord> list(Pageable pageable) {
         List<AuditEvent> ordered = stored.values().stream()
                 .sorted(Comparator.comparing(AuditEvent::occurredAt).reversed()
                         .thenComparing(AuditEvent::eventId, Comparator.reverseOrder()))
                 .toList();
         int start = (int) Math.min(pageable.getOffset(), ordered.size());
         int end = Math.min(start + pageable.getPageSize(), ordered.size());
-        return new PageImpl<>(ordered.subList(start, end), pageable, ordered.size());
+        return new PageImpl<>(ordered.subList(start, end).stream().map(event -> new AuditReadRecord(event.eventId(), event.action(), event.outcome(), event.actorUserId(), event.targetUserId(), event.occurredAt(), event.correlationId())).toList(), pageable, ordered.size());
     }
 
     @Override
-    public Optional<AuditEvent> findById(UUID eventId) {
-        return storedEvent(eventId);
+    public Optional<AuditReadRecord> findById(UUID eventId) {
+        return storedEvent(eventId).map(event -> new AuditReadRecord(event.eventId(), event.action(), event.outcome(), event.actorUserId(), event.targetUserId(), event.occurredAt(), event.correlationId()));
     }
 }

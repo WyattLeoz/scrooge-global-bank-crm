@@ -3,6 +3,8 @@ package com.scrooge.crm.usermanagement.infrastructure.dynamodb;
 import com.scrooge.crm.usermanagement.domain.AuditDeliveryOutcome;
 import com.scrooge.crm.usermanagement.domain.AuditEvent;
 import com.scrooge.crm.usermanagement.domain.AuditPort;
+import com.scrooge.crm.usermanagement.domain.AuditReadPort;
+import com.scrooge.crm.usermanagement.domain.AuditReadRecord;
 import com.scrooge.crm.usermanagement.infrastructure.config.AuditProperties;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -11,7 +13,11 @@ import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.ChronoField;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -23,6 +29,7 @@ import software.amazon.awssdk.services.dynamodb.model.DynamoDbException;
 import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.ReturnValuesOnConditionCheckFailure;
+import software.amazon.awssdk.services.dynamodb.model.QueryRequest;
 
 /**
  * Delivers audit events to the final, immutable DynamoDB audit store.
@@ -44,7 +51,7 @@ import software.amazon.awssdk.services.dynamodb.model.ReturnValuesOnConditionChe
  * width now so that a later sort key over it needs no data rewrite.
  */
 @Component
-public class DynamoDbAuditAdapter implements AuditPort {
+public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort {
 
     private static final Logger log = LoggerFactory.getLogger(DynamoDbAuditAdapter.class);
 
@@ -57,6 +64,17 @@ public class DynamoDbAuditAdapter implements AuditPort {
     static final String CORRELATION_ID = "correlation_id";
     static final String PAYLOAD = "payload";
     static final String CONTENT_DIGEST = "content_digest";
+    static final String AUDIT_LIST_PARTITION = "audit_list_partition";
+    static final String AUDIT_LIST_SORT = "audit_list_sort";
+    static final String AUDIT_LIST_PARTITION_VALUE = "ALL";
+    static final String AUDIT_LIST_INDEX = "audit-list-by-occurred-at";
+
+    /**
+     * Page-number navigation has no DynamoDB continuation-token equivalent. A request for page
+     * {@code n} must walk the preceding {@code n} result windows, so retain a strict ceiling on
+     * that otherwise unbounded read-and-discard work.
+     */
+    static final int MAX_AUDIT_LIST_PAGE = 100;
 
     /**
      * Refuses to write over any existing record under the same event ID. An attribute-name
@@ -107,6 +125,72 @@ public class DynamoDbAuditAdapter implements AuditPort {
                     event.eventId(), event.action(), unreachable.getClass().getSimpleName());
             return AuditDeliveryOutcome.UNAVAILABLE;
         }
+    }
+
+    @Override
+    public Page<AuditReadRecord> list(Pageable pageable) {
+        if (pageable.getPageNumber() > MAX_AUDIT_LIST_PAGE) {
+            throw new IllegalArgumentException("audit page exceeds the supported depth");
+        }
+        try {
+            Map<String, AttributeValue> lastEvaluatedKey = null;
+            for (int currentPage = 0; currentPage <= pageable.getPageNumber(); currentPage++) {
+                var request = QueryRequest.builder()
+                        .tableName(tableName)
+                        .indexName(AUDIT_LIST_INDEX)
+                        .keyConditionExpression("#p = :p")
+                        .expressionAttributeNames(Map.of("#p", AUDIT_LIST_PARTITION))
+                        .expressionAttributeValues(Map.of(":p", string(AUDIT_LIST_PARTITION_VALUE)))
+                        .scanIndexForward(false)
+                        .limit(pageable.getPageSize());
+                if (lastEvaluatedKey != null) {
+                    request.exclusiveStartKey(lastEvaluatedKey);
+                }
+
+                var response = dynamoDb.query(request.build());
+                if (currentPage == pageable.getPageNumber()) {
+                    var records = response.items().stream().map(DynamoDbAuditAdapter::readRecord).toList();
+                    // DynamoDB cannot give an exact index total without another unbounded walk.
+                    // This is exact at the last page; otherwise the extra item preserves Spring's
+                    // hasNext() semantics while exposing only the lower bound known to this read.
+                    long knownTotal = pageable.getOffset() + records.size()
+                            + (response.hasLastEvaluatedKey() ? 1 : 0);
+                    return new PageImpl<>(records, pageable, knownTotal);
+                }
+                if (!response.hasLastEvaluatedKey()) {
+                    return new PageImpl<>(java.util.List.of(), pageable, pageable.getOffset());
+                }
+                lastEvaluatedKey = response.lastEvaluatedKey();
+            }
+            throw new IllegalStateException("unreachable audit page traversal state");
+        } catch (SdkException unavailable) {
+            throw new IllegalStateException("audit store unavailable", unavailable);
+        }
+    }
+
+    @Override
+    public Optional<AuditReadRecord> findById(UUID eventId) {
+        try {
+            var response = dynamoDb.getItem(GetItemRequest.builder()
+                    .tableName(tableName)
+                    .key(Map.of(EVENT_ID, string(eventId.toString())))
+                    .consistentRead(true)
+                    .build());
+            return response.hasItem() ? Optional.of(readRecord(response.item())) : Optional.empty();
+        } catch (SdkException unavailable) {
+            throw new IllegalStateException("audit store unavailable", unavailable);
+        }
+    }
+
+    private static AuditReadRecord readRecord(Map<String, AttributeValue> item) {
+        return new AuditReadRecord(
+                UUID.fromString(item.get(EVENT_ID).s()),
+                com.scrooge.crm.usermanagement.domain.AuditAction.valueOf(item.get(ACTION).s()),
+                com.scrooge.crm.usermanagement.domain.AuditOutcome.valueOf(item.get(OUTCOME).s()),
+                item.containsKey(ACTOR_USER_ID) ? UUID.fromString(item.get(ACTOR_USER_ID).s()) : null,
+                item.containsKey(TARGET_USER_ID) ? UUID.fromString(item.get(TARGET_USER_ID).s()) : null,
+                Instant.parse(item.get(OCCURRED_AT).s()),
+                new com.scrooge.crm.usermanagement.domain.CorrelationId(item.get(CORRELATION_ID).s()));
     }
 
     private AuditDeliveryOutcome compareWithStored(AuditEvent event, ConditionalCheckFailedException existing) {
@@ -170,6 +254,8 @@ public class DynamoDbAuditAdapter implements AuditPort {
         putIfPresent(item, ACTOR_USER_ID, event.actorUserId());
         putIfPresent(item, TARGET_USER_ID, event.targetUserId());
         item.put(OCCURRED_AT, string(OCCURRED_AT_FORMAT.format(event.occurredAt())));
+        item.put(AUDIT_LIST_PARTITION, string(AUDIT_LIST_PARTITION_VALUE));
+        item.put(AUDIT_LIST_SORT, string(OCCURRED_AT_FORMAT.format(event.occurredAt()) + "#" + event.eventId()));
         item.put(CORRELATION_ID, string(event.correlationId().value()));
         // Already sanitised by construction: AuditPayload can only be built from AuditField values.
         item.put(PAYLOAD, string(event.payload().json()));

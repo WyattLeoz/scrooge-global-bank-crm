@@ -15,7 +15,7 @@ public class AuditReadService {
     private final AuditReadPort audit;
     private final UserPermissionPolicy permissions;
     public AuditReadService(AuditReadPort audit, UserPermissionPolicy permissions) { this.audit = audit; this.permissions = permissions; }
-    public Page<AuditEvent> list(Actor actor, int page, int size) { authorize(actor); return audit.list(PageRequest.of(page, size, ORDER)); }
-    public AuditEvent get(Actor actor, UUID id) { authorize(actor); return audit.findById(id).orElseThrow(() -> new AuditEventNotFoundException(id)); }
+    public Page<AuditReadRecord> list(Actor actor, int page, int size) { authorize(actor); return audit.list(PageRequest.of(page, size, ORDER)); }
+    public AuditReadRecord get(Actor actor, UUID id) { authorize(actor); return audit.findById(id).orElseThrow(() -> new AuditEventNotFoundException(id)); }
     private void authorize(Actor actor) { if (!permissions.permits(actor.role(), UserOperation.VIEW_AUDIT_EVENTS)) throw new OperationNotPermittedException(UserOperation.VIEW_AUDIT_EVENTS); }
 }
