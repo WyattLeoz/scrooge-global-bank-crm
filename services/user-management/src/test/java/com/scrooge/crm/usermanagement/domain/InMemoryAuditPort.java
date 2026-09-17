@@ -5,6 +5,11 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Comparator;
+import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 
 /**
  * A fake final audit store for tests that exercise delivery without AWS.
@@ -15,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * conditional write. That evidence comes from {@code DynamoDbAuditAdapterIT} against an
  * emulator, and from deployed-AWS checks after that.
  */
-public class InMemoryAuditPort implements AuditPort {
+public class InMemoryAuditPort implements AuditPort, AuditReadPort {
 
     private final Map<UUID, AuditEvent> stored = new ConcurrentHashMap<>();
     private final AtomicInteger deliveryAttempts = new AtomicInteger();
@@ -63,5 +68,21 @@ public class InMemoryAuditPort implements AuditPort {
     /** Calls to {@link #deliver}, including those that reported a failure. */
     public int deliveryAttempts() {
         return deliveryAttempts.get();
+    }
+
+    @Override
+    public Page<AuditEvent> list(Pageable pageable) {
+        List<AuditEvent> ordered = stored.values().stream()
+                .sorted(Comparator.comparing(AuditEvent::occurredAt).reversed()
+                        .thenComparing(AuditEvent::eventId, Comparator.reverseOrder()))
+                .toList();
+        int start = (int) Math.min(pageable.getOffset(), ordered.size());
+        int end = Math.min(start + pageable.getPageSize(), ordered.size());
+        return new PageImpl<>(ordered.subList(start, end), pageable, ordered.size());
+    }
+
+    @Override
+    public Optional<AuditEvent> findById(UUID eventId) {
+        return storedEvent(eventId);
     }
 }

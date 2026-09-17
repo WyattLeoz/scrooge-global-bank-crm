@@ -1,0 +1,43 @@
+package com.scrooge.crm.usermanagement.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.scrooge.crm.usermanagement.domain.Actor;
+import com.scrooge.crm.usermanagement.domain.AuditAction;
+import com.scrooge.crm.usermanagement.domain.AuditEvent;
+import com.scrooge.crm.usermanagement.domain.AuditOutcome;
+import com.scrooge.crm.usermanagement.domain.AuditPayload;
+import com.scrooge.crm.usermanagement.domain.AuditReadService;
+import com.scrooge.crm.usermanagement.domain.CorrelationId;
+import com.scrooge.crm.usermanagement.domain.Role;
+import com.scrooge.crm.usermanagement.domain.SessionIdentity;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.data.domain.PageImpl;
+
+class AuditControllerTest {
+    private final AuditReadService service = Mockito.mock(AuditReadService.class);
+    private final AuditController controller = new AuditController(service);
+
+    @Test
+    void listMapsTheSanitizedPageWithoutPayload() {
+        Actor actor = actor();
+        AuditEvent event = event();
+        when(service.list(actor, 0, 20)).thenReturn(new PageImpl<>(java.util.List.of(event)));
+
+        var response = controller.list(actor, 0, 20);
+
+        assertThat(response.items()).singleElement().satisfies(item -> {
+            assertThat(item.eventId()).isEqualTo(event.eventId());
+            assertThat(item.action()).isEqualTo("LOGIN_SUCCEEDED");
+        });
+        verify(service).list(actor, 0, 20);
+    }
+
+    private static AuditEvent event() { return AuditEvent.of(UUID.randomUUID(), AuditAction.LOGIN_SUCCEEDED, AuditOutcome.SUCCEEDED, null, null, Instant.parse("2026-09-17T00:00:00Z"), new CorrelationId("audit-read"), AuditPayload.empty()); }
+    private static Actor actor() { UUID id = UUID.randomUUID(); return new Actor(id, Role.ADMIN, new SessionIdentity("sub-" + id, "family-" + id, Instant.parse("2026-09-17T00:00:00Z"))); }
+}
