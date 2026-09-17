@@ -22,6 +22,7 @@
     <testcontainers.version>2.0.5</testcontainers.version>
     <mockito.version>5.23.0</mockito.version>
     <aws.sdk.version>2.54.17</aws.sdk.version>
+    <archunit.version>1.4.2</archunit.version>
   </properties>
 
   <dependencyManagement>
@@ -129,6 +130,12 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.tngtech.archunit</groupId>
+      <artifactId>archunit</artifactId>
+      <version>${archunit.version}</version>
       <scope>test</scope>
     </dependency>
     <!-- Spring Boot 4 splits test auto-configuration into per-technology

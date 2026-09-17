@@ -33,6 +33,7 @@ services/user-management/
 │   ├── application-local.yml
 │   └── db/migration/
 └── src/test/java/com/scrooge/crm/usermanagement/
+    ├── architecture/                     ← package/dependency guardrails
     ├── domain/
     ├── api/
     └── integration/
@@ -70,7 +71,7 @@ api  →  domain  ←  infrastructure
 - `infrastructure` may import `domain` — that is how an adapter implements a port.
 - AWS SDK types may appear only inside the corresponding `infrastructure/<aws-service>/` package: Cognito types in `infrastructure/cognito/`, DynamoDB types in `infrastructure/dynamodb/`, SES types in `infrastructure/ses/`, S3 types in `infrastructure/s3/` and Secrets Manager types in `infrastructure/secretsmanager/`. They must never appear in `api/`, `domain/`, another provider's adapter, or public port signatures. No `jakarta.servlet` import inside `domain`.
 
-Worth adding ArchUnit later to enforce this in CI rather than by review.
+ArchUnit tests in `test/.../architecture/` enforce these rules in CI rather than relying on review.
 
 ---
 
