@@ -23,7 +23,10 @@ public class RootBootstrapService {
     private UUID create() {
         var now=clock.instant().truncatedTo(ChronoUnit.MICROS);
         String address=email.rootEmail();
-        CrmUser root=users.saveAndFlush(CrmUser.invite(UUID.randomUUID(), "Root", "Administrator", address, Role.ROOT_ADMIN, now));
+        if (address == null || address.isBlank()) {
+            throw new IllegalStateException("root bootstrap email secret is missing");
+        }
+        CrmUser root=users.saveAndFlush(CrmUser.bootstrapRoot(UUID.randomUUID(), "Root", "Administrator", address, now));
         reservations.saveAndFlush(CrmEmailReservation.retained(root.email(), root.id(), now));
         commands.enqueue(root.id(), IdentityCommandType.CREATE_USER, IdentityCommandKey.once(IdentityCommandType.CREATE_USER, root.id()));
         audit.append(AuditIdempotencyKey.forRequest(AuditAction.USER_CREATED, "root-bootstrap:" + root.id()), AuditAction.USER_CREATED, AuditOutcome.SUCCEEDED, null, root.id(), CorrelationId.fresh(), AuditPayload.empty());
