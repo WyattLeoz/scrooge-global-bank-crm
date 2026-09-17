@@ -503,7 +503,7 @@ class SecurityConfigTest {
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, PASSWORD_RESET_REQUEST_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, PASSWORD_RESET_COMPLETION_PATH)))
                 .toList();
-        assertThat(others).hasSize(18).contains(new ApiOperation(HttpMethod.POST, "/api/v1/users"));
+        assertThat(others).hasSize(19).contains(new ApiOperation(HttpMethod.POST, "/api/v1/users"));
 
         for (ApiOperation operation : others) {
             assertThat(mvc.method(operation.method()).uri(operation.path())
