@@ -124,6 +124,12 @@ crm:
     # because it would put a database poll on every latency-critical API task.
     dispatcher-enabled: ${AUDIT_DISPATCHER_ENABLED:false}
 
+  retention:
+    # Final audit/business records never expire automatically during the project.
+    project-record-expiry-enabled: false
+    # CloudWatch/ECS applies this lifecycle to operational logs at deployment.
+    operational-log-retention-days: 30
+
   identity:
     # The Cognito user pool CRM users live in. An identifier, not a secret.
     user-pool-id: ${COGNITO_USER_POOL_ID}
