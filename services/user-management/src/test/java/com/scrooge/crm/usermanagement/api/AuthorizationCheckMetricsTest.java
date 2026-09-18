@@ -3,10 +3,10 @@ package com.scrooge.crm.usermanagement.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.scrooge.crm.usermanagement.domain.AuthorizationDecision;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
 import com.scrooge.crm.usermanagement.domain.AccountStatus;
 import com.scrooge.crm.usermanagement.domain.Role;
-import com.scrooge.crm.usermanagement.domain.SessionActivity;
+import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;

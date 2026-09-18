@@ -1,5 +1,9 @@
 package com.scrooge.crm.usermanagement.domain;
 
+import com.scrooge.crm.usermanagement.domain.authorization.*;
+
+import com.scrooge.crm.usermanagement.domain.session.*;
+
 import com.scrooge.crm.usermanagement.domain.audit.*;
 
 import java.util.Objects;

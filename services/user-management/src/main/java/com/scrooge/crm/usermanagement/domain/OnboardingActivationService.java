@@ -1,5 +1,7 @@
 package com.scrooge.crm.usermanagement.domain;
 
+import com.scrooge.crm.usermanagement.domain.session.*;
+
 import com.scrooge.crm.usermanagement.domain.audit.*;
 
 import java.time.Clock;

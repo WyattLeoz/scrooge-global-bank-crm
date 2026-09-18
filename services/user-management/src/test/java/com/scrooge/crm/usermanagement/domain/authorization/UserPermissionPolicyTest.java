@@ -1,18 +1,21 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.authorization;
 
-import static com.scrooge.crm.usermanagement.domain.UserOperation.COMPLETE_PROMOTION;
-import static com.scrooge.crm.usermanagement.domain.UserOperation.COMPLETE_PROMOTION_REPLAY;
-import static com.scrooge.crm.usermanagement.domain.UserOperation.CANCEL_PROMOTION;
-import static com.scrooge.crm.usermanagement.domain.UserOperation.DELETE_USER;
-import static com.scrooge.crm.usermanagement.domain.UserOperation.DISABLE_USER;
-import static com.scrooge.crm.usermanagement.domain.UserOperation.ENABLE_USER;
-import static com.scrooge.crm.usermanagement.domain.UserOperation.INITIATE_PASSWORD_RESET;
-import static com.scrooge.crm.usermanagement.domain.UserOperation.REQUEST_EMAIL_CHANGE;
-import static com.scrooge.crm.usermanagement.domain.UserOperation.RESEND_INVITATION;
-import static com.scrooge.crm.usermanagement.domain.UserOperation.START_MFA_RECOVERY;
-import static com.scrooge.crm.usermanagement.domain.UserOperation.START_PROMOTION;
-import static com.scrooge.crm.usermanagement.domain.UserOperation.UPDATE_USER_NAME;
-import static com.scrooge.crm.usermanagement.domain.UserOperation.VIEW_USER;
+import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.session.*;
+
+import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.COMPLETE_PROMOTION;
+import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.COMPLETE_PROMOTION_REPLAY;
+import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.CANCEL_PROMOTION;
+import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.DELETE_USER;
+import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.DISABLE_USER;
+import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.ENABLE_USER;
+import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.INITIATE_PASSWORD_RESET;
+import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.REQUEST_EMAIL_CHANGE;
+import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.RESEND_INVITATION;
+import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.START_MFA_RECOVERY;
+import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.START_PROMOTION;
+import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.UPDATE_USER_NAME;
+import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.VIEW_USER;
 import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;

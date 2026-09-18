@@ -2,11 +2,11 @@ package com.scrooge.crm.usermanagement.api;
 
 import com.scrooge.crm.usermanagement.api.dto.AuthorizationCheckRequest;
 import com.scrooge.crm.usermanagement.api.dto.AuthorizationCheckResponse;
-import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
-import com.scrooge.crm.usermanagement.domain.AuthorizationDecision;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
-import com.scrooge.crm.usermanagement.domain.SessionActivity;
-import com.scrooge.crm.usermanagement.domain.SessionIdentity;
+import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
+import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Metrics;
 import jakarta.validation.Valid;

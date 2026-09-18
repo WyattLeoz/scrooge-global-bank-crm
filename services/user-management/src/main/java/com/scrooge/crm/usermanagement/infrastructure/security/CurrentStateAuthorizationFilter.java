@@ -1,11 +1,11 @@
 package com.scrooge.crm.usermanagement.infrastructure.security;
 
-import com.scrooge.crm.usermanagement.domain.Actor;
-import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
-import com.scrooge.crm.usermanagement.domain.AuthorizationDecision;
+import com.scrooge.crm.usermanagement.domain.authorization.Actor;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
-import com.scrooge.crm.usermanagement.domain.SessionActivity;
-import com.scrooge.crm.usermanagement.domain.SessionIdentity;
+import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
+import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;

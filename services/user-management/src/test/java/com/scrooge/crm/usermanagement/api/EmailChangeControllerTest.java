@@ -7,14 +7,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.scrooge.crm.usermanagement.domain.Actor;
-import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
+import com.scrooge.crm.usermanagement.domain.authorization.Actor;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.EmailChangeRequest;
 import com.scrooge.crm.usermanagement.domain.EmailChangeRequestService;
 import com.scrooge.crm.usermanagement.domain.EmailChangeVerificationService;
 import com.scrooge.crm.usermanagement.domain.EmailChangeStatus;
 import com.scrooge.crm.usermanagement.domain.Role;
-import com.scrooge.crm.usermanagement.domain.SessionIdentity;
+import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
 import java.time.Instant;
 import java.util.UUID;

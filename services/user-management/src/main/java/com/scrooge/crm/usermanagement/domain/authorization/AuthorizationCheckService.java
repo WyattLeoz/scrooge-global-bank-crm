@@ -1,6 +1,9 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.authorization;
 
-import com.scrooge.crm.usermanagement.domain.AuthorizationDecision.DenialReason;
+import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.session.*;
+
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision.DenialReason;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;

@@ -1,4 +1,7 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.session;
+
+import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.authorization.*;
 
 /**
  * Stored state of a CRM session.

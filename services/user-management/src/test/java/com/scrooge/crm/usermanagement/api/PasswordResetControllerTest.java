@@ -5,7 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 
-import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.PasswordResetService;
 import com.scrooge.crm.usermanagement.domain.PasswordResetCompletionService;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;

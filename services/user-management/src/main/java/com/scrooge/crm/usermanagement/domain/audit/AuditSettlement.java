@@ -1,6 +1,8 @@
 package com.scrooge.crm.usermanagement.domain.audit;
 
 import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.authorization.*;
+import com.scrooge.crm.usermanagement.domain.session.*;
 
 /**
  * What settling one claimed audit outbox record did to it.

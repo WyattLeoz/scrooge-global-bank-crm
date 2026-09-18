@@ -1,4 +1,7 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.authorization;
+
+import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.session.*;
 
 /**
  * The locked, re-checked rows a mutation may now change, within the transaction that locked them.

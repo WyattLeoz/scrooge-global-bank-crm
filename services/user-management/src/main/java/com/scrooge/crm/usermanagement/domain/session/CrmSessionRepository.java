@@ -1,4 +1,7 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.session;
+
+import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.authorization.*;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
@@ -26,7 +29,7 @@ public interface CrmSessionRepository extends JpaRepository<CrmSession, UUID> {
      * can deny it; filtering it out would look like a first request and invite re-creation.
      */
     @Query("""
-            select new com.scrooge.crm.usermanagement.domain.AuthorizationSnapshot(
+            select new com.scrooge.crm.usermanagement.domain.authorization.AuthorizationSnapshot(
                 s.id, s.cognitoSub, s.authenticatedAt, s.lastActivityAt, s.status,
                 u.id, u.role, u.status, u.credentialTransitionId)
             from CrmSession s
@@ -72,7 +75,7 @@ public interface CrmSessionRepository extends JpaRepository<CrmSession, UUID> {
             update CrmSession s
             set s.lastActivityAt = :at
             where s.id = :sessionId
-              and s.status = com.scrooge.crm.usermanagement.domain.SessionStatus.ACTIVE
+              and s.status = com.scrooge.crm.usermanagement.domain.session.SessionStatus.ACTIVE
               and s.lastActivityAt < :at
               and s.lastActivityAt > :inactivityCutoff
               and s.authenticatedAt > :absoluteCutoff

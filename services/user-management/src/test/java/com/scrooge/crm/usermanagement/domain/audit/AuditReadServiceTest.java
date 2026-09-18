@@ -1,6 +1,8 @@
 package com.scrooge.crm.usermanagement.domain.audit;
 
 import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.authorization.*;
+import com.scrooge.crm.usermanagement.domain.session.*;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;

@@ -7,8 +7,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.scrooge.crm.usermanagement.domain.Actor;
-import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
+import com.scrooge.crm.usermanagement.domain.authorization.Actor;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.CrmUser;
 import com.scrooge.crm.usermanagement.domain.Role;

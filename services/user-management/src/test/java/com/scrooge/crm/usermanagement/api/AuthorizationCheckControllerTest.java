@@ -9,12 +9,12 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
 import com.scrooge.crm.usermanagement.domain.AccountStatus;
-import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
-import com.scrooge.crm.usermanagement.domain.AuthorizationDecision;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.Role;
-import com.scrooge.crm.usermanagement.domain.SessionActivity;
-import com.scrooge.crm.usermanagement.domain.SessionIdentity;
+import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
+import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import com.scrooge.crm.usermanagement.infrastructure.security.CognitoAuthenticationConverter;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
 import java.time.Clock;

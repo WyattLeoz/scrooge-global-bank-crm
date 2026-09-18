@@ -7,7 +7,7 @@ import com.scrooge.crm.usermanagement.api.dto.UpdateUserNameRequest;
 import com.scrooge.crm.usermanagement.api.dto.UserCommandResponse;
 import com.scrooge.crm.usermanagement.api.dto.UserPage;
 import com.scrooge.crm.usermanagement.api.dto.UserResponse;
-import com.scrooge.crm.usermanagement.domain.Actor;
+import com.scrooge.crm.usermanagement.domain.authorization.Actor;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.UserDirectoryService;
 import com.scrooge.crm.usermanagement.domain.UserInvitationService;

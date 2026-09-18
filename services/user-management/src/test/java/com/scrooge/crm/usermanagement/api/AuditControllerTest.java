@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.scrooge.crm.usermanagement.domain.Actor;
+import com.scrooge.crm.usermanagement.domain.authorization.Actor;
 import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
 import com.scrooge.crm.usermanagement.domain.audit.AuditEvent;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutcome;
@@ -13,7 +13,7 @@ import com.scrooge.crm.usermanagement.domain.audit.AuditReadService;
 import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.Role;
-import com.scrooge.crm.usermanagement.domain.SessionIdentity;
+import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;

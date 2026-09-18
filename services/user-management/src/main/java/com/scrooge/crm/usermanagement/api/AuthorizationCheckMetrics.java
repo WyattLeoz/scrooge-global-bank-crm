@@ -1,7 +1,7 @@
 package com.scrooge.crm.usermanagement.api;
 
-import com.scrooge.crm.usermanagement.domain.AuthorizationDecision;
-import com.scrooge.crm.usermanagement.domain.SessionActivity;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
+import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.util.function.Supplier;

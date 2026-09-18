@@ -2,17 +2,17 @@ package com.scrooge.crm.usermanagement.api.error;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.scrooge.crm.usermanagement.domain.ActorAuthorizationException;
-import com.scrooge.crm.usermanagement.domain.AuthorizationDecision.DenialReason;
+import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision.DenialReason;
 import com.scrooge.crm.usermanagement.domain.EmailUnavailableException;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.domain.OnboardingIncompleteException;
-import com.scrooge.crm.usermanagement.domain.OperationNotPermittedException;
+import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.ReauthenticationRequiredException;
 import com.scrooge.crm.usermanagement.domain.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.UserNotFoundException;
 import com.scrooge.crm.usermanagement.domain.UserNotPendingException;
-import com.scrooge.crm.usermanagement.domain.UserOperation;
+import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
 import com.scrooge.crm.usermanagement.domain.UserStatusConflictException;
 import java.sql.SQLException;
 import java.util.UUID;

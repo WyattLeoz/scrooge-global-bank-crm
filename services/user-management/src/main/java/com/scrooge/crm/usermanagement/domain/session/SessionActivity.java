@@ -1,4 +1,7 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.session;
+
+import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.authorization.*;
 
 /** Server and caller signals used to decide whether a request counts as activity. */
 public record SessionActivity(boolean endpointEligible, boolean userInitiated) {

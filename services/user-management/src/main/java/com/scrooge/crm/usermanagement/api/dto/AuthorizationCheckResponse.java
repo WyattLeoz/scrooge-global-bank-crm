@@ -1,6 +1,6 @@
 package com.scrooge.crm.usermanagement.api.dto;
 
-import com.scrooge.crm.usermanagement.domain.AuthorizationDecision;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
 import java.time.Instant;
 import java.util.UUID;
 

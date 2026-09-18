@@ -1,4 +1,7 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.authorization;
+
+import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.session.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -9,7 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.scrooge.crm.usermanagement.domain.AuthorizationDecision.DenialReason;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision.DenialReason;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;

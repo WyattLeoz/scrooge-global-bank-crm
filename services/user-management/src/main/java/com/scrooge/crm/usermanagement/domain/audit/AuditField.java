@@ -1,6 +1,8 @@
 package com.scrooge.crm.usermanagement.domain.audit;
 
 import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.authorization.*;
+import com.scrooge.crm.usermanagement.domain.session.*;
 
 /**
  * The fields whose before/after values may appear in an audit payload.

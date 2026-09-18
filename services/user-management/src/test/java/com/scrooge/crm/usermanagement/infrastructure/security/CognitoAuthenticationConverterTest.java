@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.scrooge.crm.usermanagement.domain.CallingService;
-import com.scrooge.crm.usermanagement.domain.SessionIdentity;
+import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
