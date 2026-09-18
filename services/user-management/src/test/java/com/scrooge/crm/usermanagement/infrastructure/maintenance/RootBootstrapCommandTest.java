@@ -3,7 +3,7 @@ package com.scrooge.crm.usermanagement.infrastructure.maintenance;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 
-import com.scrooge.crm.usermanagement.domain.RootBootstrapService;
+import com.scrooge.crm.usermanagement.domain.bootstrap.RootBootstrapService;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;

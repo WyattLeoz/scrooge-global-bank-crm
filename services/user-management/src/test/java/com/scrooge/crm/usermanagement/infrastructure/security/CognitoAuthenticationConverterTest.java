@@ -5,7 +5,7 @@ import static com.scrooge.crm.usermanagement.infrastructure.security.ServiceAuth
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.scrooge.crm.usermanagement.domain.CallingService;
+import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import java.time.Instant;
 import java.util.Map;

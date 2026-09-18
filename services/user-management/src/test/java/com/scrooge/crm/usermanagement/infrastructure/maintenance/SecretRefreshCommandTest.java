@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.scrooge.crm.usermanagement.domain.RootBootstrapEmailPort;
+import com.scrooge.crm.usermanagement.domain.bootstrap.RootBootstrapEmailPort;
 import com.scrooge.crm.usermanagement.domain.VerificationSecretPort;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;

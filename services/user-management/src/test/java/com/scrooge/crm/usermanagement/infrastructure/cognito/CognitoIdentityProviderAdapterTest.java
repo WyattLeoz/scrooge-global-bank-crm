@@ -14,7 +14,7 @@ import com.scrooge.crm.usermanagement.domain.identity.IdentityProfile;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.infrastructure.config.IdentityProperties;
 import com.scrooge.crm.usermanagement.infrastructure.security.ServiceAuthProperties;
-import com.scrooge.crm.usermanagement.domain.CallingService;
+import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;

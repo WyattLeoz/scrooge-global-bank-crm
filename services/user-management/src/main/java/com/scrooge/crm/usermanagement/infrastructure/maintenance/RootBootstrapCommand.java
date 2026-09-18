@@ -1,5 +1,5 @@
 package com.scrooge.crm.usermanagement.infrastructure.maintenance;
-import com.scrooge.crm.usermanagement.domain.RootBootstrapService;
+import com.scrooge.crm.usermanagement.domain.bootstrap.RootBootstrapService;
 import org.slf4j.Logger; import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnNotWebApplication;

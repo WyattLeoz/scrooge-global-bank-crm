@@ -1,6 +1,6 @@
 package com.scrooge.crm.usermanagement.infrastructure.maintenance;
 
-import com.scrooge.crm.usermanagement.domain.RootBootstrapEmailPort;
+import com.scrooge.crm.usermanagement.domain.bootstrap.RootBootstrapEmailPort;
 import com.scrooge.crm.usermanagement.domain.VerificationSecretPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

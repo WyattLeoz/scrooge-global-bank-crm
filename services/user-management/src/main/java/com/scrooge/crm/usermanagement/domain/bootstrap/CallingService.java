@@ -1,4 +1,7 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.bootstrap;
+
+import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.user.*;
 
 /**
  * The CRM services permitted to call User Management's internal APIs.

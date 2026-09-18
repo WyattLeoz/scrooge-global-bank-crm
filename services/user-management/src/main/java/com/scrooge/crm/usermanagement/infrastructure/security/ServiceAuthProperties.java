@@ -1,6 +1,6 @@
 package com.scrooge.crm.usermanagement.infrastructure.security;
 
-import com.scrooge.crm.usermanagement.domain.CallingService;
+import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
 import java.net.URI;
 import java.util.Collections;
 import java.util.EnumMap;

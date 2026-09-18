@@ -6,7 +6,7 @@ import static com.scrooge.crm.usermanagement.infrastructure.security.ServiceAuth
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
-import com.scrooge.crm.usermanagement.domain.CallingService;
+import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
 import java.net.URI;
 import java.util.EnumMap;
 import java.util.Map;

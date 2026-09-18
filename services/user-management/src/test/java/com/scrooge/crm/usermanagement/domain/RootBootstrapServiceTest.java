@@ -1,5 +1,7 @@
 package com.scrooge.crm.usermanagement.domain;
 
+import com.scrooge.crm.usermanagement.domain.bootstrap.RootBootstrapEmailPort;
+import com.scrooge.crm.usermanagement.domain.bootstrap.RootBootstrapService;
 import com.scrooge.crm.usermanagement.domain.user.*;
 
 import com.scrooge.crm.usermanagement.domain.identity.*;

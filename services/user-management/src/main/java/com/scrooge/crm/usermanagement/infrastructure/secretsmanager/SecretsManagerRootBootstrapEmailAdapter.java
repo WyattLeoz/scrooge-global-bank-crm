@@ -1,5 +1,5 @@
 package com.scrooge.crm.usermanagement.infrastructure.secretsmanager;
-import com.scrooge.crm.usermanagement.domain.RootBootstrapEmailPort;
+import com.scrooge.crm.usermanagement.domain.bootstrap.RootBootstrapEmailPort;
 import com.scrooge.crm.usermanagement.infrastructure.config.RootBootstrapProperties;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
