@@ -1,7 +1,16 @@
 package com.scrooge.crm.usermanagement.domain.authorization;
 
 import com.scrooge.crm.usermanagement.domain.*;
-import com.scrooge.crm.usermanagement.domain.session.*;
+import com.scrooge.crm.usermanagement.domain.session.CrmSession;
+import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
+import com.scrooge.crm.usermanagement.domain.session.LogoutService;
+import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
+import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
+import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;
+import com.scrooge.crm.usermanagement.domain.session.SessionPolicy;
+import com.scrooge.crm.usermanagement.domain.session.SessionStatus;
+import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
+import com.scrooge.crm.usermanagement.domain.session.SessionValidity;
 
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision.DenialReason;
 import java.util.Objects;

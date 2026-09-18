@@ -2,7 +2,22 @@ package com.scrooge.crm.usermanagement.domain.user;
 
 import com.scrooge.crm.usermanagement.domain.*;
 
-import com.scrooge.crm.usermanagement.domain.identity.*;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandClaimService;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandDispatchService;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandKey;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandOutbox;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandOutboxRepository;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandPolicy;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandResult;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandService;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandSettlement;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandStatus;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandType;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityDispatchResult;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityOutcome;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityProfile;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderPort;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;

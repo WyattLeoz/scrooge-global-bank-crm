@@ -1,7 +1,16 @@
 package com.scrooge.crm.usermanagement.domain.session;
 
 import com.scrooge.crm.usermanagement.domain.*;
-import com.scrooge.crm.usermanagement.domain.authorization.*;
+import com.scrooge.crm.usermanagement.domain.authorization.Actor;
+import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationSnapshot;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizedTarget;
+import com.scrooge.crm.usermanagement.domain.authorization.MutationAuthorizationService;
+import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
+import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
+import com.scrooge.crm.usermanagement.domain.authorization.UserPermissionPolicy;
 
 import java.time.Duration;
 import java.time.Instant;
