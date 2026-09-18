@@ -101,6 +101,8 @@ class OpenApiIT {
         assertThat(artifact.path("openapi").asString()).isEqualTo("3.1.1");
         assertThat(artifact.path("paths").has("/api/v1/clients")).isTrue();
         assertThat(artifact.path("paths").path("/api/v1/clients").has("post")).isTrue();
+        assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}").has("get")).isTrue();
         assertThat(artifact.path("components").path("securitySchemes").has("bearerAuth")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("Problem")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("CreateClientRequest")).isTrue();

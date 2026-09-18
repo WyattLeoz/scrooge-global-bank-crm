@@ -11,6 +11,7 @@ import com.scrooge.crm.clientmanagement.api.error.GlobalExceptionHandler;
 import com.scrooge.crm.clientmanagement.domain.Actor;
 import com.scrooge.crm.clientmanagement.domain.Client;
 import com.scrooge.crm.clientmanagement.domain.ClientConflictException;
+import com.scrooge.crm.clientmanagement.domain.ClientNotFoundException;
 import com.scrooge.crm.clientmanagement.domain.ClientId;
 import com.scrooge.crm.clientmanagement.domain.ClientOperationAuthorizationService;
 import com.scrooge.crm.clientmanagement.domain.ClientProfile;
@@ -161,6 +162,87 @@ class ClientControllerTest {
         assertThat(result).hasStatus(HttpStatus.CONFLICT);
         assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("resource-conflict");
         assertThat(result).bodyJson().extractingPath("$.detail").asString().contains("email");
+    }
+
+    @Test
+    void authorizedAgentRetrievesOwnProfileSuccessfully() {
+        UUID clientId = UUID.randomUUID();
+        Client client = sampleClient(clientId);
+        when(clientService.getClient(any(), any(), any())).thenReturn(client);
+
+        var result = mvc.get().uri("/api/v1/clients/" + clientId)
+            .header(CorrelationIdFilter.HEADER, "req-read-1")
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.read")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        assertThat(result).bodyJson().extractingPath("$.clientId").asString().isEqualTo(clientId.toString());
+        assertThat(result).bodyJson().extractingPath("$.firstName").asString().isEqualTo("Jane");
+        assertThat(result).bodyJson().extractingPath("$.lastName").asString().isEqualTo("Tan");
+        assertThat(result).bodyJson().extractingPath("$.email").asString().isEqualTo("jane.tan@example.com");
+        assertThat(result).bodyJson().extractingPath("$.phoneNumber").asString().isEqualTo("+6581234567");
+        assertThat(result).bodyJson().extractingPath("$.lifecycle").asString().isEqualTo("INACTIVE");
+        assertThat(result).bodyJson().extractingPath("$.verificationStatus").asString().isEqualTo("UNVERIFIED");
+    }
+
+    @Test
+    void getNonExistentOrUnownedClientReturnsNotFoundProblem() {
+        UUID clientId = UUID.randomUUID();
+        when(clientService.getClient(any(), any(), any())).thenThrow(new ClientNotFoundException());
+
+        var result = mvc.get().uri("/api/v1/clients/" + clientId)
+            .header(CorrelationIdFilter.HEADER, "req-read-2")
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.read")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("client-not-found");
+        assertThat(result).bodyJson().extractingPath("$.detail").asString().isEqualTo("Client was not found");
+    }
+
+    @Test
+    void getClientWithWriteOnlyScopeReturnsForbidden() {
+        UUID clientId = UUID.randomUUID();
+
+        var result = mvc.get().uri("/api/v1/clients/" + clientId)
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.write")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("insufficient-scope");
+    }
+
+    @Test
+    void getClientWithoutAuthReturnsUnauthorized() {
+        UUID clientId = UUID.randomUUID();
+
+        var result = mvc.get().uri("/api/v1/clients/" + clientId)
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("authentication-required");
+    }
+
+    @Test
+    void getClientWithMalformedUuidReturnsBadRequestProblem() {
+        var result = mvc.get().uri("/api/v1/clients/not-a-valid-uuid")
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.read")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("malformed-request");
     }
 
     private String validJson() {

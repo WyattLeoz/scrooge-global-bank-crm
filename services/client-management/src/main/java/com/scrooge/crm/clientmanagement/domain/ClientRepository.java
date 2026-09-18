@@ -12,6 +12,13 @@ public interface ClientRepository extends JpaRepository<Client, UUID> {
         ClientLifecycle lifecycle
     );
 
+    Optional<Client> findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+        String legalEntityId,
+        String owningAgentId,
+        UUID clientId,
+        ClientLifecycle lifecycle
+    );
+
     boolean existsByLegalEntityIdAndEmailNormalized(String legalEntityId, String emailNormalized);
 
     boolean existsByLegalEntityIdAndPhoneCanonical(String legalEntityId, String phoneCanonical);

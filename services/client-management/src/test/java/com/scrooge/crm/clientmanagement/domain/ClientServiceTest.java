@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
@@ -12,6 +13,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -142,6 +144,55 @@ class ClientServiceTest {
 
         assertThatThrownBy(() -> service.createClient(command, actor(), "req-corr-5"))
             .isInstanceOf(ClientValidationException.class);
+    }
+
+    @Test
+    void retrievesClientProfileAndAppendsReadAuditWithoutEmail() {
+        ClientId clientId = ClientId.generate();
+        ClientProfile profile = new ClientProfile(
+            PersonName.of("Jane", "firstName"),
+            PersonName.of("Tan", "lastName"),
+            LocalDate.of(1990, 1, 15),
+            Gender.FEMALE,
+            new EmailAddress("jane.tan@example.com"),
+            new PhoneNumber("+6581234567"),
+            new PostalAddress("10 Marina Blvd", "Singapore", "Singapore", "Singapore", "018983")
+        );
+        Client existing = Client.create(clientId, LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), profile, NOW);
+
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId.value(), ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(existing));
+
+        Client result = service.getClient(clientId.value(), actor(), "req-read-1");
+
+        assertThat(result).isSameAs(existing);
+
+        ArgumentCaptor<AuditEvent> auditCaptor = ArgumentCaptor.forClass(AuditEvent.class);
+        verify(audits).append(auditCaptor.capture());
+        AuditEvent audit = auditCaptor.getValue();
+        assertThat(audit.action()).isEqualTo(AuditAction.READ);
+        assertThat(audit.outcome()).isEqualTo(AuditOutcome.SUCCESS);
+        assertThat(audit.actorId()).isEqualTo(AGENT_USER_ID.toString());
+        assertThat(audit.clientId()).isEqualTo(clientId.value());
+        assertThat(audit.legalEntityId()).isEqualTo(LEGAL_ENTITY_ID);
+
+        verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void getClientThrowsClientNotFoundWhenNotOwnedOrDeletedOrUnknown() {
+        UUID clientId = UUID.randomUUID();
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED
+        )).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getClient(clientId, actor(), "req-read-2"))
+            .isInstanceOf(ClientNotFoundException.class)
+            .hasMessage("Client was not found");
+
+        verifyNoInteractions(audits);
+        verifyNoInteractions(notifications);
     }
 
     private CreateClientCommand validCommand() {

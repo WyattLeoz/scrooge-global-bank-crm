@@ -130,6 +130,35 @@ public class ClientService {
         return client;
     }
 
+    @Transactional
+    public Client getClient(UUID clientId, Actor actor, String correlationId) {
+        Client client = clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            actor.legalEntityId(),
+            actor.userId().toString(),
+            clientId,
+            ClientLifecycle.DELETED
+        ).orElseThrow(ClientNotFoundException::new);
+
+        Instant now = clock.instant();
+        String auditPayload = "{\"clientId\":\"" + clientId + "\"}";
+        UUID eventId = UUID.randomUUID();
+        AuditEvent auditEvent = new AuditEvent(
+            eventId,
+            "audit:read:" + clientId + ":" + eventId,
+            correlationId,
+            actor.legalEntityId(),
+            actor.userId().toString(),
+            clientId,
+            AuditAction.READ,
+            AuditOutcome.SUCCESS,
+            now,
+            encryption.encrypt(auditPayload)
+        );
+        audits.append(auditEvent);
+
+        return client;
+    }
+
     private static String sha256Hex(String input) {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256")
