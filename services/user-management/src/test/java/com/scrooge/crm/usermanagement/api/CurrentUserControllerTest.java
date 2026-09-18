@@ -12,7 +12,7 @@ import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckSer
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.user.CrmUser;
 import com.scrooge.crm.usermanagement.domain.user.Role;
-import com.scrooge.crm.usermanagement.domain.LogoutService;
+import com.scrooge.crm.usermanagement.domain.session.LogoutService;
 import com.scrooge.crm.usermanagement.domain.user.UserDirectoryService;
 import com.scrooge.crm.usermanagement.domain.user.UserInvitationService;
 import com.scrooge.crm.usermanagement.domain.user.UserLifecycleService;

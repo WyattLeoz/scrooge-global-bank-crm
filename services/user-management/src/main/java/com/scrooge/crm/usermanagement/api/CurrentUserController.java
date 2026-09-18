@@ -5,7 +5,7 @@ import com.scrooge.crm.usermanagement.api.dto.PasswordChangeRequest;
 import com.scrooge.crm.usermanagement.api.dto.UserResponse;
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
-import com.scrooge.crm.usermanagement.domain.LogoutService;
+import com.scrooge.crm.usermanagement.domain.session.LogoutService;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import com.scrooge.crm.usermanagement.domain.user.UserDirectoryService;
 import com.scrooge.crm.usermanagement.domain.user.UserProfileService;

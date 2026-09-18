@@ -13,7 +13,7 @@ import com.scrooge.crm.usermanagement.domain.session.CrmSession;
 import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
 import com.scrooge.crm.usermanagement.domain.user.CrmUser;
 import com.scrooge.crm.usermanagement.domain.user.CrmUserRepository;
-import com.scrooge.crm.usermanagement.domain.LogoutService;
+import com.scrooge.crm.usermanagement.domain.session.LogoutService;
 import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;

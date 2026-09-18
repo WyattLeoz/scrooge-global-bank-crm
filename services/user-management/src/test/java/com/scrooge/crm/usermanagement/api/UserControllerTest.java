@@ -18,7 +18,7 @@ import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandOutbox;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandType;
 import com.scrooge.crm.usermanagement.domain.user.NewUser;
 import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
-import com.scrooge.crm.usermanagement.domain.LogoutService;
+import com.scrooge.crm.usermanagement.domain.session.LogoutService;
 import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.user.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.user.UserDirectoryService;
