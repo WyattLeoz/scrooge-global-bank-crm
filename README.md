@@ -1,13 +1,14 @@
-# Scrooge CRM — Account Management
+# Scrooge CRM
 
-Spring Boot 4.1.1 / Java 21 microservice owning bank-account records and lifecycle. It provides create, authorized read/list, and guarded soft deletion; it intentionally does not implement identity, client verification, transaction ingestion, payments, balances, or a ledger.
+## Services
 
-- [Requirement matrix](docs/requirements-matrix.md)
-- [OpenAPI contract](openapi/account-management.yaml)
-- [Integration contracts](docs/integrations.md)
-- [NFR and principle review](docs/nfr-and-principles.md)
-- [Run, deploy, rollback and restore](docs/operations.md)
+- [Account Management](services/account-mgmt/README.md) — bank-account records and lifecycle.
 
-Verify with `JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home ./mvnw clean verify`. The Maven wrapper honors whatever Java 21 `JAVA_HOME` CI provides.
+Run account-service commands from its directory:
 
-For an AWS-free UI demonstration, start PostgreSQL with `docker compose up -d postgres`, run `SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run`, open `http://localhost:8080/accounts.html`, and set `sessionStorage.accessToken = 'local-demo'`. Use demo client ID `11111111-1111-4111-8111-111111111111`.
+```sh
+cd services/account-mgmt
+./mvnw clean verify
+```
+
+Java 25 is required. See the [service README](services/account-mgmt/README.md) for local setup and the [operations guide](services/account-mgmt/docs/operations.md) for deployment instructions.
