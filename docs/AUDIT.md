@@ -216,6 +216,169 @@ Authorization response fields are `granted`, nullable `userId`, `role`,
 `SESSION_EXPIRED_ABSOLUTE`, `SESSION_IDENTITY_MISMATCH`, `ACCOUNT_UNKNOWN`,
 `ACCOUNT_NOT_ACTIVE` and `CREDENTIAL_TRANSITION_ACTIVE`.
 
+### JSON response examples
+
+The following are the actual output shapes for the table above. UUIDs and timestamps
+are illustrative. `204 No Content` endpoints deliberately return no JSON body.
+
+**A single-user response** — returned by `GET /api/v1/me`, `GET /api/v1/users/{userId}`
+and successful name updates; onboarding completion returns this same shape after the
+status becomes `ACTIVE`.
+
+```json
+{
+  "id": "e648bd22-30c8-4ca7-9071-61867509e160",
+  "firstName": "Ada",
+  "lastName": "Lovelace",
+  "email": "ada.lovelace@example.com",
+  "role": "AGENT",
+  "status": "ACTIVE",
+  "createdAt": "2026-09-18T09:00:00Z",
+  "onboardingCompletedAt": "2026-09-18T09:05:00Z"
+}
+```
+
+**A directory page** — returned by `GET /api/v1/users`.
+
+```json
+{
+  "items": [
+    {
+      "id": "e648bd22-30c8-4ca7-9071-61867509e160",
+      "firstName": "Ada",
+      "lastName": "Lovelace",
+      "email": "ada.lovelace@example.com",
+      "role": "AGENT",
+      "status": "ACTIVE",
+      "createdAt": "2026-09-18T09:00:00Z",
+      "onboardingCompletedAt": "2026-09-18T09:05:00Z"
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "totalItems": 1
+}
+```
+
+**An accepted asynchronous command** — returned with `202` by create, resend,
+admin-reset, disable, enable, delete and MFA-recovery initiation. The stable
+`commandId` is also returned when the same `Idempotency-Key` is replayed.
+
+```json
+{
+  "commandId": "87e37fd1-9f7e-46a0-bc91-b786ffcebb1f",
+  "status": "ACCEPTED"
+}
+```
+
+**An email-change request** — returned with `202` both when it is created and when
+the target user submits its verification code. `status` progresses through `PENDING`,
+`APPLYING`, `COMPLETED`, `FAILED` or `EXPIRED`.
+
+```json
+{
+  "requestId": "ac7f52cf-c2ef-472b-a054-5d412b74b5e5",
+  "status": "PENDING",
+  "expiresAt": "2026-09-18T09:20:00Z"
+}
+```
+
+**An Agent-to-Admin promotion transition** — returned by start, complete and cancel.
+
+```json
+{
+  "transitionId": "5d1513e3-92cb-4daa-8f15-e6b8ad93ca5a",
+  "status": "READY"
+}
+```
+
+The transition status is one of `PENDING`, `BLOCKED`, `READY`, `COMPLETED` or
+`CANCELLED`. `READY` means Client Service has confirmed there are no remaining
+assignments; it is not itself a role change.
+
+**A sanitized audit event** — returned by `GET /api/v1/audit-events/{eventId}`.
+No password, verification code, JWT, TOTP material, client data or free-form audit
+payload is returned.
+
+```json
+{
+  "eventId": "3a20fe3d-6f8f-4de7-96e2-d8f34d760ddc",
+  "actorUserId": "2a6c1626-46c2-4792-b33b-04a46b3d2f1e",
+  "targetUserId": "e648bd22-30c8-4ca7-9071-61867509e160",
+  "action": "USER_DISABLED",
+  "outcome": "SUCCEEDED",
+  "occurredAt": "2026-09-18T10:00:00Z",
+  "correlationId": "91632a2a-f793-4978-964a-84b4fb2daac5"
+}
+```
+
+**A sanitized audit page** — returned by `GET /api/v1/audit-events`. `items` uses
+the exact event shape above and is ordered newest first.
+
+```json
+{
+  "items": [
+    {
+      "eventId": "3a20fe3d-6f8f-4de7-96e2-d8f34d760ddc",
+      "actorUserId": "2a6c1626-46c2-4792-b33b-04a46b3d2f1e",
+      "targetUserId": "e648bd22-30c8-4ca7-9071-61867509e160",
+      "action": "USER_DISABLED",
+      "outcome": "SUCCEEDED",
+      "occurredAt": "2026-09-18T10:00:00Z",
+      "correlationId": "91632a2a-f793-4978-964a-84b4fb2daac5"
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "totalItems": 1
+}
+```
+
+**An internal authorization allow decision** — returned with `200` by
+`POST /internal/v1/authorization-checks`.
+
+```json
+{
+  "granted": true,
+  "userId": "e648bd22-30c8-4ca7-9071-61867509e160",
+  "role": "AGENT",
+  "accountStatus": "ACTIVE",
+  "denialReason": null,
+  "checkedAt": "2026-09-18T10:00:00Z"
+}
+```
+
+**An internal authorization deny decision** — also `200`, because the caller
+successfully received an authoritative decision. The consuming service maps this to
+its end-user denial response; it must not treat this as an authorization-service
+outage.
+
+```json
+{
+  "granted": false,
+  "userId": null,
+  "role": null,
+  "accountStatus": null,
+  "denialReason": "SESSION_EXPIRED_INACTIVITY",
+  "checkedAt": "2026-09-18T10:00:00Z"
+}
+```
+
+**An RFC 9457 error response** — the common JSON format for `400`, `401`, `403`,
+`404`, `409` and fail-closed `503` responses. `detail`, `instance` and `code` vary
+by error and may be omitted where disclosure would be unsafe.
+
+```json
+{
+  "type": "https://api.scrooge.example/problems/user-status-conflict",
+  "title": "User status conflict",
+  "status": 409,
+  "detail": "Only an active user can be disabled.",
+  "instance": "/api/v1/users/e648bd22-30c8-4ca7-9071-61867509e160/disable",
+  "code": "USER_STATUS_CONFLICT"
+}
+```
+
 Malformed bodies/parameters and missing/blank idempotency keys yield `400` RFC 9457
 problem responses. Missing/invalid/expired tokens yield `401`; an authenticated but
 unauthorized caller or missing machine scope yields `403`; unavailable provider reads
@@ -224,6 +387,139 @@ conflicting idempotency key yields `409` with a stable problem code. The exact s
 is `{type,title,status,detail?,instance?,code?}`.
 
 ## Persistence, deployment and operations
+
+### Service-owned PostgreSQL tables
+
+PostgreSQL is exclusively owned by User Management. No other service may read or
+write these tables directly. Schema migrations are in
+`services/user-management/src/main/resources/db/migration`; Flyway applies them in
+order and Hibernate runs in validation-only mode. All timestamps are UTC
+`TIMESTAMPTZ`; IDs are UUIDs. Credentials, passwords, reset codes, JWTs and TOTP
+secrets are intentionally absent.
+
+| Physical table name | Purpose | Primary key and key relationships | Important invariants |
+| --- | --- | --- | --- |
+| `crm_user` | Authoritative CRM user: name, display email and normalized email, `role`, `status`, lifecycle times, `onboarding_completed_at`, credential-transition marker, identity-command sequence and optimistic-lock `version`. | `id`; unique nullable `cognito_sub`. | Roles restricted to `ROOT_ADMIN`, `ADMIN`, `AGENT`; statuses restricted to `PENDING`, `ACTIVE`, `DISABLED`, `DELETED`; exactly one `ROOT_ADMIN`; deleted status and `deleted_at` must agree; normalized email is unique. |
+| `crm_session` | Server-side validity of one Cognito refresh-token family: `cognito_sub`, original `authenticated_at`, `last_activity_at`, status and termination fields. | `id`; `user_id → crm_user.id`; unique `origin_jti` where present. | Only `ACTIVE`/`TERMINATED`; a terminated session has `terminated_at`; absolute lifetime is anchored to immutable `authenticated_at`; never trust a browser session ID. |
+| `crm_email_reservation` | Permanent ledger of all current/former login addresses and temporary claims made during email change. | `email_normalized`; `user_id → crm_user.id`; optional `pending_request_id → email_change_request.id`. | Primary key prevents address reuse across active, disabled or deleted users; retained reservations are never released. |
+| `email_change_request` | Authorized login-email change: proposed normalized address, one-way verification-code hash, expiry, status, bounded failure count and initiation idempotency key. | `id`; `user_id` and `initiated_by_user_id → crm_user.id`. | At most one pending/applying request per user and per proposed email; status is `PENDING`, `APPLYING`, `COMPLETED`, `FAILED` or `EXPIRED`; code is never stored in clear text. |
+| `promotion_transition` | Root-authorized Agent-to-Admin handover with idempotency key, Client Service block state, remaining-assignment count, status and completion time. | `id`; target and initiator each → `crm_user.id`. | Status is `PENDING`, `BLOCKED`, `READY`, `COMPLETED` or `CANCELLED`; remaining count cannot be negative; role changes only after zero-assignment confirmation. |
+| `audit_outbox` | Durable audit-delivery journal: action, outcome, time, correlation ID, sanitized JSON payload, claim/retry/failure/delivery bookkeeping. | `id`; unique `event_id`, unique idempotency key; optional actor/target → `crm_user.id`. | Status is `PENDING`, `CLAIMED`, `DELIVERED` or `FAILED`; claim fields must appear together; terminal timestamps agree with status; outcome is `SUCCEEDED`, `DENIED` or `FAILED`. |
+| `identity_command_outbox` | Durable Cognito command journal: command type, per-user commit sequence, retry/claim/failure/completion bookkeeping. | `id`; `user_id → crm_user.id`; unique idempotency key and `(user_id,user_sequence)`. | Commands for one user dispatch in committed sequence order; status is `PENDING`, `CLAIMED`, `COMPLETED` or `FAILED`; a claimed/terminal row must have matching claim/terminal metadata. |
+| `notification_outbox` | Durable notification-delivery journal. It stores only the email-change request reference, not an address or a verification code. | `id`; `email_change_request_id → email_change_request.id`; unique idempotency key. | Status is `PENDING`, `CLAIMED`, `DELIVERED`, `SUPERSEDED` or `FAILED`; claim and terminal-state checks prevent stranded/ambiguous delivery. |
+
+The final DynamoDB audit table is not a PostgreSQL relation. It receives immutable,
+idempotent records from `audit_outbox`, supports direct event lookup, and has the
+projected audit-list GSI used for newest-first, bounded-page read access. It has no
+TTL because final audit history is retained for the project lifetime.
+
+### Database relationship diagram
+
+![User Management PostgreSQL schema diagram](user-management-schema.png)
+
+The PNG above is a deterministic render of
+[`user-management-schema.mmd`](user-management-schema.mmd), not an AI-generated
+approximation. The Mermaid source below mirrors that checked-in render source and is
+the easier version to update with a schema migration.
+
+```mermaid
+erDiagram
+    CRM_USER {
+        uuid id PK
+        varchar cognito_sub UK
+        varchar email_normalized UK
+        varchar role
+        varchar status
+        timestamptz onboarding_completed_at
+        uuid credential_transition_id
+        bigint identity_command_sequence
+        bigint version
+    }
+    CRM_SESSION {
+        uuid id PK
+        uuid user_id FK
+        varchar origin_jti UK
+        varchar cognito_sub
+        timestamptz authenticated_at
+        timestamptz last_activity_at
+        varchar status
+        varchar termination_reason
+    }
+    CRM_EMAIL_RESERVATION {
+        varchar email_normalized PK
+        uuid user_id FK
+        uuid pending_request_id FK
+        timestamptz reserved_at
+    }
+    EMAIL_CHANGE_REQUEST {
+        uuid id PK
+        uuid user_id FK
+        uuid initiated_by_user_id FK
+        varchar proposed_email_normalized
+        varchar verification_code_hash
+        varchar status
+        timestamptz expires_at
+    }
+    PROMOTION_TRANSITION {
+        uuid id PK
+        uuid target_user_id FK
+        uuid initiated_by_user_id FK
+        varchar status
+        boolean block_active
+        integer remaining_assignment_count
+    }
+    AUDIT_OUTBOX {
+        uuid id PK
+        uuid event_id UK
+        uuid actor_user_id FK
+        uuid target_user_id FK
+        varchar action
+        varchar outcome
+        varchar status
+    }
+    IDENTITY_COMMAND_OUTBOX {
+        uuid id PK
+        uuid user_id FK
+        bigint user_sequence
+        varchar command_type
+        varchar status
+    }
+    NOTIFICATION_OUTBOX {
+        uuid id PK
+        uuid email_change_request_id FK
+        varchar notification_type
+        varchar status
+    }
+
+    CRM_USER ||--o{ CRM_SESSION : owns
+    CRM_USER ||--o{ CRM_EMAIL_RESERVATION : reserves
+    CRM_USER ||--o{ EMAIL_CHANGE_REQUEST : target
+    CRM_USER ||--o{ EMAIL_CHANGE_REQUEST : initiates
+    CRM_USER ||--o{ PROMOTION_TRANSITION : target
+    CRM_USER ||--o{ PROMOTION_TRANSITION : initiates
+    CRM_USER ||--o{ AUDIT_OUTBOX : acts_or_targets
+    CRM_USER ||--o{ IDENTITY_COMMAND_OUTBOX : receives
+    EMAIL_CHANGE_REQUEST ||--o{ CRM_EMAIL_RESERVATION : claims
+    EMAIL_CHANGE_REQUEST ||--o{ NOTIFICATION_OUTBOX : drives
+```
+
+### HTTP payload schemas
+
+The OpenAPI document is the normative schema. The compact schema map below helps
+integrators select the correct response body; all objects reject unspecified input
+properties and all response identifiers/timestamps are UUID/date-time strings.
+
+| Schema | Required JSON properties | Notes |
+| --- | --- | --- |
+| `UserResponse` | `id`, `firstName`, `lastName`, `email`, `role`, `status`, `createdAt` | `onboardingCompletedAt` may be `null`; role/status vocabularies are listed in the HTTP section. |
+| `UserPage` | `items`, `page`, `size`, `totalItems` | `items` is an array of `UserResponse`; page is zero-based. |
+| `UserCommandResponse` | `commandId`, `status` | Status is `ACCEPTED` or `COMPLETED`. |
+| `PromotionTransitionResponse` | `transitionId`, `status` | Status vocabulary is `PENDING`, `BLOCKED`, `READY`, `COMPLETED`, `CANCELLED`. |
+| `EmailChangeRequestResponse` | `requestId`, `status`, `expiresAt` | Status vocabulary is `PENDING`, `APPLYING`, `COMPLETED`, `FAILED`, `EXPIRED`. |
+| `AuditEventResponse` | `eventId`, `action`, `outcome`, `occurredAt` | Actor/target IDs may be `null`; no unfiltered payload is exposed. |
+| `AuditEventPage` | `items`, `page`, `size`, `totalItems` | `items` is an array of sanitized `AuditEventResponse`. |
+| `AuthorizationCheckResponse` | `granted`, `checkedAt` | Allow returns user/role/status; deny returns nullable fields plus a stable denial reason. Both are HTTP `200`. |
+| `Problem` | `type`, `title`, `status` | Optional `detail`, `instance`, `code`; used for non-success HTTP responses. |
 
 - Flyway exclusively owns schema evolution (`V1`–`V9`); Hibernate validates but never
   changes schema. Primary tables cover users, normalized email reservations, sessions,
