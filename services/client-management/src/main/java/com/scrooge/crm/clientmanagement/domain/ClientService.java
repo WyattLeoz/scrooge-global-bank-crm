@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
@@ -240,6 +241,144 @@ public class ClientService {
         notifications.append(emailEvent);
 
         return client;
+    }
+
+    @Transactional
+    public Client updateClient(UpdateClientCommand command, Actor actor, String correlationId) {
+        if (command == null || actor == null) {
+            throw new IllegalArgumentException("Command and actor are required");
+        }
+        if (command.recordVersion() == null) {
+            throw new IllegalArgumentException("recordVersion is required");
+        }
+
+        authorization.reauthorizeMutation(actor, actor.legalEntityId(), correlationId);
+
+        Client client = clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            actor.legalEntityId(),
+            actor.userId().toString(),
+            command.clientId(),
+            ClientLifecycle.DELETED
+        ).orElseThrow(ClientNotFoundException::new);
+
+        if (!command.recordVersion().equals(client.recordVersion())) {
+            throw new StaleClientVersionException();
+        }
+
+        PersonName firstName = PersonName.of(command.firstName(), "firstName");
+        PersonName lastName = PersonName.of(command.lastName(), "lastName");
+        LocalDate today = LocalDate.now(clock.withZone(calendarZone));
+        profilePolicy.validateDateOfBirth(command.dateOfBirth(), today);
+
+        Gender gender = Gender.fromExternalValue(command.gender());
+        EmailAddress email = new EmailAddress(command.email());
+        PhoneNumber phone = new PhoneNumber(command.phoneNumber());
+
+        PostalAddress rawAddress = new PostalAddress(
+            command.address(),
+            command.city(),
+            command.state(),
+            command.country(),
+            command.postalCode()
+        );
+        PostalAddress validatedAddress = regionPolicy.validate(rawAddress);
+
+        ClientProfile newProfile = new ClientProfile(
+            firstName,
+            lastName,
+            command.dateOfBirth(),
+            gender,
+            email,
+            phone,
+            validatedAddress
+        );
+
+        List<FieldChange> changes = client.detectChanges(newProfile);
+        if (changes.isEmpty()) {
+            return client;
+        }
+
+        if (!email.value().equals(client.emailNormalized())
+            && clients.existsByLegalEntityIdAndEmailNormalized(actor.legalEntityId(), email.value())) {
+            throw new ClientConflictException("email", "client with this email already exists in legal entity");
+        }
+        if (!phone.value().equals(client.phoneCanonical())
+            && clients.existsByLegalEntityIdAndPhoneCanonical(actor.legalEntityId(), phone.value())) {
+            throw new ClientConflictException("phoneNumber", "client with this phone number already exists in legal entity");
+        }
+
+        Instant now = clock.instant();
+        String oldEmailNormalized = client.emailNormalized();
+        client.applyProfileUpdate(newProfile, now);
+        client = clients.saveAndFlush(client);
+
+        StringBuilder changesJson = new StringBuilder("[");
+        for (int i = 0; i < changes.size(); i++) {
+            FieldChange change = changes.get(i);
+            if (i > 0) {
+                changesJson.append(",");
+            }
+            changesJson.append("{\"attribute\":\"")
+                .append(escapeJson(change.attribute()))
+                .append("\",\"before\":\"")
+                .append(escapeJson(change.before()))
+                .append("\",\"after\":\"")
+                .append(escapeJson(change.after()))
+                .append("\"}");
+        }
+        changesJson.append("]");
+
+        String auditPayload = "{\"clientId\":\"" + client.clientId().value()
+            + "\",\"changes\":" + changesJson + "}";
+        UUID auditEventId = UUID.randomUUID();
+        AuditEvent auditEvent = new AuditEvent(
+            auditEventId,
+            "audit:update:" + client.clientId().value() + ":" + auditEventId,
+            correlationId,
+            actor.legalEntityId(),
+            actor.userId().toString(),
+            client.clientId().value(),
+            AuditAction.UPDATE,
+            AuditOutcome.SUCCESS,
+            now,
+            encryption.encrypt(auditPayload)
+        );
+        audits.append(auditEvent);
+
+        List<EmailRecipient> recipients = new ArrayList<>();
+        recipients.add(new EmailRecipient(
+            UUID.randomUUID(),
+            sha256Hex(client.emailNormalized()),
+            encryption.encrypt(client.emailNormalized())
+        ));
+        if (!client.emailNormalized().equals(oldEmailNormalized)) {
+            recipients.add(new EmailRecipient(
+                UUID.randomUUID(),
+                sha256Hex(oldEmailNormalized),
+                encryption.encrypt(oldEmailNormalized)
+            ));
+        }
+
+        UUID emailEventId = UUID.randomUUID();
+        EmailEvent emailEvent = new EmailEvent(
+            emailEventId,
+            "email:update:" + client.clientId().value() + ":" + client.recordVersion(),
+            correlationId,
+            actor.legalEntityId(),
+            actor.userId().toString(),
+            client.clientId().value(),
+            EmailEventType.PROFILE_UPDATED,
+            now,
+            recipients
+        );
+        notifications.append(emailEvent);
+
+        return client;
+    }
+
+    private static String escapeJson(String input) {
+        if (input == null) return "";
+        return input.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     private static String sha256Hex(String input) {

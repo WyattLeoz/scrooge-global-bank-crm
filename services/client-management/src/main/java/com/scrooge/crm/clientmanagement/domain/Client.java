@@ -9,6 +9,10 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 @Entity
@@ -272,6 +276,71 @@ public class Client {
         this.verifiedProfileVersion = this.recordVersion;
         this.updatedAt = verifiedAt;
         return true;
+    }
+
+    public List<FieldChange> detectChanges(ClientProfile newProfile) {
+        if (newProfile == null) {
+            throw new IllegalArgumentException("Profile is required");
+        }
+        List<FieldChange> changes = new ArrayList<>();
+        if (!Objects.equals(this.firstName, newProfile.firstName().value())) {
+            changes.add(new FieldChange("firstName", this.firstName, newProfile.firstName().value()));
+        }
+        if (!Objects.equals(this.lastName, newProfile.lastName().value())) {
+            changes.add(new FieldChange("lastName", this.lastName, newProfile.lastName().value()));
+        }
+        if (!Objects.equals(this.dateOfBirth, newProfile.dateOfBirth())) {
+            changes.add(new FieldChange("dateOfBirth", this.dateOfBirth.toString(), newProfile.dateOfBirth().toString()));
+        }
+        if (!Objects.equals(this.gender, newProfile.gender())) {
+            changes.add(new FieldChange("gender", this.gender.name(), newProfile.gender().name()));
+        }
+        if (!Objects.equals(this.emailNormalized, newProfile.email().value())) {
+            changes.add(new FieldChange("email", this.emailNormalized, newProfile.email().value()));
+        }
+        if (!Objects.equals(this.phoneCanonical, newProfile.phoneNumber().value())) {
+            changes.add(new FieldChange("phoneNumber", this.phoneCanonical, newProfile.phoneNumber().value()));
+        }
+        if (!Objects.equals(this.address, newProfile.postalAddress().address())) {
+            changes.add(new FieldChange("address", this.address, newProfile.postalAddress().address()));
+        }
+        if (!Objects.equals(this.city, newProfile.postalAddress().city())) {
+            changes.add(new FieldChange("city", this.city, newProfile.postalAddress().city()));
+        }
+        if (!Objects.equals(this.state, newProfile.postalAddress().state())) {
+            changes.add(new FieldChange("state", this.state, newProfile.postalAddress().state()));
+        }
+        if (!Objects.equals(this.country, newProfile.postalAddress().country())) {
+            changes.add(new FieldChange("country", this.country, newProfile.postalAddress().country()));
+        }
+        if (!Objects.equals(this.postalCode, newProfile.postalAddress().postalCode())) {
+            changes.add(new FieldChange("postalCode", this.postalCode, newProfile.postalAddress().postalCode()));
+        }
+        return Collections.unmodifiableList(changes);
+    }
+
+    public void applyProfileUpdate(ClientProfile newProfile, Instant updatedAt) {
+        if (lifecycle == ClientLifecycle.DELETED) {
+            throw new IllegalStateException("Cannot update a deleted client");
+        }
+        if (newProfile == null) {
+            throw new IllegalArgumentException("Profile is required");
+        }
+        if (updatedAt == null) {
+            throw new IllegalArgumentException("Update timestamp is required");
+        }
+        this.firstName = newProfile.firstName().value();
+        this.lastName = newProfile.lastName().value();
+        this.dateOfBirth = newProfile.dateOfBirth();
+        this.gender = newProfile.gender();
+        this.emailNormalized = newProfile.email().value();
+        this.phoneCanonical = newProfile.phoneNumber().value();
+        this.address = newProfile.postalAddress().address();
+        this.city = newProfile.postalAddress().city();
+        this.state = newProfile.postalAddress().state();
+        this.country = newProfile.postalAddress().country();
+        this.postalCode = newProfile.postalAddress().postalCode();
+        this.updatedAt = updatedAt;
     }
 }
 

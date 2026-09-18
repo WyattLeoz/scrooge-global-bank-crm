@@ -387,6 +387,320 @@ class ClientServiceTest {
         verifyNoInteractions(notifications);
     }
 
+    @Test
+    void updateClientWithChangesPersistsClientAndEmitsAuditAndEmail() {
+        UUID clientId = UUID.randomUUID();
+        Client client = Client.create(
+            new ClientId(clientId),
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            new ClientProfile(
+                new PersonName("Jane"),
+                new PersonName("Tan"),
+                LocalDate.of(1990, 1, 15),
+                Gender.FEMALE,
+                new EmailAddress("jane.tan@example.com"),
+                new PhoneNumber("+6581234567"),
+                new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
+            ),
+            NOW
+        );
+
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            clientId,
+            ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(client));
+
+        UpdateClientCommand command = new UpdateClientCommand(
+            clientId,
+            0L,
+            "Jane",
+            "Tan",
+            LocalDate.of(1990, 1, 15),
+            "Female",
+            "jane.tan@example.com",
+            "+6587654321",
+            "20 Marina Boulevard",
+            "Singapore",
+            "Singapore",
+            "Singapore",
+            "018983"
+        );
+
+        Client updated = service.updateClient(command, actor(), "req-update-1");
+
+        assertThat(updated.phoneCanonical()).isEqualTo("+6587654321");
+        assertThat(updated.address()).isEqualTo("20 Marina Boulevard");
+        verify(authorization).reauthorizeMutation(actor(), LEGAL_ENTITY_ID, "req-update-1");
+
+        ArgumentCaptor<AuditEvent> auditCaptor = ArgumentCaptor.forClass(AuditEvent.class);
+        verify(audits).append(auditCaptor.capture());
+        AuditEvent audit = auditCaptor.getValue();
+        assertThat(audit.action()).isEqualTo(AuditAction.UPDATE);
+        assertThat(audit.outcome()).isEqualTo(AuditOutcome.SUCCESS);
+        assertThat(audit.clientId()).isEqualTo(clientId);
+
+        ArgumentCaptor<EmailEvent> emailCaptor = ArgumentCaptor.forClass(EmailEvent.class);
+        verify(notifications).append(emailCaptor.capture());
+        EmailEvent email = emailCaptor.getValue();
+        assertThat(email.eventType()).isEqualTo(EmailEventType.PROFILE_UPDATED);
+        assertThat(email.clientId()).isEqualTo(clientId);
+        assertThat(email.recipients()).hasSize(1);
+    }
+
+    @Test
+    void updateClientWithEmailChangeEmitsNotificationToBothOldAndNewAddresses() {
+        UUID clientId = UUID.randomUUID();
+        Client client = Client.create(
+            new ClientId(clientId),
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            new ClientProfile(
+                new PersonName("Jane"),
+                new PersonName("Tan"),
+                LocalDate.of(1990, 1, 15),
+                Gender.FEMALE,
+                new EmailAddress("jane.tan@example.com"),
+                new PhoneNumber("+6581234567"),
+                new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
+            ),
+            NOW
+        );
+
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            clientId,
+            ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(client));
+
+        UpdateClientCommand command = new UpdateClientCommand(
+            clientId,
+            0L,
+            "Jane",
+            "Tan",
+            LocalDate.of(1990, 1, 15),
+            "Female",
+            "jane.new@example.com",
+            "+6581234567",
+            "10 Marina Boulevard",
+            "Singapore",
+            "Singapore",
+            "Singapore",
+            "018983"
+        );
+
+        Client updated = service.updateClient(command, actor(), "req-update-email");
+
+        assertThat(updated.emailNormalized()).isEqualTo("jane.new@example.com");
+
+        ArgumentCaptor<EmailEvent> emailCaptor = ArgumentCaptor.forClass(EmailEvent.class);
+        verify(notifications).append(emailCaptor.capture());
+        EmailEvent email = emailCaptor.getValue();
+        assertThat(email.eventType()).isEqualTo(EmailEventType.PROFILE_UPDATED);
+        assertThat(email.recipients()).hasSize(2);
+    }
+
+    @Test
+    void updateClientNormalizedNoOpProducesZeroAuditAndZeroEmail() {
+        UUID clientId = UUID.randomUUID();
+        Client client = Client.create(
+            new ClientId(clientId),
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            new ClientProfile(
+                new PersonName("Jane"),
+                new PersonName("Tan"),
+                LocalDate.of(1990, 1, 15),
+                Gender.FEMALE,
+                new EmailAddress("jane.tan@example.com"),
+                new PhoneNumber("+6581234567"),
+                new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
+            ),
+            NOW
+        );
+
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            clientId,
+            ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(client));
+
+        UpdateClientCommand command = new UpdateClientCommand(
+            clientId,
+            0L,
+            "  Jane  ",
+            "  Tan  ",
+            LocalDate.of(1990, 1, 15),
+            "Female",
+            "JANE.TAN@EXAMPLE.COM",
+            "+6581234567",
+            "10 Marina Boulevard",
+            "Singapore",
+            "Singapore",
+            "Singapore",
+            "018983"
+        );
+
+        Client result = service.updateClient(command, actor(), "req-update-noop");
+
+        assertThat(result).isSameAs(client);
+        verify(authorization).reauthorizeMutation(actor(), LEGAL_ENTITY_ID, "req-update-noop");
+        verifyNoInteractions(audits);
+        verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void updateClientStaleVersionThrowsConflict() {
+        UUID clientId = UUID.randomUUID();
+        Client client = Client.create(
+            new ClientId(clientId),
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            new ClientProfile(
+                new PersonName("Jane"),
+                new PersonName("Tan"),
+                LocalDate.of(1990, 1, 15),
+                Gender.FEMALE,
+                new EmailAddress("jane.tan@example.com"),
+                new PhoneNumber("+6581234567"),
+                new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
+            ),
+            NOW
+        );
+
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            clientId,
+            ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(client));
+
+        UpdateClientCommand command = new UpdateClientCommand(
+            clientId,
+            99L,
+            "Jane",
+            "Tan",
+            LocalDate.of(1990, 1, 15),
+            "Female",
+            "jane.tan@example.com",
+            "+6581234567",
+            "10 Marina Boulevard",
+            "Singapore",
+            "Singapore",
+            "Singapore",
+            "018983"
+        );
+
+        assertThatThrownBy(() -> service.updateClient(command, actor(), "req-update-stale"))
+            .isInstanceOf(StaleClientVersionException.class);
+        verifyNoInteractions(audits);
+        verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void updateClientEmailConflictThrowsConflict() {
+        UUID clientId = UUID.randomUUID();
+        Client client = Client.create(
+            new ClientId(clientId),
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            new ClientProfile(
+                new PersonName("Jane"),
+                new PersonName("Tan"),
+                LocalDate.of(1990, 1, 15),
+                Gender.FEMALE,
+                new EmailAddress("jane.tan@example.com"),
+                new PhoneNumber("+6581234567"),
+                new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
+            ),
+            NOW
+        );
+
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            clientId,
+            ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(client));
+        when(clients.existsByLegalEntityIdAndEmailNormalized(LEGAL_ENTITY_ID, "taken@example.com"))
+            .thenReturn(true);
+
+        UpdateClientCommand command = new UpdateClientCommand(
+            clientId,
+            0L,
+            "Jane",
+            "Tan",
+            LocalDate.of(1990, 1, 15),
+            "Female",
+            "taken@example.com",
+            "+6581234567",
+            "10 Marina Boulevard",
+            "Singapore",
+            "Singapore",
+            "Singapore",
+            "018983"
+        );
+
+        assertThatThrownBy(() -> service.updateClient(command, actor(), "req-update-conflict"))
+            .isInstanceOf(ClientConflictException.class);
+        verifyNoInteractions(audits);
+        verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void updateClientPreservesApprovedStatus() {
+        UUID clientId = UUID.randomUUID();
+        Client client = Client.create(
+            new ClientId(clientId),
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            new ClientProfile(
+                new PersonName("Jane"),
+                new PersonName("Tan"),
+                LocalDate.of(1990, 1, 15),
+                Gender.FEMALE,
+                new EmailAddress("jane.tan@example.com"),
+                new PhoneNumber("+6581234567"),
+                new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
+            ),
+            NOW
+        );
+        client.verify(AGENT_USER_ID.toString(), NOW);
+
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            clientId,
+            ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(client));
+
+        UpdateClientCommand command = new UpdateClientCommand(
+            clientId,
+            0L,
+            "Janet",
+            "Tan",
+            LocalDate.of(1990, 1, 15),
+            "Female",
+            "jane.tan@example.com",
+            "+6581234567",
+            "10 Marina Boulevard",
+            "Singapore",
+            "Singapore",
+            "Singapore",
+            "018983"
+        );
+
+        Client updated = service.updateClient(command, actor(), "req-update-approved");
+
+        assertThat(updated.verificationStatus()).isEqualTo(VerificationStatus.APPROVED);
+        assertThat(updated.lifecycle()).isEqualTo(ClientLifecycle.ACTIVE);
+        assertThat(updated.firstName()).isEqualTo("Janet");
+    }
+
     private CreateClientCommand validCommand() {
         return new CreateClientCommand(
             "Jane",

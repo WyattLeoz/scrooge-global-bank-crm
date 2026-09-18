@@ -448,6 +448,131 @@ class ClientControllerTest {
         assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("client-not-found");
     }
 
+    @Test
+    void updateClientWithWriteScopeReturnsOk() {
+        UUID clientId = UUID.randomUUID();
+        Client sampleClient = sampleClient(clientId);
+        when(clientService.updateClient(any(), any(), any())).thenReturn(sampleClient);
+
+        var result = mvc.put().uri("/api/v1/clients/" + clientId)
+            .header(CorrelationIdFilter.HEADER, "req-update-1")
+            .header("X-CRM-User-Initiated", "true")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(updateJson(0L))
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.write")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        assertThat(result).bodyJson().extractingPath("$.clientId").asString().isEqualTo(clientId.toString());
+        assertThat(result).bodyJson().extractingPath("$.firstName").asString().isEqualTo("Jane");
+    }
+
+    @Test
+    void updateClientWithoutWriteScopeReturnsForbiddenInsufficientScope() {
+        UUID clientId = UUID.randomUUID();
+
+        var result = mvc.put().uri("/api/v1/clients/" + clientId)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(updateJson(0L))
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.read")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("insufficient-scope");
+    }
+
+    @Test
+    void updateClientWithoutAuthReturnsUnauthorized() {
+        UUID clientId = UUID.randomUUID();
+
+        var result = mvc.put().uri("/api/v1/clients/" + clientId)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(updateJson(0L))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("authentication-required");
+    }
+
+    @Test
+    void updateClientStaleVersionReturnsConflict() {
+        UUID clientId = UUID.randomUUID();
+        when(clientService.updateClient(any(), any(), any())).thenThrow(new StaleClientVersionException());
+
+        var result = mvc.put().uri("/api/v1/clients/" + clientId)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(updateJson(99L))
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.write")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.CONFLICT);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("stale-version");
+    }
+
+    @Test
+    void updateClientConflictReturnsConflict() {
+        UUID clientId = UUID.randomUUID();
+        when(clientService.updateClient(any(), any(), any())).thenThrow(new ClientConflictException("email", "client with this email already exists in legal entity"));
+
+        var result = mvc.put().uri("/api/v1/clients/" + clientId)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(updateJson(0L))
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.write")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.CONFLICT);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("resource-conflict");
+    }
+
+    @Test
+    void updateClientNotFoundReturnsNotFound() {
+        UUID clientId = UUID.randomUUID();
+        when(clientService.updateClient(any(), any(), any())).thenThrow(new ClientNotFoundException());
+
+        var result = mvc.put().uri("/api/v1/clients/" + clientId)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(updateJson(0L))
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.write")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("client-not-found");
+    }
+
+    private String updateJson(long version) {
+        return """
+            {
+              "recordVersion": %d,
+              "firstName": "Jane",
+              "lastName": "Tan",
+              "dateOfBirth": "1990-01-15",
+              "gender": "Female",
+              "email": "jane.tan@example.com",
+              "phoneNumber": "+6581234567",
+              "address": "10 Marina Boulevard",
+              "city": "Singapore",
+              "state": "Singapore",
+              "country": "Singapore",
+              "postalCode": "018983"
+            }
+            """.formatted(version);
+    }
+
     private String validJson() {
         return """
             {

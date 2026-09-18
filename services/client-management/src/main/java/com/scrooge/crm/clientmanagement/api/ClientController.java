@@ -4,12 +4,14 @@ import com.scrooge.crm.clientmanagement.api.dto.ClientPageResponse;
 import com.scrooge.crm.clientmanagement.api.dto.ClientResponse;
 import com.scrooge.crm.clientmanagement.api.dto.CreateClientRequest;
 import com.scrooge.crm.clientmanagement.api.dto.PageMetadata;
+import com.scrooge.crm.clientmanagement.api.dto.UpdateClientRequest;
 import com.scrooge.crm.clientmanagement.api.dto.VerifyClientRequest;
 import com.scrooge.crm.clientmanagement.domain.Actor;
 import com.scrooge.crm.clientmanagement.domain.Client;
 import com.scrooge.crm.clientmanagement.domain.ClientLifecycle;
 import com.scrooge.crm.clientmanagement.domain.ClientSearchCriteria;
 import com.scrooge.crm.clientmanagement.domain.ClientService;
+import com.scrooge.crm.clientmanagement.domain.UpdateClientCommand;
 import com.scrooge.crm.clientmanagement.domain.VerificationStatus;
 import com.scrooge.crm.clientmanagement.domain.VerifyClientCommand;
 import com.scrooge.crm.clientmanagement.infrastructure.config.OpenApiConfig;
@@ -38,6 +40,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -161,6 +164,67 @@ public class ClientController {
     ) {
         String correlationId = correlationId(servletRequest);
         Client client = clientService.getClient(clientId, actor, correlationId);
+        return ResponseEntity.ok(ClientResponse.from(client));
+    }
+
+    @PutMapping(path = "/{clientId}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(
+        operationId = "updateClient",
+        summary = "Update client profile",
+        description = "Updates client profile attributes for the owning agent with optimistic concurrency control. Enforces entity-scoped contact uniqueness, preserves onboarding approval, and atomically records update audit changes and notifications.",
+        security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.write"}),
+        parameters = {
+            @Parameter(name = "clientId", in = ParameterIn.PATH, description = "Unique client identifier", required = true, schema = @Schema(type = "string", format = "uuid")),
+            @Parameter(name = "X-Correlation-ID", in = ParameterIn.HEADER, description = "Caller correlation ID", schema = @Schema(type = "string")),
+            @Parameter(name = "X-CRM-User-Initiated", in = ParameterIn.HEADER, description = "User initiated request indicator", schema = @Schema(type = "boolean"))
+        }
+    )
+    @ApiResponses({
+        @ApiResponse(
+            responseCode = "200",
+            description = "Client profile updated successfully (or unchanged for normalized no-op)",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ClientResponse.class))
+        ),
+        @ApiResponse(
+            responseCode = "400",
+            description = "Validation error or malformed request payload",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "401",
+            description = "Authentication required or session rejected",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "403",
+            description = "Operation forbidden for current role, account status, or entity",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "404",
+            description = "Client not found, belonging to another owner/entity, or soft-deleted",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "409",
+            description = "Stale record version or resource conflict with existing email/phone",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "503",
+            description = "Downstream authorization dependency unavailable",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        )
+    })
+    public ResponseEntity<ClientResponse> updateClient(
+        @PathVariable("clientId") UUID clientId,
+        @Valid @RequestBody UpdateClientRequest request,
+        @AuthenticationPrincipal Actor actor,
+        HttpServletRequest servletRequest
+    ) {
+        String correlationId = correlationId(servletRequest);
+        UpdateClientCommand command = request.toCommand(clientId);
+        Client client = clientService.updateClient(command, actor, correlationId);
         return ResponseEntity.ok(ClientResponse.from(client));
     }
 
