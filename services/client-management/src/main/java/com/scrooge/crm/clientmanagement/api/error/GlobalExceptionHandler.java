@@ -1,6 +1,7 @@
 package com.scrooge.crm.clientmanagement.api.error;
 
 import com.scrooge.crm.clientmanagement.api.CorrelationIdFilter;
+import com.scrooge.crm.clientmanagement.domain.ClientConflictException;
 import com.scrooge.crm.clientmanagement.domain.ClientForbiddenException;
 import com.scrooge.crm.clientmanagement.domain.ClientNotFoundException;
 import com.scrooge.crm.clientmanagement.domain.ClientValidationException;
@@ -59,9 +60,12 @@ public class GlobalExceptionHandler {
         return response(HttpStatus.BAD_REQUEST, "malformed-request", "Request body is malformed", request);
     }
 
-    @ExceptionHandler(DataIntegrityViolationException.class)
-    ResponseEntity<ProblemDetail> handleConflict(DataIntegrityViolationException exception, HttpServletRequest request) {
-        return response(HttpStatus.CONFLICT, "resource-conflict", "A unique or data integrity constraint was violated", request);
+    @ExceptionHandler({ClientConflictException.class, DataIntegrityViolationException.class})
+    ResponseEntity<ProblemDetail> handleConflict(Exception exception, HttpServletRequest request) {
+        String detail = exception instanceof ClientConflictException conflict
+            ? conflict.getMessage()
+            : "A unique or data integrity constraint was violated";
+        return response(HttpStatus.CONFLICT, "resource-conflict", detail, request);
     }
 
     @ExceptionHandler(ClientNotFoundException.class)

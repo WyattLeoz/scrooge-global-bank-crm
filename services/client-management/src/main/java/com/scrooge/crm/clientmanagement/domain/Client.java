@@ -176,8 +176,80 @@ public class Client {
         return phoneCanonical;
     }
 
+    public String firstName() {
+        return firstName;
+    }
+
+    public String lastName() {
+        return lastName;
+    }
+
+    public LocalDate dateOfBirth() {
+        return dateOfBirth;
+    }
+
+    public Gender gender() {
+        return gender;
+    }
+
+    public String address() {
+        return address;
+    }
+
+    public String city() {
+        return city;
+    }
+
+    public String state() {
+        return state;
+    }
+
+    public String country() {
+        return country;
+    }
+
+    public String postalCode() {
+        return postalCode;
+    }
+
+    public Instant createdAt() {
+        return createdAt;
+    }
+
+    public Instant updatedAt() {
+        return updatedAt;
+    }
+
+    public Instant deletedAt() {
+        return deletedAt;
+    }
+
+    public String verifiedBy() {
+        return verifiedBy;
+    }
+
+    public Instant verifiedAt() {
+        return verifiedAt;
+    }
+
+    public Long verifiedProfileVersion() {
+        return verifiedProfileVersion;
+    }
+
     public long recordVersion() {
         return recordVersion;
+    }
+
+    public ClientProfile profile() {
+        return new ClientProfile(
+            new PersonName(firstName),
+            new PersonName(lastName),
+            dateOfBirth,
+            gender,
+            new EmailAddress(emailNormalized),
+            new PhoneNumber(phoneCanonical),
+            new PostalAddress(address, city, state, country, postalCode)
+        );
     }
 }
 

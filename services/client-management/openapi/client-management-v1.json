@@ -11,7 +11,125 @@
       "description": "Generated server url"
     }
   ],
-  "paths": {},
+  "paths": {
+    "/api/v1/clients": {
+      "post": {
+        "tags": [
+          "Clients"
+        ],
+        "summary": "Create client profile",
+        "description": "Creates an unverified, inactive client profile and atomically records creation audit and email notification intent.",
+        "operationId": "createClient",
+        "security": [
+          {
+            "bearerAuth": [
+              "client-management/clients.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Correlation-ID",
+            "in": "header",
+            "description": "Caller correlation ID",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CRM-User-Initiated",
+            "in": "header",
+            "description": "User initiated request indicator",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateClientRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Client profile created successfully",
+            "headers": {
+              "Location": {
+                "description": "URI of the created client",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error or malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or session rejected",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden for current role, account status, or entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Resource conflict with existing unique email or phone",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downstream authorization dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "components": {
     "schemas": {
       "Problem": {
@@ -102,6 +220,202 @@
           "hasPrevious": {
             "type": "boolean",
             "example": false
+          }
+        }
+      },
+      "CreateClientRequest": {
+        "type": "object",
+        "description": "Client profile creation payload",
+        "required": [
+          "firstName",
+          "lastName",
+          "dateOfBirth",
+          "gender",
+          "email",
+          "phoneNumber",
+          "address",
+          "city",
+          "state",
+          "country",
+          "postalCode"
+        ],
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "description": "Client first name",
+            "minLength": 2,
+            "maxLength": 50,
+            "example": "Jane"
+          },
+          "lastName": {
+            "type": "string",
+            "description": "Client last name",
+            "minLength": 2,
+            "maxLength": 50,
+            "example": "Tan"
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "format": "date",
+            "description": "Client date of birth (age 18 to 100)",
+            "example": "1990-01-15"
+          },
+          "gender": {
+            "type": "string",
+            "description": "Client gender (Male, Female, Non-binary, prefer not to say)",
+            "example": "Female"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "Client email address",
+            "example": "jane.tan@example.com"
+          },
+          "phoneNumber": {
+            "type": "string",
+            "description": "Client phone number with country code",
+            "example": "+6581234567"
+          },
+          "address": {
+            "type": "string",
+            "description": "Residential street address",
+            "minLength": 5,
+            "maxLength": 100,
+            "example": "10 Marina Boulevard, Tower 2"
+          },
+          "city": {
+            "type": "string",
+            "description": "City of residence",
+            "minLength": 2,
+            "maxLength": 50,
+            "example": "Singapore"
+          },
+          "state": {
+            "type": "string",
+            "description": "State of residence",
+            "minLength": 2,
+            "maxLength": 50,
+            "example": "Singapore"
+          },
+          "country": {
+            "type": "string",
+            "description": "Country of residence",
+            "minLength": 2,
+            "maxLength": 50,
+            "example": "Singapore"
+          },
+          "postalCode": {
+            "type": "string",
+            "description": "Postal code",
+            "minLength": 4,
+            "maxLength": 10,
+            "example": "018983"
+          }
+        }
+      },
+      "ClientResponse": {
+        "type": "object",
+        "description": "Client profile details",
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique client identifier",
+            "example": "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+          },
+          "legalEntityId": {
+            "type": "string",
+            "description": "Hosting legal entity identifier",
+            "example": "SG-TEST-ENTITY"
+          },
+          "owningAgentId": {
+            "type": "string",
+            "description": "Owning agent user identifier",
+            "example": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1"
+          },
+          "firstName": {
+            "type": "string",
+            "description": "Client first name",
+            "example": "Jane"
+          },
+          "lastName": {
+            "type": "string",
+            "description": "Client last name",
+            "example": "Tan"
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "format": "date",
+            "description": "Client date of birth",
+            "example": "1990-01-15"
+          },
+          "gender": {
+            "type": "string",
+            "description": "Client gender",
+            "example": "Female"
+          },
+          "email": {
+            "type": "string",
+            "description": "Client normalized email address",
+            "example": "jane.tan@example.com"
+          },
+          "phoneNumber": {
+            "type": "string",
+            "description": "Client canonical phone number",
+            "example": "+6581234567"
+          },
+          "address": {
+            "type": "string",
+            "description": "Residential street address",
+            "example": "10 Marina Boulevard, Tower 2"
+          },
+          "city": {
+            "type": "string",
+            "description": "City of residence",
+            "example": "Singapore"
+          },
+          "state": {
+            "type": "string",
+            "description": "State of residence",
+            "example": "Singapore"
+          },
+          "country": {
+            "type": "string",
+            "description": "Country of residence",
+            "example": "Singapore"
+          },
+          "postalCode": {
+            "type": "string",
+            "description": "Postal code",
+            "example": "018983"
+          },
+          "lifecycle": {
+            "type": "string",
+            "description": "Lifecycle state (INACTIVE, ACTIVE, DELETED)",
+            "example": "INACTIVE"
+          },
+          "verificationStatus": {
+            "type": "string",
+            "description": "Verification status (UNVERIFIED, APPROVED)",
+            "example": "UNVERIFIED"
+          },
+          "recordVersion": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic locking record version",
+            "example": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Record creation timestamp in UTC",
+            "example": "2026-09-18T10:00:00Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Record last update timestamp in UTC",
+            "example": "2026-09-18T10:00:00Z"
           }
         }
       }

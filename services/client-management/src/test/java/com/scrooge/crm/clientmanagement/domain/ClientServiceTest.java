@@ -1,0 +1,174 @@
+package com.scrooge.crm.clientmanagement.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+class ClientServiceTest {
+
+    private static final Instant NOW = Instant.parse("2026-09-18T10:00:00Z");
+    private static final ZoneId SG_ZONE = ZoneId.of("Asia/Singapore");
+    private static final UUID AGENT_USER_ID = UUID.fromString("8d6648bb-8a15-4b44-9a82-ca5f8d34beb1");
+    private static final String LEGAL_ENTITY_ID = "SG-TEST-ENTITY";
+
+    private final ClientRepository clients = mock(ClientRepository.class);
+    private final AuditOutboxPort audits = mock(AuditOutboxPort.class);
+    private final NotificationOutboxPort notifications = mock(NotificationOutboxPort.class);
+    private final PayloadEncryptionPort encryption = mock(PayloadEncryptionPort.class);
+    private final ClientProfilePolicy profilePolicy = new ClientProfilePolicy();
+    private final RegionPolicy regionPolicy = new SingaporeRegionPolicy("Singapore", "Singapore");
+    private final ClientOperationAuthorizationService authorization = mock(ClientOperationAuthorizationService.class);
+    private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+
+    private final ClientService service = new ClientService(
+        clients,
+        audits,
+        notifications,
+        encryption,
+        profilePolicy,
+        regionPolicy,
+        authorization,
+        clock,
+        SG_ZONE
+    );
+
+    @BeforeEach
+    void setupMocks() {
+        when(encryption.encrypt(any(byte[].class))).thenAnswer(invocation -> {
+            byte[] bytes = invocation.getArgument(0);
+            return new EncryptedPayload("test-key", bytes);
+        });
+        when(encryption.encrypt(any(String.class))).thenAnswer(invocation -> {
+            String str = invocation.getArgument(0);
+            return new EncryptedPayload("test-key", str.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        });
+        when(clients.saveAndFlush(any(Client.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @Test
+    void createsInactiveUnverifiedClientWithOutboxEvents() {
+        CreateClientCommand command = validCommand();
+        Actor actor = actor();
+
+        Client created = service.createClient(command, actor, "req-corr-1");
+
+        assertThat(created.clientId()).isNotNull();
+        assertThat(created.legalEntityId()).isEqualTo(LEGAL_ENTITY_ID);
+        assertThat(created.owningAgentId()).isEqualTo(AGENT_USER_ID.toString());
+        assertThat(created.firstName()).isEqualTo("Jane");
+        assertThat(created.lastName()).isEqualTo("Tan");
+        assertThat(created.emailNormalized()).isEqualTo("jane.tan@example.com");
+        assertThat(created.phoneCanonical()).isEqualTo("+6581234567");
+        assertThat(created.lifecycle()).isEqualTo(ClientLifecycle.INACTIVE);
+        assertThat(created.verificationStatus()).isEqualTo(VerificationStatus.UNVERIFIED);
+        assertThat(created.createdAt()).isEqualTo(NOW);
+        assertThat(created.updatedAt()).isEqualTo(NOW);
+
+        verify(authorization).reauthorizeMutation(actor, LEGAL_ENTITY_ID, "req-corr-1");
+        verify(clients).saveAndFlush(any(Client.class));
+
+        ArgumentCaptor<AuditEvent> auditCaptor = ArgumentCaptor.forClass(AuditEvent.class);
+        verify(audits).append(auditCaptor.capture());
+        AuditEvent audit = auditCaptor.getValue();
+        assertThat(audit.action()).isEqualTo(AuditAction.CREATE);
+        assertThat(audit.outcome()).isEqualTo(AuditOutcome.SUCCESS);
+        assertThat(audit.actorId()).isEqualTo(AGENT_USER_ID.toString());
+        assertThat(audit.clientId()).isEqualTo(created.clientId().value());
+        assertThat(audit.legalEntityId()).isEqualTo(LEGAL_ENTITY_ID);
+
+        ArgumentCaptor<EmailEvent> emailCaptor = ArgumentCaptor.forClass(EmailEvent.class);
+        verify(notifications).append(emailCaptor.capture());
+        EmailEvent email = emailCaptor.getValue();
+        assertThat(email.eventType()).isEqualTo(EmailEventType.CLIENT_CREATED);
+        assertThat(email.clientId()).isEqualTo(created.clientId().value());
+        assertThat(email.recipients()).hasSize(1);
+        assertThat(email.recipients().getFirst().addressFingerprint()).hasSize(64);
+    }
+
+    @Test
+    void duplicateNormalizedEmailThrowsClientConflictException() {
+        when(clients.existsByLegalEntityIdAndEmailNormalized(LEGAL_ENTITY_ID, "jane.tan@example.com"))
+            .thenReturn(true);
+
+        assertThatThrownBy(() -> service.createClient(validCommand(), actor(), "req-corr-2"))
+            .isInstanceOf(ClientConflictException.class)
+            .satisfies(ex -> assertThat(((ClientConflictException) ex).field()).isEqualTo("email"))
+            .hasMessageContaining("email");
+    }
+
+    @Test
+    void duplicateCanonicalPhoneThrowsClientConflictException() {
+        when(clients.existsByLegalEntityIdAndPhoneCanonical(LEGAL_ENTITY_ID, "+6581234567"))
+            .thenReturn(true);
+
+        assertThatThrownBy(() -> service.createClient(validCommand(), actor(), "req-corr-3"))
+            .isInstanceOf(ClientConflictException.class)
+            .satisfies(ex -> assertThat(((ClientConflictException) ex).field()).isEqualTo("phoneNumber"))
+            .hasMessageContaining("phone");
+    }
+
+    @Test
+    void underageClientThrowsValidationException() {
+        CreateClientCommand command = new CreateClientCommand(
+            "Jane", "Tan", LocalDate.of(2015, 1, 1), "Female",
+            "jane@example.com", "+6581234567", "10 Marina Blvd", "Singapore", "Singapore", "Singapore", "018983"
+        );
+
+        assertThatThrownBy(() -> service.createClient(command, actor(), "req-corr-4"))
+            .isInstanceOf(ClientValidationException.class)
+            .hasMessageContaining("18");
+    }
+
+    @Test
+    void nonSingaporeRegionThrowsValidationException() {
+        CreateClientCommand command = new CreateClientCommand(
+            "Jane", "Tan", LocalDate.of(1990, 1, 1), "Female",
+            "jane@example.com", "+6581234567", "10 Marina Blvd", "Singapore", "Selangor", "Malaysia", "018983"
+        );
+
+        assertThatThrownBy(() -> service.createClient(command, actor(), "req-corr-5"))
+            .isInstanceOf(ClientValidationException.class);
+    }
+
+    private CreateClientCommand validCommand() {
+        return new CreateClientCommand(
+            "Jane",
+            "Tan",
+            LocalDate.of(1990, 1, 15),
+            "Female",
+            "jane.tan@example.com",
+            "+6581234567",
+            "10 Marina Boulevard",
+            "Singapore",
+            "Singapore",
+            "Singapore",
+            "018983"
+        );
+    }
+
+    private Actor actor() {
+        return new Actor(
+            "agent-cognito-sub",
+            "refresh-family-1",
+            NOW.minusSeconds(60),
+            "frontend-client",
+            Set.of("client-management/clients.write"),
+            AGENT_USER_ID,
+            LEGAL_ENTITY_ID
+        );
+    }
+}

@@ -91,7 +91,7 @@ class OpenApiIT {
     }
 
     @Test
-    void versionControlledConsumerArtifactIsOpenApi31WithoutBusinessRoutesYet() throws Exception {
+    void versionControlledConsumerArtifactContainsClientCreationRoute() throws Exception {
         Path artifactPath = Path.of("openapi/client-management-v1.json");
         JsonNode artifact = objectMapper.readTree(Files.readString(artifactPath));
         var parsed = new OpenAPIV3Parser().readLocation(artifactPath.toString(), null, null);
@@ -99,8 +99,11 @@ class OpenApiIT {
         assertThat(parsed.getMessages()).isEmpty();
         assertThat(parsed.getOpenAPI()).isNotNull();
         assertThat(artifact.path("openapi").asString()).isEqualTo("3.1.0");
-        assertThat(artifact.path("paths").isEmpty()).isTrue();
+        assertThat(artifact.path("paths").has("/api/v1/clients")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients").has("post")).isTrue();
         assertThat(artifact.path("components").path("securitySchemes").has("bearerAuth")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("Problem")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("CreateClientRequest")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ClientResponse")).isTrue();
     }
 }
