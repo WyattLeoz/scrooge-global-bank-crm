@@ -245,6 +245,120 @@ class ClientControllerTest {
         assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("malformed-request");
     }
 
+    @Test
+    void listClientsReturns200WithPaginatedResults() {
+        UUID clientId = UUID.randomUUID();
+        Client client = sampleClient(clientId);
+        org.springframework.data.domain.Page<Client> page = new org.springframework.data.domain.PageImpl<>(
+            java.util.List.of(client),
+            org.springframework.data.domain.PageRequest.of(0, 20),
+            1
+        );
+
+        when(clientService.searchClients(any(), any(), any())).thenReturn(page);
+
+        var result = mvc.get().uri("/api/v1/clients")
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.read")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        assertThat(result).bodyJson().extractingPath("$.items").asArray().hasSize(1);
+        assertThat(result).bodyJson().extractingPath("$.items[0].clientId").asString().isEqualTo(clientId.toString());
+        assertThat(result).bodyJson().extractingPath("$.page.page").asNumber().isEqualTo(0);
+        assertThat(result).bodyJson().extractingPath("$.page.size").asNumber().isEqualTo(20);
+        assertThat(result).bodyJson().extractingPath("$.page.totalElements").asNumber().isEqualTo(1);
+        assertThat(result).bodyJson().extractingPath("$.page.totalPages").asNumber().isEqualTo(1);
+        assertThat(result).bodyJson().extractingPath("$.page.hasNext").asBoolean().isFalse();
+        assertThat(result).bodyJson().extractingPath("$.page.hasPrevious").asBoolean().isFalse();
+    }
+
+    @Test
+    void listClientsWithNegativePageReturnsBadRequest() {
+        var result = mvc.get().uri("/api/v1/clients?page=-1")
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.read")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("malformed-request");
+    }
+
+    @Test
+    void listClientsWithZeroOrExcessiveSizeReturnsBadRequest() {
+        var resultZero = mvc.get().uri("/api/v1/clients?size=0")
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.read")))
+            .exchange();
+
+        assertThat(resultZero).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(resultZero).bodyJson().extractingPath("$.code").asString().isEqualTo("malformed-request");
+
+        var resultExcessive = mvc.get().uri("/api/v1/clients?size=101")
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.read")))
+            .exchange();
+
+        assertThat(resultExcessive).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(resultExcessive).bodyJson().extractingPath("$.code").asString().isEqualTo("malformed-request");
+    }
+
+    @Test
+    void listClientsWithDeletedLifecycleReturnsBadRequest() {
+        var result = mvc.get().uri("/api/v1/clients?lifecycle=DELETED")
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.read")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("malformed-request");
+    }
+
+    @Test
+    void listClientsWithUnknownLifecycleReturnsBadRequest() {
+        var result = mvc.get().uri("/api/v1/clients?lifecycle=UNKNOWN_VALUE")
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.read")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("malformed-request");
+    }
+
+    @Test
+    void listClientsWithoutClientsReadScopeReturnsForbidden() {
+        var result = mvc.get().uri("/api/v1/clients")
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.write")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("insufficient-scope");
+    }
+
+    @Test
+    void listClientsWithoutAuthReturnsUnauthorized() {
+        var result = mvc.get().uri("/api/v1/clients")
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("authentication-required");
+    }
+
     private String validJson() {
         return """
             {

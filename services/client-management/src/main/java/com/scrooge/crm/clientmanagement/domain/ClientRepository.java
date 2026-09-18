@@ -3,8 +3,9 @@ package com.scrooge.crm.clientmanagement.domain;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
-public interface ClientRepository extends JpaRepository<Client, UUID> {
+public interface ClientRepository extends JpaRepository<Client, UUID>, JpaSpecificationExecutor<Client> {
 
     Optional<Client> findByLegalEntityIdAndClientIdAndLifecycleNot(
         String legalEntityId,

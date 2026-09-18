@@ -127,6 +127,152 @@
             }
           }
         }
+      },
+      "get": {
+        "tags": [
+          "Clients"
+        ],
+        "summary": "List and search client profiles",
+        "description": "Retrieves a paginated list of client profiles owned by the calling agent within their legal entity. Supports searching across name, email, and phone, and filtering by lifecycle and verification status. Excludes soft-deleted clients.",
+        "operationId": "listClients",
+        "security": [
+          {
+            "bearerAuth": [
+              "client-management/clients.read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Case-insensitive substring search across client name, email, or phone",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "lifecycle",
+            "in": "query",
+            "description": "Filter by client lifecycle state (INACTIVE, ACTIVE)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "INACTIVE",
+                "ACTIVE"
+              ]
+            }
+          },
+          {
+            "name": "verificationStatus",
+            "in": "query",
+            "description": "Filter by verification status (UNVERIFIED, APPROVED)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "UNVERIFIED",
+                "APPROVED"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Zero-based page index",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "Page size (1 to 100)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "X-Correlation-ID",
+            "in": "header",
+            "description": "Caller correlation ID",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CRM-User-Initiated",
+            "in": "header",
+            "description": "User initiated request indicator",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated client profile list retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query, invalid filter value, or pagination parameter out of bounds",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or session rejected",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden for current role, account status, or entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downstream authorization dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/clients/{clientId}": {
@@ -291,6 +437,22 @@
                 }
               }
             }
+          }
+        }
+      },
+      "ClientPageResponse": {
+        "type": "object",
+        "description": "Paginated client profile list response",
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "List of client profiles on the current page",
+            "items": {
+              "$ref": "#/components/schemas/ClientResponse"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageMetadata"
           }
         }
       },

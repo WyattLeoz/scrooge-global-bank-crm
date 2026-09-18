@@ -66,6 +66,19 @@ public class GlobalExceptionHandler {
         return response(HttpStatus.BAD_REQUEST, "malformed-request", "Request parameter is malformed", request);
     }
 
+    @ExceptionHandler(org.springframework.web.method.annotation.HandlerMethodValidationException.class)
+    ResponseEntity<ProblemDetail> handleMethodValidation(
+        org.springframework.web.method.annotation.HandlerMethodValidationException exception,
+        HttpServletRequest request
+    ) {
+        return response(HttpStatus.BAD_REQUEST, "malformed-request", "Request parameter validation failed", request);
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    ResponseEntity<ProblemDetail> handleIllegalArgument(IllegalArgumentException exception, HttpServletRequest request) {
+        return response(HttpStatus.BAD_REQUEST, "malformed-request", exception.getMessage() != null ? exception.getMessage() : "Request parameter is invalid", request);
+    }
+
     @ExceptionHandler({ClientConflictException.class, DataIntegrityViolationException.class})
     ResponseEntity<ProblemDetail> handleConflict(Exception exception, HttpServletRequest request) {
         String detail = exception instanceof ClientConflictException conflict

@@ -195,6 +195,59 @@ class ClientServiceTest {
         verifyNoInteractions(notifications);
     }
 
+    @Test
+    void searchClientsDelegatesToRepositoryWithSpecificationAndPageable() {
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 20);
+        Client client = Client.create(
+            new ClientId(UUID.randomUUID()),
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            new ClientProfile(
+                new PersonName("Jane"),
+                new PersonName("Tan"),
+                LocalDate.of(1990, 1, 15),
+                Gender.FEMALE,
+                new EmailAddress("jane.tan@example.com"),
+                new PhoneNumber("+6581234567"),
+                new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
+            ),
+            NOW
+        );
+        org.springframework.data.domain.Page<Client> expectedPage = new org.springframework.data.domain.PageImpl<>(
+            java.util.List.of(client), pageable, 1
+        );
+
+        when(clients.findAll(any(org.springframework.data.jpa.domain.Specification.class), any(org.springframework.data.domain.Pageable.class)))
+            .thenReturn(expectedPage);
+
+        ClientSearchCriteria criteria = new ClientSearchCriteria("Jane", ClientLifecycle.INACTIVE, VerificationStatus.UNVERIFIED);
+        org.springframework.data.domain.Page<Client> result = service.searchClients(actor(), criteria, pageable);
+
+        assertThat(result.getContent()).containsExactly(client);
+        assertThat(result.getTotalElements()).isEqualTo(1);
+        verifyNoInteractions(audits);
+        verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void searchClientsThrowsWhenActorIsNull() {
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 20);
+        assertThatThrownBy(() -> service.searchClients(null, ClientSearchCriteria.empty(), pageable))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Actor is required");
+    }
+
+    @Test
+    void searchCriteriaRejectsDeletedLifecycleAndOverlongQuery() {
+        assertThatThrownBy(() -> new ClientSearchCriteria("a".repeat(101), null, null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Search query must not exceed 100 characters");
+
+        assertThatThrownBy(() -> new ClientSearchCriteria("valid", ClientLifecycle.DELETED, null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Querying soft-deleted clients is not permitted");
+    }
+
     private CreateClientCommand validCommand() {
         return new CreateClientCommand(
             "Jane",

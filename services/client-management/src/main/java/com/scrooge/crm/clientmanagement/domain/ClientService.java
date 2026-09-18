@@ -10,6 +10,8 @@ import java.time.ZoneId;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -157,6 +159,19 @@ public class ClientService {
         audits.append(auditEvent);
 
         return client;
+    }
+
+    @Transactional(readOnly = true)
+    public Page<Client> searchClients(Actor actor, ClientSearchCriteria criteria, Pageable pageable) {
+        if (actor == null) {
+            throw new IllegalArgumentException("Actor is required");
+        }
+        ClientSearchSpecification spec = new ClientSearchSpecification(
+            actor.legalEntityId(),
+            actor.userId().toString(),
+            criteria
+        );
+        return clients.findAll(spec, pageable);
     }
 
     private static String sha256Hex(String input) {

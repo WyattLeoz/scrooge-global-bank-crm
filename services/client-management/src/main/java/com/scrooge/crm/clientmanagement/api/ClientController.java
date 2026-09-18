@@ -1,10 +1,15 @@
 package com.scrooge.crm.clientmanagement.api;
 
+import com.scrooge.crm.clientmanagement.api.dto.ClientPageResponse;
 import com.scrooge.crm.clientmanagement.api.dto.ClientResponse;
 import com.scrooge.crm.clientmanagement.api.dto.CreateClientRequest;
+import com.scrooge.crm.clientmanagement.api.dto.PageMetadata;
 import com.scrooge.crm.clientmanagement.domain.Actor;
 import com.scrooge.crm.clientmanagement.domain.Client;
+import com.scrooge.crm.clientmanagement.domain.ClientLifecycle;
+import com.scrooge.crm.clientmanagement.domain.ClientSearchCriteria;
 import com.scrooge.crm.clientmanagement.domain.ClientService;
+import com.scrooge.crm.clientmanagement.domain.VerificationStatus;
 import com.scrooge.crm.clientmanagement.infrastructure.config.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -19,7 +24,12 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.List;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -28,6 +38,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -149,6 +160,97 @@ public class ClientController {
         String correlationId = correlationId(servletRequest);
         Client client = clientService.getClient(clientId, actor, correlationId);
         return ResponseEntity.ok(ClientResponse.from(client));
+    }
+
+    @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(
+        operationId = "listClients",
+        summary = "List and search client profiles",
+        description = "Retrieves a paginated list of client profiles owned by the calling agent within their legal entity. Supports searching across name, email, and phone, and filtering by lifecycle and verification status. Excludes soft-deleted clients.",
+        security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.read"}),
+        parameters = {
+            @Parameter(name = "search", in = ParameterIn.QUERY, description = "Case-insensitive substring search across client name, email, or phone", schema = @Schema(type = "string", maxLength = 100)),
+            @Parameter(name = "lifecycle", in = ParameterIn.QUERY, description = "Filter by client lifecycle state (INACTIVE, ACTIVE)", schema = @Schema(type = "string", allowableValues = {"INACTIVE", "ACTIVE"})),
+            @Parameter(name = "verificationStatus", in = ParameterIn.QUERY, description = "Filter by verification status (UNVERIFIED, APPROVED)", schema = @Schema(type = "string", allowableValues = {"UNVERIFIED", "APPROVED"})),
+            @Parameter(name = "page", in = ParameterIn.QUERY, description = "Zero-based page index", schema = @Schema(type = "integer", minimum = "0", defaultValue = "0")),
+            @Parameter(name = "size", in = ParameterIn.QUERY, description = "Page size (1 to 100)", schema = @Schema(type = "integer", minimum = "1", maximum = "100", defaultValue = "20")),
+            @Parameter(name = "X-Correlation-ID", in = ParameterIn.HEADER, description = "Caller correlation ID", schema = @Schema(type = "string")),
+            @Parameter(name = "X-CRM-User-Initiated", in = ParameterIn.HEADER, description = "User initiated request indicator", schema = @Schema(type = "boolean"))
+        }
+    )
+    @ApiResponses({
+        @ApiResponse(
+            responseCode = "200",
+            description = "Paginated client profile list retrieved successfully",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ClientPageResponse.class))
+        ),
+        @ApiResponse(
+            responseCode = "400",
+            description = "Malformed query, invalid filter value, or pagination parameter out of bounds",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "401",
+            description = "Authentication required or session rejected",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "403",
+            description = "Operation forbidden for current role, account status, or entity",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "503",
+            description = "Downstream authorization dependency unavailable",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        )
+    })
+    public ResponseEntity<ClientPageResponse> listClients(
+        @RequestParam(name = "search", required = false) String search,
+        @RequestParam(name = "lifecycle", required = false) String lifecycleParam,
+        @RequestParam(name = "verificationStatus", required = false) String verificationStatusParam,
+        @RequestParam(name = "page", defaultValue = "0") int page,
+        @RequestParam(name = "size", defaultValue = "20") int size,
+        @AuthenticationPrincipal Actor actor
+    ) {
+        if (page < 0) {
+            throw new IllegalArgumentException("page must be greater than or equal to 0");
+        }
+        if (size < 1 || size > 100) {
+            throw new IllegalArgumentException("size must be between 1 and 100");
+        }
+
+        ClientLifecycle lifecycle = null;
+        if (lifecycleParam != null && !lifecycleParam.isBlank()) {
+            try {
+                lifecycle = ClientLifecycle.valueOf(lifecycleParam.trim().toUpperCase());
+            } catch (IllegalArgumentException ex) {
+                throw new IllegalArgumentException("Unknown lifecycle: " + lifecycleParam);
+            }
+            if (lifecycle == ClientLifecycle.DELETED) {
+                throw new IllegalArgumentException("Querying soft-deleted clients is not permitted");
+            }
+        }
+
+        VerificationStatus verificationStatus = null;
+        if (verificationStatusParam != null && !verificationStatusParam.isBlank()) {
+            try {
+                verificationStatus = VerificationStatus.valueOf(verificationStatusParam.trim().toUpperCase());
+            } catch (IllegalArgumentException ex) {
+                throw new IllegalArgumentException("Unknown verification status: " + verificationStatusParam);
+            }
+        }
+
+        ClientSearchCriteria criteria = new ClientSearchCriteria(search, lifecycle, verificationStatus);
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("clientId")));
+
+        Page<Client> clientPage = clientService.searchClients(actor, criteria, pageable);
+        List<ClientResponse> items = clientPage.getContent().stream()
+            .map(ClientResponse::from)
+            .toList();
+        PageMetadata metadata = PageMetadata.from(clientPage);
+
+        return ResponseEntity.ok(new ClientPageResponse(items, metadata));
     }
 
     private String correlationId(HttpServletRequest request) {
