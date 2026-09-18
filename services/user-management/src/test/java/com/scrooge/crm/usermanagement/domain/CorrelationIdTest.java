@@ -1,0 +1,49 @@
+package com.scrooge.crm.usermanagement.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+
+import org.junit.jupiter.api.Test;
+
+class CorrelationIdTest {
+
+    /**
+     * Built rather than written as a literal on purpose: a {@code \\u0000} escape in
+     * source has a habit of becoming a real NUL byte, which makes the whole file
+     * binary as far as git is concerned and throws away its diffs.
+     */
+    private static String withControlCharacter(char control) {
+        return "a" + control + "b";
+    }
+
+    @Test
+    void blankValuesAreRejected() {
+        assertThatIllegalArgumentException().isThrownBy(() -> new CorrelationId(null));
+        assertThatIllegalArgumentException().isThrownBy(() -> new CorrelationId(" "));
+    }
+
+    @Test
+    void anOverlongValueIsRejected() {
+        assertThat(new CorrelationId("x".repeat(CorrelationId.MAX_LENGTH)).value()).hasSize(128);
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> new CorrelationId("x".repeat(CorrelationId.MAX_LENGTH + 1)));
+    }
+
+    @Test
+    void controlCharactersAreRejectedBecauseThisValueReachesALogLine() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> new CorrelationId(withControlCharacter('\n')));
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> new CorrelationId(withControlCharacter('\r')));
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> new CorrelationId(withControlCharacter((char) 0)));
+    }
+
+    @Test
+    void freshValuesAreGeneratedServerSideAndDiffer() {
+        // The contract defines no inbound correlation header, so there is no path that
+        // accepts a caller-supplied value: every correlation ID is minted here.
+        assertThat(CorrelationId.fresh()).isNotEqualTo(CorrelationId.fresh());
+        assertThat(CorrelationId.fresh().value()).hasSize(36);
+    }
+}

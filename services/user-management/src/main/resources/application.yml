@@ -1,0 +1,187 @@
+spring:
+  application:
+    name: user-management
+
+  datasource:
+    # Every value comes from the environment. Nothing sensitive is committed.
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      # Sized against the confirmed ~100 checks/s design point, not guessed.
+      # Aurora Serverless v2 scales capacity, not connection slots, so an
+      # oversized pool starves the cluster rather than helping.
+      maximum-pool-size: ${DB_POOL_MAX:20}
+      minimum-idle: ${DB_POOL_MIN:5}
+      # Milliseconds. 250 is HikariCP's own floor, so this cannot be pushed
+      # below the caller's 250 ms fail-closed timeout however much we would like
+      # it to be: waiting longer for a connection than the caller will wait for
+      # the answer is wasted work. The caller's timeout remains the real guard,
+      # and pool exhaustion should be caught by the pool-size alarm long before
+      # this value matters.
+      connection-timeout: 250
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema. Hibernate must never alter it.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    # Migrations must roll forward. A container rollback does not reverse one.
+    clean-disabled: true
+
+  jackson:
+    deserialization:
+      # Request bodies are additionalProperties: false in the contract. Refusing
+      # unknown fields is what stops a name edit from carrying role, email or
+      # status - silently ignoring them would look like success. Spring Boot's
+      # Jackson defaults can disable this, so it is set explicitly.
+      fail-on-unknown-properties: true
+
+  # No spring.security.oauth2.resourceserver keys. SecurityConfig builds the
+  # JWT decoder itself, because Cognito access tokens need client_id and
+  # token_use checks the auto-configuration cannot express.
+
+crm:
+  service-auth:
+    # This service validates tokens and never issues them. The Cognito user
+    # pool issuer, https://cognito-idp.<region>.amazonaws.com/<pool-id>. The JWKS
+    # is derived from it, fetched on first use and cached with rotation handled
+    # by Spring Security; caching signing keys is permitted, caching
+    # authorisation decisions is not.
+    issuer-uri: ${COGNITO_ISSUER_URI}
+    # The public app client CRM users sign in through. An identifier, not a
+    # secret.
+    human-client-id: ${COGNITO_HUMAN_CLIENT_ID}
+    # One confidential machine client per calling service, never shared. Client
+    # IDs only: no client secret is ever configured in this service, and the
+    # calling service is derived from the token's client_id, never from a
+    # request body.
+    machine-clients:
+      client-service: ${COGNITO_CLIENT_SERVICE_CLIENT_ID}
+      account-service: ${COGNITO_ACCOUNT_SERVICE_CLIENT_ID}
+      transaction-service: ${COGNITO_TRANSACTION_SERVICE_CLIENT_ID}
+    # Scope a consuming service must present on /internal/**, obtained through
+    # the client-credentials grant. Deliberately a scope no end-user token
+    # carries, so a forwarded user token can never satisfy it.
+    # Exactly the scope the confirmed decision names (spec section 4) and the
+    # OpenAPI contract declares as x-required-scope. A consuming service mints
+    # its token against the contract, so any drift here rejects a correctly
+    # minted token. InternalScopeContractTest holds the two together.
+    internal-scope: ${INTERNAL_SCOPE:user-management/authorization.check}
+
+  session:
+    # Confirmed project settings, not durations specified by the brief.
+    inactivity-timeout: 30m
+    absolute-timeout: 8h
+
+  credential-transition-reconciliation:
+    # A private maintenance command may only replace a transition whose synchronous
+    # provider call has remained uncertain past this safety window.
+    minimum-age: 15m
+
+  root-bootstrap:
+    email-secret-id: ${ROOT_BOOTSTRAP_EMAIL_SECRET_ID:}
+
+  audit:
+    # The final, immutable audit store. The outbox is only the delivery journal;
+    # the project-lifetime history lives here.
+    table-name: ${AUDIT_TABLE_NAME}
+    region: ${AWS_REGION}
+    # No endpoint-override key. A local emulator endpoint belongs to
+    # application-local.yml and to test fixtures; an empty `${VAR:}` default here
+    # would bind "" and fail URI conversion rather than meaning "unset".
+
+    # 25 rather than the batch size AuditDispatchPolicy.defaults() suggests, so a
+    # whole batch cannot outlive its own claim: 25 x the 3s delivery-call ceiling
+    # is 75s, inside the 2m claim timeout. AuditProperties fails startup if a
+    # future edit breaks that relationship.
+    batch-size: 25
+    # Three automatic retries is a confirmed client decision (Q&A LCC11), not a
+    # tunable. Any other value fails startup.
+    max-attempts: 3
+    retry-backoff: 30s
+    claim-timeout: 2m
+    poll-interval: 5s
+    # Off unless a task is explicitly a dispatcher task - the same image either
+    # way, which is what makes the dispatcher independently deployable.
+    # Concurrent dispatchers are safe by the claim protocol, so this is not
+    # leader election and any number of tasks may set it.
+    #
+    # Default false so a task only dispatches when someone said it should. The
+    # cost is that a deployment which enables it nowhere delivers no audit
+    # events at all, silently: the outbox is durable, so nothing is lost, but
+    # nothing reaches the final store either. The PENDING-backlog gauge is what
+    # must catch that, so wire its alert at the same time as the first
+    # dispatcher task - a default of true is not an acceptable substitute,
+    # because it would put a database poll on every latency-critical API task.
+    dispatcher-enabled: ${AUDIT_DISPATCHER_ENABLED:false}
+
+  retention:
+    # Final audit/business records never expire automatically during the project.
+    project-record-expiry-enabled: false
+    # CloudWatch/ECS applies this lifecycle to operational logs at deployment.
+    operational-log-retention-days: 30
+
+  identity:
+    # The Cognito user pool CRM users live in. An identifier, not a secret.
+    user-pool-id: ${COGNITO_USER_POOL_ID}
+    region: ${AWS_REGION}
+    # No endpoint-override key: a local endpoint belongs to test fixtures only.
+
+    # 10 x two calls x the 3s provider-call ceiling is 60s, inside the 2m claim
+    # timeout. IdentityProperties fails startup if an edit breaks that.
+    batch-size: 10
+    # Transient provider failures retry indefinitely - the spec requires a
+    # command to be retained and retried until it reconciles - backing off from
+    # retry-backoff to max-backoff. A pending command becomes overdue for an
+    # operator at alert-after-attempts; the crm.identity.commands.overdue gauge
+    # is the alert signal.
+    retry-backoff: 30s
+    max-backoff: 15m
+    alert-after-attempts: 5
+    claim-timeout: 2m
+    poll-interval: 5s
+    # Off unless a task is explicitly a dispatcher task, as for audit dispatch.
+    # A deployment that enables it nowhere reaches Cognito for nothing: invited
+    # users are never provisioned and deleted users stay enabled at the
+    # provider. The PENDING gauge must catch that.
+    dispatcher-enabled: ${IDENTITY_DISPATCHER_ENABLED:false}
+
+  verification:
+    secret-id: ${VERIFICATION_SECRET_ID}
+    region: ${AWS_REGION}
+  notification:
+    sender-address: ${NOTIFICATION_SENDER_ADDRESS}
+    region: ${AWS_REGION}
+    dispatch:
+      poll-interval: 5s
+    dispatcher-enabled: ${NOTIFICATION_DISPATCHER_ENABLED:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      # Health is a restricted exception to authentication, so it must not leak
+      # dependency detail to an unauthenticated caller.
+      show-details: never
+
+server:
+  shutdown: graceful
+
+logging:
+  level:
+    root: INFO
+    com.scrooge.crm.usermanagement: INFO

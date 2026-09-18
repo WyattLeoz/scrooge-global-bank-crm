@@ -1,0 +1,71 @@
+# Test defaults.
+#
+# Supplies the values that main/application.yml pulls from the environment, so a
+# test context can start without one. Every value here is inert: the issuer is
+# never contacted, because the decoder fetches its key set only when a real
+# token is decoded and no test here presents one, and the datasource is
+# overridden by Testcontainers wherever a real database is needed.
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/placeholder
+    username: placeholder
+    password: placeholder
+  # Mirrors main/application.yml, which this file shadows on the test classpath.
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+
+crm:
+  retention:
+    project-record-expiry-enabled: false
+    operational-log-retention-days: 30
+  service-auth:
+    issuer-uri: https://issuer.invalid/placeholder
+    human-client-id: test-human-client
+    machine-clients:
+      client-service: test-client-service
+      account-service: test-account-service
+      transaction-service: test-transaction-service
+    internal-scope: user-management/authorization.check
+  session:
+    inactivity-timeout: 30m
+    absolute-timeout: 8h
+  audit:
+    # Inert. No AWS endpoint is ever contacted from these values: tests that need a
+    # real audit store start a local emulator and override table-name, region and
+    # endpoint-override, and every other test never constructs a client at all.
+    # They are present because AuditProperties rejects a blank table or region, so
+    # without them no Spring context in this module would start.
+    table-name: audit-events-test
+    region: us-east-1
+    batch-size: 25
+    max-attempts: 3
+    retry-backoff: 30s
+    claim-timeout: 2m
+    poll-interval: 5s
+    # No scheduler in tests. Integration tests drive one dispatch pass by hand so
+    # that "after the claim timeout" is a clock advance rather than a real wait.
+    dispatcher-enabled: false
+  identity:
+    # Inert: no Cognito endpoint is ever contacted. The client is built but never
+    # called, because integration tests replace IdentityProviderPort with an
+    # in-memory fake. Present because IdentityProperties rejects a blank pool.
+    user-pool-id: us-east-1_TestPool
+    region: us-east-1
+    batch-size: 10
+    retry-backoff: 30s
+    max-backoff: 15m
+    alert-after-attempts: 5
+    claim-timeout: 2m
+    poll-interval: 5s
+    # No scheduler in tests; integration tests drive one dispatch pass by hand.
+    dispatcher-enabled: false
+  verification:
+    secret-id: verification-secret-test
+    region: us-east-1
+  notification:
+    sender-address: notifications@example.test
+    region: us-east-1
+    dispatch:
+      poll-interval: 5s
