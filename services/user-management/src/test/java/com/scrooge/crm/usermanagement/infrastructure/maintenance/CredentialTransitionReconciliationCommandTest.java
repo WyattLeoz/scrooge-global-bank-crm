@@ -5,7 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 
-import com.scrooge.crm.usermanagement.domain.CredentialTransitionReconciliationService;
+import com.scrooge.crm.usermanagement.domain.credential.CredentialTransitionReconciliationService;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;

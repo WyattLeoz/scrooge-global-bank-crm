@@ -1,7 +1,7 @@
 package com.scrooge.crm.usermanagement.infrastructure.maintenance;
 
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
-import com.scrooge.crm.usermanagement.domain.CredentialTransitionReconciliationService;
+import com.scrooge.crm.usermanagement.domain.credential.CredentialTransitionReconciliationService;
 import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;

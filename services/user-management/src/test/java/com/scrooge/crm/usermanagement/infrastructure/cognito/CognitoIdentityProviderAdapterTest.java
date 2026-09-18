@@ -9,7 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandResult;
-import com.scrooge.crm.usermanagement.domain.CredentialOperationResult;
+import com.scrooge.crm.usermanagement.domain.credential.CredentialOperationResult;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProfile;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.infrastructure.config.IdentityProperties;

@@ -6,8 +6,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
-import com.scrooge.crm.usermanagement.domain.PasswordResetService;
-import com.scrooge.crm.usermanagement.domain.PasswordResetCompletionService;
+import com.scrooge.crm.usermanagement.domain.credential.PasswordResetService;
+import com.scrooge.crm.usermanagement.domain.credential.PasswordResetCompletionService;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;

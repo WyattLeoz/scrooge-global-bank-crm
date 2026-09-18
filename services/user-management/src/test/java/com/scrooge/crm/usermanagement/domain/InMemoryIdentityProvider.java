@@ -1,5 +1,6 @@
 package com.scrooge.crm.usermanagement.domain;
 
+import com.scrooge.crm.usermanagement.domain.credential.CredentialOperationResult;
 import com.scrooge.crm.usermanagement.domain.identity.*;
 
 import java.util.ArrayDeque;

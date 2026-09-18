@@ -7,8 +7,8 @@ import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailabl
 import com.scrooge.crm.usermanagement.domain.OnboardingIncompleteException;
 import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.ReauthenticationRequiredException;
-import com.scrooge.crm.usermanagement.domain.PasswordPolicyException;
-import com.scrooge.crm.usermanagement.domain.ResetCodeInvalidException;
+import com.scrooge.crm.usermanagement.domain.credential.PasswordPolicyException;
+import com.scrooge.crm.usermanagement.domain.credential.ResetCodeInvalidException;
 import com.scrooge.crm.usermanagement.domain.user.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.user.UserNotFoundException;
 import com.scrooge.crm.usermanagement.domain.user.UserNotPendingException;
