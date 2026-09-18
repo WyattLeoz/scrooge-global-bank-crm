@@ -3,7 +3,7 @@ package com.scrooge.crm.usermanagement.api;
 import com.scrooge.crm.usermanagement.api.dto.UserResponse;
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
-import com.scrooge.crm.usermanagement.domain.OnboardingService;
+import com.scrooge.crm.usermanagement.domain.onboarding.OnboardingService;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;

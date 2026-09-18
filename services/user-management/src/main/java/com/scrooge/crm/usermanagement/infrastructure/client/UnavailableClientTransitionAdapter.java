@@ -1,8 +1,8 @@
 package com.scrooge.crm.usermanagement.infrastructure.client;
 
-import com.scrooge.crm.usermanagement.domain.ClientTransitionPort;
-import com.scrooge.crm.usermanagement.domain.ClientTransitionState;
-import com.scrooge.crm.usermanagement.domain.ClientTransitionUnavailableException;
+import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionPort;
+import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionState;
+import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionUnavailableException;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 

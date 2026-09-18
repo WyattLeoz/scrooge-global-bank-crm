@@ -3,6 +3,7 @@ package com.scrooge.crm.usermanagement.domain.promotion;
 import com.scrooge.crm.usermanagement.domain.user.*;
 
 import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.clienttransition.*;
 
 import com.scrooge.crm.usermanagement.domain.authorization.*;
 

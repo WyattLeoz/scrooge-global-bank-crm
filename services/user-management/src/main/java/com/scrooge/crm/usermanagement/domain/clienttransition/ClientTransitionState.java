@@ -1,4 +1,4 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.clienttransition;
 
 /** Minimal Client Service response for a promotion handover; it deliberately contains no client data. */
 public record ClientTransitionState(boolean blockActive, int remainingAssignmentCount) {

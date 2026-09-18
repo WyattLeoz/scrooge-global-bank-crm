@@ -6,7 +6,7 @@ import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationExc
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision.DenialReason;
 import com.scrooge.crm.usermanagement.domain.user.EmailUnavailableException;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
-import com.scrooge.crm.usermanagement.domain.OnboardingIncompleteException;
+import com.scrooge.crm.usermanagement.domain.onboarding.OnboardingIncompleteException;
 import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.ReauthenticationRequiredException;
 import com.scrooge.crm.usermanagement.domain.user.UserDeletedException;

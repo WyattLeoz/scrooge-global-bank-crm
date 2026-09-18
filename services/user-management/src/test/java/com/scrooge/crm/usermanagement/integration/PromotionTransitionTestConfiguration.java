@@ -1,7 +1,7 @@
 package com.scrooge.crm.usermanagement.integration;
 
-import com.scrooge.crm.usermanagement.domain.ClientTransitionPort;
-import com.scrooge.crm.usermanagement.domain.ClientTransitionState;
+import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionPort;
+import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionState;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;

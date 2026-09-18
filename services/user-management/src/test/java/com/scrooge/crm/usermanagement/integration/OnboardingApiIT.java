@@ -16,7 +16,7 @@ import com.scrooge.crm.usermanagement.domain.user.CrmUserRepository;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.domain.InMemoryIdentityProvider;
 import com.scrooge.crm.usermanagement.domain.InMemoryIdentityProvider.Operation;
-import com.scrooge.crm.usermanagement.domain.OnboardingService;
+import com.scrooge.crm.usermanagement.domain.onboarding.OnboardingService;
 import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import com.scrooge.crm.usermanagement.integration.AuditDispatchTestConfiguration.AdvancingClock;

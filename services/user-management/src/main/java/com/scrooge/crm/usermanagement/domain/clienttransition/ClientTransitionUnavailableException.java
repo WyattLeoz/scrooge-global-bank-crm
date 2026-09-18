@@ -1,4 +1,4 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.clienttransition;
 
 /** A fail-closed Client Service dependency failure; callers must retain the Agent role. */
 public class ClientTransitionUnavailableException extends RuntimeException {

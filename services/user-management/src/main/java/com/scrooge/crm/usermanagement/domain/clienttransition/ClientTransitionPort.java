@@ -1,4 +1,4 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.clienttransition;
 
 import java.util.UUID;
 
