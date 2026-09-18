@@ -1,5 +1,10 @@
 package com.scrooge.crm.usermanagement.domain;
 
+import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeCodes;
+import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeRequest;
+import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeRequestRepository;
+import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeStatus;
+
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;

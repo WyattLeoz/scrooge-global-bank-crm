@@ -1,7 +1,7 @@
 package com.scrooge.crm.usermanagement.infrastructure.config;
 
 import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchPolicy;
-import com.scrooge.crm.usermanagement.domain.EmailChangeCodes;
+import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeCodes;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandPolicy;
 import com.scrooge.crm.usermanagement.domain.session.SessionPolicy;
 import com.scrooge.crm.usermanagement.domain.authorization.UserPermissionPolicy;

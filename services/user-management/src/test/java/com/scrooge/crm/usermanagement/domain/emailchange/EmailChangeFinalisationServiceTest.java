@@ -1,4 +1,6 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.emailchange;
+
+import com.scrooge.crm.usermanagement.domain.*;
 
 import com.scrooge.crm.usermanagement.domain.audit.*;
 

@@ -1,6 +1,8 @@
 package com.scrooge.crm.usermanagement.domain.identity;
 
 import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeRequestRepository;
+import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeStatus;
 
 import java.util.ArrayList;
 import java.util.EnumMap;

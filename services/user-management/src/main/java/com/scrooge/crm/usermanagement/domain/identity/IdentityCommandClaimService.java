@@ -1,6 +1,7 @@
 package com.scrooge.crm.usermanagement.domain.identity;
 
 import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeFinalisationService;
 
 import java.time.Clock;
 import java.time.Instant;

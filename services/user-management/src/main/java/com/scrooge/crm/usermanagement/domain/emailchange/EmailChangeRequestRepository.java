@@ -1,4 +1,6 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.emailchange;
+
+import com.scrooge.crm.usermanagement.domain.*;
 
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
@@ -19,8 +21,8 @@ public interface EmailChangeRequestRepository extends JpaRepository<EmailChangeR
     @Query("""
             select r from EmailChangeRequest r
             where r.userId = :userId
-              and r.status in (com.scrooge.crm.usermanagement.domain.EmailChangeStatus.PENDING,
-                  com.scrooge.crm.usermanagement.domain.EmailChangeStatus.APPLYING)
+              and r.status in (com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeStatus.PENDING,
+                  com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeStatus.APPLYING)
             """)
     Optional<EmailChangeRequest> findCurrentByUserIdForUpdate(@Param("userId") UUID userId);
 

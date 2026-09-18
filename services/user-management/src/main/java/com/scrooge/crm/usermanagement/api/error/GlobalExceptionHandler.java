@@ -2,7 +2,7 @@ package com.scrooge.crm.usermanagement.api.error;
 
 import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
 import com.scrooge.crm.usermanagement.domain.EmailUnavailableException;
-import com.scrooge.crm.usermanagement.domain.EmailChangeVerificationException;
+import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeVerificationException;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.domain.OnboardingIncompleteException;
 import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;

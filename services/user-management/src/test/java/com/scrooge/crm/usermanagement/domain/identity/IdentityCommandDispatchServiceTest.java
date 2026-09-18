@@ -1,6 +1,7 @@
 package com.scrooge.crm.usermanagement.domain.identity;
 
 import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeRequestRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

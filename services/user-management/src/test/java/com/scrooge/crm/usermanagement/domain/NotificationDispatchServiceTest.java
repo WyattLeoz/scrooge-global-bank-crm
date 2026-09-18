@@ -1,5 +1,9 @@
 package com.scrooge.crm.usermanagement.domain;
 
+import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeCodes;
+import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeRequest;
+import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeRequestRepository;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
