@@ -1,7 +1,7 @@
 package com.scrooge.crm.usermanagement.api.dto;
 
-import com.scrooge.crm.usermanagement.domain.PromotionTransition;
-import com.scrooge.crm.usermanagement.domain.PromotionTransitionStatus;
+import com.scrooge.crm.usermanagement.domain.promotion.PromotionTransition;
+import com.scrooge.crm.usermanagement.domain.promotion.PromotionTransitionStatus;
 import java.util.UUID;
 
 /** The public, client-data-free view of a promotion handover. */

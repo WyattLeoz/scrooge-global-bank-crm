@@ -15,7 +15,7 @@ import com.scrooge.crm.usermanagement.domain.UserLifecycleService;
 import com.scrooge.crm.usermanagement.domain.UserProfileService;
 import com.scrooge.crm.usermanagement.domain.AdminPasswordResetService;
 import com.scrooge.crm.usermanagement.domain.MfaRecoveryService;
-import com.scrooge.crm.usermanagement.domain.PromotionService;
+import com.scrooge.crm.usermanagement.domain.promotion.PromotionService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;

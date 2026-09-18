@@ -22,7 +22,7 @@ import com.scrooge.crm.usermanagement.domain.PasswordChangeService;
 import com.scrooge.crm.usermanagement.domain.AdminPasswordResetService;
 import com.scrooge.crm.usermanagement.domain.MfaRecoveryService;
 import com.scrooge.crm.usermanagement.domain.MfaRecoveryCompletionService;
-import com.scrooge.crm.usermanagement.domain.PromotionService;
+import com.scrooge.crm.usermanagement.domain.promotion.PromotionService;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
