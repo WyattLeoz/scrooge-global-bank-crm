@@ -4,8 +4,8 @@ import static com.scrooge.crm.usermanagement.integration.AuditDispatchTestConfig
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.scrooge.crm.usermanagement.domain.CrmUser;
-import com.scrooge.crm.usermanagement.domain.CrmUserRepository;
+import com.scrooge.crm.usermanagement.domain.user.CrmUser;
+import com.scrooge.crm.usermanagement.domain.user.CrmUserRepository;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandClaimService;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandDispatchService;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandKey;
@@ -19,7 +19,7 @@ import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandType;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityDispatchResult;
 import com.scrooge.crm.usermanagement.domain.InMemoryIdentityProvider;
 import com.scrooge.crm.usermanagement.domain.InMemoryIdentityProvider.Operation;
-import com.scrooge.crm.usermanagement.domain.Role;
+import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.integration.AuditDispatchTestConfiguration.AdvancingClock;
 import java.time.Duration;
 import java.util.List;

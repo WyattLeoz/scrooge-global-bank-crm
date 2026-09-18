@@ -1,8 +1,8 @@
 package com.scrooge.crm.usermanagement.api.dto;
 
-import com.scrooge.crm.usermanagement.domain.NewUser;
-import com.scrooge.crm.usermanagement.domain.Role;
-import com.scrooge.crm.usermanagement.domain.UserName;
+import com.scrooge.crm.usermanagement.domain.user.NewUser;
+import com.scrooge.crm.usermanagement.domain.user.Role;
+import com.scrooge.crm.usermanagement.domain.user.UserName;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;

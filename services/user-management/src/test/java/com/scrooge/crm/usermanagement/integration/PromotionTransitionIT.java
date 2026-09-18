@@ -4,19 +4,19 @@ import static com.scrooge.crm.usermanagement.integration.AuditDispatchTestConfig
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
-import com.scrooge.crm.usermanagement.domain.AccountStatus;
+import com.scrooge.crm.usermanagement.domain.user.AccountStatus;
 import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxRepository;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.session.CrmSession;
 import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
-import com.scrooge.crm.usermanagement.domain.CrmUser;
-import com.scrooge.crm.usermanagement.domain.CrmUserRepository;
+import com.scrooge.crm.usermanagement.domain.user.CrmUser;
+import com.scrooge.crm.usermanagement.domain.user.CrmUserRepository;
 import com.scrooge.crm.usermanagement.domain.promotion.PromotionService;
 import com.scrooge.crm.usermanagement.domain.promotion.PromotionTransition;
 import com.scrooge.crm.usermanagement.domain.promotion.PromotionTransitionRepository;
 import com.scrooge.crm.usermanagement.domain.promotion.PromotionTransitionStatus;
-import com.scrooge.crm.usermanagement.domain.Role;
+import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import java.time.Duration;
 import java.util.UUID;

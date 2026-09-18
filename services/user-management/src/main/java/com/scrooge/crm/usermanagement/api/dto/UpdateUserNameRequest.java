@@ -1,6 +1,6 @@
 package com.scrooge.crm.usermanagement.api.dto;
 
-import com.scrooge.crm.usermanagement.domain.UserName;
+import com.scrooge.crm.usermanagement.domain.user.UserName;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 

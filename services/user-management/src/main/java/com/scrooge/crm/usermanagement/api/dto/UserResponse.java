@@ -1,8 +1,8 @@
 package com.scrooge.crm.usermanagement.api.dto;
 
-import com.scrooge.crm.usermanagement.domain.AccountStatus;
-import com.scrooge.crm.usermanagement.domain.CrmUser;
-import com.scrooge.crm.usermanagement.domain.Role;
+import com.scrooge.crm.usermanagement.domain.user.AccountStatus;
+import com.scrooge.crm.usermanagement.domain.user.CrmUser;
+import com.scrooge.crm.usermanagement.domain.user.Role;
 import java.time.Instant;
 import java.util.UUID;
 

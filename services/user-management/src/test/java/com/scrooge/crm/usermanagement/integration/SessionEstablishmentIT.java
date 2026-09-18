@@ -12,12 +12,12 @@ import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckSer
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision.DenialReason;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
-import com.scrooge.crm.usermanagement.domain.CredentialTransitionType;
+import com.scrooge.crm.usermanagement.domain.user.CredentialTransitionType;
 import com.scrooge.crm.usermanagement.domain.session.CrmSession;
 import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
-import com.scrooge.crm.usermanagement.domain.CrmUser;
-import com.scrooge.crm.usermanagement.domain.CrmUserRepository;
-import com.scrooge.crm.usermanagement.domain.Role;
+import com.scrooge.crm.usermanagement.domain.user.CrmUser;
+import com.scrooge.crm.usermanagement.domain.user.CrmUserRepository;
+import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;

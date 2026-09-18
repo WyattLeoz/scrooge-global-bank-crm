@@ -10,11 +10,11 @@ import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.CallingService;
-import com.scrooge.crm.usermanagement.domain.AccountStatus;
+import com.scrooge.crm.usermanagement.domain.user.AccountStatus;
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision.DenialReason;
-import com.scrooge.crm.usermanagement.domain.Role;
+import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import java.util.UUID;

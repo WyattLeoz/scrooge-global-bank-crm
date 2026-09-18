@@ -1,4 +1,6 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.user;
+
+import com.scrooge.crm.usermanagement.domain.*;
 
 import jakarta.persistence.LockModeType;
 import java.util.List;
@@ -51,7 +53,7 @@ public interface CrmUserRepository extends JpaRepository<CrmUser, UUID> {
      * so an eligible operator can re-enable them, which is exactly why this
      * filters on {@code DELETED} rather than on "not active".
      */
-    @Query("select u from CrmUser u where u.status <> com.scrooge.crm.usermanagement.domain.AccountStatus.DELETED")
+    @Query("select u from CrmUser u where u.status <> com.scrooge.crm.usermanagement.domain.user.AccountStatus.DELETED")
     Page<CrmUser> findDirectory(Pageable pageable);
 
     /**
@@ -61,7 +63,7 @@ public interface CrmUserRepository extends JpaRepository<CrmUser, UUID> {
     @Query("""
             select u from CrmUser u
             where u.id = :id
-              and u.status <> com.scrooge.crm.usermanagement.domain.AccountStatus.DELETED
+              and u.status <> com.scrooge.crm.usermanagement.domain.user.AccountStatus.DELETED
             """)
     Optional<CrmUser> findInDirectoryById(@Param("id") UUID id);
 

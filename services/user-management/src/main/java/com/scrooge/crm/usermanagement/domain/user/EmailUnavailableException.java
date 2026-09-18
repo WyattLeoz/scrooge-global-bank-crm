@@ -1,4 +1,6 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.user;
+
+import com.scrooge.crm.usermanagement.domain.*;
 
 /**
  * The requested login email is already reserved - by an active, disabled, pending or deleted user,

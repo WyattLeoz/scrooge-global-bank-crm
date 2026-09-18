@@ -13,7 +13,7 @@ import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeRequest;
 import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeRequestService;
 import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeVerificationService;
 import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeStatus;
-import com.scrooge.crm.usermanagement.domain.Role;
+import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
 import java.time.Instant;
