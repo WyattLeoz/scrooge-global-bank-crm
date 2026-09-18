@@ -2,7 +2,7 @@ package com.scrooge.crm.clientmanagement.infrastructure.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.scrooge.crm.clientmanagement.domain.Actor;
+import com.scrooge.crm.clientmanagement.domain.AccessTokenIdentity;
 import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -13,7 +13,7 @@ class ActorJwtAuthenticationConverterTest {
     private final ActorJwtAuthenticationConverter converter = new ActorJwtAuthenticationConverter();
 
     @Test
-    void trustedClaimsBecomeActorAndScopeAuthorities() {
+    void trustedClaimsBecomeAuthorizationIdentityAndScopeAuthorities() {
         Jwt jwt = new Jwt(
             "redacted",
             Instant.parse("2026-09-15T00:00:00Z"),
@@ -21,6 +21,8 @@ class ActorJwtAuthenticationConverterTest {
             Map.of("alg", "RS256"),
             Map.of(
                 "sub", "agent-123",
+                "origin_jti", "refresh-family-123",
+                "auth_time", Instant.parse("2026-09-15T00:00:00Z"),
                 "client_id", "frontend-client",
                 "scope", "client-management/clients.read client-management/clients.write"
             )
@@ -29,8 +31,10 @@ class ActorJwtAuthenticationConverterTest {
         var authentication = converter.convert(jwt);
 
         assertThat(authentication).isNotNull();
-        assertThat(authentication.getPrincipal()).isEqualTo(new Actor(
+        assertThat(authentication.getPrincipal()).isEqualTo(new AccessTokenIdentity(
             "agent-123",
+            "refresh-family-123",
+            Instant.parse("2026-09-15T00:00:00Z"),
             "frontend-client",
             java.util.Set.of("client-management/clients.read", "client-management/clients.write")
         ));

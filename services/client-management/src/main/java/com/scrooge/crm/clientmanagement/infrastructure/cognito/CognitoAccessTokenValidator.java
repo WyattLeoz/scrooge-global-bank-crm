@@ -21,17 +21,25 @@ public final class CognitoAccessTokenValidator implements OAuth2TokenValidator<J
 
     @Override
     public OAuth2TokenValidatorResult validate(Jwt token) {
-        String tokenUse = token.getClaimAsString("token_use");
-        String clientId = token.getClaimAsString("client_id");
-        String subject = token.getSubject();
+        try {
+            String tokenUse = token.getClaimAsString("token_use");
+            String clientId = token.getClaimAsString("client_id");
+            String subject = token.getSubject();
+            String originJti = token.getClaimAsString("origin_jti");
 
-        if (!"access".equals(tokenUse)
-            || clientId == null
-            || !properties.allowedClientIds().contains(clientId)
-            || subject == null
-            || subject.isBlank()) {
+            if (!"access".equals(tokenUse)
+                || clientId == null
+                || !properties.allowedClientIds().contains(clientId)
+                || subject == null
+                || subject.isBlank()
+                || originJti == null
+                || originJti.isBlank()
+                || token.getClaimAsInstant("auth_time") == null) {
+                return OAuth2TokenValidatorResult.failure(INVALID_TOKEN);
+            }
+            return OAuth2TokenValidatorResult.success();
+        } catch (IllegalArgumentException exception) {
             return OAuth2TokenValidatorResult.failure(INVALID_TOKEN);
         }
-        return OAuth2TokenValidatorResult.success();
     }
 }

@@ -44,6 +44,24 @@ public final class SecurityProblemHandler implements AuthenticationEntryPoint, A
         write(request, response, HttpStatus.FORBIDDEN, "insufficient-scope", "The access token lacks a required scope");
     }
 
+    void currentSessionRejected(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        write(request, response, HttpStatus.UNAUTHORIZED, "session-not-authorized", "The current session is not authorized");
+    }
+
+    void currentUserForbidden(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        write(request, response, HttpStatus.FORBIDDEN, "operation-forbidden", "The operation is not permitted");
+    }
+
+    void authorizationDependencyUnavailable(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        write(
+            request,
+            response,
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "dependency-unavailable",
+            "A required dependency is unavailable"
+        );
+    }
+
     private void write(
         HttpServletRequest request,
         HttpServletResponse response,

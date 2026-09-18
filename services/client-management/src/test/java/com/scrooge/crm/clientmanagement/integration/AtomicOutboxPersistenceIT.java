@@ -7,6 +7,9 @@ import com.scrooge.crm.clientmanagement.domain.AuditAction;
 import com.scrooge.crm.clientmanagement.domain.AuditEvent;
 import com.scrooge.crm.clientmanagement.domain.AuditOutboxPort;
 import com.scrooge.crm.clientmanagement.domain.AuditOutcome;
+import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditEvent;
+import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditOutcome;
+import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditOutboxPort;
 import com.scrooge.crm.clientmanagement.domain.Client;
 import com.scrooge.crm.clientmanagement.domain.ClientId;
 import com.scrooge.crm.clientmanagement.domain.ClientProfile;
@@ -57,6 +60,7 @@ class AtomicOutboxPersistenceIT {
 
     private final AuditOutboxPort audits;
     private final NotificationOutboxPort notifications;
+    private final AuthorizationAuditOutboxPort authorizationAudits;
     private final ClientRepository clients;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
@@ -65,12 +69,14 @@ class AtomicOutboxPersistenceIT {
     AtomicOutboxPersistenceIT(
         AuditOutboxPort audits,
         NotificationOutboxPort notifications,
+        AuthorizationAuditOutboxPort authorizationAudits,
         ClientRepository clients,
         JdbcTemplate jdbc,
         TransactionTemplate transactions
     ) {
         this.audits = audits;
         this.notifications = notifications;
+        this.authorizationAudits = authorizationAudits;
         this.clients = clients;
         this.jdbc = jdbc;
         this.transactions = transactions;
@@ -80,6 +86,7 @@ class AtomicOutboxPersistenceIT {
     void clearDatabase() {
         jdbc.update("DELETE FROM audit_outbox");
         jdbc.update("DELETE FROM email_outbox");
+        jdbc.update("DELETE FROM authorization_audit_outbox");
         truncateAppendOnlyTables();
         clients.deleteAll();
     }
@@ -160,18 +167,46 @@ class AtomicOutboxPersistenceIT {
         )).isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    @Test
+    void deniedAuthorizationAuditIsMinimalDurableAndAppendOnly() {
+        UUID eventId = UUID.randomUUID();
+        authorizationAudits.append(new AuthorizationAuditEvent(
+            eventId,
+            "authorization:" + eventId,
+            "correlation-auth-1",
+            "entity-sg",
+            "cognito-sub",
+            AuthorizationAuditOutcome.DENIED,
+            "ACCOUNT_NOT_ACTIVE",
+            NOW
+        ));
+
+        assertThat(count("authorization_audit_event")).isEqualTo(1);
+        assertThat(count("authorization_audit_outbox")).isEqualTo(1);
+        assertThat(singleString("SELECT reason FROM authorization_audit_event"))
+            .isEqualTo("ACCOUNT_NOT_ACTIVE");
+        assertThat(columns("authorization_audit_event"))
+            .doesNotContain("token", "origin_jti", "auth_time", "role", "account_status");
+        assertThatThrownBy(() -> jdbc.update(
+            "UPDATE authorization_audit_event SET reason = 'OTHER' WHERE event_id = ?", eventId
+        )).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
     private void truncateAppendOnlyTables() {
         jdbc.execute("ALTER TABLE audit_event DISABLE TRIGGER audit_event_append_only");
         jdbc.execute("ALTER TABLE email_recipient DISABLE TRIGGER email_recipient_append_only");
         jdbc.execute("ALTER TABLE email_event DISABLE TRIGGER email_event_append_only");
+        jdbc.execute("ALTER TABLE authorization_audit_event DISABLE TRIGGER authorization_audit_event_append_only");
         try {
             jdbc.update("DELETE FROM email_recipient");
             jdbc.update("DELETE FROM audit_event");
             jdbc.update("DELETE FROM email_event");
+            jdbc.update("DELETE FROM authorization_audit_event");
         } finally {
             jdbc.execute("ALTER TABLE audit_event ENABLE TRIGGER audit_event_append_only");
             jdbc.execute("ALTER TABLE email_recipient ENABLE TRIGGER email_recipient_append_only");
             jdbc.execute("ALTER TABLE email_event ENABLE TRIGGER email_event_append_only");
+            jdbc.execute("ALTER TABLE authorization_audit_event ENABLE TRIGGER authorization_audit_event_append_only");
         }
     }
 
@@ -240,5 +275,13 @@ class AtomicOutboxPersistenceIT {
     private int singleInteger(String sql) {
         Integer value = jdbc.queryForObject(sql, Integer.class);
         return value == null ? -1 : value;
+    }
+
+    private List<String> columns(String table) {
+        return jdbc.queryForList("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = ?
+            """, String.class, table);
     }
 }

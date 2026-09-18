@@ -7,6 +7,26 @@ crm:
       clients-read: client-management/clients.read
       clients-write: client-management/clients.write
       internal-access: client-management/internal.access
+  user-management:
+    base-url: http://127.0.0.1:1
+    timeout: 250ms
+    legal-entity-id: SG-TEST-ENTITY
+
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          user-management:
+            provider: user-management-cognito
+            client-id: client-service-machine
+            client-secret: synthetic-test-secret
+            client-authentication-method: client_secret_basic
+            authorization-grant-type: client_credentials
+            scope: user-management/authorization.check
+        provider:
+          user-management-cognito:
+            token-uri: http://127.0.0.1:1/oauth2/token
 
 springdoc:
   api-docs:

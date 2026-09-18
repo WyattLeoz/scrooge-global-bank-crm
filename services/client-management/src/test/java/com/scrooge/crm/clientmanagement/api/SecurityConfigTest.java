@@ -1,9 +1,24 @@
 package com.scrooge.crm.clientmanagement.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
+import com.scrooge.crm.clientmanagement.domain.AccessTokenIdentity;
+import com.scrooge.crm.clientmanagement.domain.Actor;
+import com.scrooge.crm.clientmanagement.domain.ClientForbiddenException;
+import com.scrooge.crm.clientmanagement.domain.ClientOperationAuthorizationService;
+import com.scrooge.crm.clientmanagement.domain.CurrentSessionRejectedException;
+import com.scrooge.crm.clientmanagement.domain.DependencyUnavailableException;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CognitoProperties;
+import java.time.Instant;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityConfig;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityProblemHandler;
 import org.junit.jupiter.api.Test;
@@ -17,6 +32,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -30,11 +47,19 @@ class SecurityConfigTest {
     @MockitoBean
     JwtDecoder jwtDecoder;
 
+    @MockitoBean
+    ClientOperationAuthorizationService liveAuthorization;
+
     private final MockMvcTester mvc;
 
     @Autowired
     SecurityConfigTest(MockMvcTester mvc) {
         this.mvc = mvc;
+    }
+
+    @BeforeEach
+    void enabledAgentIsAuthorized() {
+        when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString())).thenReturn(actor());
     }
 
     @Test
@@ -62,6 +87,56 @@ class SecurityConfigTest {
 
         assertThat(result).hasStatusOk();
         assertThat(result).bodyJson().extractingPath("$.result").asString().isEqualTo("ok");
+    }
+
+    @Test
+    void enabledAgentPassesCurrentStateCheckBeforeController() {
+        var result = mvc.get().uri("/api/v1/security-probe")
+            .header(CorrelationIdFilter.HEADER, "security-live-1")
+            .header("X-CRM-User-Initiated", "true")
+            .with(authentication(identityAuthentication()))
+            .exchange();
+
+        assertThat(result).hasStatusOk();
+    }
+
+    @Test
+    void disallowedCurrentRoleOrStatusReturnsForbidden() {
+        when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString()))
+            .thenThrow(new ClientForbiddenException());
+
+        var result = mvc.get().uri("/api/v1/security-probe")
+            .with(authentication(identityAuthentication()))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("operation-forbidden");
+    }
+
+    @Test
+    void invalidCurrentSessionReturnsUnauthorized() {
+        when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString()))
+            .thenThrow(new CurrentSessionRejectedException());
+
+        var result = mvc.get().uri("/api/v1/security-probe")
+            .with(authentication(identityAuthentication()))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("session-not-authorized");
+    }
+
+    @Test
+    void unavailableCurrentStateDependencyReturnsServiceUnavailable() {
+        when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString()))
+            .thenThrow(new DependencyUnavailableException("User Management"));
+
+        var result = mvc.get().uri("/api/v1/security-probe")
+            .with(authentication(identityAuthentication()))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("dependency-unavailable");
     }
 
     @Test
@@ -127,5 +202,31 @@ class SecurityConfigTest {
     void documentedOperationalRoutesAreNotBlockedByAuthentication() {
         assertThat(mvc.get().uri("/actuator/health").exchange()).hasStatus(HttpStatus.NOT_FOUND);
         assertThat(mvc.get().uri("/actuator/info").exchange()).hasStatus(HttpStatus.NOT_FOUND);
+    }
+
+    private UsernamePasswordAuthenticationToken identityAuthentication() {
+        return UsernamePasswordAuthenticationToken.authenticated(
+            new AccessTokenIdentity(
+                "agent-123",
+                "refresh-family-123",
+                Instant.parse("2026-09-18T05:59:00Z"),
+                "frontend-client",
+                Set.of("client-management/clients.read")
+            ),
+            null,
+            Set.of(new SimpleGrantedAuthority("SCOPE_client-management/clients.read"))
+        );
+    }
+
+    private Actor actor() {
+        return new Actor(
+            "agent-123",
+            "refresh-family-123",
+            Instant.parse("2026-09-18T05:59:00Z"),
+            "frontend-client",
+            Set.of("client-management/clients.read"),
+            UUID.fromString("8d6648bb-8a15-4b44-9a82-ca5f8d34beb1"),
+            "SG-TEST-ENTITY"
+        );
     }
 }

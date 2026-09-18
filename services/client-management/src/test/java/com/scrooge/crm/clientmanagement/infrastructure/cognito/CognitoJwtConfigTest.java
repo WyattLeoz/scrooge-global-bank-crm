@@ -43,7 +43,11 @@ class CognitoJwtConfigTest {
 
     @Test
     void validSignedAccessTokenIsAccepted() throws Exception {
-        assertThatCode(() -> decoder.decode(token(signingKey, "https://issuer.example/test-pool", NOW.plusSeconds(300))))
+        assertThatCode(() -> decoder.decode(token(
+            signingKey,
+            "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_TESTPOOL",
+            NOW.plusSeconds(300)
+        )))
             .doesNotThrowAnyException();
     }
 
@@ -52,19 +56,30 @@ class CognitoJwtConfigTest {
         RSAKey untrustedKey = new RSAKeyGenerator(2048).keyID("untrusted-key").generate();
 
         assertThatExceptionOfType(JwtException.class)
-            .isThrownBy(() -> decoder.decode(token(untrustedKey, "https://issuer.example/test-pool", NOW.plusSeconds(300))));
+            .isThrownBy(() -> decoder.decode(token(
+                untrustedKey,
+                "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_TESTPOOL",
+                NOW.plusSeconds(300)
+            )));
     }
 
     @Test
     void invalidIssuerIsRejected() throws Exception {
-        assertThatExceptionOfType(JwtException.class)
-            .isThrownBy(() -> decoder.decode(token(signingKey, "https://other.example/test-pool", NOW.plusSeconds(300))));
+        assertThatExceptionOfType(JwtException.class).isThrownBy(() -> decoder.decode(token(
+            signingKey,
+            "https://cognito-idp.us-west-2.amazonaws.com/us-west-2_OTHER",
+            NOW.plusSeconds(300)
+        )));
     }
 
     @Test
     void expiredTokenIsRejected() throws Exception {
         assertThatExceptionOfType(JwtException.class)
-            .isThrownBy(() -> decoder.decode(token(signingKey, "https://issuer.example/test-pool", NOW.minusSeconds(61))));
+            .isThrownBy(() -> decoder.decode(token(
+                signingKey,
+                "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_TESTPOOL",
+                NOW.minusSeconds(61)
+            )));
     }
 
     private String token(RSAKey key, String issuer, Instant expiresAt) throws Exception {
@@ -75,6 +90,8 @@ class CognitoJwtConfigTest {
             .expirationTime(Date.from(expiresAt))
             .claim("token_use", "access")
             .claim("client_id", "frontend-client")
+            .claim("origin_jti", "refresh-family-123")
+            .claim("auth_time", Date.from(NOW.minusSeconds(120)))
             .claim("scope", "client-management/clients.read")
             .build();
         var signedJwt = new SignedJWT(
@@ -87,8 +104,8 @@ class CognitoJwtConfigTest {
 
     private CognitoProperties properties() {
         return new CognitoProperties(
-            URI.create("https://issuer.example/test-pool"),
-            URI.create("https://issuer.example/test-pool/.well-known/jwks.json"),
+            URI.create("https://cognito-idp.us-east-1.amazonaws.com/us-east-1_TESTPOOL"),
+            URI.create("https://cognito-idp.us-east-1.amazonaws.com/us-east-1_TESTPOOL/.well-known/jwks.json"),
             Set.of("frontend-client"),
             new CognitoProperties.Scopes(
                 "client-management/clients.read",

@@ -57,3 +57,7 @@ crm:
       clients-read: ${CRM_COGNITO_SCOPE_CLIENTS_READ:client-management/clients.read}
       clients-write: ${CRM_COGNITO_SCOPE_CLIENTS_WRITE:client-management/clients.write}
       internal-access: ${CRM_COGNITO_SCOPE_INTERNAL_ACCESS:client-management/internal.access}
+  user-management:
+    base-url: ${CRM_USER_MANAGEMENT_BASE_URL}
+    timeout: ${CRM_USER_MANAGEMENT_TIMEOUT:250ms}
+    legal-entity-id: ${CRM_LEGAL_ENTITY_ID}

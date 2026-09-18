@@ -8,11 +8,18 @@ import org.junit.jupiter.api.Test;
 
 class CognitoPropertiesTest {
 
+    private static final URI ISSUER = URI.create(
+        "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE"
+    );
+    private static final URI JWK_SET = URI.create(
+        "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE/.well-known/jwks.json"
+    );
+
     @Test
     void atLeastOneAllowedClientIsRequired() {
         assertThatIllegalArgumentException().isThrownBy(() -> new CognitoProperties(
-            URI.create("https://issuer.example/pool"),
-            URI.create("https://issuer.example/pool/.well-known/jwks.json"),
+            ISSUER,
+            JWK_SET,
             Set.of(),
             new CognitoProperties.Scopes("clients.read", "clients.write", "internal.access")
         ));
@@ -25,5 +32,63 @@ class CognitoPropertiesTest {
             " ",
             "internal.access"
         ));
+    }
+
+    @Test
+    void insecureOrNonCognitoIssuerIsRejected() {
+        assertThatIllegalArgumentException().isThrownBy(() -> properties(
+            URI.create("http://cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE"),
+            URI.create("http://cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE/.well-known/jwks.json")
+        ));
+        assertThatIllegalArgumentException().isThrownBy(() -> properties(
+            URI.create("https://metadata.example/us-east-1_EXAMPLE"),
+            URI.create("https://metadata.example/us-east-1_EXAMPLE/.well-known/jwks.json")
+        ));
+    }
+
+    @Test
+    void issuerWithUnexpectedUrlComponentsIsRejected() {
+        assertThatIllegalArgumentException().isThrownBy(() -> properties(
+            URI.create("https://user@cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE"),
+            JWK_SET
+        ));
+        assertThatIllegalArgumentException().isThrownBy(() -> properties(
+            URI.create("https://cognito-idp.us-east-1.amazonaws.com:8443/us-east-1_EXAMPLE"),
+            JWK_SET
+        ));
+        assertThatIllegalArgumentException().isThrownBy(() -> properties(
+            URI.create("https://cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE?source=test"),
+            JWK_SET
+        ));
+    }
+
+    @Test
+    void jwkSetMustBelongToTheConfiguredIssuer() {
+        assertThatIllegalArgumentException().isThrownBy(() -> properties(
+            ISSUER,
+            URI.create("https://cognito-idp.us-west-2.amazonaws.com/us-west-2_OTHER/.well-known/jwks.json")
+        ));
+        assertThatIllegalArgumentException().isThrownBy(() -> properties(
+            ISSUER,
+            URI.create("https://cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE/keys.json")
+        ));
+    }
+
+    @Test
+    void originalAndUpdatedCognitoIssuersAreAccepted() {
+        properties(ISSUER, JWK_SET);
+        properties(
+            URI.create("https://issuer-cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE"),
+            URI.create("https://issuer-cognito-idp.us-east-1.amazonaws.com/us-east-1_EXAMPLE/.well-known/jwks.json")
+        );
+    }
+
+    private CognitoProperties properties(URI issuer, URI jwkSet) {
+        return new CognitoProperties(
+            issuer,
+            jwkSet,
+            Set.of("frontend-client"),
+            new CognitoProperties.Scopes("clients.read", "clients.write", "internal.access")
+        );
     }
 }

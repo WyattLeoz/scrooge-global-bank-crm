@@ -2,7 +2,7 @@
 
 Requires Java 25, Maven 3.9+, and PostgreSQL 17. Production secrets are supplied through the later Secrets Manager adapter; the local profile contains synthetic local-only database credentials.
 
-The local profile imports the ignored `.env` file. Copy `.env.example` to `.env`, then configure the PostgreSQL connection, host port, application port, timeouts, deployment region, Cognito issuer, JWKS URI, and allowed frontend app-client ID there. Compose reads the same `.env` automatically, so the database container and application share credentials without tracked secrets. `DB_URL` must use the same host port as `DB_HOST_PORT`. The committed example contains synthetic values only; production secrets must come from the deployment secret mechanism rather than an `.env` file. The default custom scopes are:
+The local profile imports the ignored `.env` file. Copy `.env.example` to `.env`, then configure the PostgreSQL connection, host port, application port, timeouts, deployment region, Cognito issuer, JWKS URI, allowed frontend app-client ID, User Management base/token URLs, machine client ID, synthetic local machine secret, and trusted legal-entity ID there. Compose reads the same `.env` automatically, so the database container and application share credentials without tracked secrets. `DB_URL` must use the same host port as `DB_HOST_PORT`. The committed example contains synthetic values only; production secrets must come from the deployment secret mechanism rather than an `.env` file. The default custom scopes are:
 
 - `client-management/clients.read`
 - `client-management/clients.write`
@@ -11,6 +11,8 @@ The local profile imports the ignored `.env` file. Copy `.env.example` to `.env`
 Create these scopes on a Cognito resource server and allow the appropriate scopes on each app client. Access tokens must have `token_use=access`; ID tokens are rejected.
 
 Validation follows the official [Amazon Cognito JWT verification guidance](https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-tokens-verifying-a-jwt.html), [Cognito access-token claim reference](https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-access-token.html), and [Spring Security resource-server JWT guidance](https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html). Cognito identifies the issuing app client in an access token with `client_id`; an optional `aud` is a separate resource-binding claim and is not substituted for that check.
+
+Every `/api/**` request also calls User Management `POST /internal/v1/authorization-checks` with token-derived `sub`, `origin_jti`, and `auth_time`. Client Management obtains and caches only its own client-credentials access token, never forwards the human bearer token, never caches authorization decisions, never retries a check, and applies a maximum 250 ms connection/read timeout. Only an authoritative `ACTIVE` `AGENT` decision is accepted. Session denials map to `401`, account/role/entity denials to `403`, and timeout, outage, malformed response, or machine-authentication failure to `503`. The actor's legal entity always comes from trusted deployment configuration. Mutating use cases must call `ClientOperationAuthorizationService.reauthorizeMutation` inside their transaction immediately before changing locked state.
 
 ```powershell
 docker compose up -d postgres
@@ -32,4 +34,4 @@ $contract.Content | ConvertFrom-Json | ConvertTo-Json -Depth 100 | Set-Content -
 
 ## Local event outboxes
 
-Business transactions append encrypted/minimized audit intent and encrypted notification recipients to PostgreSQL through provider-neutral domain ports. Immutable event history is separated from mutable delivery state. The DynamoDB and SES dispatchers, retries, redrive, and external-delivery evidence are delivered by T21 and T22; T10 only guarantees atomic local capture.
+Business transactions append encrypted/minimized audit intent and encrypted notification recipients to PostgreSQL through provider-neutral domain ports. Denied and dependency-failed current-state authorization checks append a separate minimal event containing no bearer token, refresh-family identifier, authentication time, role, or account-status snapshot. Immutable event history is separated from mutable delivery state. The DynamoDB and SES dispatchers, retries, redrive, and external-delivery evidence are delivered by T21 and T22; the local outboxes only guarantee durable local capture.

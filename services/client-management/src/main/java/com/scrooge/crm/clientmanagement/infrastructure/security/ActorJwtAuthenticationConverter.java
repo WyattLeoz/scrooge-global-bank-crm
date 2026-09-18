@@ -1,6 +1,6 @@
 package com.scrooge.crm.clientmanagement.infrastructure.security;
 
-import com.scrooge.crm.clientmanagement.domain.Actor;
+import com.scrooge.crm.clientmanagement.domain.AccessTokenIdentity;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -18,8 +18,14 @@ public final class ActorJwtAuthenticationConverter implements Converter<Jwt, Abs
         var authorities = scopes.stream()
             .map(scope -> new SimpleGrantedAuthority("SCOPE_" + scope))
             .toList();
-        Actor actor = new Actor(jwt.getSubject(), jwt.getClaimAsString("client_id"), scopes);
-        return UsernamePasswordAuthenticationToken.authenticated(actor, null, authorities);
+        AccessTokenIdentity identity = new AccessTokenIdentity(
+            jwt.getSubject(),
+            jwt.getClaimAsString("origin_jti"),
+            jwt.getClaimAsInstant("auth_time"),
+            jwt.getClaimAsString("client_id"),
+            scopes
+        );
+        return UsernamePasswordAuthenticationToken.authenticated(identity, null, authorities);
     }
 
     private Set<String> scopes(String claim) {
