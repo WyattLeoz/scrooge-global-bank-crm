@@ -1,10 +1,10 @@
 package com.scrooge.crm.usermanagement.infrastructure.cognito;
 
-import com.scrooge.crm.usermanagement.domain.IdentityCommandResult;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandResult;
 import com.scrooge.crm.usermanagement.domain.CredentialOperationResult;
-import com.scrooge.crm.usermanagement.domain.IdentityProfile;
-import com.scrooge.crm.usermanagement.domain.IdentityProviderPort;
-import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableException;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityProfile;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderPort;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.infrastructure.config.IdentityProperties;
 import com.scrooge.crm.usermanagement.infrastructure.security.ServiceAuthProperties;
 import java.util.List;

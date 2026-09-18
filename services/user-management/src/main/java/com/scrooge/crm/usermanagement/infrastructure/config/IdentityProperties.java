@@ -1,6 +1,6 @@
 package com.scrooge.crm.usermanagement.infrastructure.config;
 
-import com.scrooge.crm.usermanagement.domain.IdentityCommandPolicy;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandPolicy;
 import java.net.URI;
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;

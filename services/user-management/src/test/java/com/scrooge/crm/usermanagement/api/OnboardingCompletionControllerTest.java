@@ -12,7 +12,7 @@ import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.AuthorizationDecision.DenialReason;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.CrmUser;
-import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableException;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.domain.OnboardingIncompleteException;
 import com.scrooge.crm.usermanagement.domain.OnboardingService;
 import com.scrooge.crm.usermanagement.domain.Role;

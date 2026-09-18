@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.scrooge.crm.usermanagement.domain.ActorAuthorizationException;
 import com.scrooge.crm.usermanagement.domain.AuthorizationDecision.DenialReason;
 import com.scrooge.crm.usermanagement.domain.EmailUnavailableException;
-import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableException;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.domain.OnboardingIncompleteException;
 import com.scrooge.crm.usermanagement.domain.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.ReauthenticationRequiredException;

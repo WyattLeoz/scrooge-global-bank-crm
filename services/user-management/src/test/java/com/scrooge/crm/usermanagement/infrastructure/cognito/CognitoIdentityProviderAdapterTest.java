@@ -8,10 +8,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.scrooge.crm.usermanagement.domain.IdentityCommandResult;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandResult;
 import com.scrooge.crm.usermanagement.domain.CredentialOperationResult;
-import com.scrooge.crm.usermanagement.domain.IdentityProfile;
-import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableException;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityProfile;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.infrastructure.config.IdentityProperties;
 import com.scrooge.crm.usermanagement.infrastructure.security.ServiceAuthProperties;
 import com.scrooge.crm.usermanagement.domain.CallingService;

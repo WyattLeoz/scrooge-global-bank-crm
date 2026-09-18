@@ -1,5 +1,7 @@
 package com.scrooge.crm.usermanagement.domain;
 
+import com.scrooge.crm.usermanagement.domain.identity.*;
+
 import com.scrooge.crm.usermanagement.domain.audit.*;
 
 import java.util.UUID;

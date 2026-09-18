@@ -1,8 +1,8 @@
 package com.scrooge.crm.usermanagement.infrastructure.dispatch;
 
-import com.scrooge.crm.usermanagement.domain.IdentityCommandOutboxRepository;
-import com.scrooge.crm.usermanagement.domain.IdentityCommandPolicy;
-import com.scrooge.crm.usermanagement.domain.IdentityCommandStatus;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandOutboxRepository;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandPolicy;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandStatus;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.MeterBinder;

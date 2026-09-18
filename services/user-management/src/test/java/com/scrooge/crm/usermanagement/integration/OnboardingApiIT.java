@@ -13,7 +13,7 @@ import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.CrmSessionRepository;
 import com.scrooge.crm.usermanagement.domain.CrmUser;
 import com.scrooge.crm.usermanagement.domain.CrmUserRepository;
-import com.scrooge.crm.usermanagement.domain.IdentityProviderUnavailableException;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.domain.InMemoryIdentityProvider;
 import com.scrooge.crm.usermanagement.domain.InMemoryIdentityProvider.Operation;
 import com.scrooge.crm.usermanagement.domain.OnboardingService;

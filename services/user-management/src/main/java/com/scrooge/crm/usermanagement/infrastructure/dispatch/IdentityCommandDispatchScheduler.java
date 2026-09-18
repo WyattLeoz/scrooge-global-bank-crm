@@ -1,8 +1,8 @@
 package com.scrooge.crm.usermanagement.infrastructure.dispatch;
 
-import com.scrooge.crm.usermanagement.domain.IdentityCommandDispatchService;
-import com.scrooge.crm.usermanagement.domain.IdentityCommandSettlement;
-import com.scrooge.crm.usermanagement.domain.IdentityDispatchResult;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandDispatchService;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandSettlement;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityDispatchResult;
 import com.scrooge.crm.usermanagement.infrastructure.config.IdentityProperties;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;

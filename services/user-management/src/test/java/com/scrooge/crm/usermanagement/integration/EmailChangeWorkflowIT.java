@@ -16,7 +16,7 @@ import com.scrooge.crm.usermanagement.domain.EmailChangeRequestRepository;
 import com.scrooge.crm.usermanagement.domain.EmailChangeRequestService;
 import com.scrooge.crm.usermanagement.domain.EmailChangeStatus;
 import com.scrooge.crm.usermanagement.domain.EmailChangeVerificationService;
-import com.scrooge.crm.usermanagement.domain.IdentityCommandDispatchService;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandDispatchService;
 import com.scrooge.crm.usermanagement.domain.InMemoryIdentityProvider;
 import com.scrooge.crm.usermanagement.domain.NotificationDispatchService;
 import com.scrooge.crm.usermanagement.domain.NotificationOutboxRepository;

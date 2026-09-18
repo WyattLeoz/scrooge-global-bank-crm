@@ -1,6 +1,6 @@
 package com.scrooge.crm.usermanagement.api.dto;
 
-import com.scrooge.crm.usermanagement.domain.IdentityCommandOutbox;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandOutbox;
 import java.util.UUID;
 
 /**

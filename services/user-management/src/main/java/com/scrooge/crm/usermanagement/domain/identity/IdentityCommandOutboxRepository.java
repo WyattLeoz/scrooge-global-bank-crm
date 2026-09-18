@@ -1,4 +1,6 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.identity;
+
+import com.scrooge.crm.usermanagement.domain.*;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
@@ -67,7 +69,7 @@ public interface IdentityCommandOutboxRepository extends JpaRepository<IdentityC
     /** Pending commands that have spent at least {@code attempts} attempts: the overdue alert signal. */
     @Query("""
             select count(c) from IdentityCommandOutbox c
-            where c.status = com.scrooge.crm.usermanagement.domain.IdentityCommandStatus.PENDING
+            where c.status = com.scrooge.crm.usermanagement.domain.identity.IdentityCommandStatus.PENDING
               and c.attemptCount >= :attempts
             """)
     long countPendingWithAttemptsAtLeast(@Param("attempts") int attempts);

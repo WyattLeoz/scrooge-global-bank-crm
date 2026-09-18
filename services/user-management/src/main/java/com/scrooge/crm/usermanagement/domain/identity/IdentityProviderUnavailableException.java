@@ -1,4 +1,6 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.identity;
+
+import com.scrooge.crm.usermanagement.domain.*;
 
 /**
  * A synchronous identity-provider read could not be answered. Callers fail closed: onboarding

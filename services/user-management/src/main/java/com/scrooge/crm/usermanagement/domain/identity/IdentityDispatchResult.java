@@ -1,4 +1,6 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.identity;
+
+import com.scrooge.crm.usermanagement.domain.*;
 
 import java.util.List;
 import java.util.Map;

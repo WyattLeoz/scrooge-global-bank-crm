@@ -1,4 +1,6 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.identity;
+
+import com.scrooge.crm.usermanagement.domain.*;
 
 /** What settling one dispatched identity command did to its row. */
 public enum IdentityCommandSettlement {

@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 
-import com.scrooge.crm.usermanagement.domain.IdentityCommandPolicy;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandPolicy;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 

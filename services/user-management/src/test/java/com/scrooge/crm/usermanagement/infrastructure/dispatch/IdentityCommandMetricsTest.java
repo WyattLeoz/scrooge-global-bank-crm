@@ -4,9 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.scrooge.crm.usermanagement.domain.IdentityCommandOutboxRepository;
-import com.scrooge.crm.usermanagement.domain.IdentityCommandPolicy;
-import com.scrooge.crm.usermanagement.domain.IdentityCommandStatus;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandOutboxRepository;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandPolicy;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandStatus;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;

@@ -7,9 +7,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.scrooge.crm.usermanagement.domain.IdentityCommandDispatchService;
-import com.scrooge.crm.usermanagement.domain.IdentityCommandSettlement;
-import com.scrooge.crm.usermanagement.domain.IdentityDispatchResult;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandDispatchService;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandSettlement;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityDispatchResult;
 import com.scrooge.crm.usermanagement.infrastructure.config.IdentityProperties;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
