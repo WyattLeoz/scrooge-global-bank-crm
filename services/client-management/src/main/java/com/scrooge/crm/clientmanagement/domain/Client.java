@@ -251,5 +251,27 @@ public class Client {
             new PostalAddress(address, city, state, country, postalCode)
         );
     }
+
+    public boolean verify(String verifierId, Instant verifiedAt) {
+        if (lifecycle == ClientLifecycle.DELETED) {
+            throw new IllegalStateException("Cannot verify a deleted client");
+        }
+        if (verificationStatus == VerificationStatus.APPROVED) {
+            return false;
+        }
+        if (verifierId == null || verifierId.isBlank()) {
+            throw new IllegalArgumentException("Verifier ID is required");
+        }
+        if (verifiedAt == null) {
+            throw new IllegalArgumentException("Verification timestamp is required");
+        }
+        this.verificationStatus = VerificationStatus.APPROVED;
+        this.lifecycle = ClientLifecycle.ACTIVE;
+        this.verifiedBy = verifierId;
+        this.verifiedAt = verifiedAt;
+        this.verifiedProfileVersion = this.recordVersion;
+        this.updatedAt = verifiedAt;
+        return true;
+    }
 }
 

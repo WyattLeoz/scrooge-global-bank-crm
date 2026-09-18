@@ -16,6 +16,7 @@ import com.scrooge.crm.clientmanagement.domain.ClientId;
 import com.scrooge.crm.clientmanagement.domain.ClientOperationAuthorizationService;
 import com.scrooge.crm.clientmanagement.domain.ClientProfile;
 import com.scrooge.crm.clientmanagement.domain.ClientService;
+import com.scrooge.crm.clientmanagement.domain.StaleClientVersionException;
 import com.scrooge.crm.clientmanagement.domain.EmailAddress;
 import com.scrooge.crm.clientmanagement.domain.Gender;
 import com.scrooge.crm.clientmanagement.domain.PersonName;
@@ -357,6 +358,94 @@ class ClientControllerTest {
 
         assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
         assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("authentication-required");
+    }
+
+    @Test
+    void verifyClientWithWriteScopeReturnsOk() {
+        UUID clientId = UUID.randomUUID();
+        Client sampleClient = sampleClient(clientId);
+        sampleClient.verify(AGENT_USER_ID.toString(), NOW);
+        when(clientService.verifyClient(any(), any(), any())).thenReturn(sampleClient);
+
+        var result = mvc.post().uri("/api/v1/clients/" + clientId + "/verify")
+            .header(CorrelationIdFilter.HEADER, "req-verify-1")
+            .header("X-CRM-User-Initiated", "true")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"expectedVersion\": 0}")
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.write")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.OK);
+        assertThat(result).bodyJson().extractingPath("$.clientId").asString().isEqualTo(clientId.toString());
+        assertThat(result).bodyJson().extractingPath("$.verificationStatus").asString().isEqualTo("APPROVED");
+        assertThat(result).bodyJson().extractingPath("$.lifecycle").asString().isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void verifyClientWithoutWriteScopeReturnsForbiddenInsufficientScope() {
+        UUID clientId = UUID.randomUUID();
+
+        var result = mvc.post().uri("/api/v1/clients/" + clientId + "/verify")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"expectedVersion\": 0}")
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.read")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("insufficient-scope");
+    }
+
+    @Test
+    void verifyClientWithoutAuthReturnsUnauthorized() {
+        UUID clientId = UUID.randomUUID();
+
+        var result = mvc.post().uri("/api/v1/clients/" + clientId + "/verify")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"expectedVersion\": 0}")
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("authentication-required");
+    }
+
+    @Test
+    void verifyClientStaleVersionReturnsConflict() {
+        UUID clientId = UUID.randomUUID();
+        when(clientService.verifyClient(any(), any(), any())).thenThrow(new StaleClientVersionException());
+
+        var result = mvc.post().uri("/api/v1/clients/" + clientId + "/verify")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"expectedVersion\": 99}")
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.write")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.CONFLICT);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("stale-version");
+    }
+
+    @Test
+    void verifyClientNotFoundReturnsNotFound() {
+        UUID clientId = UUID.randomUUID();
+        when(clientService.verifyClient(any(), any(), any())).thenThrow(new ClientNotFoundException());
+
+        var result = mvc.post().uri("/api/v1/clients/" + clientId + "/verify")
+            .with(jwt().jwt(token -> token
+                .subject("agent-123")
+                .claim("client_id", "test-frontend-client")
+                .claim("scope", "client-management/clients.write")))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("client-not-found");
     }
 
     private String validJson() {

@@ -248,6 +248,145 @@ class ClientServiceTest {
             .hasMessage("Querying soft-deleted clients is not permitted");
     }
 
+    @Test
+    void verifiesUnverifiedClientSuccessfully() {
+        UUID clientId = UUID.randomUUID();
+        Client client = Client.create(
+            new ClientId(clientId),
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            new ClientProfile(
+                new PersonName("Jane"),
+                new PersonName("Tan"),
+                LocalDate.of(1990, 1, 15),
+                Gender.FEMALE,
+                new EmailAddress("jane.tan@example.com"),
+                new PhoneNumber("+6581234567"),
+                new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
+            ),
+            NOW
+        );
+
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            clientId,
+            ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(client));
+
+        VerifyClientCommand command = new VerifyClientCommand(clientId, 0L);
+        Client verified = service.verifyClient(command, actor(), "req-verify-1");
+
+        assertThat(verified.verificationStatus()).isEqualTo(VerificationStatus.APPROVED);
+        assertThat(verified.lifecycle()).isEqualTo(ClientLifecycle.ACTIVE);
+        assertThat(verified.verifiedBy()).isEqualTo(AGENT_USER_ID.toString());
+        assertThat(verified.verifiedAt()).isEqualTo(NOW);
+        assertThat(verified.verifiedProfileVersion()).isEqualTo(0L);
+
+        verify(authorization).reauthorizeMutation(actor(), LEGAL_ENTITY_ID, "req-verify-1");
+
+        ArgumentCaptor<AuditEvent> auditCaptor = ArgumentCaptor.forClass(AuditEvent.class);
+        verify(audits).append(auditCaptor.capture());
+        AuditEvent audit = auditCaptor.getValue();
+        assertThat(audit.action()).isEqualTo(AuditAction.VERIFY);
+        assertThat(audit.outcome()).isEqualTo(AuditOutcome.SUCCESS);
+        assertThat(audit.clientId()).isEqualTo(clientId);
+
+        ArgumentCaptor<EmailEvent> emailCaptor = ArgumentCaptor.forClass(EmailEvent.class);
+        verify(notifications).append(emailCaptor.capture());
+        EmailEvent email = emailCaptor.getValue();
+        assertThat(email.eventType()).isEqualTo(EmailEventType.VERIFICATION_CHANGED);
+        assertThat(email.clientId()).isEqualTo(clientId);
+    }
+
+    @Test
+    void verifyAlreadyApprovedClientIsIdempotentNoOp() {
+        UUID clientId = UUID.randomUUID();
+        Client client = Client.create(
+            new ClientId(clientId),
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            new ClientProfile(
+                new PersonName("Jane"),
+                new PersonName("Tan"),
+                LocalDate.of(1990, 1, 15),
+                Gender.FEMALE,
+                new EmailAddress("jane.tan@example.com"),
+                new PhoneNumber("+6581234567"),
+                new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
+            ),
+            NOW
+        );
+        client.verify(AGENT_USER_ID.toString(), NOW);
+
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            clientId,
+            ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(client));
+
+        VerifyClientCommand command = new VerifyClientCommand(clientId, 0L);
+        Client result = service.verifyClient(command, actor(), "req-verify-2");
+
+        assertThat(result.verificationStatus()).isEqualTo(VerificationStatus.APPROVED);
+        verify(authorization).reauthorizeMutation(actor(), LEGAL_ENTITY_ID, "req-verify-2");
+        verifyNoInteractions(audits);
+        verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void verifyWithStaleVersionThrowsConflict() {
+        UUID clientId = UUID.randomUUID();
+        Client client = Client.create(
+            new ClientId(clientId),
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            new ClientProfile(
+                new PersonName("Jane"),
+                new PersonName("Tan"),
+                LocalDate.of(1990, 1, 15),
+                Gender.FEMALE,
+                new EmailAddress("jane.tan@example.com"),
+                new PhoneNumber("+6581234567"),
+                new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
+            ),
+            NOW
+        );
+
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            clientId,
+            ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(client));
+
+        VerifyClientCommand command = new VerifyClientCommand(clientId, 99L);
+        assertThatThrownBy(() -> service.verifyClient(command, actor(), "req-verify-stale"))
+            .isInstanceOf(StaleClientVersionException.class);
+
+        verifyNoInteractions(audits);
+        verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void verifyNonExistentOrUnownedClientThrowsNotFound() {
+        UUID clientId = UUID.randomUUID();
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID,
+            AGENT_USER_ID.toString(),
+            clientId,
+            ClientLifecycle.DELETED
+        )).thenReturn(Optional.empty());
+
+        VerifyClientCommand command = new VerifyClientCommand(clientId, null);
+        assertThatThrownBy(() -> service.verifyClient(command, actor(), "req-verify-missing"))
+            .isInstanceOf(ClientNotFoundException.class);
+
+        verifyNoInteractions(audits);
+        verifyNoInteractions(notifications);
+    }
+
     private CreateClientCommand validCommand() {
         return new CreateClientCommand(
             "Jane",

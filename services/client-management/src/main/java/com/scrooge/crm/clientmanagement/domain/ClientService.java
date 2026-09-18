@@ -174,6 +174,74 @@ public class ClientService {
         return clients.findAll(spec, pageable);
     }
 
+    @Transactional
+    public Client verifyClient(VerifyClientCommand command, Actor actor, String correlationId) {
+        if (command == null || actor == null) {
+            throw new IllegalArgumentException("Command and actor are required");
+        }
+
+        authorization.reauthorizeMutation(actor, actor.legalEntityId(), correlationId);
+
+        Client client = clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            actor.legalEntityId(),
+            actor.userId().toString(),
+            command.clientId(),
+            ClientLifecycle.DELETED
+        ).orElseThrow(ClientNotFoundException::new);
+
+        if (client.verificationStatus() == VerificationStatus.APPROVED) {
+            return client;
+        }
+
+        if (command.expectedVersion() != null && !command.expectedVersion().equals(client.recordVersion())) {
+            throw new StaleClientVersionException();
+        }
+
+        Instant now = clock.instant();
+        client.verify(actor.userId().toString(), now);
+        client = clients.saveAndFlush(client);
+
+        String auditPayload = "{\"clientId\":\"" + client.clientId().value()
+            + "\",\"verificationStatus\":\"APPROVED\",\"lifecycle\":\"ACTIVE\",\"verifiedBy\":\""
+            + actor.userId().toString() + "\",\"verifiedProfileVersion\":" + client.verifiedProfileVersion() + "}";
+        UUID auditEventId = UUID.randomUUID();
+        AuditEvent auditEvent = new AuditEvent(
+            auditEventId,
+            "audit:verify:" + client.clientId().value() + ":" + auditEventId,
+            correlationId,
+            actor.legalEntityId(),
+            actor.userId().toString(),
+            client.clientId().value(),
+            AuditAction.VERIFY,
+            AuditOutcome.SUCCESS,
+            now,
+            encryption.encrypt(auditPayload)
+        );
+        audits.append(auditEvent);
+
+        String addressFingerprint = sha256Hex(client.emailNormalized());
+        EmailRecipient recipient = new EmailRecipient(
+            UUID.randomUUID(),
+            addressFingerprint,
+            encryption.encrypt(client.emailNormalized())
+        );
+        UUID emailEventId = UUID.randomUUID();
+        EmailEvent emailEvent = new EmailEvent(
+            emailEventId,
+            "email:verify:" + client.clientId().value() + ":" + client.verifiedProfileVersion(),
+            correlationId,
+            actor.legalEntityId(),
+            actor.userId().toString(),
+            client.clientId().value(),
+            EmailEventType.VERIFICATION_CHANGED,
+            now,
+            List.of(recipient)
+        );
+        notifications.append(emailEvent);
+
+        return client;
+    }
+
     private static String sha256Hex(String input) {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256")

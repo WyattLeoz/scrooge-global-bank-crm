@@ -383,6 +383,135 @@
           }
         }
       }
+    },
+    "/api/v1/clients/{clientId}/verify": {
+      "post": {
+        "tags": [
+          "Clients"
+        ],
+        "summary": "Verify client profile",
+        "description": "Records manual onboarding verification approval by the owning agent, activating the client profile and atomically recording verification audit and email notification intent.",
+        "operationId": "verifyClient",
+        "security": [
+          {
+            "bearerAuth": [
+              "client-management/clients.write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "clientId",
+            "in": "path",
+            "description": "Unique client identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Correlation-ID",
+            "in": "header",
+            "description": "Caller correlation ID",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CRM-User-Initiated",
+            "in": "header",
+            "description": "User initiated request indicator",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyClientRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "description": "Client profile verified successfully or already approved (idempotent)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error or malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or session rejected",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden for current role, account status, or entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Client not found, belonging to another owner/entity, or soft-deleted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale record version or resource conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downstream authorization dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -687,6 +816,24 @@
             "format": "date-time",
             "description": "Record last update timestamp in UTC",
             "example": "2026-09-18T10:00:00Z"
+          }
+        }
+      },
+      "VerifyClientRequest": {
+        "type": "object",
+        "description": "Manual onboarding verification request payload",
+        "properties": {
+          "profileVersion": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Expected profile record version for optimistic concurrency control",
+            "example": 0
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Alias for profileVersion",
+            "example": 0
           }
         }
       }

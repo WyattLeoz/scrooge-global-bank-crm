@@ -4,12 +4,14 @@ import com.scrooge.crm.clientmanagement.api.dto.ClientPageResponse;
 import com.scrooge.crm.clientmanagement.api.dto.ClientResponse;
 import com.scrooge.crm.clientmanagement.api.dto.CreateClientRequest;
 import com.scrooge.crm.clientmanagement.api.dto.PageMetadata;
+import com.scrooge.crm.clientmanagement.api.dto.VerifyClientRequest;
 import com.scrooge.crm.clientmanagement.domain.Actor;
 import com.scrooge.crm.clientmanagement.domain.Client;
 import com.scrooge.crm.clientmanagement.domain.ClientLifecycle;
 import com.scrooge.crm.clientmanagement.domain.ClientSearchCriteria;
 import com.scrooge.crm.clientmanagement.domain.ClientService;
 import com.scrooge.crm.clientmanagement.domain.VerificationStatus;
+import com.scrooge.crm.clientmanagement.domain.VerifyClientCommand;
 import com.scrooge.crm.clientmanagement.infrastructure.config.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -159,6 +161,67 @@ public class ClientController {
     ) {
         String correlationId = correlationId(servletRequest);
         Client client = clientService.getClient(clientId, actor, correlationId);
+        return ResponseEntity.ok(ClientResponse.from(client));
+    }
+
+    @PostMapping(path = "/{clientId}/verify", produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(
+        operationId = "verifyClient",
+        summary = "Verify client profile",
+        description = "Records manual onboarding verification approval by the owning agent, activating the client profile and atomically recording verification audit and email notification intent.",
+        security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.write"}),
+        parameters = {
+            @Parameter(name = "clientId", in = ParameterIn.PATH, description = "Unique client identifier", required = true, schema = @Schema(type = "string", format = "uuid")),
+            @Parameter(name = "X-Correlation-ID", in = ParameterIn.HEADER, description = "Caller correlation ID", schema = @Schema(type = "string")),
+            @Parameter(name = "X-CRM-User-Initiated", in = ParameterIn.HEADER, description = "User initiated request indicator", schema = @Schema(type = "boolean"))
+        }
+    )
+    @ApiResponses({
+        @ApiResponse(
+            responseCode = "200",
+            description = "Client profile verified successfully or already approved (idempotent)",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ClientResponse.class))
+        ),
+        @ApiResponse(
+            responseCode = "400",
+            description = "Malformed client ID or request body",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "401",
+            description = "Authentication required or session rejected",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "403",
+            description = "Operation forbidden for current role, account status, or entity",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "404",
+            description = "Client not found, belonging to another owner/entity, or soft-deleted",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "409",
+            description = "Stale record version or resource conflict",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "503",
+            description = "Downstream authorization dependency unavailable",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        )
+    })
+    public ResponseEntity<ClientResponse> verifyClient(
+        @PathVariable("clientId") UUID clientId,
+        @Valid @RequestBody(required = false) VerifyClientRequest request,
+        @AuthenticationPrincipal Actor actor,
+        HttpServletRequest servletRequest
+    ) {
+        String correlationId = correlationId(servletRequest);
+        VerifyClientCommand command = request != null ? request.toCommand(clientId) : new VerifyClientCommand(clientId, null);
+        Client client = clientService.verifyClient(command, actor, correlationId);
         return ResponseEntity.ok(ClientResponse.from(client));
     }
 

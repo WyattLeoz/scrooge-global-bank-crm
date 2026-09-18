@@ -104,9 +104,12 @@ class OpenApiIT {
         assertThat(artifact.path("paths").path("/api/v1/clients").has("get")).isTrue();
         assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}")).isTrue();
         assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}").has("get")).isTrue();
+        assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}/verify")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}/verify").has("post")).isTrue();
         assertThat(artifact.path("components").path("securitySchemes").has("bearerAuth")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("Problem")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("CreateClientRequest")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("VerifyClientRequest")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("ClientResponse")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("ClientPageResponse")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("PageMetadata")).isTrue();
