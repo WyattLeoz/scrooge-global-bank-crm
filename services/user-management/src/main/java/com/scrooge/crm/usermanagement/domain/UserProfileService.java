@@ -1,5 +1,7 @@
 package com.scrooge.crm.usermanagement.domain;
 
+import com.scrooge.crm.usermanagement.domain.audit.*;
+
 import java.time.Clock;
 import java.util.UUID;
 import org.springframework.stereotype.Service;

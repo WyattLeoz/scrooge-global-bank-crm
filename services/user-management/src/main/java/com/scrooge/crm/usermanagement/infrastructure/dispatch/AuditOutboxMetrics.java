@@ -1,7 +1,7 @@
 package com.scrooge.crm.usermanagement.infrastructure.dispatch;
 
-import com.scrooge.crm.usermanagement.domain.AuditOutboxRepository;
-import com.scrooge.crm.usermanagement.domain.AuditOutboxStatus;
+import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxRepository;
+import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxStatus;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.MeterBinder;

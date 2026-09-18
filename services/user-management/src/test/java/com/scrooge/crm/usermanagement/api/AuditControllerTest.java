@@ -5,12 +5,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.usermanagement.domain.Actor;
-import com.scrooge.crm.usermanagement.domain.AuditAction;
-import com.scrooge.crm.usermanagement.domain.AuditEvent;
-import com.scrooge.crm.usermanagement.domain.AuditOutcome;
-import com.scrooge.crm.usermanagement.domain.AuditPayload;
-import com.scrooge.crm.usermanagement.domain.AuditReadService;
-import com.scrooge.crm.usermanagement.domain.AuditReadRecord;
+import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
+import com.scrooge.crm.usermanagement.domain.audit.AuditEvent;
+import com.scrooge.crm.usermanagement.domain.audit.AuditOutcome;
+import com.scrooge.crm.usermanagement.domain.audit.AuditPayload;
+import com.scrooge.crm.usermanagement.domain.audit.AuditReadService;
+import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.Role;
 import com.scrooge.crm.usermanagement.domain.SessionIdentity;

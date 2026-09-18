@@ -1,5 +1,5 @@
 package com.scrooge.crm.usermanagement.api.dto;
-import com.scrooge.crm.usermanagement.domain.AuditReadRecord;
+import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
 import java.util.List;
 import org.springframework.data.domain.Page;
 public record AuditEventPage(List<AuditEventResponse> items, int page, int size, long totalItems) {

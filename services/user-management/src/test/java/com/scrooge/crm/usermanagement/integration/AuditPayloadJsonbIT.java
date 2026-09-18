@@ -2,16 +2,16 @@ package com.scrooge.crm.usermanagement.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.scrooge.crm.usermanagement.domain.AuditAction;
-import com.scrooge.crm.usermanagement.domain.AuditChange;
-import com.scrooge.crm.usermanagement.domain.AuditChangeSet;
-import com.scrooge.crm.usermanagement.domain.AuditEvent;
-import com.scrooge.crm.usermanagement.domain.AuditField;
-import com.scrooge.crm.usermanagement.domain.AuditIdempotencyKey;
-import com.scrooge.crm.usermanagement.domain.AuditOutbox;
-import com.scrooge.crm.usermanagement.domain.AuditOutboxRepository;
-import com.scrooge.crm.usermanagement.domain.AuditOutcome;
-import com.scrooge.crm.usermanagement.domain.AuditPayload;
+import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
+import com.scrooge.crm.usermanagement.domain.audit.AuditChange;
+import com.scrooge.crm.usermanagement.domain.audit.AuditChangeSet;
+import com.scrooge.crm.usermanagement.domain.audit.AuditEvent;
+import com.scrooge.crm.usermanagement.domain.audit.AuditField;
+import com.scrooge.crm.usermanagement.domain.audit.AuditIdempotencyKey;
+import com.scrooge.crm.usermanagement.domain.audit.AuditOutbox;
+import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxRepository;
+import com.scrooge.crm.usermanagement.domain.audit.AuditOutcome;
+import com.scrooge.crm.usermanagement.domain.audit.AuditPayload;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.SessionIdentity;
 import jakarta.persistence.EntityManager;

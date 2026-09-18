@@ -7,9 +7,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.scrooge.crm.usermanagement.domain.AuditDispatchResult;
-import com.scrooge.crm.usermanagement.domain.AuditDispatchService;
-import com.scrooge.crm.usermanagement.domain.AuditSettlement;
+import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchResult;
+import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchService;
+import com.scrooge.crm.usermanagement.domain.audit.AuditSettlement;
 import com.scrooge.crm.usermanagement.infrastructure.config.AuditProperties;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;

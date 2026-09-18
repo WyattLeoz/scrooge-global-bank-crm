@@ -3,9 +3,9 @@ package com.scrooge.crm.usermanagement.integration;
 import static com.scrooge.crm.usermanagement.integration.AuditDispatchTestConfiguration.START;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.scrooge.crm.usermanagement.domain.AuditAction;
-import com.scrooge.crm.usermanagement.domain.AuditOutbox;
-import com.scrooge.crm.usermanagement.domain.AuditOutboxRepository;
+import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
+import com.scrooge.crm.usermanagement.domain.audit.AuditOutbox;
+import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxRepository;
 import com.scrooge.crm.usermanagement.domain.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.AuthorizationDecision.DenialReason;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;

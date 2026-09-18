@@ -1,5 +1,7 @@
 package com.scrooge.crm.usermanagement.domain;
 
+import com.scrooge.crm.usermanagement.domain.audit.*;
+
 import com.scrooge.crm.usermanagement.domain.AuthorizationDecision.DenialReason;
 import java.time.Clock;
 import java.time.Instant;

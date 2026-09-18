@@ -2,7 +2,7 @@ package com.scrooge.crm.usermanagement.api;
 import com.scrooge.crm.usermanagement.api.dto.AuditEventPage;
 import com.scrooge.crm.usermanagement.api.dto.AuditEventResponse;
 import com.scrooge.crm.usermanagement.domain.Actor;
-import com.scrooge.crm.usermanagement.domain.AuditReadService;
+import com.scrooge.crm.usermanagement.domain.audit.AuditReadService;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.util.UUID;

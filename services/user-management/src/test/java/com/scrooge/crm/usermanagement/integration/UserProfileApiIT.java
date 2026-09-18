@@ -6,11 +6,11 @@ import static org.mockito.Mockito.when;
 
 import com.jayway.jsonpath.JsonPath;
 import com.scrooge.crm.usermanagement.domain.AccountStatus;
-import com.scrooge.crm.usermanagement.domain.AuditAction;
-import com.scrooge.crm.usermanagement.domain.AuditIdempotencyKey;
-import com.scrooge.crm.usermanagement.domain.AuditOutbox;
-import com.scrooge.crm.usermanagement.domain.AuditOutboxRepository;
-import com.scrooge.crm.usermanagement.domain.AuditOutcome;
+import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
+import com.scrooge.crm.usermanagement.domain.audit.AuditIdempotencyKey;
+import com.scrooge.crm.usermanagement.domain.audit.AuditOutbox;
+import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxRepository;
+import com.scrooge.crm.usermanagement.domain.audit.AuditOutcome;
 import com.scrooge.crm.usermanagement.domain.CrmUser;
 import com.scrooge.crm.usermanagement.domain.CrmUserRepository;
 import com.scrooge.crm.usermanagement.domain.Role;

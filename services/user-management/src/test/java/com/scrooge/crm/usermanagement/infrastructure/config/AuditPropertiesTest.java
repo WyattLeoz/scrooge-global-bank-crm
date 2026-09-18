@@ -3,7 +3,7 @@ package com.scrooge.crm.usermanagement.infrastructure.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
-import com.scrooge.crm.usermanagement.domain.AuditDispatchPolicy;
+import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchPolicy;
 import java.net.URI;
 import java.time.Duration;
 import org.junit.jupiter.api.Nested;

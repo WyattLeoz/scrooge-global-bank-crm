@@ -2,17 +2,17 @@ package com.scrooge.crm.usermanagement.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.scrooge.crm.usermanagement.domain.AuditAction;
-import com.scrooge.crm.usermanagement.domain.AuditChange;
-import com.scrooge.crm.usermanagement.domain.AuditChangeSet;
-import com.scrooge.crm.usermanagement.domain.AuditDeliveryOutcome;
-import com.scrooge.crm.usermanagement.domain.AuditEvent;
-import com.scrooge.crm.usermanagement.domain.AuditField;
-import com.scrooge.crm.usermanagement.domain.AuditOutcome;
-import com.scrooge.crm.usermanagement.domain.AuditPayload;
-import com.scrooge.crm.usermanagement.domain.AuditPort;
-import com.scrooge.crm.usermanagement.domain.AuditReadPort;
-import com.scrooge.crm.usermanagement.domain.AuditReadRecord;
+import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
+import com.scrooge.crm.usermanagement.domain.audit.AuditChange;
+import com.scrooge.crm.usermanagement.domain.audit.AuditChangeSet;
+import com.scrooge.crm.usermanagement.domain.audit.AuditDeliveryOutcome;
+import com.scrooge.crm.usermanagement.domain.audit.AuditEvent;
+import com.scrooge.crm.usermanagement.domain.audit.AuditField;
+import com.scrooge.crm.usermanagement.domain.audit.AuditOutcome;
+import com.scrooge.crm.usermanagement.domain.audit.AuditPayload;
+import com.scrooge.crm.usermanagement.domain.audit.AuditPort;
+import com.scrooge.crm.usermanagement.domain.audit.AuditReadPort;
+import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.infrastructure.config.AuditProperties;
 import com.scrooge.crm.usermanagement.infrastructure.dynamodb.DynamoDbAuditAdapter;

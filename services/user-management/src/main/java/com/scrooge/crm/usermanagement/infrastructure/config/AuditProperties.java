@@ -1,6 +1,6 @@
 package com.scrooge.crm.usermanagement.infrastructure.config;
 
-import com.scrooge.crm.usermanagement.domain.AuditDispatchPolicy;
+import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchPolicy;
 import java.net.URI;
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;

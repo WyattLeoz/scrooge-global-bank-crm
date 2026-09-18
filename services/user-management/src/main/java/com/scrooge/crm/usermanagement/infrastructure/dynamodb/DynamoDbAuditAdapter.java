@@ -1,10 +1,10 @@
 package com.scrooge.crm.usermanagement.infrastructure.dynamodb;
 
-import com.scrooge.crm.usermanagement.domain.AuditDeliveryOutcome;
-import com.scrooge.crm.usermanagement.domain.AuditEvent;
-import com.scrooge.crm.usermanagement.domain.AuditPort;
-import com.scrooge.crm.usermanagement.domain.AuditReadPort;
-import com.scrooge.crm.usermanagement.domain.AuditReadRecord;
+import com.scrooge.crm.usermanagement.domain.audit.AuditDeliveryOutcome;
+import com.scrooge.crm.usermanagement.domain.audit.AuditEvent;
+import com.scrooge.crm.usermanagement.domain.audit.AuditPort;
+import com.scrooge.crm.usermanagement.domain.audit.AuditReadPort;
+import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
 import com.scrooge.crm.usermanagement.infrastructure.config.AuditProperties;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -185,8 +185,8 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort {
     private static AuditReadRecord readRecord(Map<String, AttributeValue> item) {
         return new AuditReadRecord(
                 UUID.fromString(item.get(EVENT_ID).s()),
-                com.scrooge.crm.usermanagement.domain.AuditAction.valueOf(item.get(ACTION).s()),
-                com.scrooge.crm.usermanagement.domain.AuditOutcome.valueOf(item.get(OUTCOME).s()),
+                com.scrooge.crm.usermanagement.domain.audit.AuditAction.valueOf(item.get(ACTION).s()),
+                com.scrooge.crm.usermanagement.domain.audit.AuditOutcome.valueOf(item.get(OUTCOME).s()),
                 item.containsKey(ACTOR_USER_ID) ? UUID.fromString(item.get(ACTOR_USER_ID).s()) : null,
                 item.containsKey(TARGET_USER_ID) ? UUID.fromString(item.get(TARGET_USER_ID).s()) : null,
                 Instant.parse(item.get(OCCURRED_AT).s()),

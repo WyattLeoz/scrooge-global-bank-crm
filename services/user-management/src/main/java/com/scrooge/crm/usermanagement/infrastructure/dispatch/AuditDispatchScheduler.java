@@ -1,8 +1,8 @@
 package com.scrooge.crm.usermanagement.infrastructure.dispatch;
 
-import com.scrooge.crm.usermanagement.domain.AuditDispatchResult;
-import com.scrooge.crm.usermanagement.domain.AuditDispatchService;
-import com.scrooge.crm.usermanagement.domain.AuditSettlement;
+import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchResult;
+import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchService;
+import com.scrooge.crm.usermanagement.domain.audit.AuditSettlement;
 import com.scrooge.crm.usermanagement.infrastructure.config.AuditProperties;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;
