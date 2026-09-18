@@ -98,7 +98,7 @@ class OpenApiIT {
 
         assertThat(parsed.getMessages()).isEmpty();
         assertThat(parsed.getOpenAPI()).isNotNull();
-        assertThat(artifact.path("openapi").asString()).isEqualTo("3.1.0");
+        assertThat(artifact.path("openapi").asString()).isEqualTo("3.1.1");
         assertThat(artifact.path("paths").has("/api/v1/clients")).isTrue();
         assertThat(artifact.path("paths").path("/api/v1/clients").has("post")).isTrue();
         assertThat(artifact.path("components").path("securitySchemes").has("bearerAuth")).isTrue();

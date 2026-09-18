@@ -12,7 +12,7 @@ class OpenApiConfigTest {
     void contractFoundationUsesOpenApi31BearerAuthAndSharedSchemas() {
         var openApi = config.clientManagementOpenApi();
 
-        assertThat(openApi.getOpenapi()).isEqualTo("3.1.0");
+        assertThat(openApi.getOpenapi()).isEqualTo("3.1.1");
         assertThat(openApi.getInfo().getTitle()).isEqualTo("Scrooge CRM Client Management API");
         assertThat(openApi.getComponents().getSecuritySchemes()).containsKey(OpenApiConfig.BEARER_AUTH);
         assertThat(openApi.getComponents().getSecuritySchemes().get(OpenApiConfig.BEARER_AUTH).getScheme())

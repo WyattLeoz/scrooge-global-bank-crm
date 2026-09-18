@@ -42,13 +42,20 @@ class UserManagementContractTest {
 
     private Path contractPath() {
         Path serviceDirectory = Path.of("").toAbsolutePath();
+        Path openApiCandidate = serviceDirectory.resolve("openapi").resolve("user-management-v1.yaml");
+        if (Files.isRegularFile(openApiCandidate)) {
+            return openApiCandidate;
+        }
         Path rootCandidate = serviceDirectory.resolve("user-management-v1.yaml");
         if (Files.isRegularFile(rootCandidate)) {
             return rootCandidate;
         }
         Path repositoryCandidate = serviceDirectory.resolve("..").resolve("..")
             .resolve("user-management-v1.yaml").normalize();
-        assertThat(repositoryCandidate).isRegularFile();
-        return repositoryCandidate;
+        if (Files.isRegularFile(repositoryCandidate)) {
+            return repositoryCandidate;
+        }
+        assertThat(openApiCandidate).isRegularFile();
+        return openApiCandidate;
     }
 }

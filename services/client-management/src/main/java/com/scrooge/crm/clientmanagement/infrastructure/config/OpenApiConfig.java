@@ -27,7 +27,7 @@ public class OpenApiConfig {
     @Bean
     OpenAPI clientManagementOpenApi() {
         return new OpenAPI()
-            .openapi("3.1.0")
+            .openapi("3.1.1")
             .info(new Info()
                 .title("Scrooge CRM Client Management API")
                 .version("v1")
