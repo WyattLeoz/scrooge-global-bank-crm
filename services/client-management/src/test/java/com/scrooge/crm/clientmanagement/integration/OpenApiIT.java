@@ -33,7 +33,7 @@ class OpenApiIT {
 
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.9-alpine");
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6-alpine");
 
     private final MockMvcTester mvc;
     private final RequestMappingHandlerMapping mappings;

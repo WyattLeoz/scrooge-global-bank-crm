@@ -1,6 +1,6 @@
 # Client Management service
 
-Requires Java 25, Maven 3.9+, and PostgreSQL 17. Production secrets are supplied through the later Secrets Manager adapter; the local profile contains synthetic local-only database credentials.
+Requires Java 25, Maven 3.9+, and PostgreSQL 18 (18.6). Production secrets are supplied through the later Secrets Manager adapter; the local profile contains synthetic local-only database credentials.
 
 The local profile imports the ignored `.env` file. Copy `.env.example` to `.env`, then configure the PostgreSQL connection, host port, application port, timeouts, deployment region, Cognito issuer, JWKS URI, allowed frontend app-client ID, User Management base/token URLs, machine client ID, synthetic local machine secret, and trusted legal-entity ID there. Compose reads the same `.env` automatically, so the database container and application share credentials without tracked secrets. `DB_URL` must use the same host port as `DB_HOST_PORT`. The committed example contains synthetic values only; production secrets must come from the deployment secret mechanism rather than an `.env` file. The default custom scopes are:
 

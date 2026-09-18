@@ -44,7 +44,7 @@ class ClientPersistenceIT {
 
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17.9-alpine");
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6-alpine");
 
     private final ClientRepository clients;
     private final JdbcTemplate jdbc;
