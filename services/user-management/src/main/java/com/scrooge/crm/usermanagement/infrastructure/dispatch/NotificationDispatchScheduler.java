@@ -1,6 +1,6 @@
 package com.scrooge.crm.usermanagement.infrastructure.dispatch;
 
-import com.scrooge.crm.usermanagement.domain.NotificationDispatchService;
+import com.scrooge.crm.usermanagement.domain.notification.NotificationDispatchService;
 import com.scrooge.crm.usermanagement.infrastructure.config.NotificationDispatchProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

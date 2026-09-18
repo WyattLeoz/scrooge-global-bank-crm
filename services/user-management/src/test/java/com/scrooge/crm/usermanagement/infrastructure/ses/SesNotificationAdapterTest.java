@@ -6,7 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.scrooge.crm.usermanagement.domain.NotificationResult;
+import com.scrooge.crm.usermanagement.domain.notification.NotificationResult;
 import com.scrooge.crm.usermanagement.infrastructure.config.NotificationProperties;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;

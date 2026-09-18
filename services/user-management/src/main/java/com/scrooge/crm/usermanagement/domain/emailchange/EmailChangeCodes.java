@@ -1,6 +1,7 @@
 package com.scrooge.crm.usermanagement.domain.emailchange;
 
 import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.notification.*;
 
 import java.math.BigInteger;
 import java.nio.ByteBuffer;

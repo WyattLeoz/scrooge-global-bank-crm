@@ -1,4 +1,6 @@
-package com.scrooge.crm.usermanagement.domain;
+package com.scrooge.crm.usermanagement.domain.notification;
+
+import com.scrooge.crm.usermanagement.domain.*;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;

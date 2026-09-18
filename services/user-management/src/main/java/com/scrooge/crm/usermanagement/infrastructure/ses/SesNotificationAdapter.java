@@ -1,7 +1,7 @@
 package com.scrooge.crm.usermanagement.infrastructure.ses;
 
-import com.scrooge.crm.usermanagement.domain.NotificationPort;
-import com.scrooge.crm.usermanagement.domain.NotificationResult;
+import com.scrooge.crm.usermanagement.domain.notification.NotificationPort;
+import com.scrooge.crm.usermanagement.domain.notification.NotificationResult;
 import com.scrooge.crm.usermanagement.infrastructure.config.NotificationProperties;
 import java.time.Instant;
 import org.springframework.stereotype.Component;

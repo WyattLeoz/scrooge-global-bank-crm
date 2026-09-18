@@ -1,7 +1,7 @@
 package com.scrooge.crm.usermanagement.integration;
 
-import com.scrooge.crm.usermanagement.domain.NotificationPort;
-import com.scrooge.crm.usermanagement.domain.NotificationResult;
+import com.scrooge.crm.usermanagement.domain.notification.NotificationPort;
+import com.scrooge.crm.usermanagement.domain.notification.NotificationResult;
 import com.scrooge.crm.usermanagement.domain.VerificationSecretPort;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
