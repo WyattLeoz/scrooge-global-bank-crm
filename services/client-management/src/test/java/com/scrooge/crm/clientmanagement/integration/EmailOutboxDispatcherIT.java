@@ -77,10 +77,7 @@ class EmailOutboxDispatcherIT {
 
     @BeforeEach
     void setUp() {
-        jdbc.update("DELETE FROM email_outbox");
-        jdbc.update("DELETE FROM email_recipient");
-        jdbc.update("DELETE FROM email_event");
-        clientRepository.deleteAll();
+        jdbc.execute("TRUNCATE TABLE email_event, client CASCADE");
     }
 
     @Test
@@ -332,7 +329,7 @@ class EmailOutboxDispatcherIT {
         dispatcher.dispatchPendingEmails();
 
         // Business data is untouched and safely retained (LCC11, LCC14)
-        assertThat(clientRepository.findById(clientId.value())).isPresent();
+        assertThat(clientRepository.findByClientId(clientId.value())).isPresent();
     }
 
     private EmailEvent sampleEvent(UUID eventId) {

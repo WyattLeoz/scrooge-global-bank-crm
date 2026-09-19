@@ -120,13 +120,14 @@ class ClientDeletionIT {
         assertThat(result).hasStatus(HttpStatus.NO_CONTENT);
 
         // Verify client row in database
-        Client deleted = clients.findById(clientId).orElseThrow();
+        Client deleted = clients.findByClientId(clientId).orElseThrow();
         assertThat(deleted.lifecycle()).isEqualTo(ClientLifecycle.DELETED);
         assertThat(deleted.deletedAt()).isNotNull();
 
         // Verify audit outbox
         Integer auditCount = jdbc.queryForObject(
-            "SELECT COUNT(*) FROM audit_outbox WHERE client_id = ? AND action = 'DELETE'",
+            "SELECT COUNT(*) FROM audit_outbox o JOIN audit_event e ON e.event_id = o.event_id "
+                + "WHERE e.client_id = ? AND e.action = 'DELETE'",
             Integer.class,
             clientId
         );
@@ -134,7 +135,8 @@ class ClientDeletionIT {
 
         // Verify email outbox
         Integer emailCount = jdbc.queryForObject(
-            "SELECT COUNT(*) FROM email_outbox WHERE client_id = ? AND event_type = 'CLIENT_DELETED'",
+            "SELECT COUNT(*) FROM email_outbox o JOIN email_event e ON e.event_id = o.event_id "
+                + "WHERE e.client_id = ? AND e.event_type = 'CLIENT_DELETED'",
             Integer.class,
             clientId
         );
@@ -180,7 +182,7 @@ class ClientDeletionIT {
         assertThat(result).bodyJson().extractingPath("$.detail").asString()
             .contains("reservation");
 
-        Client client = clients.findById(clientId).orElseThrow();
+        Client client = clients.findByClientId(clientId).orElseThrow();
         assertThat(client.lifecycle()).isEqualTo(ClientLifecycle.ACTIVE);
     }
 
@@ -203,7 +205,7 @@ class ClientDeletionIT {
         assertThat(result).bodyJson().extractingPath("$.detail").asString()
             .contains("active accounts");
 
-        Client client = clients.findById(clientId).orElseThrow();
+        Client client = clients.findByClientId(clientId).orElseThrow();
         assertThat(client.lifecycle()).isEqualTo(ClientLifecycle.ACTIVE);
     }
 
@@ -224,7 +226,7 @@ class ClientDeletionIT {
         assertThat(result).bodyJson().extractingPath("$.type").asString()
             .isEqualTo("https://api.scrooge.example/problems/dependency-unavailable");
 
-        Client client = clients.findById(clientId).orElseThrow();
+        Client client = clients.findByClientId(clientId).orElseThrow();
         assertThat(client.lifecycle()).isEqualTo(ClientLifecycle.ACTIVE);
     }
 
@@ -267,7 +269,7 @@ class ClientDeletionIT {
         assertThat(result).bodyJson().extractingPath("$.type").asString()
             .isEqualTo("https://api.scrooge.example/problems/client-not-found");
 
-        Client client = clients.findById(clientId).orElseThrow();
+        Client client = clients.findByClientId(clientId).orElseThrow();
         assertThat(client.lifecycle()).isEqualTo(ClientLifecycle.ACTIVE);
     }
 

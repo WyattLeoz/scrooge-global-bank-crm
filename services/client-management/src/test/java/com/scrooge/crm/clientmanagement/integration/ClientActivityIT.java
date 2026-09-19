@@ -7,7 +7,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 
 import com.scrooge.crm.clientmanagement.domain.AccessTokenIdentity;
-import com.scrooge.crm.clientmanagement.domain.AuditAccessPort;
+import com.scrooge.crm.clientmanagement.infrastructure.dynamodb.DynamoDbAuditStoreAdapter;
 import com.scrooge.crm.clientmanagement.domain.AuditAction;
 import com.scrooge.crm.clientmanagement.domain.AuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.AuditStoreException;
@@ -70,7 +70,7 @@ class ClientActivityIT {
     private CurrentUserAuthorizationPort authorizationPort;
 
     @MockitoBean
-    private AuditAccessPort auditAccess;
+    private DynamoDbAuditStoreAdapter auditAccess;
 
     private final MockMvcTester mvc;
     private final ClientRepository clients;

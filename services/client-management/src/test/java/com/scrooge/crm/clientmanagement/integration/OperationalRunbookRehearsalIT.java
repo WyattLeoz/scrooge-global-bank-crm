@@ -9,7 +9,7 @@ import com.scrooge.crm.clientmanagement.domain.AuditAction;
 import com.scrooge.crm.clientmanagement.domain.AuditEvent;
 import com.scrooge.crm.clientmanagement.domain.AuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.AuditOutboxPort;
-import com.scrooge.crm.clientmanagement.domain.AuditStorePort;
+import com.scrooge.crm.clientmanagement.infrastructure.dynamodb.DynamoDbAuditStoreAdapter;
 import com.scrooge.crm.clientmanagement.domain.Client;
 import com.scrooge.crm.clientmanagement.domain.ClientId;
 import com.scrooge.crm.clientmanagement.domain.ClientProfile;
@@ -101,22 +101,15 @@ class OperationalRunbookRehearsalIT {
     private MockMvcTester mvc;
 
     @MockitoBean
-    private AuditStorePort auditStore;
+    private DynamoDbAuditStoreAdapter auditStore;
 
     @MockitoBean
     private EmailDeliveryPort emailDelivery;
 
     @BeforeEach
     void cleanState() {
-        jdbc.update("DELETE FROM client_lifecycle_reservation");
-        jdbc.update("DELETE FROM email_outbox");
-        jdbc.update("DELETE FROM email_recipient");
-        jdbc.update("DELETE FROM email_event");
-        jdbc.update("DELETE FROM audit_outbox");
-        jdbc.update("DELETE FROM audit_event");
-        jdbc.update("DELETE FROM authorization_audit_outbox");
-        jdbc.update("DELETE FROM authorization_audit_event");
-        clientRepository.deleteAll();
+        jdbc.execute("TRUNCATE TABLE client_lifecycle_reservation, email_event, audit_event, "
+            + "authorization_audit_event, client CASCADE");
     }
 
     @Test
@@ -139,7 +132,7 @@ class OperationalRunbookRehearsalIT {
 
         // Simulate 3 exhausted attempts transitioning to dead-letter FAILED state
         jdbc.update(
-            "UPDATE audit_outbox SET delivery_state = 'FAILED', attempt_count = 3, failure_reason = 'Simulated DynamoDB throttle' WHERE event_id = ?",
+            "UPDATE audit_outbox SET delivery_state = 'FAILED', attempt_count = 3 WHERE event_id = ?",
             eventId
         );
 
@@ -153,9 +146,9 @@ class OperationalRunbookRehearsalIT {
         int redriven = auditDispatcher.redriveFailedAuditEvents();
         assertThat(redriven).isEqualTo(1);
 
-        // Verify state is reset to PENDING with attempt_count 0 and null failure_reason
+        // Verify state is reset to PENDING with attempt_count 0.
         Integer pendingCount = jdbc.queryForObject(
-            "SELECT COUNT(*) FROM audit_outbox WHERE delivery_state = 'PENDING' AND attempt_count = 0 AND failure_reason IS NULL",
+            "SELECT COUNT(*) FROM audit_outbox WHERE delivery_state = 'PENDING' AND attempt_count = 0",
             Integer.class
         );
         assertThat(pendingCount).isEqualTo(1);
@@ -200,7 +193,7 @@ class OperationalRunbookRehearsalIT {
 
         // Simulate 3 exhausted attempts transitioning to dead-letter FAILED state
         jdbc.update(
-            "UPDATE email_outbox SET delivery_state = 'FAILED', attempt_count = 3, failure_reason = 'Simulated SES connection timeout' WHERE event_id = ?",
+            "UPDATE email_outbox SET delivery_state = 'FAILED', attempt_count = 3 WHERE event_id = ?",
             eventId
         );
 
@@ -215,7 +208,7 @@ class OperationalRunbookRehearsalIT {
         assertThat(redriven).isEqualTo(1);
 
         Integer pendingCount = jdbc.queryForObject(
-            "SELECT COUNT(*) FROM email_outbox WHERE delivery_state = 'PENDING' AND attempt_count = 0 AND failure_reason IS NULL",
+            "SELECT COUNT(*) FROM email_outbox WHERE delivery_state = 'PENDING' AND attempt_count = 0",
             Integer.class
         );
         assertThat(pendingCount).isEqualTo(1);
@@ -259,15 +252,17 @@ class OperationalRunbookRehearsalIT {
         // Insert an orphaned reservation whose lease expired 60 seconds ago
         jdbc.update(
             "INSERT INTO client_lifecycle_reservation " +
-            "(reservation_id, client_id, legal_entity_id, owning_agent_id, status, idempotency_key, acquired_at, expires_at, record_version) " +
-            "VALUES (?, ?, ?, ?, 'ACQUIRED', ?, ?, ?, 0)",
+            "(reservation_id, client_id, legal_entity_id, requesting_actor_id, idempotency_key, status, " +
+            "lease_duration_seconds, created_at, expires_at, updated_at, record_version) " +
+            "VALUES (?, ?, ?, ?, ?, 'ACQUIRED', 30, ?, ?, ?, 0)",
             reservationId,
             clientId.value(),
             LEGAL_ENTITY_ID,
             AGENT_ID,
             "idemp-" + reservationId,
-            java.sql.Timestamp.from(Instant.now().minusSeconds(90)),
-            java.sql.Timestamp.from(expiredAt)
+            java.sql.Timestamp.from(expiredAt.minusSeconds(30)),
+            java.sql.Timestamp.from(expiredAt),
+            java.sql.Timestamp.from(expiredAt.minusSeconds(30))
         );
 
         // Runbook Step 1: Verify dynamic domain check recognizes expired reservation as inactive
@@ -291,12 +286,11 @@ class OperationalRunbookRehearsalIT {
     }
 
     @Test
-    void runbookProcedure_rehearseReadinessHealthCheckProbe() {
+    void runbookProcedure_rehearseReadinessHealthCheckProbe() throws Exception {
         var result = mvc.get().uri("/actuator/health/readiness").exchange();
         assertThat(result).hasStatusOk();
         assertThat(result).bodyJson().extractingPath("$.status").asString().isEqualTo("UP");
-        assertThat(result).bodyJson().extractingPath("$.components").isNull();
-        assertThat(result).bodyJson().extractingPath("$.details").isNull();
+        assertThat(result.getResponse().getContentAsString()).doesNotContain("\"components\"", "\"details\"");
     }
 
     private static String sha256(String value) {

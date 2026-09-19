@@ -2,7 +2,6 @@ package com.scrooge.crm.clientmanagement.domain;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
@@ -34,14 +33,6 @@ public class ClientReservationService {
         this.committedCounter = meterRegistry.counter("crm.reservation.committed");
         this.releasedCounter = meterRegistry.counter("crm.reservation.released");
         this.conflictCounter = meterRegistry.counter("crm.reservation.conflict");
-    }
-
-    public ClientReservationService(
-        ClientLifecycleReservationRepository reservations,
-        ClientRepository clients,
-        Clock clock
-    ) {
-        this(reservations, clients, clock, new SimpleMeterRegistry());
     }
 
     @Transactional

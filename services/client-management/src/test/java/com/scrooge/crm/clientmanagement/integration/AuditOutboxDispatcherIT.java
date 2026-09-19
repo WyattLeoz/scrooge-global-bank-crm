@@ -11,7 +11,7 @@ import com.scrooge.crm.clientmanagement.domain.AuditEvent;
 import com.scrooge.crm.clientmanagement.domain.AuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.AuditOutboxPort;
 import com.scrooge.crm.clientmanagement.domain.AuditStoreException;
-import com.scrooge.crm.clientmanagement.domain.AuditStorePort;
+import com.scrooge.crm.clientmanagement.infrastructure.dynamodb.DynamoDbAuditStoreAdapter;
 import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditEvent;
 import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditOutboxPort;
@@ -72,15 +72,11 @@ class AuditOutboxDispatcherIT {
     private AuditOutboxDispatcher dispatcher;
 
     @MockitoBean
-    private AuditStorePort auditStore;
+    private DynamoDbAuditStoreAdapter auditStore;
 
     @BeforeEach
     void setUp() {
-        jdbc.update("DELETE FROM audit_outbox");
-        jdbc.update("DELETE FROM audit_event");
-        jdbc.update("DELETE FROM authorization_audit_outbox");
-        jdbc.update("DELETE FROM authorization_audit_event");
-        clientRepository.deleteAll();
+        jdbc.execute("TRUNCATE TABLE audit_event, authorization_audit_event, client CASCADE");
     }
 
     @Test
@@ -245,7 +241,7 @@ class AuditOutboxDispatcherIT {
         dispatcher.dispatchPendingAuditEvents();
 
         // Business data is untouched and safely retained (LCC11, LCC14)
-        assertThat(clientRepository.findById(clientId.value())).isPresent();
+        assertThat(clientRepository.findByClientId(clientId.value())).isPresent();
     }
 
     private AuditEvent sampleEvent(UUID eventId) {

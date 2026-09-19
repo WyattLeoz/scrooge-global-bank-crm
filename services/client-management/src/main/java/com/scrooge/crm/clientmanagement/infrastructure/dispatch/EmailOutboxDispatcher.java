@@ -60,7 +60,7 @@ public class EmailOutboxDispatcher {
         Instant now = clock.instant();
         List<OutboxEmailRow> pendingRows = jdbc.query("""
             SELECT o.event_id, o.attempt_count,
-                   e.deduplication_key, e.correlation_id, e.legal_entity_id, e.actor_id, e.client_id,
+                   o.deduplication_key, e.correlation_id, e.legal_entity_id, e.actor_id, e.client_id,
                    e.event_type, e.occurred_at
             FROM email_outbox o
             JOIN email_event e ON o.event_id = e.event_id

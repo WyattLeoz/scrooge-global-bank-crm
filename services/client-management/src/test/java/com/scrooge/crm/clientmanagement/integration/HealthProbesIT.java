@@ -35,13 +35,13 @@ class HealthProbesIT {
         var livenessResult = mvc.get().uri("/actuator/health/liveness").exchange();
         assertThat(livenessResult).hasStatusOk();
         assertThat(livenessResult).bodyJson().extractingPath("$.status").asString().isEqualTo("UP");
-        assertThat(livenessResult).bodyJson().extractingPath("$.components").isNull();
-        assertThat(livenessResult).bodyJson().extractingPath("$.details").isNull();
+        assertThat(livenessResult.getResponse().getContentAsString())
+            .doesNotContain("\"components\"", "\"details\"");
 
         var readinessResult = mvc.get().uri("/actuator/health/readiness").exchange();
         assertThat(readinessResult).hasStatusOk();
         assertThat(readinessResult).bodyJson().extractingPath("$.status").asString().isEqualTo("UP");
-        assertThat(readinessResult).bodyJson().extractingPath("$.components").isNull();
-        assertThat(readinessResult).bodyJson().extractingPath("$.details").isNull();
+        assertThat(readinessResult.getResponse().getContentAsString())
+            .doesNotContain("\"components\"", "\"details\"");
     }
 }

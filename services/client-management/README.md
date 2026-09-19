@@ -2,6 +2,8 @@
 
 ## CI quality gates
 
+The opt-in backend workload, local baseline, and recovery probes are documented in [`load/README.md`](load/README.md).
+
 The repository workflow at `.github/workflows/client-management-ci.yml` runs on every push and pull request. It uses a clean Ubuntu runner, Java 25, and the runner's Docker daemon. `mvn clean verify` runs unit, MVC, architecture, consumer-contract, OpenAPI, and PostgreSQL Testcontainers tests. The PostgreSQL integration tests apply all Flyway migrations; CI fails if none actually execute. Surefire and Failsafe XML reports are uploaded even when tests fail, and the verified jar is passed to the image job. Only Maven dependencies and the scanner's public vulnerability database are cached; no credentials, test reports, or built images are cached.
 
 Independent jobs validate the versioned OpenAPI 3.1 artifact, reject breaking contract changes against the pull request base or previous push, lint all CloudFormation templates, scan the checked-out source for secrets, build the production image, and reject high or critical image vulnerabilities. Deployment is separate from this workflow. The workflow grants only read access to repository contents and supplies no cloud credentials. A new branch's first push has no previous revision to compare; its pull request runs the compatibility check against its base branch.
@@ -97,4 +99,3 @@ The service compute and networking tier is provisioned via the AWS CloudFormatio
   - `TaskExecutionRole`: Grants permissions for ECR image pull, CloudWatch logging (`awslogs`), and Secrets Manager secret resolution at container launch.
   - `TaskRole`: Attaches the data stack access policy (`ClientManagementDataStackAccessPolicy`) for database secret and DynamoDB audit store access, plus scoped SES send permissions for the legal-entity sender address.
 - **Operational Logging**: CloudWatch Log Group `/ecs/crm-${LegalEntityId}-${Environment}-client-management` with 30-day retention matching the project operational log lifecycle (LCC08).
-

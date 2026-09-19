@@ -206,16 +206,18 @@ If downstream services (DynamoDB or Amazon SES v2) experience persistent outages
 Connect via `psql` to inspect failed events:
 ```sql
 -- Inspect failed audit outbox events
-SELECT event_id, legal_entity_id, action, client_id, attempt_count, failure_reason, last_attempt_at
-FROM audit_outbox
-WHERE delivery_state = 'FAILED'
-ORDER BY last_attempt_at DESC;
+SELECT o.event_id, e.legal_entity_id, e.action, e.client_id, o.attempt_count, o.last_attempt_at
+FROM audit_outbox o
+JOIN audit_event e ON e.event_id = o.event_id
+WHERE o.delivery_state = 'FAILED'
+ORDER BY o.last_attempt_at DESC;
 
 -- Inspect failed email outbox events
-SELECT event_id, legal_entity_id, event_type, client_id, attempt_count, failure_reason, last_attempt_at
-FROM email_outbox
-WHERE delivery_state = 'FAILED'
-ORDER BY last_attempt_at DESC;
+SELECT o.event_id, e.legal_entity_id, e.event_type, e.client_id, o.attempt_count, o.last_attempt_at
+FROM email_outbox o
+JOIN email_event e ON e.event_id = o.event_id
+WHERE o.delivery_state = 'FAILED'
+ORDER BY o.last_attempt_at DESC;
 ```
 
 #### Step 2: Resolve Downstream Dependency
@@ -224,33 +226,31 @@ Verify that DynamoDB table access or Amazon SES quotas/credentials are restored 
 #### Step 3: Execute Redrive Operation
 
 ##### Option A: SQL Operational Redrive (Immediate Batch Replay)
-Reset dead-letter events to `PENDING` state with reset attempt counts and cleared failure reasons:
+Reset dead-letter events to `PENDING` state with reset attempt counts. The current outbox schema has no persisted `failure_reason`; consult safe operational logs by event ID for the failure cause.
 ```sql
 -- Redrive failed audit outbox events for a legal entity
 UPDATE audit_outbox
 SET delivery_state = 'PENDING',
     attempt_count = 0,
-    failure_reason = NULL,
-    next_attempt_at = CURRENT_TIMESTAMP
+    available_at = CURRENT_TIMESTAMP
 WHERE delivery_state = 'FAILED'
-  AND legal_entity_id = 'SG';
+  AND event_id IN (SELECT event_id FROM audit_event WHERE legal_entity_id = 'SG-EXAMPLE-BANK');
 
 -- Redrive failed email outbox events for a legal entity
 UPDATE email_outbox
 SET delivery_state = 'PENDING',
     attempt_count = 0,
-    failure_reason = NULL,
-    next_attempt_at = CURRENT_TIMESTAMP
+    available_at = CURRENT_TIMESTAMP
 WHERE delivery_state = 'FAILED'
-  AND legal_entity_id = 'SG';
+  AND event_id IN (SELECT event_id FROM email_event WHERE legal_entity_id = 'SG-EXAMPLE-BANK');
 ```
 
 ##### Option B: Programmatic Redrive via Dispatcher Service
 Authorized operational tasks or administrative runners can invoke:
 ```java
 // Single event redrive
-auditOutboxDispatcher.redriveFailedEvent(eventId);
-emailOutboxDispatcher.redriveFailedEvent(eventId);
+auditOutboxDispatcher.redriveAuditEvent(eventId);
+emailOutboxDispatcher.redriveEmail(eventId);
 
 // Bulk redrive (e.g. up to 100 events)
 int redrivenAudit = auditOutboxDispatcher.redriveFailedAuditEvents();

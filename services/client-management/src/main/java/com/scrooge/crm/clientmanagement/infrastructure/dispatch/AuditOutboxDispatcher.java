@@ -58,7 +58,7 @@ public class AuditOutboxDispatcher {
         Instant now = clock.instant();
         List<OutboxAuditRow> pendingRows = jdbc.query("""
             SELECT o.event_id, o.attempt_count,
-                   e.deduplication_key, e.correlation_id, e.legal_entity_id, e.actor_id, e.client_id,
+                   o.deduplication_key, e.correlation_id, e.legal_entity_id, e.actor_id, e.client_id,
                    e.action, e.outcome, e.occurred_at, e.encryption_key_id, e.encrypted_change_data
             FROM audit_outbox o
             JOIN audit_event e ON o.event_id = e.event_id
@@ -103,7 +103,7 @@ public class AuditOutboxDispatcher {
         Instant now = clock.instant();
         List<OutboxAuthAuditRow> pendingRows = jdbc.query("""
             SELECT o.event_id, o.attempt_count,
-                   e.deduplication_key, e.correlation_id, e.legal_entity_id, e.actor_reference,
+                   o.deduplication_key, e.correlation_id, e.legal_entity_id, e.actor_reference,
                    e.outcome, e.reason, e.occurred_at
             FROM authorization_audit_outbox o
             JOIN authorization_audit_event e ON o.event_id = e.event_id
