@@ -1952,7 +1952,6 @@
       "bearerAuth": {
         "type": "http",
         "description": "Amazon Cognito OAuth 2.0 access token. ID tokens are rejected.",
-        "name": "Authorization",
         "scheme": "bearer",
         "bearerFormat": "JWT"
       }
