@@ -342,5 +342,14 @@ public class Client {
         this.postalCode = newProfile.postalAddress().postalCode();
         this.updatedAt = updatedAt;
     }
+
+    public void softDelete(Instant deletedAt) {
+        if (deletedAt == null) {
+            throw new IllegalArgumentException("Deletion timestamp is required");
+        }
+        this.lifecycle = ClientLifecycle.DELETED;
+        this.deletedAt = deletedAt;
+        this.updatedAt = deletedAt;
+    }
 }
 

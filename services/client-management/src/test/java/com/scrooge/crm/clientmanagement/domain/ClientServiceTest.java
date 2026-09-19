@@ -701,6 +701,113 @@ class ClientServiceTest {
         assertThat(updated.firstName()).isEqualTo("Janet");
     }
 
+    @Test
+    void checkEligibilityReturnsEligibleWhenActiveAndApproved() {
+        UUID clientId = UUID.randomUUID();
+        Client client = createSampleClient(clientId, LEGAL_ENTITY_ID, AGENT_USER_ID.toString());
+        client.verify(AGENT_USER_ID.toString(), NOW);
+        when(clients.findByClientId(clientId)).thenReturn(Optional.of(client));
+
+        ClientEligibilityDecision decision = service.checkEligibility(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID);
+
+        assertThat(decision.eligible()).isTrue();
+        assertThat(decision.clientId()).isEqualTo(clientId);
+        assertThat(decision.legalEntityId()).isEqualTo(LEGAL_ENTITY_ID);
+        assertThat(decision.lifecycle()).isEqualTo("ACTIVE");
+        assertThat(decision.verificationStatus()).isEqualTo("APPROVED");
+        assertThat(decision.reason()).isNull();
+        assertThat(decision.checkedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void checkEligibilityReturnsIneligibleWhenClientNotFound() {
+        UUID clientId = UUID.randomUUID();
+        when(clients.findByClientId(clientId)).thenReturn(Optional.empty());
+
+        ClientEligibilityDecision decision = service.checkEligibility(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID);
+
+        assertThat(decision.eligible()).isFalse();
+        assertThat(decision.reason()).isEqualTo("CLIENT_NOT_FOUND");
+        assertThat(decision.lifecycle()).isNull();
+        assertThat(decision.verificationStatus()).isNull();
+    }
+
+    @Test
+    void checkEligibilityReturnsIneligibleWhenEntityMismatch() {
+        UUID clientId = UUID.randomUUID();
+        Client client = createSampleClient(clientId, "OTHER-ENTITY", AGENT_USER_ID.toString());
+        when(clients.findByClientId(clientId)).thenReturn(Optional.of(client));
+
+        ClientEligibilityDecision decision = service.checkEligibility(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID);
+
+        assertThat(decision.eligible()).isFalse();
+        assertThat(decision.reason()).isEqualTo("ENTITY_MISMATCH");
+        assertThat(decision.lifecycle()).isNull();
+        assertThat(decision.verificationStatus()).isNull();
+    }
+
+    @Test
+    void checkEligibilityReturnsIneligibleWhenOwnershipMismatch() {
+        UUID clientId = UUID.randomUUID();
+        Client client = createSampleClient(clientId, LEGAL_ENTITY_ID, "other-agent-id");
+        when(clients.findByClientId(clientId)).thenReturn(Optional.of(client));
+
+        ClientEligibilityDecision decision = service.checkEligibility(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID);
+
+        assertThat(decision.eligible()).isFalse();
+        assertThat(decision.reason()).isEqualTo("OWNERSHIP_MISMATCH");
+        assertThat(decision.lifecycle()).isNull();
+        assertThat(decision.verificationStatus()).isNull();
+    }
+
+    @Test
+    void checkEligibilityReturnsIneligibleWhenClientDeleted() {
+        UUID clientId = UUID.randomUUID();
+        Client client = createSampleClient(clientId, LEGAL_ENTITY_ID, AGENT_USER_ID.toString());
+        client.verify(AGENT_USER_ID.toString(), NOW);
+        client.softDelete(NOW);
+        when(clients.findByClientId(clientId)).thenReturn(Optional.of(client));
+
+        ClientEligibilityDecision decision = service.checkEligibility(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID);
+
+        assertThat(decision.eligible()).isFalse();
+        assertThat(decision.reason()).isEqualTo("CLIENT_DELETED");
+        assertThat(decision.lifecycle()).isEqualTo("DELETED");
+        assertThat(decision.verificationStatus()).isEqualTo("APPROVED");
+    }
+
+    @Test
+    void checkEligibilityReturnsIneligibleWhenClientUnverified() {
+        UUID clientId = UUID.randomUUID();
+        Client client = createSampleClient(clientId, LEGAL_ENTITY_ID, AGENT_USER_ID.toString());
+        when(clients.findByClientId(clientId)).thenReturn(Optional.of(client));
+
+        ClientEligibilityDecision decision = service.checkEligibility(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID);
+
+        assertThat(decision.eligible()).isFalse();
+        assertThat(decision.reason()).isEqualTo("CLIENT_INACTIVE");
+        assertThat(decision.lifecycle()).isEqualTo("INACTIVE");
+        assertThat(decision.verificationStatus()).isEqualTo("UNVERIFIED");
+    }
+
+    private Client createSampleClient(UUID clientId, String legalEntityId, String owningAgentId) {
+        return Client.create(
+            new ClientId(clientId),
+            legalEntityId,
+            owningAgentId,
+            new ClientProfile(
+                new PersonName("Jane"),
+                new PersonName("Tan"),
+                LocalDate.of(1990, 1, 15),
+                Gender.FEMALE,
+                new EmailAddress("jane.tan@example.com"),
+                new PhoneNumber("+6581234567"),
+                new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
+            ),
+            NOW
+        );
+    }
+
     private CreateClientCommand validCommand() {
         return new CreateClientCommand(
             "Jane",

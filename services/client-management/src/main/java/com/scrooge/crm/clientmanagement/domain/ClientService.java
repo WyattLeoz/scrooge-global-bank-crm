@@ -376,6 +376,74 @@ public class ClientService {
         return client;
     }
 
+    @Transactional(readOnly = true)
+    public ClientEligibilityDecision checkEligibility(UUID clientId, String requestingActorId, String legalEntityId) {
+        if (clientId == null) {
+            throw new IllegalArgumentException("clientId is required");
+        }
+        if (requestingActorId == null || requestingActorId.isBlank()) {
+            throw new IllegalArgumentException("requestingActorId is required");
+        }
+        if (legalEntityId == null || legalEntityId.isBlank()) {
+            throw new IllegalArgumentException("legalEntityId is required");
+        }
+
+        Instant now = clock.instant();
+
+        var clientOpt = clients.findByClientId(clientId);
+        if (clientOpt.isEmpty()) {
+            return ClientEligibilityDecision.ineligible(
+                clientId, legalEntityId, null, null, "CLIENT_NOT_FOUND", now
+            );
+        }
+
+        Client client = clientOpt.get();
+
+        // 1. Legal Entity check: cross-entity requests must not leak lifecycle or verification details
+        if (!legalEntityId.equals(client.legalEntityId())) {
+            return ClientEligibilityDecision.ineligible(
+                clientId, legalEntityId, null, null, "ENTITY_MISMATCH", now
+            );
+        }
+
+        // 2. Ownership check: cross-agent requests must not leak lifecycle or verification details
+        if (!requestingActorId.equals(client.owningAgentId())) {
+            return ClientEligibilityDecision.ineligible(
+                clientId, legalEntityId, null, null, "OWNERSHIP_MISMATCH", now
+            );
+        }
+
+        String lifecycle = client.lifecycle().name();
+        String verificationStatus = client.verificationStatus().name();
+
+        // 3. Lifecycle check: deleted
+        if (client.lifecycle() == ClientLifecycle.DELETED) {
+            return ClientEligibilityDecision.ineligible(
+                clientId, legalEntityId, lifecycle, verificationStatus, "CLIENT_DELETED", now
+            );
+        }
+
+        // 4. Lifecycle check: inactive
+        if (client.lifecycle() == ClientLifecycle.INACTIVE) {
+            return ClientEligibilityDecision.ineligible(
+                clientId, legalEntityId, lifecycle, verificationStatus, "CLIENT_INACTIVE", now
+            );
+        }
+
+        // 5. Verification status check: must be APPROVED
+        if (client.verificationStatus() != VerificationStatus.APPROVED) {
+            return ClientEligibilityDecision.ineligible(
+                clientId, legalEntityId, lifecycle, verificationStatus, "CLIENT_UNVERIFIED", now
+            );
+        }
+
+        // 6. All criteria passed: eligible
+        return ClientEligibilityDecision.eligible(
+            clientId, legalEntityId, lifecycle, verificationStatus, now
+        );
+    }
+
+
     private static String escapeJson(String input) {
         if (input == null) return "";
         return input.replace("\\", "\\\\").replace("\"", "\\\"");
