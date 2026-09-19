@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+
+import java.util.List;
 
 import com.scrooge.crm.clientmanagement.api.error.GlobalExceptionHandler;
 import com.scrooge.crm.clientmanagement.domain.Actor;
@@ -665,6 +668,101 @@ class ClientControllerTest {
         assertThat(result).hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(result).bodyJson().extractingPath("$.type").asString()
             .isEqualTo("https://api.scrooge.example/problems/dependency-unavailable");
+    }
+
+    @Test
+    void getClientActivity_success_returns200WithPaginatedActivities() {
+        UUID clientId = UUID.randomUUID();
+        UUID eventId = UUID.randomUUID();
+        com.scrooge.crm.clientmanagement.domain.ClientActivitySummary summary =
+            new com.scrooge.crm.clientmanagement.domain.ClientActivitySummary(
+                eventId,
+                clientId,
+                AGENT_USER_ID.toString(),
+                com.scrooge.crm.clientmanagement.domain.AuditAction.CREATE,
+                com.scrooge.crm.clientmanagement.domain.AuditOutcome.SUCCESS,
+                NOW,
+                "test-corr-id"
+            );
+
+        org.springframework.data.domain.Page<com.scrooge.crm.clientmanagement.domain.ClientActivitySummary> activityPage =
+            new org.springframework.data.domain.PageImpl<>(
+                List.of(summary),
+                org.springframework.data.domain.PageRequest.of(0, 20),
+                1
+            );
+
+        when(clientService.getClientActivity(eq(clientId), any(), any(), any()))
+            .thenReturn(activityPage);
+
+        var result = mvc.get().uri("/api/v1/clients/{clientId}/activity?page=0&size=20", clientId)
+            .with(agentJwt("client-management/clients.read"))
+            .header("X-Correlation-ID", "test-corr-id")
+            .exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson().extractingPath("$.items[0].eventId").asString().isEqualTo(eventId.toString());
+        assertThat(result).bodyJson().extractingPath("$.items[0].clientId").asString().isEqualTo(clientId.toString());
+        assertThat(result).bodyJson().extractingPath("$.items[0].action").asString().isEqualTo("CREATE");
+        assertThat(result).bodyJson().extractingPath("$.items[0].outcome").asString().isEqualTo("SUCCESS");
+        assertThat(result).bodyJson().extractingPath("$.items[0].description").asString().isEqualTo("Created client profile");
+        assertThat(result).bodyJson().extractingPath("$.page.totalElements").asNumber().isEqualTo(1);
+        assertThat(result).bodyJson().extractingPath("$.page.page").asNumber().isEqualTo(0);
+        assertThat(result).bodyJson().extractingPath("$.page.size").asNumber().isEqualTo(20);
+    }
+
+    @Test
+    void getClientActivity_notFound_returns404() {
+        UUID clientId = UUID.randomUUID();
+        when(clientService.getClientActivity(any(), any(), any(), any()))
+            .thenThrow(new ClientNotFoundException());
+
+        var result = mvc.get().uri("/api/v1/clients/{clientId}/activity", clientId)
+            .with(agentJwt("client-management/clients.read"))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(result).bodyJson().extractingPath("$.type").asString()
+            .isEqualTo("https://api.scrooge.example/problems/client-not-found");
+    }
+
+    @Test
+    void getClientActivity_dependencyUnavailable_returns503() {
+        UUID clientId = UUID.randomUUID();
+        when(clientService.getClientActivity(any(), any(), any(), any()))
+            .thenThrow(new DependencyUnavailableException("Shared audit store"));
+
+        var result = mvc.get().uri("/api/v1/clients/{clientId}/activity", clientId)
+            .with(agentJwt("client-management/clients.read"))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(result).bodyJson().extractingPath("$.type").asString()
+            .isEqualTo("https://api.scrooge.example/problems/dependency-unavailable");
+    }
+
+    @Test
+    void getClientActivity_wrongScope_returns403() {
+        UUID clientId = UUID.randomUUID();
+
+        var result = mvc.get().uri("/api/v1/clients/{clientId}/activity", clientId)
+            .with(agentJwt("wrong-scope"))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void getClientActivity_invalidPage_returns400() {
+        UUID clientId = UUID.randomUUID();
+
+        var result = mvc.get().uri("/api/v1/clients/{clientId}/activity?page=-1", clientId)
+            .with(agentJwt("client-management/clients.read"))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(result).bodyJson().extractingPath("$.type").asString()
+            .isEqualTo("https://api.scrooge.example/problems/malformed-request");
     }
 
     private RequestPostProcessor agentJwt(String scope) {

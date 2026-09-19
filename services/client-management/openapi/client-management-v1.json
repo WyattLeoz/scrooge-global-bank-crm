@@ -1104,6 +1104,138 @@
           }
         }
       }
+    },
+    "/api/v1/clients/{clientId}/activity": {
+      "get": {
+        "tags": [
+          "Clients"
+        ],
+        "summary": "Retrieve client activity log",
+        "description": "Retrieves a paginated list of safe transactional activity audit records for an agent's own client. System-only authorization logs and encrypted audit payloads are strictly excluded.",
+        "operationId": "getClientActivity",
+        "security": [
+          {
+            "bearerAuth": [
+              "client-management/clients.read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "clientId",
+            "in": "path",
+            "description": "Unique client identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Zero-based page index",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "Page size (1-100)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "X-Correlation-ID",
+            "in": "header",
+            "description": "Caller correlation ID",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CRM-User-Initiated",
+            "in": "header",
+            "description": "User initiated request indicator",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Client activity log retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientActivityPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed client ID or pagination parameter",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or session rejected",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operation forbidden for current role, account status, or entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Client not found, belonging to another owner/entity, or soft-deleted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downstream audit store or authorization dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1160,6 +1292,80 @@
             }
           }
         }
+      },
+      "ClientActivityPageResponse": {
+        "type": "object",
+        "description": "Paginated client activity log response",
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "List of client activity summaries on the current page",
+            "items": {
+              "$ref": "#/components/schemas/ClientActivityResponse"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageMetadata"
+          }
+        },
+        "required": [
+          "items",
+          "page"
+        ]
+      },
+      "ClientActivityResponse": {
+        "type": "object",
+        "description": "Safe client activity summary record",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique audit event identifier"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Client identifier"
+          },
+          "actorId": {
+            "type": "string",
+            "description": "Actor identifier who performed the activity"
+          },
+          "action": {
+            "type": "string",
+            "description": "Activity action performed",
+            "example": "CREATE"
+          },
+          "outcome": {
+            "type": "string",
+            "description": "Activity outcome",
+            "example": "SUCCESS"
+          },
+          "description": {
+            "type": "string",
+            "description": "Human-readable activity description",
+            "example": "Created client profile"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp when activity occurred"
+          },
+          "correlationId": {
+            "type": "string",
+            "description": "Correlation ID of the request",
+            "nullable": true
+          }
+        },
+        "required": [
+          "eventId",
+          "clientId",
+          "actorId",
+          "action",
+          "outcome",
+          "description",
+          "occurredAt"
+        ]
       },
       "ClientPageResponse": {
         "type": "object",

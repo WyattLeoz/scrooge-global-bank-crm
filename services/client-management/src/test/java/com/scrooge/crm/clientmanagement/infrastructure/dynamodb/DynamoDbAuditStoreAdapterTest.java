@@ -18,16 +18,20 @@ import com.scrooge.crm.clientmanagement.domain.EncryptedPayload;
 import com.scrooge.crm.clientmanagement.infrastructure.config.DynamoDbProperties;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.Page;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
 import software.amazon.awssdk.services.dynamodb.model.ProvisionedThroughputExceededException;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.QueryRequest;
+import software.amazon.awssdk.services.dynamodb.model.QueryResponse;
 
 class DynamoDbAuditStoreAdapterTest {
 
@@ -174,5 +178,103 @@ class DynamoDbAuditStoreAdapterTest {
         assertThatThrownBy(() -> adapter.store(event))
             .isInstanceOf(AuditStoreException.class)
             .hasMessageContaining("Throttled");
+    }
+
+    @Test
+    void findClientActivity_returnsSafeSummariesSortedDescendingWithPagination() {
+        UUID clientId = UUID.randomUUID();
+        UUID event1Id = UUID.randomUUID();
+        UUID event2Id = UUID.randomUUID();
+        Instant time1 = Instant.parse("2026-09-18T10:00:00Z");
+        Instant time2 = Instant.parse("2026-09-18T11:00:00Z");
+
+        Map<String, AttributeValue> item1 = Map.of(
+            "legal_entity_id", AttributeValue.fromS("SG-TEST-ENTITY"),
+            "event_id", AttributeValue.fromS(event1Id.toString()),
+            "client_id", AttributeValue.fromS(clientId.toString()),
+            "record_type", AttributeValue.fromS("BUSINESS_AUDIT"),
+            "actor_id", AttributeValue.fromS("agent-1"),
+            "action", AttributeValue.fromS("CREATE"),
+            "outcome", AttributeValue.fromS("SUCCESS"),
+            "occurred_at", AttributeValue.fromS(time1.toString()),
+            "correlation_id", AttributeValue.fromS("corr-1")
+        );
+
+        Map<String, AttributeValue> item2 = Map.of(
+            "legal_entity_id", AttributeValue.fromS("SG-TEST-ENTITY"),
+            "event_id", AttributeValue.fromS(event2Id.toString()),
+            "client_id", AttributeValue.fromS(clientId.toString()),
+            "record_type", AttributeValue.fromS("BUSINESS_AUDIT"),
+            "actor_id", AttributeValue.fromS("agent-1"),
+            "action", AttributeValue.fromS("UPDATE"),
+            "outcome", AttributeValue.fromS("SUCCESS"),
+            "occurred_at", AttributeValue.fromS(time2.toString()),
+            "correlation_id", AttributeValue.fromS("corr-2")
+        );
+
+        QueryResponse queryResponse = QueryResponse.builder()
+            .items(List.of(item1, item2))
+            .build();
+
+        when(dynamoDbClient.query(any(QueryRequest.class))).thenReturn(queryResponse);
+
+        // Request page 0, size 1
+        Page<com.scrooge.crm.clientmanagement.domain.ClientActivitySummary> page =
+            adapter.findClientActivity("SG-TEST-ENTITY", clientId, org.springframework.data.domain.PageRequest.of(0, 1));
+
+        ArgumentCaptor<QueryRequest> captor = ArgumentCaptor.forClass(QueryRequest.class);
+        verify(dynamoDbClient).query(captor.capture());
+        QueryRequest capturedRequest = captor.getValue();
+
+        assertThat(capturedRequest.tableName()).isEqualTo("crm-audit-events-test");
+        assertThat(capturedRequest.keyConditionExpression()).isEqualTo("#entity = :entityId");
+        assertThat(capturedRequest.filterExpression()).isEqualTo("#client = :clientId AND #recType = :recType");
+        assertThat(capturedRequest.expressionAttributeValues().get(":entityId").s()).isEqualTo("SG-TEST-ENTITY");
+        assertThat(capturedRequest.expressionAttributeValues().get(":clientId").s()).isEqualTo(clientId.toString());
+        assertThat(capturedRequest.expressionAttributeValues().get(":recType").s()).isEqualTo("BUSINESS_AUDIT");
+
+        assertThat(page.getTotalElements()).isEqualTo(2);
+        assertThat(page.getTotalPages()).isEqualTo(2);
+        assertThat(page.getContent()).hasSize(1);
+
+        // Sorted descending: item2 (time2 = 11:00) should be first
+        var firstItem = page.getContent().get(0);
+        assertThat(firstItem.eventId()).isEqualTo(event2Id);
+        assertThat(firstItem.action()).isEqualTo(AuditAction.UPDATE);
+        assertThat(firstItem.occurredAt()).isEqualTo(time2);
+    }
+
+    @Test
+    void findClientActivity_outOfBoundsPage_returnsEmptyContentWithCorrectTotal() {
+        UUID clientId = UUID.randomUUID();
+        Map<String, AttributeValue> item = Map.of(
+            "legal_entity_id", AttributeValue.fromS("SG-TEST-ENTITY"),
+            "event_id", AttributeValue.fromS(UUID.randomUUID().toString()),
+            "client_id", AttributeValue.fromS(clientId.toString()),
+            "record_type", AttributeValue.fromS("BUSINESS_AUDIT"),
+            "actor_id", AttributeValue.fromS("agent-1"),
+            "action", AttributeValue.fromS("CREATE"),
+            "outcome", AttributeValue.fromS("SUCCESS"),
+            "occurred_at", AttributeValue.fromS(Instant.now().toString())
+        );
+
+        when(dynamoDbClient.query(any(QueryRequest.class)))
+            .thenReturn(QueryResponse.builder().items(List.of(item)).build());
+
+        Page<com.scrooge.crm.clientmanagement.domain.ClientActivitySummary> page =
+            adapter.findClientActivity("SG-TEST-ENTITY", clientId, org.springframework.data.domain.PageRequest.of(5, 10));
+
+        assertThat(page.getTotalElements()).isEqualTo(1);
+        assertThat(page.getContent()).isEmpty();
+    }
+
+    @Test
+    void findClientActivity_dynamoError_wrappedInAuditStoreException() {
+        when(dynamoDbClient.query(any(QueryRequest.class)))
+            .thenThrow(ProvisionedThroughputExceededException.builder().message("Throttled query").build());
+
+        assertThatThrownBy(() -> adapter.findClientActivity("SG-TEST-ENTITY", UUID.randomUUID(), org.springframework.data.domain.PageRequest.of(0, 10)))
+            .isInstanceOf(AuditStoreException.class)
+            .hasMessageContaining("Throttled query");
     }
 }

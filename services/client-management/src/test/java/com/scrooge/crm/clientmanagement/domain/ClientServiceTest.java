@@ -37,6 +37,7 @@ class ClientServiceTest {
     private final ClientOperationAuthorizationService authorization = mock(ClientOperationAuthorizationService.class);
     private final ClientReservationService reservationService = mock(ClientReservationService.class);
     private final AccountManagementPort accountManagementPort = mock(AccountManagementPort.class);
+    private final AuditAccessPort auditAccess = mock(AuditAccessPort.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
     private final ClientService service = new ClientService(
@@ -49,6 +50,7 @@ class ClientServiceTest {
         authorization,
         reservationService,
         accountManagementPort,
+        auditAccess,
         clock,
         SG_ZONE
     );
@@ -919,6 +921,82 @@ class ClientServiceTest {
 
         verify(audits, never()).append(any());
         verify(notifications, never()).append(any());
+    }
+
+    @Test
+    void getClientActivity_ownerSuccess_returnsActivityPage() {
+        UUID clientId = UUID.randomUUID();
+        Client client = validClient(clientId);
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(client));
+
+        ClientActivitySummary summary = new ClientActivitySummary(
+            UUID.randomUUID(),
+            clientId,
+            AGENT_USER_ID.toString(),
+            AuditAction.CREATE,
+            AuditOutcome.SUCCESS,
+            NOW,
+            "req-activity-1"
+        );
+        org.springframework.data.domain.Page<ClientActivitySummary> expectedPage =
+            new org.springframework.data.domain.PageImpl<>(java.util.List.of(summary));
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 20);
+
+        when(auditAccess.findClientActivity(LEGAL_ENTITY_ID, clientId, pageable))
+            .thenReturn(expectedPage);
+
+        org.springframework.data.domain.Page<ClientActivitySummary> result =
+            service.getClientActivity(clientId, actor(), pageable, "req-activity-1");
+
+        assertThat(result).isSameAs(expectedPage);
+        verify(auditAccess).findClientActivity(LEGAL_ENTITY_ID, clientId, pageable);
+    }
+
+    @Test
+    void getClientActivity_unownedOrDeletedClient_throwsClientNotFoundException() {
+        UUID clientId = UUID.randomUUID();
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED
+        )).thenReturn(Optional.empty());
+
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 20);
+
+        assertThatThrownBy(() -> service.getClientActivity(clientId, actor(), pageable, "req-activity-2"))
+            .isInstanceOf(ClientNotFoundException.class);
+
+        verifyNoInteractions(auditAccess);
+    }
+
+    @Test
+    void getClientActivity_auditStoreFailure_mapsToDependencyUnavailableException() {
+        UUID clientId = UUID.randomUUID();
+        Client client = validClient(clientId);
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(client));
+
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 20);
+        when(auditAccess.findClientActivity(LEGAL_ENTITY_ID, clientId, pageable))
+            .thenThrow(new AuditStoreException("DynamoDB service outage"));
+
+        assertThatThrownBy(() -> service.getClientActivity(clientId, actor(), pageable, "req-activity-3"))
+            .isInstanceOf(DependencyUnavailableException.class)
+            .hasMessageContaining("Shared audit store unavailable");
+    }
+
+    private Client validClient(UUID clientId) {
+        ClientProfile profile = new ClientProfile(
+            new PersonName("Jane"),
+            new PersonName("Tan"),
+            LocalDate.of(1990, 1, 15),
+            Gender.FEMALE,
+            new EmailAddress("jane.tan@example.com"),
+            new PhoneNumber("+6581234567"),
+            new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
+        );
+        return Client.create(new ClientId(clientId), LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), profile, NOW);
     }
 
     private CreateClientCommand validCommand() {

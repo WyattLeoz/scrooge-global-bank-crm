@@ -115,8 +115,8 @@ public class GlobalExceptionHandler {
         return response(HttpStatus.CONFLICT, "stale-version", "The resource was modified by another request", request);
     }
 
-    @ExceptionHandler(DependencyUnavailableException.class)
-    ResponseEntity<ProblemDetail> handleDependency(DependencyUnavailableException exception, HttpServletRequest request) {
+    @ExceptionHandler({DependencyUnavailableException.class, com.scrooge.crm.clientmanagement.domain.AuditStoreException.class})
+    ResponseEntity<ProblemDetail> handleDependency(RuntimeException exception, HttpServletRequest request) {
         return response(HttpStatus.SERVICE_UNAVAILABLE, "dependency-unavailable", "A required dependency is unavailable", request);
     }
 

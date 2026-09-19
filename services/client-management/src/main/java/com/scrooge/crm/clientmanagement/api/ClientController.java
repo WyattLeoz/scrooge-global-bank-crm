@@ -1,5 +1,7 @@
 package com.scrooge.crm.clientmanagement.api;
 
+import com.scrooge.crm.clientmanagement.api.dto.ClientActivityPageResponse;
+import com.scrooge.crm.clientmanagement.api.dto.ClientActivityResponse;
 import com.scrooge.crm.clientmanagement.api.dto.ClientPageResponse;
 import com.scrooge.crm.clientmanagement.api.dto.ClientResponse;
 import com.scrooge.crm.clientmanagement.api.dto.CreateClientRequest;
@@ -8,6 +10,7 @@ import com.scrooge.crm.clientmanagement.api.dto.UpdateClientRequest;
 import com.scrooge.crm.clientmanagement.api.dto.VerifyClientRequest;
 import com.scrooge.crm.clientmanagement.domain.Actor;
 import com.scrooge.crm.clientmanagement.domain.Client;
+import com.scrooge.crm.clientmanagement.domain.ClientActivitySummary;
 import com.scrooge.crm.clientmanagement.domain.ClientLifecycle;
 import com.scrooge.crm.clientmanagement.domain.ClientSearchCriteria;
 import com.scrooge.crm.clientmanagement.domain.ClientService;
@@ -166,6 +169,75 @@ public class ClientController {
         String correlationId = correlationId(servletRequest);
         Client client = clientService.getClient(clientId, actor, correlationId);
         return ResponseEntity.ok(ClientResponse.from(client));
+    }
+
+    @GetMapping(path = "/{clientId}/activity", produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(
+        operationId = "getClientActivity",
+        summary = "Retrieve client activity log",
+        description = "Retrieves a paginated list of safe transactional activity audit records for an agent's own client. System-only authorization logs and encrypted audit payloads are strictly excluded.",
+        security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.read"}),
+        parameters = {
+            @Parameter(name = "clientId", in = ParameterIn.PATH, description = "Unique client identifier", required = true, schema = @Schema(type = "string", format = "uuid")),
+            @Parameter(name = "page", in = ParameterIn.QUERY, description = "Zero-based page index", schema = @Schema(type = "integer", defaultValue = "0")),
+            @Parameter(name = "size", in = ParameterIn.QUERY, description = "Page size (1-100)", schema = @Schema(type = "integer", defaultValue = "20")),
+            @Parameter(name = "X-Correlation-ID", in = ParameterIn.HEADER, description = "Caller correlation ID", schema = @Schema(type = "string")),
+            @Parameter(name = "X-CRM-User-Initiated", in = ParameterIn.HEADER, description = "User initiated request indicator", schema = @Schema(type = "boolean"))
+        }
+    )
+    @ApiResponses({
+        @ApiResponse(
+            responseCode = "200",
+            description = "Client activity log retrieved successfully",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ClientActivityPageResponse.class))
+        ),
+        @ApiResponse(
+            responseCode = "400",
+            description = "Malformed client ID or pagination parameter",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "401",
+            description = "Authentication required or session rejected",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "403",
+            description = "Operation forbidden for current role, account status, or entity",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "404",
+            description = "Client not found, belonging to another owner/entity, or soft-deleted",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "503",
+            description = "Downstream audit store or authorization dependency unavailable",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        )
+    })
+    public ResponseEntity<ClientActivityPageResponse> getClientActivity(
+        @PathVariable("clientId") UUID clientId,
+        @RequestParam(name = "page", defaultValue = "0") int page,
+        @RequestParam(name = "size", defaultValue = "20") int size,
+        @AuthenticationPrincipal Actor actor,
+        HttpServletRequest servletRequest
+    ) {
+        if (page < 0) {
+            throw new IllegalArgumentException("page must be greater than or equal to 0");
+        }
+        if (size < 1 || size > 100) {
+            throw new IllegalArgumentException("size must be between 1 and 100");
+        }
+        String correlationId = correlationId(servletRequest);
+        Pageable pageable = PageRequest.of(page, size);
+        Page<ClientActivitySummary> activityPage = clientService.getClientActivity(clientId, actor, pageable, correlationId);
+        List<ClientActivityResponse> items = activityPage.getContent().stream()
+            .map(ClientActivityResponse::from)
+            .toList();
+        PageMetadata pageMetadata = PageMetadata.from(activityPage);
+        return ResponseEntity.ok(new ClientActivityPageResponse(items, pageMetadata));
     }
 
     @PutMapping(path = "/{clientId}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)

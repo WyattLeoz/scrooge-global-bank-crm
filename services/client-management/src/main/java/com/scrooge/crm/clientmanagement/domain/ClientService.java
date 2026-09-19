@@ -28,6 +28,7 @@ public class ClientService {
     private final ClientOperationAuthorizationService authorization;
     private final ClientReservationService reservationService;
     private final AccountManagementPort accountManagementPort;
+    private final AuditAccessPort auditAccess;
     private final Clock clock;
     private final ZoneId calendarZone;
 
@@ -41,6 +42,7 @@ public class ClientService {
         ClientOperationAuthorizationService authorization,
         ClientReservationService reservationService,
         AccountManagementPort accountManagementPort,
+        AuditAccessPort auditAccess,
         Clock clock,
         ZoneId calendarZone
     ) {
@@ -53,6 +55,7 @@ public class ClientService {
         this.authorization = authorization;
         this.reservationService = reservationService;
         this.accountManagementPort = accountManagementPort;
+        this.auditAccess = auditAccess;
         this.clock = clock;
         this.calendarZone = calendarZone;
     }
@@ -179,6 +182,34 @@ public class ClientService {
             criteria
         );
         return clients.findAll(spec, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ClientActivitySummary> getClientActivity(
+        UUID clientId,
+        Actor actor,
+        Pageable pageable,
+        String correlationId
+    ) {
+        if (clientId == null || actor == null) {
+            throw new IllegalArgumentException("Client ID and actor are required");
+        }
+        if (pageable == null) {
+            throw new IllegalArgumentException("Pageable is required");
+        }
+
+        clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            actor.legalEntityId(),
+            actor.userId().toString(),
+            clientId,
+            ClientLifecycle.DELETED
+        ).orElseThrow(ClientNotFoundException::new);
+
+        try {
+            return auditAccess.findClientActivity(actor.legalEntityId(), clientId, pageable);
+        } catch (AuditStoreException exception) {
+            throw new DependencyUnavailableException("Shared audit store unavailable", exception);
+        }
     }
 
     @Transactional
