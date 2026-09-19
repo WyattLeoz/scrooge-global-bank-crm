@@ -56,3 +56,14 @@ The service provides a reproducible, non-root multi-stage Dockerfile optimized f
 - **Graceful Shutdown**:
   Containers handle `SIGTERM` with graceful connection draining up to `SERVER_SHUTDOWN_TIMEOUT` (default `20s`).
 
+## Legal-Entity Data Infrastructure
+
+The service durable storage is provisioned via the AWS CloudFormation template [`infra/legal-entity-data-stack.yaml`](../../infra/legal-entity-data-stack.yaml):
+
+- **Aurora Serverless v2 PostgreSQL**: Auto-scales dynamically between 0.5 and 16.0 ACUs in place without disruption.
+- **Multi-AZ Failover**: 2 `db.serverless` instances (`AuroraPrimaryInstance` writer and `AuroraStandbyInstance` reader with `PromotionTier: 1`) across distinct AZs for automated sub-30-second failover.
+- **Security & Private Networking**: Zero public access (`PubliclyAccessible: false`), isolated DB subnets across 2+ AZs, ingress on port 5432 strictly from the ECS application security group, and TLS in transit enforced by parameter group (`rds.force_ssl = 1`).
+- **Encryption & Backups**: Customer-managed KMS key with annual rotation (`EnableKeyRotation: true`), 30-day continuous PITR automated backups, and deletion protection enabled.
+- **Secrets Management & Connection Pool Refresh**: Master and application credentials dynamically managed in AWS Secrets Manager. HikariCP connection pool configured with `max-lifetime: 15m` (`900000ms`) and `idle-timeout: 5m` (`300000ms`), ensuring transparent connection retirement and zero-downtime credential refresh upon Secrets Manager rotation.
+
+

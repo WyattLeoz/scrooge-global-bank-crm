@@ -6,6 +6,8 @@ spring:
       maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
       minimum-idle: ${DB_POOL_MIN_IDLE:2}
       connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:3000}
+      max-lifetime: ${DB_POOL_MAX_LIFETIME_MS:900000}
+      idle-timeout: ${DB_POOL_IDLE_TIMEOUT_MS:300000}
   jpa:
     hibernate:
       ddl-auto: validate
