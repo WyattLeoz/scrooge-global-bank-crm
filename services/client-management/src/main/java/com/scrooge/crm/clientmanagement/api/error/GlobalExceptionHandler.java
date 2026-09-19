@@ -66,6 +66,14 @@ public class GlobalExceptionHandler {
         return response(HttpStatus.BAD_REQUEST, "malformed-request", "Request parameter is malformed", request);
     }
 
+    @ExceptionHandler({
+        org.springframework.web.bind.MissingRequestHeaderException.class,
+        org.springframework.web.bind.ServletRequestBindingException.class
+    })
+    ResponseEntity<ProblemDetail> handleBindingException(Exception exception, HttpServletRequest request) {
+        return response(HttpStatus.BAD_REQUEST, "malformed-request", "Required header or parameter is missing or invalid", request);
+    }
+
     @ExceptionHandler(org.springframework.web.method.annotation.HandlerMethodValidationException.class)
     ResponseEntity<ProblemDetail> handleMethodValidation(
         org.springframework.web.method.annotation.HandlerMethodValidationException exception,
