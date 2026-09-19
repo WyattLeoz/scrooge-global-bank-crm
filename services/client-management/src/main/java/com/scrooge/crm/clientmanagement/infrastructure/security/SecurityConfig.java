@@ -35,7 +35,14 @@ public class SecurityConfig {
                     "/v3/api-docs/**",
                     "/v3/api-docs.yaml"
                 ).permitAll()
-                .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                .requestMatchers(
+                    "/actuator/health",
+                    "/actuator/health/**",
+                    "/actuator/info",
+                    "/actuator/metrics",
+                    "/actuator/metrics/**",
+                    "/actuator/prometheus"
+                ).permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/**").hasAuthority(readAuthority)
                 .requestMatchers("/api/**").hasAuthority(writeAuthority)
                 .requestMatchers("/internal/**").hasAuthority(internalAuthority)

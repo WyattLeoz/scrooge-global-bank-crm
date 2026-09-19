@@ -1,5 +1,8 @@
 package com.scrooge.crm.clientmanagement.domain;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
@@ -13,15 +16,32 @@ public class ClientReservationService {
     private final ClientLifecycleReservationRepository reservations;
     private final ClientRepository clients;
     private final Clock clock;
+    private final Counter acquiredCounter;
+    private final Counter committedCounter;
+    private final Counter releasedCounter;
+    private final Counter conflictCounter;
+
+    public ClientReservationService(
+        ClientLifecycleReservationRepository reservations,
+        ClientRepository clients,
+        Clock clock,
+        MeterRegistry meterRegistry
+    ) {
+        this.reservations = reservations;
+        this.clients = clients;
+        this.clock = clock;
+        this.acquiredCounter = meterRegistry.counter("crm.reservation.acquired");
+        this.committedCounter = meterRegistry.counter("crm.reservation.committed");
+        this.releasedCounter = meterRegistry.counter("crm.reservation.released");
+        this.conflictCounter = meterRegistry.counter("crm.reservation.conflict");
+    }
 
     public ClientReservationService(
         ClientLifecycleReservationRepository reservations,
         ClientRepository clients,
         Clock clock
     ) {
-        this.reservations = reservations;
-        this.clients = clients;
-        this.clock = clock;
+        this(reservations, clients, clock, new SimpleMeterRegistry());
     }
 
     @Transactional
@@ -40,6 +60,7 @@ public class ClientReservationService {
         Optional<ClientLifecycleReservation> existing = reservations
             .findByLegalEntityIdAndIdempotencyKey(legalEntityId, idempotencyKey);
         if (existing.isPresent()) {
+            acquiredCounter.increment();
             return existing.get();
         }
 
@@ -47,25 +68,33 @@ public class ClientReservationService {
 
         // 2. Client existence and validation
         Client client = clients.findByClientId(clientId)
-            .orElseThrow(() -> new ClientConflictException("Client not found"));
+            .orElseThrow(() -> {
+                conflictCounter.increment();
+                return new ClientConflictException("Client not found");
+            });
 
         if (!legalEntityId.equals(client.legalEntityId())) {
+            conflictCounter.increment();
             throw new ClientConflictException("Client belongs to a different legal entity");
         }
 
         if (!requestingActorId.equals(client.owningAgentId())) {
+            conflictCounter.increment();
             throw new ClientConflictException("Client is not owned by requesting agent");
         }
 
         if (client.lifecycle() == ClientLifecycle.DELETED) {
+            conflictCounter.increment();
             throw new ClientConflictException("Cannot acquire reservation on soft-deleted client");
         }
 
         if (client.lifecycle() == ClientLifecycle.INACTIVE) {
+            conflictCounter.increment();
             throw new ClientConflictException("Cannot acquire reservation on inactive client");
         }
 
         if (client.verificationStatus() != VerificationStatus.APPROVED) {
+            conflictCounter.increment();
             throw new ClientConflictException("Cannot acquire reservation on unverified client");
         }
 
@@ -81,7 +110,9 @@ public class ClientReservationService {
             now
         );
 
-        return reservations.saveAndFlush(reservation);
+        ClientLifecycleReservation saved = reservations.saveAndFlush(reservation);
+        acquiredCounter.increment();
+        return saved;
     }
 
     @Transactional
@@ -95,7 +126,9 @@ public class ClientReservationService {
 
         Instant now = clock.instant();
         reservation.commit(now);
-        return reservations.saveAndFlush(reservation);
+        ClientLifecycleReservation saved = reservations.saveAndFlush(reservation);
+        committedCounter.increment();
+        return saved;
     }
 
     @Transactional
@@ -109,7 +142,9 @@ public class ClientReservationService {
 
         Instant now = clock.instant();
         reservation.release(reason, now);
-        return reservations.saveAndFlush(reservation);
+        ClientLifecycleReservation saved = reservations.saveAndFlush(reservation);
+        releasedCounter.increment();
+        return saved;
     }
 
     @Transactional(readOnly = true)

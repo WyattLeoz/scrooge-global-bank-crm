@@ -7,6 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -36,13 +37,15 @@ class ClientReservationServiceTest {
     @Mock
     private ClientRepository clientRepository;
 
+    private SimpleMeterRegistry meterRegistry;
     private Clock clock;
     private ClientReservationService service;
 
     @BeforeEach
     void setUp() {
+        meterRegistry = new SimpleMeterRegistry();
         clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        service = new ClientReservationService(reservationRepository, clientRepository, clock);
+        service = new ClientReservationService(reservationRepository, clientRepository, clock, meterRegistry);
     }
 
     @Test
@@ -260,6 +263,49 @@ class ClientReservationServiceTest {
 
         boolean hasNone = service.hasActiveReservations(CLIENT_ID);
         assertThat(hasNone).isFalse();
+    }
+
+    @Test
+    void metrics_trackReservationLifecycleCounters() {
+        Client client = createActiveApprovedClient(CLIENT_ID, LEGAL_ENTITY_ID, AGENT_ID);
+        when(reservationRepository.findByLegalEntityIdAndIdempotencyKey(LEGAL_ENTITY_ID, IDEMPOTENCY_KEY))
+            .thenReturn(Optional.empty());
+        when(clientRepository.findByClientId(CLIENT_ID))
+            .thenReturn(Optional.of(client));
+        when(reservationRepository.saveAndFlush(any(ClientLifecycleReservation.class)))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // 1. Acquire
+        ClientLifecycleReservation acquired = service.acquireReservation(
+            CLIENT_ID, AGENT_ID, LEGAL_ENTITY_ID, 30, IDEMPOTENCY_KEY
+        );
+        assertThat(meterRegistry.counter("crm.reservation.acquired").count()).isEqualTo(1.0);
+
+        // 2. Commit
+        when(reservationRepository.findByReservationId(acquired.reservationId()))
+            .thenReturn(Optional.of(acquired));
+        service.commitReservation(acquired.reservationId());
+        assertThat(meterRegistry.counter("crm.reservation.committed").count()).isEqualTo(1.0);
+
+        // 3. Release
+        ClientLifecycleReservation acquiredForRelease = new ClientLifecycleReservation(
+            UUID.randomUUID(), CLIENT_ID, LEGAL_ENTITY_ID, AGENT_ID, "idem-2", 30, NOW
+        );
+        when(reservationRepository.findByReservationId(acquiredForRelease.reservationId()))
+            .thenReturn(Optional.of(acquiredForRelease));
+        service.releaseReservation(acquiredForRelease.reservationId(), "test release");
+        assertThat(meterRegistry.counter("crm.reservation.released").count()).isEqualTo(1.0);
+
+        // 4. Conflict on missing client
+        when(reservationRepository.findByLegalEntityIdAndIdempotencyKey(LEGAL_ENTITY_ID, "idem-conflict"))
+            .thenReturn(Optional.empty());
+        UUID unknownClientId = UUID.randomUUID();
+        when(clientRepository.findByClientId(unknownClientId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.acquireReservation(
+            unknownClientId, AGENT_ID, LEGAL_ENTITY_ID, 30, "idem-conflict"
+        )).isInstanceOf(ClientConflictException.class);
+        assertThat(meterRegistry.counter("crm.reservation.conflict").count()).isEqualTo(1.0);
     }
 
     private Client createActiveApprovedClient(UUID clientId, String legalEntityId, String owningAgentId) {

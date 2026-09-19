@@ -1,0 +1,495 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  AWS CloudFormation template for Scrooge CRM legal-entity observability:
+  CloudWatch Operational Dashboard, service latency percentiles, error rate tracking,
+  ECS/Aurora resource pressure monitoring, outbox dead-letter alarms, and target health alerts.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label:
+          default: "Deployment and Stack Scope"
+        Parameters:
+          - Environment
+          - LegalEntityId
+          - AppStackName
+          - DataStackName
+      - Label:
+          default: "Alerting and Notifications"
+        Parameters:
+          - NotificationTopicArn
+
+Parameters:
+  Environment:
+    Type: String
+    Default: prod
+    AllowedValues:
+      - prod
+      - staging
+      - dev
+    Description: Environment tier (prod, staging, dev).
+
+  LegalEntityId:
+    Type: String
+    Default: sg
+    AllowedPattern: '^[a-z0-9\-]+$'
+    ConstraintDescription: Must contain only lowercase alphanumeric characters and hyphens.
+    Description: Unique identifier for the legal entity / jurisdiction (e.g., sg, hk, ch).
+
+  AppStackName:
+    Type: String
+    Default: crm-sg-prod-app
+    Description: CloudFormation stack name of the deployed application stack to import outputs from.
+
+  DataStackName:
+    Type: String
+    Default: crm-sg-prod-data
+    Description: CloudFormation stack name of the deployed data stack to import outputs from.
+
+  NotificationTopicArn:
+    Type: String
+    Default: ''
+    Description: Optional SNS topic ARN for actionable alarm dispatch (e.g., Ops / PagerDuty topic).
+
+Conditions:
+  HasNotificationTopic: !Not [!Equals [!Ref NotificationTopicArn, '']]
+
+Resources:
+  # ----------------------------------------------------------------------------
+  # CloudWatch Operational Dashboard
+  # ----------------------------------------------------------------------------
+  OperationalDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub 'crm-${LegalEntityId}-${Environment}-observability-dashboard'
+      DashboardBody: !Sub
+        - |
+          {
+            "widgets": [
+              {
+                "type": "metric",
+                "x": 0,
+                "y": 0,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "metrics": [
+                    [ "AWS/ApplicationELB", "RequestCount", "LoadBalancer", "${AlbFullName}", { "stat": "Sum", "label": "Total Requests", "color": "#1f77b4" } ],
+                    [ ".", "HTTPCode_Target_2XX_Count", "LoadBalancer", "${AlbFullName}", { "stat": "Sum", "label": "HTTP 2XX (Success)", "color": "#2ca02c" } ],
+                    [ ".", "HTTPCode_Target_4XX_Count", "LoadBalancer", "${AlbFullName}", { "stat": "Sum", "label": "HTTP 4XX (Client Error)", "color": "#ff7f0e" } ],
+                    [ ".", "HTTPCode_Target_5XX_Count", "LoadBalancer", "${AlbFullName}", { "stat": "Sum", "label": "HTTP 5XX (Server Error)", "color": "#d62728" } ]
+                  ],
+                  "view": "timeSeries",
+                  "stacked": false,
+                  "region": "${AWS::Region}",
+                  "title": "Service Traffic & HTTP Response Status Distribution",
+                  "period": 60
+                }
+              },
+              {
+                "type": "metric",
+                "x": 12,
+                "y": 0,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "metrics": [
+                    [ "AWS/ApplicationELB", "TargetResponseTime", "LoadBalancer", "${AlbFullName}", { "stat": "p50", "label": "Latency p50", "color": "#2ca02c" } ],
+                    [ ".", "TargetResponseTime", "LoadBalancer", "${AlbFullName}", { "stat": "p90", "label": "Latency p90", "color": "#ff7f0e" } ],
+                    [ ".", "TargetResponseTime", "LoadBalancer", "${AlbFullName}", { "stat": "p99", "label": "Latency p99", "color": "#d62728" } ]
+                  ],
+                  "view": "timeSeries",
+                  "stacked": false,
+                  "region": "${AWS::Region}",
+                  "title": "ALB Target Latency Percentiles (p50, p90, p99)",
+                  "period": 60,
+                  "yAxis": {
+                    "left": {
+                      "label": "Seconds",
+                      "showUnits": false
+                    }
+                  }
+                }
+              },
+              {
+                "type": "metric",
+                "x": 0,
+                "y": 6,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "metrics": [
+                    [ "AWS/ECS", "CPUUtilization", "ServiceName", "${ServiceName}", "ClusterName", "${ClusterName}", { "stat": "Average", "label": "CPU Utilization (%)", "color": "#1f77b4" } ],
+                    [ ".", "MemoryUtilization", "ServiceName", "${ServiceName}", "ClusterName", "${ClusterName}", { "stat": "Average", "label": "Memory Utilization (%)", "color": "#9467bd" } ]
+                  ],
+                  "view": "timeSeries",
+                  "stacked": false,
+                  "region": "${AWS::Region}",
+                  "title": "ECS Fargate Compute Utilization vs 70% Autoscaling Target",
+                  "period": 60,
+                  "yAxis": {
+                    "left": {
+                      "min": 0,
+                      "max": 100,
+                      "label": "Percent"
+                    }
+                  },
+                  "annotations": {
+                    "horizontal": [
+                      {
+                        "label": "Autoscaling Target (70%)",
+                        "value": 70,
+                        "color": "#e377c2"
+                      },
+                      {
+                        "label": "Critical Pressure (85%)",
+                        "value": 85,
+                        "color": "#d62728"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "metric",
+                "x": 12,
+                "y": 6,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "metrics": [
+                    [ "AWS/RDS", "ServerlessDatabaseCapacity", "DBClusterIdentifier", "${DbClusterId}", { "stat": "Average", "label": "Aurora Serverless v2 ACUs", "color": "#17becf" } ],
+                    [ ".", "CPUUtilization", "DBClusterIdentifier", "${DbClusterId}", { "stat": "Average", "label": "Aurora Cluster CPU (%)", "color": "#bcbd22" } ],
+                    [ ".", "DatabaseConnections", "DBClusterIdentifier", "${DbClusterId}", { "stat": "Average", "label": "Database Connections", "color": "#7f7f7f", "yAxis": "right" } ]
+                  ],
+                  "view": "timeSeries",
+                  "stacked": false,
+                  "region": "${AWS::Region}",
+                  "title": "Aurora Serverless v2 Capacity (0.5-16 ACU) & Database Health",
+                  "period": 60,
+                  "yAxis": {
+                    "left": {
+                      "min": 0,
+                      "max": 16,
+                      "label": "ACUs"
+                    },
+                    "right": {
+                      "label": "Connections"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "metric",
+                "x": 0,
+                "y": 12,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "metrics": [
+                    [ "Crm/ClientManagement", "crm.audit.dispatch.success", "LegalEntity", "${LegalEntityId}", { "stat": "Sum", "label": "Audit Outbox Dispatched", "color": "#2ca02c" } ],
+                    [ ".", "crm.audit.dispatch.failed_permanent", "LegalEntity", "${LegalEntityId}", { "stat": "Sum", "label": "Audit Dead-Letter Permanent Failures", "color": "#d62728" } ],
+                    [ ".", "crm.audit.dispatch.redrive", "LegalEntity", "${LegalEntityId}", { "stat": "Sum", "label": "Audit Redriven Events", "color": "#ff7f0e" } ]
+                  ],
+                  "view": "timeSeries",
+                  "stacked": false,
+                  "region": "${AWS::Region}",
+                  "title": "Audit Outbox Dispatch & Dead-Letter State Tracking",
+                  "period": 60
+                }
+              },
+              {
+                "type": "metric",
+                "x": 12,
+                "y": 12,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "metrics": [
+                    [ "Crm/ClientManagement", "crm.email.dispatch.success", "LegalEntity", "${LegalEntityId}", { "stat": "Sum", "label": "Email Dispatched (SES)", "color": "#2ca02c" } ],
+                    [ ".", "crm.email.dispatch.failed_permanent", "LegalEntity", "${LegalEntityId}", { "stat": "Sum", "label": "Email Dead-Letter Permanent Failures", "color": "#d62728" } ],
+                    [ ".", "crm.email.dispatch.redrive", "LegalEntity", "${LegalEntityId}", { "stat": "Sum", "label": "Email Redriven Events", "color": "#ff7f0e" } ]
+                  ],
+                  "view": "timeSeries",
+                  "stacked": false,
+                  "region": "${AWS::Region}",
+                  "title": "SES Email Outbox Dispatch & Delivery Failure Tracking",
+                  "period": 60
+                }
+              },
+              {
+                "type": "metric",
+                "x": 0,
+                "y": 18,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "metrics": [
+                    [ "Crm/ClientManagement", "crm.reservation.acquired", "LegalEntity", "${LegalEntityId}", { "stat": "Sum", "label": "Reservations Acquired", "color": "#1f77b4" } ],
+                    [ ".", "crm.reservation.committed", "LegalEntity", "${LegalEntityId}", { "stat": "Sum", "label": "Reservations Committed", "color": "#2ca02c" } ],
+                    [ ".", "crm.reservation.released", "LegalEntity", "${LegalEntityId}", { "stat": "Sum", "label": "Reservations Released", "color": "#7f7f7f" } ],
+                    [ ".", "crm.reservation.conflict", "LegalEntity", "${LegalEntityId}", { "stat": "Sum", "label": "Reservation Conflicts / Rejections", "color": "#d62728" } ]
+                  ],
+                  "view": "timeSeries",
+                  "stacked": false,
+                  "region": "${AWS::Region}",
+                  "title": "Client Lifecycle Reservation Protocol Metrics",
+                  "period": 60
+                }
+              },
+              {
+                "type": "metric",
+                "x": 12,
+                "y": 18,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "metrics": [
+                    [ "AWS/ApplicationELB", "HealthyHostCount", "TargetGroup", "${TgFullName}", "LoadBalancer", "${AlbFullName}", { "stat": "Minimum", "label": "Healthy Tasks", "color": "#2ca02c" } ],
+                    [ ".", "UnHealthyHostCount", "TargetGroup", "${TgFullName}", "LoadBalancer", "${AlbFullName}", { "stat": "Maximum", "label": "Unhealthy Tasks", "color": "#d62728" } ]
+                  ],
+                  "view": "timeSeries",
+                  "stacked": false,
+                  "region": "${AWS::Region}",
+                  "title": "ALB Target Group Health Status (/actuator/health/readiness)",
+                  "period": 60
+                }
+              }
+            ]
+          }
+        - AlbFullName:
+            Fn::ImportValue: !Sub '${AppStackName}-LoadBalancerArn'
+          TgFullName:
+            Fn::ImportValue: !Sub '${AppStackName}-TargetGroupArn'
+          ServiceName:
+            Fn::ImportValue: !Sub '${AppStackName}-ECSServiceName'
+          ClusterName:
+            Fn::ImportValue: !Sub '${AppStackName}-ECSClusterName'
+          DbClusterId:
+            Fn::ImportValue: !Sub '${DataStackName}-DBClusterIdentifier'
+
+  # ----------------------------------------------------------------------------
+  # Actionable CloudWatch Alarms
+  # ----------------------------------------------------------------------------
+  AlbHigh5xxErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'crm-${LegalEntityId}-${Environment}-high-5xx-error-rate'
+      AlarmDescription: 'Triggers when ALB target 5XX error count exceeds 5 over two consecutive 1-minute intervals'
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_Target_5XX_Count
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !ImportValue
+            'Fn::Sub': '${AppStackName}-LoadBalancerArn'
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 5.0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasNotificationTopic, [!Ref NotificationTopicArn], !Ref 'AWS::NoValue']
+      Tags:
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  AlbHighP99LatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'crm-${LegalEntityId}-${Environment}-high-p99-latency'
+      AlarmDescription: 'Triggers when ALB target p99 latency exceeds 1.0 second over 5 minutes'
+      Namespace: AWS/ApplicationELB
+      MetricName: TargetResponseTime
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !ImportValue
+            'Fn::Sub': '${AppStackName}-LoadBalancerArn'
+      ExtendedStatistic: p99
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1.0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasNotificationTopic, [!Ref NotificationTopicArn], !Ref 'AWS::NoValue']
+      Tags:
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  EcsHighCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'crm-${LegalEntityId}-${Environment}-ecs-high-cpu-pressure'
+      AlarmDescription: 'Triggers when ECS service average CPU exceeds 85% for 5 minutes, indicating critical capacity pressure beyond autoscaling targets'
+      Namespace: AWS/ECS
+      MetricName: CPUUtilization
+      Dimensions:
+        - Name: ClusterName
+          Value: !ImportValue
+            'Fn::Sub': '${AppStackName}-ECSClusterName'
+        - Name: ServiceName
+          Value: !ImportValue
+            'Fn::Sub': '${AppStackName}-ECSServiceName'
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 85.0
+      ComparisonOperator: GreaterThanThreshold
+      AlarmActions: !If [HasNotificationTopic, [!Ref NotificationTopicArn], !Ref 'AWS::NoValue']
+      Tags:
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  EcsHighMemoryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'crm-${LegalEntityId}-${Environment}-ecs-high-memory-pressure'
+      AlarmDescription: 'Triggers when ECS service average Memory exceeds 85% for 5 minutes'
+      Namespace: AWS/ECS
+      MetricName: MemoryUtilization
+      Dimensions:
+        - Name: ClusterName
+          Value: !ImportValue
+            'Fn::Sub': '${AppStackName}-ECSClusterName'
+        - Name: ServiceName
+          Value: !ImportValue
+            'Fn::Sub': '${AppStackName}-ECSServiceName'
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 85.0
+      ComparisonOperator: GreaterThanThreshold
+      AlarmActions: !If [HasNotificationTopic, [!Ref NotificationTopicArn], !Ref 'AWS::NoValue']
+      Tags:
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  UnhealthyHostAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'crm-${LegalEntityId}-${Environment}-alb-unhealthy-target'
+      AlarmDescription: 'Triggers when one or more ECS tasks fail readiness probes (/actuator/health/readiness) on the ALB target group'
+      Namespace: AWS/ApplicationELB
+      MetricName: UnHealthyHostCount
+      Dimensions:
+        - Name: TargetGroup
+          Value: !ImportValue
+            'Fn::Sub': '${AppStackName}-TargetGroupArn'
+        - Name: LoadBalancer
+          Value: !ImportValue
+            'Fn::Sub': '${AppStackName}-LoadBalancerArn'
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 0.0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasNotificationTopic, [!Ref NotificationTopicArn], !Ref 'AWS::NoValue']
+      Tags:
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  AuditOutboxDeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'crm-${LegalEntityId}-${Environment}-audit-outbox-permanent-failure'
+      AlarmDescription: 'Triggers immediately when an audit outbox event fails permanently (3 retry attempts exhausted) and enters the dead-letter state'
+      Namespace: Crm/ClientManagement
+      MetricName: crm.audit.dispatch.failed_permanent
+      Dimensions:
+        - Name: LegalEntity
+          Value: !Ref LegalEntityId
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0.0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasNotificationTopic, [!Ref NotificationTopicArn], !Ref 'AWS::NoValue']
+      Tags:
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  EmailOutboxDeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'crm-${LegalEntityId}-${Environment}-email-outbox-permanent-failure'
+      AlarmDescription: 'Triggers immediately when a client notification email fails permanently after 3 attempts'
+      Namespace: Crm/ClientManagement
+      MetricName: crm.email.dispatch.failed_permanent
+      Dimensions:
+        - Name: LegalEntity
+          Value: !Ref LegalEntityId
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0.0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasNotificationTopic, [!Ref NotificationTopicArn], !Ref 'AWS::NoValue']
+      Tags:
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  AuroraHighCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'crm-${LegalEntityId}-${Environment}-aurora-high-cpu'
+      AlarmDescription: 'Triggers when Aurora PostgreSQL database cluster CPU exceeds 80% for 5 minutes'
+      Namespace: AWS/RDS
+      MetricName: CPUUtilization
+      Dimensions:
+        - Name: DBClusterIdentifier
+          Value: !ImportValue
+            'Fn::Sub': '${DataStackName}-DBClusterIdentifier'
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 80.0
+      ComparisonOperator: GreaterThanThreshold
+      AlarmActions: !If [HasNotificationTopic, [!Ref NotificationTopicArn], !Ref 'AWS::NoValue']
+      Tags:
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+Outputs:
+  DashboardName:
+    Description: Name of the CloudWatch Operational Dashboard
+    Value: !Ref OperationalDashboard
+    Export:
+      Name: !Sub '${AWS::StackName}-DashboardName'
+
+  AlbHigh5xxErrorAlarmArn:
+    Description: ARN of the 5XX error rate alarm
+    Value: !GetAtt AlbHigh5xxErrorAlarm.Arn
+
+  AlbHighP99LatencyAlarmArn:
+    Description: ARN of the p99 latency alarm
+    Value: !GetAtt AlbHighP99LatencyAlarm.Arn
+
+  UnhealthyHostAlarmArn:
+    Description: ARN of the unhealthy host alarm
+    Value: !GetAtt UnhealthyHostAlarm.Arn
+
+  AuditOutboxDeadLetterAlarmArn:
+    Description: ARN of the audit outbox permanent failure alarm
+    Value: !GetAtt AuditOutboxDeadLetterAlarm.Arn
+
+  EmailOutboxDeadLetterAlarmArn:
+    Description: ARN of the email outbox permanent failure alarm
+    Value: !GetAtt EmailOutboxDeadLetterAlarm.Arn

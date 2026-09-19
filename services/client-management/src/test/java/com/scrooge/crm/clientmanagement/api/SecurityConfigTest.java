@@ -204,6 +204,8 @@ class SecurityConfigTest {
         assertThat(mvc.get().uri("/actuator/health/liveness").exchange()).hasStatus(HttpStatus.NOT_FOUND);
         assertThat(mvc.get().uri("/actuator/health/readiness").exchange()).hasStatus(HttpStatus.NOT_FOUND);
         assertThat(mvc.get().uri("/actuator/info").exchange()).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(mvc.get().uri("/actuator/metrics").exchange()).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(mvc.get().uri("/actuator/prometheus").exchange()).hasStatus(HttpStatus.NOT_FOUND);
     }
 
     private UsernamePasswordAuthenticationToken identityAuthentication() {
