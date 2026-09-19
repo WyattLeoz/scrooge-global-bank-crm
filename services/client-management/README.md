@@ -46,6 +46,8 @@ With the local profile running, interactive documentation is available at `http:
 
 The consumer integration guide for the shared CRM frontend and Account Management service is published in [`INTEGRATION.md`](INTEGRATION.md).
 
+The authoritative architectural compliance record covering NFRs 1–13 and the ten Appendix 1 Digital Principles is documented in [`COMPLIANCE.md`](COMPLIANCE.md).
+
 The generated consumer artifact is `openapi/client-management-v1.json`. Regenerate it from a running local profile after every application endpoint change:
 
 ```powershell
