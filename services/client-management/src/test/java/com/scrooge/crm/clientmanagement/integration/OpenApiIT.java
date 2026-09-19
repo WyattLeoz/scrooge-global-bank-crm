@@ -105,8 +105,11 @@ class OpenApiIT {
         assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}")).isTrue();
         assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}").has("get")).isTrue();
         assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}").has("put")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}").has("delete")).isTrue();
         assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}/verify")).isTrue();
         assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}/verify").has("post")).isTrue();
+        assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}/activity")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}/activity").has("get")).isTrue();
         assertThat(artifact.path("components").path("securitySchemes").has("bearerAuth")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("Problem")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("CreateClientRequest")).isTrue();
@@ -114,6 +117,9 @@ class OpenApiIT {
         assertThat(artifact.path("components").path("schemas").has("VerifyClientRequest")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("ClientResponse")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("ClientPageResponse")).isTrue();
+        assertThat(artifact.path("components").path("schemas").path("ClientPageResponse").path("required")).isNotEmpty();
+        assertThat(artifact.path("components").path("schemas").has("ClientActivityPageResponse")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ClientActivityResponse")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("PageMetadata")).isTrue();
         assertThat(artifact.path("paths").has("/internal/v1/client-eligibility-checks")).isTrue();
         assertThat(artifact.path("paths").path("/internal/v1/client-eligibility-checks").has("post")).isTrue();
@@ -128,5 +134,10 @@ class OpenApiIT {
         assertThat(artifact.path("components").path("schemas").has("AcquireReservationRequest")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("ReservationResponse")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("ReleaseReservationRequest")).isTrue();
+        assertThat(artifact.path("components").has("examples")).isTrue();
+        assertThat(artifact.path("components").path("examples").has("ValidationErrorProblem")).isTrue();
+        assertThat(artifact.path("components").path("examples").has("UniquenessConflictProblem")).isTrue();
+        assertThat(artifact.path("components").path("examples").has("StaleVersionConflictProblem")).isTrue();
+        assertThat(artifact.path("components").path("examples").has("DependencyUnavailableProblem")).isTrue();
     }
 }

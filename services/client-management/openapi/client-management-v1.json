@@ -55,6 +55,44 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ClientEligibilityCheckResponse"
+                },
+                "examples": {
+                  "eligible": {
+                    "summary": "Client is active, approved, and eligible for account creation",
+                    "value": {
+                      "eligible": true,
+                      "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "legalEntityId": "SG-TEST-ENTITY",
+                      "lifecycle": "ACTIVE",
+                      "verificationStatus": "APPROVED",
+                      "reason": null,
+                      "checkedAt": "2026-09-19T03:00:00Z"
+                    }
+                  },
+                  "ineligibleUnverified": {
+                    "summary": "Client is unverified and cannot open accounts",
+                    "value": {
+                      "eligible": false,
+                      "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "legalEntityId": "SG-TEST-ENTITY",
+                      "lifecycle": "INACTIVE",
+                      "verificationStatus": "UNVERIFIED",
+                      "reason": "CLIENT_UNVERIFIED",
+                      "checkedAt": "2026-09-19T03:00:00Z"
+                    }
+                  },
+                  "ineligibleDeleted": {
+                    "summary": "Client is soft-deleted and cannot open accounts",
+                    "value": {
+                      "eligible": false,
+                      "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "legalEntityId": "SG-TEST-ENTITY",
+                      "lifecycle": "DELETED",
+                      "verificationStatus": "APPROVED",
+                      "reason": "CLIENT_DELETED",
+                      "checkedAt": "2026-09-19T03:00:00Z"
+                    }
+                  }
                 }
               }
             }
@@ -65,6 +103,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "malformedRequest": {
+                    "summary": "Malformed request body or parameter",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/malformed-request",
+                      "title": "Bad Request",
+                      "status": 400,
+                      "detail": "Request body is malformed",
+                      "instance": "/api/v1/clients",
+                      "code": "malformed-request",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -75,6 +127,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "summary": "Missing or invalid bearer access token",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/unauthorized",
+                      "title": "Unauthorized",
+                      "status": 401,
+                      "detail": "Authentication required or session rejected",
+                      "instance": "/api/v1/clients",
+                      "code": "unauthorized",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -85,6 +151,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "forbidden": {
+                    "summary": "Operation forbidden for role or entity",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/operation-forbidden",
+                      "title": "Forbidden",
+                      "status": 403,
+                      "detail": "Operation forbidden for current role, account status, or entity",
+                      "instance": "/api/v1/clients",
+                      "code": "operation-forbidden",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -95,6 +175,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "dependencyUnavailable": {
+                    "summary": "Downstream authorization or data store dependency unavailable",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/dependency-unavailable",
+                      "title": "Service Unavailable",
+                      "status": 503,
+                      "detail": "Downstream authorization dependency unavailable",
+                      "instance": "/api/v1/clients",
+                      "code": "dependency-unavailable",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -142,6 +236,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReservationResponse"
+                },
+                "examples": {
+                  "reservationAcquired": {
+                    "summary": "Lifecycle reservation acquired for account creation",
+                    "value": {
+                      "reservationId": "11111111-2222-3333-4444-555555555555",
+                      "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "legalEntityId": "SG-TEST-ENTITY",
+                      "status": "ACQUIRED",
+                      "expiresAt": "2026-09-19T03:00:30Z",
+                      "createdAt": "2026-09-19T03:00:00Z"
+                    }
+                  }
                 }
               }
             }
@@ -152,6 +259,30 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "validationError": {
+                    "summary": "Field validation failure",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/validation-error",
+                      "title": "Bad Request",
+                      "status": 400,
+                      "detail": "Request validation failed",
+                      "instance": "/api/v1/clients",
+                      "code": "validation-error",
+                      "correlationId": "req-01J7EXAMPLE",
+                      "errors": [
+                        {
+                          "field": "firstName",
+                          "message": "firstName is required"
+                        },
+                        {
+                          "field": "email",
+                          "message": "email must be a well-formed email address"
+                        }
+                      ]
+                    }
+                  }
                 }
               }
             }
@@ -162,6 +293,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "summary": "Missing or invalid bearer access token",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/unauthorized",
+                      "title": "Unauthorized",
+                      "status": 401,
+                      "detail": "Authentication required or session rejected",
+                      "instance": "/api/v1/clients",
+                      "code": "unauthorized",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -172,6 +317,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "forbidden": {
+                    "summary": "Operation forbidden for role or entity",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/operation-forbidden",
+                      "title": "Forbidden",
+                      "status": 403,
+                      "detail": "Operation forbidden for current role, account status, or entity",
+                      "instance": "/api/v1/clients",
+                      "code": "operation-forbidden",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -182,6 +341,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "clientIneligible": {
+                    "summary": "Client ineligible for reservation acquisition",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/resource-conflict",
+                      "title": "Conflict",
+                      "status": 409,
+                      "detail": "Client in ineligible lifecycle state, unverified, or undergoing deletion",
+                      "instance": "/internal/v1/client-lifecycle-reservations",
+                      "code": "resource-conflict",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -192,6 +365,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "dependencyUnavailable": {
+                    "summary": "Downstream authorization or data store dependency unavailable",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/dependency-unavailable",
+                      "title": "Service Unavailable",
+                      "status": 503,
+                      "detail": "Downstream authorization dependency unavailable",
+                      "instance": "/api/v1/clients",
+                      "code": "dependency-unavailable",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -236,6 +423,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReservationResponse"
+                },
+                "examples": {
+                  "reservationCommitted": {
+                    "summary": "Lifecycle reservation committed",
+                    "value": {
+                      "reservationId": "11111111-2222-3333-4444-555555555555",
+                      "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "legalEntityId": "SG-TEST-ENTITY",
+                      "status": "COMMITTED",
+                      "expiresAt": "2026-09-19T03:00:30Z",
+                      "createdAt": "2026-09-19T03:00:00Z"
+                    }
+                  }
                 }
               }
             }
@@ -246,6 +446,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "summary": "Missing or invalid bearer access token",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/unauthorized",
+                      "title": "Unauthorized",
+                      "status": 401,
+                      "detail": "Authentication required or session rejected",
+                      "instance": "/api/v1/clients",
+                      "code": "unauthorized",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -256,6 +470,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "forbidden": {
+                    "summary": "Operation forbidden for role or entity",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/operation-forbidden",
+                      "title": "Forbidden",
+                      "status": 403,
+                      "detail": "Operation forbidden for current role, account status, or entity",
+                      "instance": "/api/v1/clients",
+                      "code": "operation-forbidden",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -266,6 +494,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "reservationNotFound": {
+                    "summary": "Resource not found",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/resource-not-found",
+                      "title": "Not Found",
+                      "status": 404,
+                      "detail": "The requested resource was not found",
+                      "instance": "/internal/v1/client-lifecycle-reservations/11111111-2222-3333-4444-555555555555/commit",
+                      "code": "resource-not-found",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -276,6 +518,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "reservationExpiredOrReleased": {
+                    "summary": "Client ineligible for reservation acquisition",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/resource-conflict",
+                      "title": "Conflict",
+                      "status": 409,
+                      "detail": "Client in ineligible lifecycle state, unverified, or undergoing deletion",
+                      "instance": "/internal/v1/client-lifecycle-reservations",
+                      "code": "resource-conflict",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -330,6 +586,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReservationResponse"
+                },
+                "examples": {
+                  "reservationReleased": {
+                    "summary": "Lifecycle reservation released after failure/abort",
+                    "value": {
+                      "reservationId": "11111111-2222-3333-4444-555555555555",
+                      "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "legalEntityId": "SG-TEST-ENTITY",
+                      "status": "RELEASED",
+                      "expiresAt": "2026-09-19T03:00:30Z",
+                      "createdAt": "2026-09-19T03:00:00Z"
+                    }
+                  }
                 }
               }
             }
@@ -340,6 +609,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "summary": "Missing or invalid bearer access token",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/unauthorized",
+                      "title": "Unauthorized",
+                      "status": 401,
+                      "detail": "Authentication required or session rejected",
+                      "instance": "/api/v1/clients",
+                      "code": "unauthorized",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -350,6 +633,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "forbidden": {
+                    "summary": "Operation forbidden for role or entity",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/operation-forbidden",
+                      "title": "Forbidden",
+                      "status": 403,
+                      "detail": "Operation forbidden for current role, account status, or entity",
+                      "instance": "/api/v1/clients",
+                      "code": "operation-forbidden",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -360,6 +657,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "reservationNotFound": {
+                    "summary": "Resource not found",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/resource-not-found",
+                      "title": "Not Found",
+                      "status": 404,
+                      "detail": "The requested resource was not found",
+                      "instance": "/internal/v1/client-lifecycle-reservations/11111111-2222-3333-4444-555555555555/commit",
+                      "code": "resource-not-found",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -427,6 +738,32 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ClientResponse"
+                },
+                "examples": {
+                  "createdClient": {
+                    "summary": "Newly created unverified client profile",
+                    "value": {
+                      "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "legalEntityId": "SG-TEST-ENTITY",
+                      "owningAgentId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+                      "firstName": "Jane",
+                      "lastName": "Tan",
+                      "dateOfBirth": "1990-01-15",
+                      "gender": "Female",
+                      "email": "jane.tan@example.com",
+                      "phoneNumber": "+6581234567",
+                      "address": "10 Marina Boulevard, Tower 2",
+                      "city": "Singapore",
+                      "state": "Singapore",
+                      "country": "Singapore",
+                      "postalCode": "018983",
+                      "lifecycle": "INACTIVE",
+                      "verificationStatus": "UNVERIFIED",
+                      "recordVersion": 0,
+                      "createdAt": "2026-09-19T10:00:00Z",
+                      "updatedAt": "2026-09-19T10:00:00Z"
+                    }
+                  }
                 }
               }
             }
@@ -437,6 +774,30 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "validationError": {
+                    "summary": "Field validation failure",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/validation-error",
+                      "title": "Bad Request",
+                      "status": 400,
+                      "detail": "Request validation failed",
+                      "instance": "/api/v1/clients",
+                      "code": "validation-error",
+                      "correlationId": "req-01J7EXAMPLE",
+                      "errors": [
+                        {
+                          "field": "firstName",
+                          "message": "firstName is required"
+                        },
+                        {
+                          "field": "email",
+                          "message": "email must be a well-formed email address"
+                        }
+                      ]
+                    }
+                  }
                 }
               }
             }
@@ -447,6 +808,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "summary": "Missing or invalid bearer access token",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/unauthorized",
+                      "title": "Unauthorized",
+                      "status": 401,
+                      "detail": "Authentication required or session rejected",
+                      "instance": "/api/v1/clients",
+                      "code": "unauthorized",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -457,6 +832,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "forbidden": {
+                    "summary": "Operation forbidden for role or entity",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/operation-forbidden",
+                      "title": "Forbidden",
+                      "status": 403,
+                      "detail": "Operation forbidden for current role, account status, or entity",
+                      "instance": "/api/v1/clients",
+                      "code": "operation-forbidden",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -467,6 +856,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "duplicateContact": {
+                    "summary": "Uniqueness conflict on client contact information",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/resource-conflict",
+                      "title": "Conflict",
+                      "status": 409,
+                      "detail": "A client with this email or phone number already exists within the legal entity",
+                      "instance": "/api/v1/clients",
+                      "code": "resource-conflict",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -477,6 +880,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "dependencyUnavailable": {
+                    "summary": "Downstream authorization or data store dependency unavailable",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/dependency-unavailable",
+                      "title": "Service Unavailable",
+                      "status": 503,
+                      "detail": "Downstream authorization dependency unavailable",
+                      "instance": "/api/v1/clients",
+                      "code": "dependency-unavailable",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -583,6 +1000,79 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ClientPageResponse"
+                },
+                "examples": {
+                  "paginatedClients": {
+                    "summary": "Page of client profiles with pagination metadata",
+                    "value": {
+                      "items": [
+                        {
+                          "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                          "legalEntityId": "SG-TEST-ENTITY",
+                          "owningAgentId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+                          "firstName": "Jane",
+                          "lastName": "Tan",
+                          "dateOfBirth": "1990-01-15",
+                          "gender": "Female",
+                          "email": "jane.tan@example.com",
+                          "phoneNumber": "+6581234567",
+                          "address": "10 Marina Boulevard, Tower 2",
+                          "city": "Singapore",
+                          "state": "Singapore",
+                          "country": "Singapore",
+                          "postalCode": "018983",
+                          "lifecycle": "ACTIVE",
+                          "verificationStatus": "APPROVED",
+                          "recordVersion": 1,
+                          "createdAt": "2026-09-18T10:00:00Z",
+                          "updatedAt": "2026-09-18T11:00:00Z"
+                        },
+                        {
+                          "clientId": "a1b2c3d4-e5f6-4a1b-8c2d-3e4f5a6b7c8d",
+                          "legalEntityId": "SG-TEST-ENTITY",
+                          "owningAgentId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+                          "firstName": "John",
+                          "lastName": "Lim",
+                          "dateOfBirth": "1985-06-20",
+                          "gender": "Male",
+                          "email": "john.lim@example.com",
+                          "phoneNumber": "+6591234567",
+                          "address": "50 Raffles Place, #15-01",
+                          "city": "Singapore",
+                          "state": "Singapore",
+                          "country": "Singapore",
+                          "postalCode": "048623",
+                          "lifecycle": "INACTIVE",
+                          "verificationStatus": "UNVERIFIED",
+                          "recordVersion": 0,
+                          "createdAt": "2026-09-19T08:00:00Z",
+                          "updatedAt": "2026-09-19T08:00:00Z"
+                        }
+                      ],
+                      "page": {
+                        "page": 0,
+                        "size": 20,
+                        "totalElements": 2,
+                        "totalPages": 1,
+                        "hasNext": false,
+                        "hasPrevious": false
+                      }
+                    }
+                  },
+                  "emptyClients": {
+                    "summary": "Empty page when no matching clients exist",
+                    "value": {
+                      "items": [],
+                      "page": {
+                        "page": 0,
+                        "size": 20,
+                        "totalElements": 0,
+                        "totalPages": 0,
+                        "hasNext": false,
+                        "hasPrevious": false
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -593,6 +1083,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "malformedQuery": {
+                    "summary": "Malformed request body or parameter",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/malformed-request",
+                      "title": "Bad Request",
+                      "status": 400,
+                      "detail": "Request body is malformed",
+                      "instance": "/api/v1/clients",
+                      "code": "malformed-request",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -603,6 +1107,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "summary": "Missing or invalid bearer access token",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/unauthorized",
+                      "title": "Unauthorized",
+                      "status": 401,
+                      "detail": "Authentication required or session rejected",
+                      "instance": "/api/v1/clients",
+                      "code": "unauthorized",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -613,6 +1131,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "forbidden": {
+                    "summary": "Operation forbidden for role or entity",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/operation-forbidden",
+                      "title": "Forbidden",
+                      "status": 403,
+                      "detail": "Operation forbidden for current role, account status, or entity",
+                      "instance": "/api/v1/clients",
+                      "code": "operation-forbidden",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -623,6 +1155,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "dependencyUnavailable": {
+                    "summary": "Downstream authorization or data store dependency unavailable",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/dependency-unavailable",
+                      "title": "Service Unavailable",
+                      "status": 503,
+                      "detail": "Downstream authorization dependency unavailable",
+                      "instance": "/api/v1/clients",
+                      "code": "dependency-unavailable",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -682,6 +1228,32 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ClientResponse"
+                },
+                "examples": {
+                  "activeClient": {
+                    "summary": "Active, verified client profile",
+                    "value": {
+                      "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "legalEntityId": "SG-TEST-ENTITY",
+                      "owningAgentId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+                      "firstName": "Jane",
+                      "lastName": "Tan",
+                      "dateOfBirth": "1990-01-15",
+                      "gender": "Female",
+                      "email": "jane.tan@example.com",
+                      "phoneNumber": "+6581234567",
+                      "address": "10 Marina Boulevard, Tower 2",
+                      "city": "Singapore",
+                      "state": "Singapore",
+                      "country": "Singapore",
+                      "postalCode": "018983",
+                      "lifecycle": "ACTIVE",
+                      "verificationStatus": "APPROVED",
+                      "recordVersion": 1,
+                      "createdAt": "2026-09-18T10:00:00Z",
+                      "updatedAt": "2026-09-18T11:00:00Z"
+                    }
+                  }
                 }
               }
             }
@@ -692,6 +1264,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "malformedParameter": {
+                    "summary": "Malformed request body or parameter",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/malformed-request",
+                      "title": "Bad Request",
+                      "status": 400,
+                      "detail": "Request body is malformed",
+                      "instance": "/api/v1/clients",
+                      "code": "malformed-request",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -702,6 +1288,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "summary": "Missing or invalid bearer access token",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/unauthorized",
+                      "title": "Unauthorized",
+                      "status": 401,
+                      "detail": "Authentication required or session rejected",
+                      "instance": "/api/v1/clients",
+                      "code": "unauthorized",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -712,6 +1312,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "forbidden": {
+                    "summary": "Operation forbidden for role or entity",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/operation-forbidden",
+                      "title": "Forbidden",
+                      "status": 403,
+                      "detail": "Operation forbidden for current role, account status, or entity",
+                      "instance": "/api/v1/clients",
+                      "code": "operation-forbidden",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -722,6 +1336,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "clientNotFound": {
+                    "summary": "Client profile not found or soft-deleted",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/client-not-found",
+                      "title": "Not Found",
+                      "status": 404,
+                      "detail": "Client was not found",
+                      "instance": "/api/v1/clients/f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "code": "client-not-found",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -732,6 +1360,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "dependencyUnavailable": {
+                    "summary": "Downstream authorization or data store dependency unavailable",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/dependency-unavailable",
+                      "title": "Service Unavailable",
+                      "status": 503,
+                      "detail": "Downstream authorization dependency unavailable",
+                      "instance": "/api/v1/clients",
+                      "code": "dependency-unavailable",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -799,6 +1441,32 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ClientResponse"
+                },
+                "examples": {
+                  "updatedClient": {
+                    "summary": "Updated client profile with incremented version",
+                    "value": {
+                      "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "legalEntityId": "SG-TEST-ENTITY",
+                      "owningAgentId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+                      "firstName": "Jane",
+                      "lastName": "Tan",
+                      "dateOfBirth": "1990-01-15",
+                      "gender": "Female",
+                      "email": "jane.tan.updated@example.com",
+                      "phoneNumber": "+6581234567",
+                      "address": "12 Marina Boulevard, Tower 3",
+                      "city": "Singapore",
+                      "state": "Singapore",
+                      "country": "Singapore",
+                      "postalCode": "018984",
+                      "lifecycle": "ACTIVE",
+                      "verificationStatus": "APPROVED",
+                      "recordVersion": 2,
+                      "createdAt": "2026-09-18T10:00:00Z",
+                      "updatedAt": "2026-09-19T10:30:00Z"
+                    }
+                  }
                 }
               }
             }
@@ -809,6 +1477,30 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "validationError": {
+                    "summary": "Field validation failure",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/validation-error",
+                      "title": "Bad Request",
+                      "status": 400,
+                      "detail": "Request validation failed",
+                      "instance": "/api/v1/clients",
+                      "code": "validation-error",
+                      "correlationId": "req-01J7EXAMPLE",
+                      "errors": [
+                        {
+                          "field": "firstName",
+                          "message": "firstName is required"
+                        },
+                        {
+                          "field": "email",
+                          "message": "email must be a well-formed email address"
+                        }
+                      ]
+                    }
+                  }
                 }
               }
             }
@@ -819,6 +1511,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "summary": "Missing or invalid bearer access token",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/unauthorized",
+                      "title": "Unauthorized",
+                      "status": 401,
+                      "detail": "Authentication required or session rejected",
+                      "instance": "/api/v1/clients",
+                      "code": "unauthorized",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -829,6 +1535,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "forbidden": {
+                    "summary": "Operation forbidden for role or entity",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/operation-forbidden",
+                      "title": "Forbidden",
+                      "status": 403,
+                      "detail": "Operation forbidden for current role, account status, or entity",
+                      "instance": "/api/v1/clients",
+                      "code": "operation-forbidden",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -839,6 +1559,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "clientNotFound": {
+                    "summary": "Client profile not found or soft-deleted",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/client-not-found",
+                      "title": "Not Found",
+                      "status": 404,
+                      "detail": "Client was not found",
+                      "instance": "/api/v1/clients/f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "code": "client-not-found",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -849,6 +1583,32 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "staleVersion": {
+                    "summary": "Optimistic locking conflict on stale record version",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/stale-version",
+                      "title": "Conflict",
+                      "status": 409,
+                      "detail": "The resource was modified by another request. Expected version 0 but was 1.",
+                      "instance": "/api/v1/clients/f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "code": "stale-version",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  },
+                  "duplicateContact": {
+                    "summary": "Uniqueness conflict on client contact information",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/resource-conflict",
+                      "title": "Conflict",
+                      "status": 409,
+                      "detail": "A client with this email or phone number already exists within the legal entity",
+                      "instance": "/api/v1/clients",
+                      "code": "resource-conflict",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -859,6 +1619,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "dependencyUnavailable": {
+                    "summary": "Downstream authorization or data store dependency unavailable",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/dependency-unavailable",
+                      "title": "Service Unavailable",
+                      "status": 503,
+                      "detail": "Downstream authorization dependency unavailable",
+                      "instance": "/api/v1/clients",
+                      "code": "dependency-unavailable",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -919,6 +1693,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "malformedParameter": {
+                    "summary": "Malformed request body or parameter",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/malformed-request",
+                      "title": "Bad Request",
+                      "status": 400,
+                      "detail": "Request body is malformed",
+                      "instance": "/api/v1/clients",
+                      "code": "malformed-request",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -929,6 +1717,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "summary": "Missing or invalid bearer access token",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/unauthorized",
+                      "title": "Unauthorized",
+                      "status": 401,
+                      "detail": "Authentication required or session rejected",
+                      "instance": "/api/v1/clients",
+                      "code": "unauthorized",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -939,6 +1741,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "forbidden": {
+                    "summary": "Operation forbidden for role or entity",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/operation-forbidden",
+                      "title": "Forbidden",
+                      "status": 403,
+                      "detail": "Operation forbidden for current role, account status, or entity",
+                      "instance": "/api/v1/clients",
+                      "code": "operation-forbidden",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -949,6 +1765,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "clientNotFound": {
+                    "summary": "Client profile not found or soft-deleted",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/client-not-found",
+                      "title": "Not Found",
+                      "status": 404,
+                      "detail": "Client was not found",
+                      "instance": "/api/v1/clients/f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "code": "client-not-found",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -959,6 +1789,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "clientHasAccounts": {
+                    "summary": "Deletion blocked by active accounts or in-flight reservations",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/resource-conflict",
+                      "title": "Conflict",
+                      "status": 409,
+                      "detail": "Cannot delete client with active bank accounts or in-flight account reservations",
+                      "instance": "/api/v1/clients/f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "code": "resource-conflict",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -969,6 +1813,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "dependencyUnavailable": {
+                    "summary": "Downstream authorization or data store dependency unavailable",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/dependency-unavailable",
+                      "title": "Service Unavailable",
+                      "status": 503,
+                      "detail": "Downstream authorization dependency unavailable",
+                      "instance": "/api/v1/clients",
+                      "code": "dependency-unavailable",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -1038,6 +1896,32 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ClientResponse"
+                },
+                "examples": {
+                  "verifiedClient": {
+                    "summary": "Active, verified client profile",
+                    "value": {
+                      "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "legalEntityId": "SG-TEST-ENTITY",
+                      "owningAgentId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+                      "firstName": "Jane",
+                      "lastName": "Tan",
+                      "dateOfBirth": "1990-01-15",
+                      "gender": "Female",
+                      "email": "jane.tan@example.com",
+                      "phoneNumber": "+6581234567",
+                      "address": "10 Marina Boulevard, Tower 2",
+                      "city": "Singapore",
+                      "state": "Singapore",
+                      "country": "Singapore",
+                      "postalCode": "018983",
+                      "lifecycle": "ACTIVE",
+                      "verificationStatus": "APPROVED",
+                      "recordVersion": 1,
+                      "createdAt": "2026-09-18T10:00:00Z",
+                      "updatedAt": "2026-09-18T11:00:00Z"
+                    }
+                  }
                 }
               }
             }
@@ -1048,6 +1932,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "malformedParameter": {
+                    "summary": "Malformed request body or parameter",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/malformed-request",
+                      "title": "Bad Request",
+                      "status": 400,
+                      "detail": "Request body is malformed",
+                      "instance": "/api/v1/clients",
+                      "code": "malformed-request",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -1058,6 +1956,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "summary": "Missing or invalid bearer access token",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/unauthorized",
+                      "title": "Unauthorized",
+                      "status": 401,
+                      "detail": "Authentication required or session rejected",
+                      "instance": "/api/v1/clients",
+                      "code": "unauthorized",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -1068,6 +1980,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "forbidden": {
+                    "summary": "Operation forbidden for role or entity",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/operation-forbidden",
+                      "title": "Forbidden",
+                      "status": 403,
+                      "detail": "Operation forbidden for current role, account status, or entity",
+                      "instance": "/api/v1/clients",
+                      "code": "operation-forbidden",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -1078,6 +2004,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "clientNotFound": {
+                    "summary": "Client profile not found or soft-deleted",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/client-not-found",
+                      "title": "Not Found",
+                      "status": 404,
+                      "detail": "Client was not found",
+                      "instance": "/api/v1/clients/f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "code": "client-not-found",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -1088,6 +2028,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "staleVersion": {
+                    "summary": "Optimistic locking conflict on stale record version",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/stale-version",
+                      "title": "Conflict",
+                      "status": 409,
+                      "detail": "The resource was modified by another request. Expected version 0 but was 1.",
+                      "instance": "/api/v1/clients/f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "code": "stale-version",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -1098,6 +2052,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "dependencyUnavailable": {
+                    "summary": "Downstream authorization or data store dependency unavailable",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/dependency-unavailable",
+                      "title": "Service Unavailable",
+                      "status": 503,
+                      "detail": "Downstream authorization dependency unavailable",
+                      "instance": "/api/v1/clients",
+                      "code": "dependency-unavailable",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -1180,6 +2148,57 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ClientActivityPageResponse"
+                },
+                "examples": {
+                  "paginatedActivity": {
+                    "summary": "Safe client activity log entries",
+                    "value": {
+                      "items": [
+                        {
+                          "eventId": "11111111-1111-1111-1111-111111111111",
+                          "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                          "actorId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+                          "action": "VERIFY",
+                          "outcome": "SUCCESS",
+                          "description": "Verified client profile during onboarding",
+                          "occurredAt": "2026-09-18T10:15:00Z",
+                          "correlationId": "req-01J7EXAMPLE"
+                        },
+                        {
+                          "eventId": "22222222-2222-2222-2222-222222222222",
+                          "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                          "actorId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+                          "action": "CREATE",
+                          "outcome": "SUCCESS",
+                          "description": "Created client profile",
+                          "occurredAt": "2026-09-18T10:00:00Z",
+                          "correlationId": "req-01J7EXAMPLE"
+                        }
+                      ],
+                      "page": {
+                        "page": 0,
+                        "size": 20,
+                        "totalElements": 2,
+                        "totalPages": 1,
+                        "hasNext": false,
+                        "hasPrevious": false
+                      }
+                    }
+                  },
+                  "emptyActivity": {
+                    "summary": "Empty activity log",
+                    "value": {
+                      "items": [],
+                      "page": {
+                        "page": 0,
+                        "size": 20,
+                        "totalElements": 0,
+                        "totalPages": 0,
+                        "hasNext": false,
+                        "hasPrevious": false
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -1190,6 +2209,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "malformedParameter": {
+                    "summary": "Malformed request body or parameter",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/malformed-request",
+                      "title": "Bad Request",
+                      "status": 400,
+                      "detail": "Request body is malformed",
+                      "instance": "/api/v1/clients",
+                      "code": "malformed-request",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -1200,6 +2233,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "summary": "Missing or invalid bearer access token",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/unauthorized",
+                      "title": "Unauthorized",
+                      "status": 401,
+                      "detail": "Authentication required or session rejected",
+                      "instance": "/api/v1/clients",
+                      "code": "unauthorized",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -1210,6 +2257,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "forbidden": {
+                    "summary": "Operation forbidden for role or entity",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/operation-forbidden",
+                      "title": "Forbidden",
+                      "status": 403,
+                      "detail": "Operation forbidden for current role, account status, or entity",
+                      "instance": "/api/v1/clients",
+                      "code": "operation-forbidden",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -1220,6 +2281,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "clientNotFound": {
+                    "summary": "Client profile not found or soft-deleted",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/client-not-found",
+                      "title": "Not Found",
+                      "status": 404,
+                      "detail": "Client was not found",
+                      "instance": "/api/v1/clients/f47ac10b-58cc-4372-a567-0e02b2c3d479",
+                      "code": "client-not-found",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -1230,6 +2305,20 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "dependencyUnavailable": {
+                    "summary": "Downstream authorization or data store dependency unavailable",
+                    "value": {
+                      "type": "https://api.scrooge.example/problems/dependency-unavailable",
+                      "title": "Service Unavailable",
+                      "status": 503,
+                      "detail": "Downstream authorization dependency unavailable",
+                      "instance": "/api/v1/clients",
+                      "code": "dependency-unavailable",
+                      "correlationId": "req-01J7EXAMPLE"
+                    }
+                  }
                 }
               }
             }
@@ -1381,7 +2470,11 @@
           "page": {
             "$ref": "#/components/schemas/PageMetadata"
           }
-        }
+        },
+        "required": [
+          "items",
+          "page"
+        ]
       },
       "PageMetadata": {
         "type": "object",
@@ -1954,6 +3047,411 @@
         "description": "Amazon Cognito OAuth 2.0 access token. ID tokens are rejected.",
         "scheme": "bearer",
         "bearerFormat": "JWT"
+      }
+    },
+    "examples": {
+      "CreatedClientResponse": {
+        "summary": "Newly created unverified client profile",
+        "value": {
+          "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+          "legalEntityId": "SG-TEST-ENTITY",
+          "owningAgentId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+          "firstName": "Jane",
+          "lastName": "Tan",
+          "dateOfBirth": "1990-01-15",
+          "gender": "Female",
+          "email": "jane.tan@example.com",
+          "phoneNumber": "+6581234567",
+          "address": "10 Marina Boulevard, Tower 2",
+          "city": "Singapore",
+          "state": "Singapore",
+          "country": "Singapore",
+          "postalCode": "018983",
+          "lifecycle": "INACTIVE",
+          "verificationStatus": "UNVERIFIED",
+          "recordVersion": 0,
+          "createdAt": "2026-09-19T10:00:00Z",
+          "updatedAt": "2026-09-19T10:00:00Z"
+        }
+      },
+      "ActiveClientResponse": {
+        "summary": "Active, verified client profile",
+        "value": {
+          "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+          "legalEntityId": "SG-TEST-ENTITY",
+          "owningAgentId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+          "firstName": "Jane",
+          "lastName": "Tan",
+          "dateOfBirth": "1990-01-15",
+          "gender": "Female",
+          "email": "jane.tan@example.com",
+          "phoneNumber": "+6581234567",
+          "address": "10 Marina Boulevard, Tower 2",
+          "city": "Singapore",
+          "state": "Singapore",
+          "country": "Singapore",
+          "postalCode": "018983",
+          "lifecycle": "ACTIVE",
+          "verificationStatus": "APPROVED",
+          "recordVersion": 1,
+          "createdAt": "2026-09-18T10:00:00Z",
+          "updatedAt": "2026-09-18T11:00:00Z"
+        }
+      },
+      "UpdatedClientResponse": {
+        "summary": "Updated client profile with incremented version",
+        "value": {
+          "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+          "legalEntityId": "SG-TEST-ENTITY",
+          "owningAgentId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+          "firstName": "Jane",
+          "lastName": "Tan",
+          "dateOfBirth": "1990-01-15",
+          "gender": "Female",
+          "email": "jane.tan.updated@example.com",
+          "phoneNumber": "+6581234567",
+          "address": "12 Marina Boulevard, Tower 3",
+          "city": "Singapore",
+          "state": "Singapore",
+          "country": "Singapore",
+          "postalCode": "018984",
+          "lifecycle": "ACTIVE",
+          "verificationStatus": "APPROVED",
+          "recordVersion": 2,
+          "createdAt": "2026-09-18T10:00:00Z",
+          "updatedAt": "2026-09-19T10:30:00Z"
+        }
+      },
+      "PaginatedClientListResponse": {
+        "summary": "Page of client profiles with pagination metadata",
+        "value": {
+          "items": [
+            {
+              "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+              "legalEntityId": "SG-TEST-ENTITY",
+              "owningAgentId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+              "firstName": "Jane",
+              "lastName": "Tan",
+              "dateOfBirth": "1990-01-15",
+              "gender": "Female",
+              "email": "jane.tan@example.com",
+              "phoneNumber": "+6581234567",
+              "address": "10 Marina Boulevard, Tower 2",
+              "city": "Singapore",
+              "state": "Singapore",
+              "country": "Singapore",
+              "postalCode": "018983",
+              "lifecycle": "ACTIVE",
+              "verificationStatus": "APPROVED",
+              "recordVersion": 1,
+              "createdAt": "2026-09-18T10:00:00Z",
+              "updatedAt": "2026-09-18T11:00:00Z"
+            },
+            {
+              "clientId": "a1b2c3d4-e5f6-4a1b-8c2d-3e4f5a6b7c8d",
+              "legalEntityId": "SG-TEST-ENTITY",
+              "owningAgentId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+              "firstName": "John",
+              "lastName": "Lim",
+              "dateOfBirth": "1985-06-20",
+              "gender": "Male",
+              "email": "john.lim@example.com",
+              "phoneNumber": "+6591234567",
+              "address": "50 Raffles Place, #15-01",
+              "city": "Singapore",
+              "state": "Singapore",
+              "country": "Singapore",
+              "postalCode": "048623",
+              "lifecycle": "INACTIVE",
+              "verificationStatus": "UNVERIFIED",
+              "recordVersion": 0,
+              "createdAt": "2026-09-19T08:00:00Z",
+              "updatedAt": "2026-09-19T08:00:00Z"
+            }
+          ],
+          "page": {
+            "page": 0,
+            "size": 20,
+            "totalElements": 2,
+            "totalPages": 1,
+            "hasNext": false,
+            "hasPrevious": false
+          }
+        }
+      },
+      "EmptyClientListResponse": {
+        "summary": "Empty page when no matching clients exist",
+        "value": {
+          "items": [],
+          "page": {
+            "page": 0,
+            "size": 20,
+            "totalElements": 0,
+            "totalPages": 0,
+            "hasNext": false,
+            "hasPrevious": false
+          }
+        }
+      },
+      "PaginatedClientActivityResponse": {
+        "summary": "Safe client activity log entries",
+        "value": {
+          "items": [
+            {
+              "eventId": "11111111-1111-1111-1111-111111111111",
+              "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+              "actorId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+              "action": "VERIFY",
+              "outcome": "SUCCESS",
+              "description": "Verified client profile during onboarding",
+              "occurredAt": "2026-09-18T10:15:00Z",
+              "correlationId": "req-01J7EXAMPLE"
+            },
+            {
+              "eventId": "22222222-2222-2222-2222-222222222222",
+              "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+              "actorId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+              "action": "CREATE",
+              "outcome": "SUCCESS",
+              "description": "Created client profile",
+              "occurredAt": "2026-09-18T10:00:00Z",
+              "correlationId": "req-01J7EXAMPLE"
+            }
+          ],
+          "page": {
+            "page": 0,
+            "size": 20,
+            "totalElements": 2,
+            "totalPages": 1,
+            "hasNext": false,
+            "hasPrevious": false
+          }
+        }
+      },
+      "EmptyClientActivityResponse": {
+        "summary": "Empty activity log",
+        "value": {
+          "items": [],
+          "page": {
+            "page": 0,
+            "size": 20,
+            "totalElements": 0,
+            "totalPages": 0,
+            "hasNext": false,
+            "hasPrevious": false
+          }
+        }
+      },
+      "ClientEligibleResponse": {
+        "summary": "Client is active, approved, and eligible for account creation",
+        "value": {
+          "eligible": true,
+          "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+          "legalEntityId": "SG-TEST-ENTITY",
+          "lifecycle": "ACTIVE",
+          "verificationStatus": "APPROVED",
+          "reason": null,
+          "checkedAt": "2026-09-19T03:00:00Z"
+        }
+      },
+      "ClientIneligibleUnverifiedResponse": {
+        "summary": "Client is unverified and cannot open accounts",
+        "value": {
+          "eligible": false,
+          "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+          "legalEntityId": "SG-TEST-ENTITY",
+          "lifecycle": "INACTIVE",
+          "verificationStatus": "UNVERIFIED",
+          "reason": "CLIENT_UNVERIFIED",
+          "checkedAt": "2026-09-19T03:00:00Z"
+        }
+      },
+      "ClientIneligibleDeletedResponse": {
+        "summary": "Client is soft-deleted and cannot open accounts",
+        "value": {
+          "eligible": false,
+          "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+          "legalEntityId": "SG-TEST-ENTITY",
+          "lifecycle": "DELETED",
+          "verificationStatus": "APPROVED",
+          "reason": "CLIENT_DELETED",
+          "checkedAt": "2026-09-19T03:00:00Z"
+        }
+      },
+      "ReservationAcquiredResponse": {
+        "summary": "Lifecycle reservation acquired for account creation",
+        "value": {
+          "reservationId": "11111111-2222-3333-4444-555555555555",
+          "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+          "legalEntityId": "SG-TEST-ENTITY",
+          "status": "ACQUIRED",
+          "expiresAt": "2026-09-19T03:00:30Z",
+          "createdAt": "2026-09-19T03:00:00Z"
+        }
+      },
+      "ReservationCommittedResponse": {
+        "summary": "Lifecycle reservation committed",
+        "value": {
+          "reservationId": "11111111-2222-3333-4444-555555555555",
+          "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+          "legalEntityId": "SG-TEST-ENTITY",
+          "status": "COMMITTED",
+          "expiresAt": "2026-09-19T03:00:30Z",
+          "createdAt": "2026-09-19T03:00:00Z"
+        }
+      },
+      "ReservationReleasedResponse": {
+        "summary": "Lifecycle reservation released after failure/abort",
+        "value": {
+          "reservationId": "11111111-2222-3333-4444-555555555555",
+          "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+          "legalEntityId": "SG-TEST-ENTITY",
+          "status": "RELEASED",
+          "expiresAt": "2026-09-19T03:00:30Z",
+          "createdAt": "2026-09-19T03:00:00Z"
+        }
+      },
+      "ValidationErrorProblem": {
+        "summary": "Field validation failure",
+        "value": {
+          "type": "https://api.scrooge.example/problems/validation-error",
+          "title": "Bad Request",
+          "status": 400,
+          "detail": "Request validation failed",
+          "instance": "/api/v1/clients",
+          "code": "validation-error",
+          "correlationId": "req-01J7EXAMPLE",
+          "errors": [
+            {
+              "field": "firstName",
+              "message": "firstName is required"
+            },
+            {
+              "field": "email",
+              "message": "email must be a well-formed email address"
+            }
+          ]
+        }
+      },
+      "MalformedRequestProblem": {
+        "summary": "Malformed request body or parameter",
+        "value": {
+          "type": "https://api.scrooge.example/problems/malformed-request",
+          "title": "Bad Request",
+          "status": 400,
+          "detail": "Request body is malformed",
+          "instance": "/api/v1/clients",
+          "code": "malformed-request",
+          "correlationId": "req-01J7EXAMPLE"
+        }
+      },
+      "UnauthorizedProblem": {
+        "summary": "Missing or invalid bearer access token",
+        "value": {
+          "type": "https://api.scrooge.example/problems/unauthorized",
+          "title": "Unauthorized",
+          "status": 401,
+          "detail": "Authentication required or session rejected",
+          "instance": "/api/v1/clients",
+          "code": "unauthorized",
+          "correlationId": "req-01J7EXAMPLE"
+        }
+      },
+      "ForbiddenProblem": {
+        "summary": "Operation forbidden for role or entity",
+        "value": {
+          "type": "https://api.scrooge.example/problems/operation-forbidden",
+          "title": "Forbidden",
+          "status": 403,
+          "detail": "Operation forbidden for current role, account status, or entity",
+          "instance": "/api/v1/clients",
+          "code": "operation-forbidden",
+          "correlationId": "req-01J7EXAMPLE"
+        }
+      },
+      "ClientNotFoundProblem": {
+        "summary": "Client profile not found or soft-deleted",
+        "value": {
+          "type": "https://api.scrooge.example/problems/client-not-found",
+          "title": "Not Found",
+          "status": 404,
+          "detail": "Client was not found",
+          "instance": "/api/v1/clients/f47ac10b-58cc-4372-a567-0e02b2c3d479",
+          "code": "client-not-found",
+          "correlationId": "req-01J7EXAMPLE"
+        }
+      },
+      "ResourceNotFoundProblem": {
+        "summary": "Resource not found",
+        "value": {
+          "type": "https://api.scrooge.example/problems/resource-not-found",
+          "title": "Not Found",
+          "status": 404,
+          "detail": "The requested resource was not found",
+          "instance": "/internal/v1/client-lifecycle-reservations/11111111-2222-3333-4444-555555555555/commit",
+          "code": "resource-not-found",
+          "correlationId": "req-01J7EXAMPLE"
+        }
+      },
+      "UniquenessConflictProblem": {
+        "summary": "Uniqueness conflict on client contact information",
+        "value": {
+          "type": "https://api.scrooge.example/problems/resource-conflict",
+          "title": "Conflict",
+          "status": 409,
+          "detail": "A client with this email or phone number already exists within the legal entity",
+          "instance": "/api/v1/clients",
+          "code": "resource-conflict",
+          "correlationId": "req-01J7EXAMPLE"
+        }
+      },
+      "StaleVersionConflictProblem": {
+        "summary": "Optimistic locking conflict on stale record version",
+        "value": {
+          "type": "https://api.scrooge.example/problems/stale-version",
+          "title": "Conflict",
+          "status": 409,
+          "detail": "The resource was modified by another request. Expected version 0 but was 1.",
+          "instance": "/api/v1/clients/f47ac10b-58cc-4372-a567-0e02b2c3d479",
+          "code": "stale-version",
+          "correlationId": "req-01J7EXAMPLE"
+        }
+      },
+      "ClientHasAccountsConflictProblem": {
+        "summary": "Deletion blocked by active accounts or in-flight reservations",
+        "value": {
+          "type": "https://api.scrooge.example/problems/resource-conflict",
+          "title": "Conflict",
+          "status": 409,
+          "detail": "Cannot delete client with active bank accounts or in-flight account reservations",
+          "instance": "/api/v1/clients/f47ac10b-58cc-4372-a567-0e02b2c3d479",
+          "code": "resource-conflict",
+          "correlationId": "req-01J7EXAMPLE"
+        }
+      },
+      "ClientIneligibleConflictProblem": {
+        "summary": "Client ineligible for reservation acquisition",
+        "value": {
+          "type": "https://api.scrooge.example/problems/resource-conflict",
+          "title": "Conflict",
+          "status": 409,
+          "detail": "Client in ineligible lifecycle state, unverified, or undergoing deletion",
+          "instance": "/internal/v1/client-lifecycle-reservations",
+          "code": "resource-conflict",
+          "correlationId": "req-01J7EXAMPLE"
+        }
+      },
+      "DependencyUnavailableProblem": {
+        "summary": "Downstream authorization or data store dependency unavailable",
+        "value": {
+          "type": "https://api.scrooge.example/problems/dependency-unavailable",
+          "title": "Service Unavailable",
+          "status": 503,
+          "detail": "Downstream authorization dependency unavailable",
+          "instance": "/api/v1/clients",
+          "code": "dependency-unavailable",
+          "correlationId": "req-01J7EXAMPLE"
+        }
       }
     }
   }

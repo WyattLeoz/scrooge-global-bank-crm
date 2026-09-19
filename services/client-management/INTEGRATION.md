@@ -1,0 +1,237 @@
+# Client Management — Consumer Integration Guide
+
+This document defines the complete integration contract, security rules, protocol conventions, lifecycle states, and error handling for all consumers of the **Client Management microservice**.
+
+Target consumers:
+1. **Shared CRM Frontend** (calls `/api/v1/...` for agent workflows)
+2. **Account Management Service** (calls `/internal/v1/...` for account-creation eligibility and lifecycle reservations)
+
+---
+
+## 1. OpenAPI 3.1 Contracts & Swagger UI
+
+### 1.1 Endpoints and Artifacts
+
+| Resource | Path | Description | Profiles Enabled |
+|---|---|---|---|
+| **Swagger UI** | `/swagger-ui.html` | Interactive API documentation (redirects to `/swagger-ui/index.html`) | `local`, `test` |
+| **Combined OpenAPI 3.1 JSON** | `/v3/api-docs` | Machine-readable OpenAPI 3.1.1 specification in JSON | `local`, `test` |
+| **Combined OpenAPI 3.1 YAML** | `/v3/api-docs.yaml` | Machine-readable OpenAPI 3.1.1 specification in YAML | `local`, `test` |
+| **Public API Group** | `/v3/api-docs/public` | OpenAPI 3.1.1 specification for `/api/**` (agent-facing) | `local`, `test` |
+| **Internal API Group** | `/v3/api-docs/internal` | OpenAPI 3.1.1 specification for `/internal/**` (service-to-service) | `local`, `test` |
+| **Version-Controlled Artifact** | `openapi/client-management-v1.json` | Canonical version-controlled OpenAPI 3.1 artifact | Tracked in Git |
+
+### 1.2 Production Exposure Controls
+
+In accordance with project security requirements (NF05, LCC07, CONVENTIONS.md):
+- **Disabled by default**: SpringDoc OpenAPI generation and Swagger UI are disabled by default in `application.yml` (`springdoc.api-docs.enabled: false`, `springdoc.swagger-ui.enabled: false`).
+- **Explicitly disabled in production**: `application-prod.yml` enforces `springdoc.api-docs.enabled: false` and `springdoc.swagger-ui.enabled: false`. Documentation endpoints are never anonymously exposed on public ingress.
+- **Production inspection**: In production environments, OpenAPI contracts are reviewed through the version-controlled artifact or via internal bastion host/management VPC tunnels with authenticated access.
+- **Interactive Swagger UI security**: When enabled locally or in test environments, Swagger UI "Try it out" executes against real bearer-token authentication using Cognito access tokens; it never bypasses authorization.
+
+---
+
+## 2. Security and Authorization
+
+### 2.1 Identity Provider and Token Verification
+
+The service functions as an **OAuth 2.0 Resource Server** backed by **Amazon Cognito User Pools**:
+- **Token Type**: Must be a Cognito access token (`token_use = "access"`). ID tokens (`token_use = "id"`) are rejected with `401 Unauthorized`.
+- **Authorization Header**: `Authorization: Bearer <JWT>`
+- **Live Current-State Authorization**: Every `/api/**` request performs an authoritative live check against User Management (`POST /internal/v1/authorization-checks`) using token-derived `sub`, `origin_jti`, and `auth_time`. Machine credentials use cached machine tokens; human bearer tokens are never forwarded across service boundaries.
+- **Role Enforcement**: Public endpoints require an authoritative `ACTIVE` `AGENT` status. Mutating operations verify that the target client belongs to the agent's assigned legal entity and that the requesting agent is the assigned owner.
+
+### 2.2 OAuth Scopes
+
+| Scope | Category | Granted Endpoints |
+|---|---|---|
+| `client-management/clients.read` | Public / Agent | `GET /api/v1/clients`<br>`GET /api/v1/clients/{clientId}`<br>`GET /api/v1/clients/{clientId}/activity` |
+| `client-management/clients.write` | Public / Agent | `POST /api/v1/clients`<br>`PUT /api/v1/clients/{clientId}`<br>`DELETE /api/v1/clients/{clientId}`<br>`POST /api/v1/clients/{clientId}/verify` |
+| `client-management/internal.access` | Internal / Machine | `POST /internal/v1/client-eligibility-checks`<br>`POST /internal/v1/client-lifecycle-reservations`<br>`POST /internal/v1/client-lifecycle-reservations/{reservationId}/commit`<br>`POST /internal/v1/client-lifecycle-reservations/{reservationId}/release` |
+
+---
+
+## 3. Protocol Conventions & Request Headers
+
+### 3.1 Standard Headers
+
+| Header | Type | Required | Description |
+|---|---|---|---|
+| `Authorization` | String | **Yes** | `Bearer <Cognito-Access-Token>` |
+| `Content-Type` | String | **Yes** (on POST/PUT) | Must be `application/json` |
+| `Accept` | String | Recommended | `application/json, application/problem+json` |
+| `X-Correlation-ID` | String | Optional | Caller-supplied correlation ID (max 64 characters, alphanumeric/dashes). Propagated to SLF4J MDC, audit records, and RFC 9457 error responses. Generated automatically if omitted. |
+| `X-CRM-User-Initiated` | Boolean | **Conditional** | Sent by the shared CRM frontend as `true` exclusively for explicit human agent actions (e.g. form submissions, button clicks). **Must be omitted or false for background polling, data prefetching, or token refresh** to avoid erroneously extending session inactivity timeouts. |
+| `Idempotency-Key` | String | Optional | Supported on `POST /internal/v1/client-lifecycle-reservations` (max 128 characters) to guarantee safe retries. |
+
+### 3.2 CORS Deployment Architecture
+
+Cross-Origin Resource Sharing (CORS) is terminated at the **Application Load Balancer (ALB) / API Gateway reverse proxy layer**:
+- In production, the shared CRM frontend and backend services share a domain or route through a reverse proxy, eliminating preflight overhead and preventing cross-origin credential leakage.
+- The microservice container does not permit arbitrary origins and never relaxes authentication or role authorization for CORS preflight requests.
+
+### 3.3 Correlation & End-to-End Latency Tracking (NF02, LCC07)
+
+- **Measurement Ownership**: The separate shared CRM frontend owns the 5-second end-to-end user input/event-to-render measurement described in LCC07 and NF02.
+- **Backend Responsibility**: Client Management provides sub-second endpoint response times (p50 < 10ms, p99 < 1.5s under 100 rps load) and includes `X-Correlation-ID` in logs and problem responses so that frontend and backend spans can be correlated.
+- **Browser Rendering & E2E Tests**: Assigned strictly to the shared CRM frontend repository. Client Management verifies backend contracts, Spring MVC controller boundaries, and mock/container integration.
+
+---
+
+## 4. Client Lifecycle and Verification State Machine
+
+```
+               [ POST /api/v1/clients ]
+                          │
+                          ▼
+            ┌───────────────────────────┐
+            │   INACTIVE / UNVERIFIED   │
+            │ (Created, pending KYC/ID) │
+            └─────────────┬─────────────┘
+                          │
+                          │ POST /api/v1/clients/{clientId}/verify
+                          ▼
+            ┌───────────────────────────┐
+            │     ACTIVE / APPROVED     │ ◄─── Eligible for Bank Account Creation
+            │  (Fully onboarded client) │      (Acquires 30s timed reservation lease)
+            └─────────────┬─────────────┘
+                          │
+                          │ DELETE /api/v1/clients/{clientId}
+                          │ (Permitted ONLY if no active accounts & no in-flight leases)
+                          ▼
+            ┌───────────────────────────┐
+            │     DELETED / APPROVED    │
+            │  (Soft-deleted, retained) │
+            └───────────────────────────┘
+```
+
+### State Definitions
+
+1. **`INACTIVE` + `UNVERIFIED`**:
+   - Initial state upon creation via `POST /api/v1/clients`.
+   - Visible in agent client lists with `lifecycle=INACTIVE` or `verificationStatus=UNVERIFIED`.
+   - **Cannot open bank accounts**: `POST /internal/v1/client-eligibility-checks` returns `eligible: false`, `reason: "CLIENT_UNVERIFIED"`.
+2. **`ACTIVE` + `APPROVED`**:
+   - Transitioned via `POST /api/v1/clients/{clientId}/verify` when the owning agent verifies client documents during onboarding (CPM04, CPM10, CPM13).
+   - Only active, approved clients may open bank accounts. Subsequent profile edits via `PUT /api/v1/clients/{clientId}` do NOT invalidate onboarding approval (validate, audit, and notify instead).
+3. **`DELETED` + `APPROVED`**:
+   - Soft-deleted via `DELETE /api/v1/clients/{clientId}`.
+   - **Guarded deletion**: Deletion is blocked (`409 Conflict`) if the client has active bank accounts in Account Management or in-flight account-creation reservations.
+   - Excluded from standard client searches and listings. Retained for 30+ day compliance/audit history.
+
+---
+
+## 5. Account Management Integration Protocol
+
+To eliminate distributed races between account creation and client deletion (CPM08, CPM21, CPM25, spec §7), Account Management coordinates with Client Management using a two-step protocol (ADR 0002 & ADR 0003):
+
+### Step 1: Pre-check Eligibility
+```http
+POST /internal/v1/client-eligibility-checks HTTP/1.1
+Host: client-management:8080
+Authorization: Bearer <machine-token>
+Content-Type: application/json
+
+{
+  "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+  "requestingActorId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+  "legalEntityId": "SG-TEST-ENTITY"
+}
+```
+*Zero PII is returned.* Response indicates `eligible: true/false`, current `lifecycle`, `verificationStatus`, and optional `reason`.
+
+### Step 2: Acquire Exclusive Timed Reservation Lease
+```http
+POST /internal/v1/client-lifecycle-reservations HTTP/1.1
+Host: client-management:8080
+Authorization: Bearer <machine-token>
+Idempotency-Key: 01J7EXAMPLE8V7A2X4K9Q
+Content-Type: application/json
+
+{
+  "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+  "requestingActorId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+  "legalEntityId": "SG-TEST-ENTITY",
+  "leaseDurationSeconds": 30
+}
+```
+*Guarantees*: While an `ACQUIRED` reservation exists, `DELETE /api/v1/clients/{clientId}` is blocked with `409 Conflict`. Leases automatically expire after `leaseDurationSeconds` (default: 30s, max: 60s) if neither committed nor released.
+
+### Step 3a: Commit Reservation (Success)
+```http
+POST /internal/v1/client-lifecycle-reservations/{reservationId}/commit HTTP/1.1
+Host: client-management:8080
+Authorization: Bearer <machine-token>
+```
+Called once Account Management has persisted the new bank account. Transitions the lease to `COMMITTED`.
+
+### Step 3b: Release Reservation (Failure / Abort)
+```http
+POST /internal/v1/client-lifecycle-reservations/{reservationId}/release HTTP/1.1
+Host: client-management:8080
+Authorization: Bearer <machine-token>
+Content-Type: application/json
+
+{
+  "reason": "ACCOUNT_CREATION_FAILED"
+}
+```
+Releases the lease immediately so subsequent operations are unblocked without waiting for timeout expiration.
+
+---
+
+## 6. Error Handling Contract (RFC 9457)
+
+All non-2xx responses return `Content-Type: application/problem+json` conforming to RFC 9457 with stable service extensions:
+
+```json
+{
+  "type": "https://api.scrooge.example/problems/validation-error",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Request validation failed",
+  "instance": "/api/v1/clients",
+  "code": "validation-error",
+  "correlationId": "req-01J7EXAMPLE",
+  "errors": [
+    {
+      "field": "email",
+      "message": "email must be a well-formed email address"
+    }
+  ]
+}
+```
+
+### Standard Error Code Reference
+
+| Status | Code | Meaning | Consumer Action |
+|---|---|---|---|
+| `400` | `validation-error` | Request payload failed field constraints | Display field-level errors to user using the `errors` array |
+| `400` | `malformed-request` | JSON syntax invalid, parameter out of range, or type mismatch | Correct request format or parameter value |
+| `401` | `unauthorized` | Missing, expired, or rejected bearer token | Redirect user to login or refresh Cognito access token |
+| `403` | `operation-forbidden` | Role not AGENT, account not active, or cross-entity access | Display access denied message; user cannot perform this action |
+| `404` | `client-not-found` | Client does not exist, belongs to another agent/entity, or is deleted | Notify user that profile was not found |
+| `404` | `resource-not-found` | Route or reservation ID not found | Check identifier or URL path |
+| `409` | `resource-conflict` | Contact uniqueness violation (email/phone) or deletion blocked by accounts | Prompt user to change contact info or close accounts before deletion |
+| `409` | `stale-version` | Optimistic locking collision (`recordVersion` mismatch) | Prompt user to reload client profile and re-apply changes |
+| `503` | `dependency-unavailable` | Downstream User Management, DynamoDB, or Account Management timeout/outage | Display temporary service unavailable banner; retry with backoff |
+
+---
+
+## 7. Endpoint Catalog & Operation IDs
+
+All operations define a stable `operationId` that can be used for client SDK generation.
+
+| Method | Path | `operationId` | Scope | Summary |
+|---|---|---|---|---|
+| `POST` | `/api/v1/clients` | `createClient` | `clients.write` | Create client profile |
+| `GET` | `/api/v1/clients` | `listClients` | `clients.read` | List & search client profiles |
+| `GET` | `/api/v1/clients/{clientId}` | `getClient` | `clients.read` | Retrieve client profile |
+| `PUT` | `/api/v1/clients/{clientId}` | `updateClient` | `clients.write` | Update client profile (optimistic locking) |
+| `DELETE` | `/api/v1/clients/{clientId}` | `deleteClient` | `clients.write` | Soft-delete client profile (guarded) |
+| `POST` | `/api/v1/clients/{clientId}/verify` | `verifyClient` | `clients.write` | Onboarding manual verification approval |
+| `GET` | `/api/v1/clients/{clientId}/activity` | `getClientActivity` | `clients.read` | Safe client activity log |
+| `POST` | `/internal/v1/client-eligibility-checks` | `checkClientEligibility` | `internal.access` | Check account-opening eligibility |
+| `POST` | `/internal/v1/client-lifecycle-reservations` | `acquireLifecycleReservation` | `internal.access` | Acquire exclusive reservation lease |
+| `POST` | `/internal/v1/client-lifecycle-reservations/{reservationId}/commit` | `commitLifecycleReservation` | `internal.access` | Commit reservation after account creation |
+| `POST` | `/internal/v1/client-lifecycle-reservations/{reservationId}/release` | `releaseLifecycleReservation` | `internal.access` | Release reservation on abort/failure |

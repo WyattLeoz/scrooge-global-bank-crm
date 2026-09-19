@@ -44,6 +44,8 @@ The API base path is `/api/v1`; business endpoints begin in Phase 2.
 
 With the local profile running, interactive documentation is available at `http://localhost:<SERVER_PORT>/swagger-ui.html`. The complete JSON and YAML contracts are at `/v3/api-docs` and `/v3/api-docs.yaml`; grouped contracts are at `/v3/api-docs/public` and `/v3/api-docs/internal`. Documentation endpoints are disabled in the default and production profiles.
 
+The consumer integration guide for the shared CRM frontend and Account Management service is published in [`INTEGRATION.md`](INTEGRATION.md).
+
 The generated consumer artifact is `openapi/client-management-v1.json`. Regenerate it from a running local profile after every application endpoint change:
 
 ```powershell
