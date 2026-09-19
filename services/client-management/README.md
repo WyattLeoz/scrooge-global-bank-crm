@@ -35,3 +35,24 @@ $contract.Content | ConvertFrom-Json | ConvertTo-Json -Depth 100 | Set-Content -
 ## Local event outboxes
 
 Business transactions append encrypted/minimized audit intent and encrypted notification recipients to PostgreSQL through provider-neutral domain ports. Denied and dependency-failed current-state authorization checks append a separate minimal event containing no bearer token, refresh-family identifier, authentication time, role, or account-status snapshot. Immutable event history is separated from mutable delivery state. The DynamoDB and SES dispatchers, retries, redrive, and external-delivery evidence are delivered by T21 and T22; the local outboxes only guarantee durable local capture.
+
+## Container build and runtime operations
+
+The service provides a reproducible, non-root multi-stage Dockerfile optimized for AWS ECS Fargate and local containerized deployment:
+
+- **Build Image**:
+  ```powershell
+  mvn package -DskipTests
+  docker build -t scrooge/client-management:latest .
+  ```
+- **Local Compose Execution**:
+  ```powershell
+  docker compose up -d
+  ```
+- **Runtime Health Probes**:
+  - **Liveness** (`GET /actuator/health/liveness`): Monitors process health without dependency cascading. Returns `200 OK` (`{"status":"UP"}`) when the process is alive.
+  - **Readiness** (`GET /actuator/health/readiness`): Monitors service and database readiness. Returns `200 OK` (`{"status":"UP"}`) when PostgreSQL connectivity is verified; returns `503 Service Unavailable` (`{"status":"DOWN"}`) if the database is unreachable.
+  - Public probe endpoints enforce `show-details: never` to prevent sensitive internal connection or stack trace leakage.
+- **Graceful Shutdown**:
+  Containers handle `SIGTERM` with graceful connection draining up to `SERVER_SHUTDOWN_TIMEOUT` (default `20s`).
+

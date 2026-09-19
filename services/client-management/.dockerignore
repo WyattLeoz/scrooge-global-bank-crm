@@ -1,0 +1,10 @@
+**/.git
+**/.gitignore
+**/.env
+**/.env.*
+!.env.example
+target/*
+!target/client-management-*.jar
+.idea
+.vscode
+*.log

@@ -1,0 +1,44 @@
+# syntax=docker/dockerfile:1
+
+# ==============================================================================
+# Stage 1: Extract layers from the Spring Boot fat jar
+# ==============================================================================
+FROM eclipse-temurin:25-jdk AS builder
+WORKDIR /workspace
+
+ARG JAR_FILE=target/client-management-*.jar
+COPY ${JAR_FILE} app.jar
+
+# Extract Spring Boot 4 modular layers for optimal Docker layer caching
+RUN java -Djarmode=tools -jar app.jar extract --layers --destination /workspace/extracted
+
+# ==============================================================================
+# Stage 2: Minimal, secure production runtime for AWS ECS Fargate
+# ==============================================================================
+FROM eclipse-temurin:25-jre AS runtime
+WORKDIR /app
+
+# Create unprivileged system group and user (UID/GID 10001)
+RUN groupadd -g 10001 appgroup && \
+    useradd -u 10001 -g appgroup -s /sbin/nologin -d /app appuser
+
+# Configure sane JVM ergonomics for containerized workloads in ECS Fargate
+ENV JAVA_TOOL_OPTIONS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom -Dfile.encoding=UTF-8" \
+    SERVER_PORT=8080
+
+# Copy extracted layers in order of change frequency (dependencies least frequent, application code most frequent)
+COPY --from=builder --chown=appuser:appgroup /workspace/extracted/dependencies/ ./
+COPY --from=builder --chown=appuser:appgroup /workspace/extracted/spring-boot-loader/ ./
+COPY --from=builder --chown=appuser:appgroup /workspace/extracted/snapshot-dependencies/ ./
+COPY --from=builder --chown=appuser:appgroup /workspace/extracted/application/ ./
+
+# Enforce non-root execution
+USER 10001:10001
+
+EXPOSE 8080
+
+# Forward SIGTERM directly to JVM process for graceful shutdown
+STOPSIGNAL SIGTERM
+
+# Execute Spring Boot launcher as PID 1
+ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]
