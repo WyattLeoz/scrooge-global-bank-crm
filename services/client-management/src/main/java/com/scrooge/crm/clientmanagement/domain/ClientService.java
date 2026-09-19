@@ -26,6 +26,8 @@ public class ClientService {
     private final ClientProfilePolicy profilePolicy;
     private final RegionPolicy regionPolicy;
     private final ClientOperationAuthorizationService authorization;
+    private final ClientReservationService reservationService;
+    private final AccountManagementPort accountManagementPort;
     private final Clock clock;
     private final ZoneId calendarZone;
 
@@ -37,6 +39,8 @@ public class ClientService {
         ClientProfilePolicy profilePolicy,
         RegionPolicy regionPolicy,
         ClientOperationAuthorizationService authorization,
+        ClientReservationService reservationService,
+        AccountManagementPort accountManagementPort,
         Clock clock,
         ZoneId calendarZone
     ) {
@@ -47,6 +51,8 @@ public class ClientService {
         this.profilePolicy = profilePolicy;
         this.regionPolicy = regionPolicy;
         this.authorization = authorization;
+        this.reservationService = reservationService;
+        this.accountManagementPort = accountManagementPort;
         this.clock = clock;
         this.calendarZone = calendarZone;
     }
@@ -374,6 +380,81 @@ public class ClientService {
         notifications.append(emailEvent);
 
         return client;
+    }
+
+    @Transactional
+    public void deleteClient(UUID clientId, Actor actor, String correlationId) {
+        if (clientId == null) {
+            throw new IllegalArgumentException("clientId is required");
+        }
+        if (actor == null) {
+            throw new IllegalArgumentException("actor is required");
+        }
+
+        // Live reauthorization for mutation
+        authorization.reauthorizeMutation(actor, actor.legalEntityId(), correlationId);
+
+        // Anti-enumeration: must exist, belong to caller's legal entity, owned by agent, and not already DELETED
+        Client client = clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            actor.legalEntityId(),
+            actor.userId().toString(),
+            clientId,
+            ClientLifecycle.DELETED
+        ).orElseThrow(ClientNotFoundException::new);
+
+        // 1. Guard check: in-flight account creation lifecycle reservations
+        if (reservationService.hasActiveReservations(clientId)) {
+            throw new ClientConflictException("Client has active account creation reservation in progress");
+        }
+
+        // 2. Guard check: Account Management active accounts count
+        AccountSummary summary = accountManagementPort.getAccountSummary(clientId, actor.legalEntityId());
+        if (summary != null && summary.hasActiveAccounts()) {
+            throw new ClientConflictException("Client has active accounts and cannot be deleted");
+        }
+
+        // 3. Mark soft-deleted
+        Instant now = clock.instant();
+        client.softDelete(now);
+        clients.saveAndFlush(client);
+
+        // 4. Atomically record deletion audit event
+        String auditPayload = "{\"clientId\":\"" + clientId + "\",\"action\":\"DELETE\"}";
+        UUID auditEventId = UUID.randomUUID();
+        AuditEvent auditEvent = new AuditEvent(
+            auditEventId,
+            "audit:delete:" + clientId + ":" + client.recordVersion(),
+            correlationId,
+            actor.legalEntityId(),
+            actor.userId().toString(),
+            clientId,
+            AuditAction.DELETE,
+            AuditOutcome.SUCCESS,
+            now,
+            encryption.encrypt(auditPayload)
+        );
+        audits.append(auditEvent);
+
+        // 5. Atomically record deletion email notification
+        String addressFingerprint = sha256Hex(client.emailNormalized());
+        EmailRecipient recipient = new EmailRecipient(
+            UUID.randomUUID(),
+            addressFingerprint,
+            encryption.encrypt(client.emailNormalized())
+        );
+        UUID emailEventId = UUID.randomUUID();
+        EmailEvent emailEvent = new EmailEvent(
+            emailEventId,
+            "email:delete:" + clientId + ":" + client.recordVersion(),
+            correlationId,
+            actor.legalEntityId(),
+            actor.userId().toString(),
+            clientId,
+            EmailEventType.CLIENT_DELETED,
+            now,
+            List.of(recipient)
+        );
+        notifications.append(emailEvent);
     }
 
     @Transactional(readOnly = true)

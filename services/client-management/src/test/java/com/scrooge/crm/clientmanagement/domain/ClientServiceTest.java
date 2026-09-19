@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -34,6 +35,8 @@ class ClientServiceTest {
     private final ClientProfilePolicy profilePolicy = new ClientProfilePolicy();
     private final RegionPolicy regionPolicy = new SingaporeRegionPolicy("Singapore", "Singapore");
     private final ClientOperationAuthorizationService authorization = mock(ClientOperationAuthorizationService.class);
+    private final ClientReservationService reservationService = mock(ClientReservationService.class);
+    private final AccountManagementPort accountManagementPort = mock(AccountManagementPort.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
     private final ClientService service = new ClientService(
@@ -44,6 +47,8 @@ class ClientServiceTest {
         profilePolicy,
         regionPolicy,
         authorization,
+        reservationService,
+        accountManagementPort,
         clock,
         SG_ZONE
     );
@@ -806,6 +811,114 @@ class ClientServiceTest {
             ),
             NOW
         );
+    }
+
+    @Test
+    void deleteClient_success_marksDeletedAndEmitsOutboxEvents() {
+        UUID clientId = UUID.randomUUID();
+        Client client = createSampleClient(clientId, LEGAL_ENTITY_ID, AGENT_USER_ID.toString());
+        client.verify(AGENT_USER_ID.toString(), NOW);
+
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(client));
+        when(reservationService.hasActiveReservations(clientId)).thenReturn(false);
+        when(accountManagementPort.getAccountSummary(clientId, LEGAL_ENTITY_ID))
+            .thenReturn(new AccountSummary(clientId, 0));
+
+        service.deleteClient(clientId, actor(), "req-delete-1");
+
+        assertThat(client.lifecycle()).isEqualTo(ClientLifecycle.DELETED);
+        assertThat(client.deletedAt()).isEqualTo(NOW);
+        verify(clients).saveAndFlush(client);
+
+        ArgumentCaptor<AuditEvent> auditCaptor = ArgumentCaptor.forClass(AuditEvent.class);
+        verify(audits).append(auditCaptor.capture());
+        AuditEvent audit = auditCaptor.getValue();
+        assertThat(audit.action()).isEqualTo(AuditAction.DELETE);
+        assertThat(audit.outcome()).isEqualTo(AuditOutcome.SUCCESS);
+        assertThat(audit.clientId()).isEqualTo(clientId);
+
+        ArgumentCaptor<EmailEvent> emailCaptor = ArgumentCaptor.forClass(EmailEvent.class);
+        verify(notifications).append(emailCaptor.capture());
+        EmailEvent email = emailCaptor.getValue();
+        assertThat(email.eventType()).isEqualTo(EmailEventType.CLIENT_DELETED);
+        assertThat(email.clientId()).isEqualTo(clientId);
+        assertThat(email.recipients()).hasSize(1);
+    }
+
+    @Test
+    void deleteClient_inFlightReservation_throwsConflict() {
+        UUID clientId = UUID.randomUUID();
+        Client client = createSampleClient(clientId, LEGAL_ENTITY_ID, AGENT_USER_ID.toString());
+
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(client));
+        when(reservationService.hasActiveReservations(clientId)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.deleteClient(clientId, actor(), "req-delete-2"))
+            .isInstanceOf(ClientConflictException.class)
+            .hasMessageContaining("reservation");
+
+        assertThat(client.lifecycle()).isNotEqualTo(ClientLifecycle.DELETED);
+        verify(audits, never()).append(any());
+        verify(notifications, never()).append(any());
+    }
+
+    @Test
+    void deleteClient_activeAccounts_throwsConflict() {
+        UUID clientId = UUID.randomUUID();
+        Client client = createSampleClient(clientId, LEGAL_ENTITY_ID, AGENT_USER_ID.toString());
+
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(client));
+        when(reservationService.hasActiveReservations(clientId)).thenReturn(false);
+        when(accountManagementPort.getAccountSummary(clientId, LEGAL_ENTITY_ID))
+            .thenReturn(new AccountSummary(clientId, 2));
+
+        assertThatThrownBy(() -> service.deleteClient(clientId, actor(), "req-delete-3"))
+            .isInstanceOf(ClientConflictException.class)
+            .hasMessageContaining("active accounts");
+
+        assertThat(client.lifecycle()).isNotEqualTo(ClientLifecycle.DELETED);
+        verify(audits, never()).append(any());
+        verify(notifications, never()).append(any());
+    }
+
+    @Test
+    void deleteClient_accountManagementUnavailable_throwsDependencyUnavailable() {
+        UUID clientId = UUID.randomUUID();
+        Client client = createSampleClient(clientId, LEGAL_ENTITY_ID, AGENT_USER_ID.toString());
+
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED
+        )).thenReturn(Optional.of(client));
+        when(reservationService.hasActiveReservations(clientId)).thenReturn(false);
+        when(accountManagementPort.getAccountSummary(clientId, LEGAL_ENTITY_ID))
+            .thenThrow(new DependencyUnavailableException("Account Management"));
+
+        assertThatThrownBy(() -> service.deleteClient(clientId, actor(), "req-delete-4"))
+            .isInstanceOf(DependencyUnavailableException.class);
+
+        assertThat(client.lifecycle()).isNotEqualTo(ClientLifecycle.DELETED);
+        verify(audits, never()).append(any());
+        verify(notifications, never()).append(any());
+    }
+
+    @Test
+    void deleteClient_notFoundOrAlreadyDeleted_throwsNotFound() {
+        UUID clientId = UUID.randomUUID();
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED
+        )).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.deleteClient(clientId, actor(), "req-delete-5"))
+            .isInstanceOf(ClientNotFoundException.class);
+
+        verify(audits, never()).append(any());
+        verify(notifications, never()).append(any());
     }
 
     private CreateClientCommand validCommand() {

@@ -37,6 +37,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -226,6 +227,64 @@ public class ClientController {
         UpdateClientCommand command = request.toCommand(clientId);
         Client client = clientService.updateClient(command, actor, correlationId);
         return ResponseEntity.ok(ClientResponse.from(client));
+    }
+
+    @DeleteMapping(path = "/{clientId}")
+    @Operation(
+        operationId = "deleteClient",
+        summary = "Soft delete client profile",
+        description = "Soft deletes an active client profile for the owning agent. Blocks if in-flight account creation reservations exist or Account Management reports non-deleted accounts. Atomically records deletion audit intent and email notification.",
+        security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.write"}),
+        parameters = {
+            @Parameter(name = "clientId", in = ParameterIn.PATH, description = "Unique client identifier", required = true, schema = @Schema(type = "string", format = "uuid")),
+            @Parameter(name = "X-Correlation-ID", in = ParameterIn.HEADER, description = "Caller correlation ID", schema = @Schema(type = "string")),
+            @Parameter(name = "X-CRM-User-Initiated", in = ParameterIn.HEADER, description = "User initiated request indicator", schema = @Schema(type = "boolean"))
+        }
+    )
+    @ApiResponses({
+        @ApiResponse(
+            responseCode = "204",
+            description = "Client profile successfully soft-deleted"
+        ),
+        @ApiResponse(
+            responseCode = "400",
+            description = "Malformed client ID parameter",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "401",
+            description = "Authentication required or session rejected",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "403",
+            description = "Operation forbidden for current role, account status, or entity",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "404",
+            description = "Client not found, belonging to another owner/entity, or soft-deleted",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "409",
+            description = "Client has active account creation reservations or existing non-deleted accounts",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        ),
+        @ApiResponse(
+            responseCode = "503",
+            description = "Downstream Account Management or authorization dependency unavailable",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
+        )
+    })
+    public ResponseEntity<Void> deleteClient(
+        @PathVariable("clientId") UUID clientId,
+        @AuthenticationPrincipal Actor actor,
+        HttpServletRequest servletRequest
+    ) {
+        String correlationId = correlationId(servletRequest);
+        clientService.deleteClient(clientId, actor, correlationId);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping(path = "/{clientId}/verify", produces = MediaType.APPLICATION_JSON_VALUE)

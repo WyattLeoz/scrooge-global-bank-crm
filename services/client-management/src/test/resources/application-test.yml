@@ -11,6 +11,9 @@ crm:
     base-url: http://127.0.0.1:1
     timeout: 250ms
     legal-entity-id: SG-TEST-ENTITY
+  account-management:
+    base-url: http://127.0.0.1:1
+    timeout: 250ms
 
 spring:
   security:
@@ -24,6 +27,13 @@ spring:
             client-authentication-method: client_secret_basic
             authorization-grant-type: client_credentials
             scope: user-management/authorization.check
+          account-management:
+            provider: user-management-cognito
+            client-id: client-service-machine
+            client-secret: synthetic-test-secret
+            client-authentication-method: client_secret_basic
+            authorization-grant-type: client_credentials
+            scope: account-management/internal.access
         provider:
           user-management-cognito:
             token-uri: http://127.0.0.1:1/oauth2/token

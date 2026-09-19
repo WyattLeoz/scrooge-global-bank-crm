@@ -16,6 +16,7 @@ import com.scrooge.crm.clientmanagement.domain.ClientId;
 import com.scrooge.crm.clientmanagement.domain.ClientOperationAuthorizationService;
 import com.scrooge.crm.clientmanagement.domain.ClientProfile;
 import com.scrooge.crm.clientmanagement.domain.ClientService;
+import com.scrooge.crm.clientmanagement.domain.DependencyUnavailableException;
 import com.scrooge.crm.clientmanagement.domain.StaleClientVersionException;
 import com.scrooge.crm.clientmanagement.domain.EmailAddress;
 import com.scrooge.crm.clientmanagement.domain.Gender;
@@ -44,6 +45,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 @WebMvcTest(ClientController.class)
 @Import({SecurityConfig.class, SecurityProblemHandler.class, CorrelationIdFilter.class, GlobalExceptionHandler.class})
@@ -589,6 +591,87 @@ class ClientControllerTest {
               "postalCode": "018983"
             }
             """;
+    }
+
+    @Test
+    void deleteClient_unauthenticated_returns401() {
+        UUID clientId = UUID.randomUUID();
+        var result = mvc.delete().uri("/api/v1/clients/{clientId}", clientId).exchange();
+
+        assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void deleteClient_insufficientScope_returns403() {
+        UUID clientId = UUID.randomUUID();
+        var result = mvc.delete().uri("/api/v1/clients/{clientId}", clientId)
+            .with(agentJwt("client-management/clients.read"))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void deleteClient_success_returns204NoContent() {
+        UUID clientId = UUID.randomUUID();
+
+        var result = mvc.delete().uri("/api/v1/clients/{clientId}", clientId)
+            .with(agentJwt("client-management/clients.write"))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NO_CONTENT);
+    }
+
+    @Test
+    void deleteClient_notFound_returns404() {
+        UUID clientId = UUID.randomUUID();
+        org.mockito.Mockito.doThrow(new ClientNotFoundException())
+            .when(clientService).deleteClient(any(), any(), any());
+
+        var result = mvc.delete().uri("/api/v1/clients/{clientId}", clientId)
+            .with(agentJwt("client-management/clients.write"))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(result).bodyJson().extractingPath("$.type").asString()
+            .isEqualTo("https://api.scrooge.example/problems/client-not-found");
+    }
+
+    @Test
+    void deleteClient_conflict_returns409() {
+        UUID clientId = UUID.randomUUID();
+        org.mockito.Mockito.doThrow(new ClientConflictException("Client has active accounts"))
+            .when(clientService).deleteClient(any(), any(), any());
+
+        var result = mvc.delete().uri("/api/v1/clients/{clientId}", clientId)
+            .with(agentJwt("client-management/clients.write"))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.CONFLICT);
+        assertThat(result).bodyJson().extractingPath("$.type").asString()
+            .isEqualTo("https://api.scrooge.example/problems/resource-conflict");
+    }
+
+    @Test
+    void deleteClient_dependencyUnavailable_returns503() {
+        UUID clientId = UUID.randomUUID();
+        org.mockito.Mockito.doThrow(new DependencyUnavailableException("Account Management"))
+            .when(clientService).deleteClient(any(), any(), any());
+
+        var result = mvc.delete().uri("/api/v1/clients/{clientId}", clientId)
+            .with(agentJwt("client-management/clients.write"))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(result).bodyJson().extractingPath("$.type").asString()
+            .isEqualTo("https://api.scrooge.example/problems/dependency-unavailable");
+    }
+
+    private RequestPostProcessor agentJwt(String scope) {
+        return jwt().jwt(token -> token
+            .subject("agent-123")
+            .claim("client_id", "test-frontend-client")
+            .claim("scope", scope));
     }
 
     private Actor actor() {

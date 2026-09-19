@@ -61,3 +61,6 @@ crm:
     base-url: ${CRM_USER_MANAGEMENT_BASE_URL}
     timeout: ${CRM_USER_MANAGEMENT_TIMEOUT:250ms}
     legal-entity-id: ${CRM_LEGAL_ENTITY_ID}
+  account-management:
+    base-url: ${CRM_ACCOUNT_MANAGEMENT_BASE_URL:http://127.0.0.1:8082}
+    timeout: ${CRM_ACCOUNT_MANAGEMENT_TIMEOUT:250ms}
