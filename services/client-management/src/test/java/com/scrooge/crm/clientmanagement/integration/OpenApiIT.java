@@ -119,5 +119,14 @@ class OpenApiIT {
         assertThat(artifact.path("paths").path("/internal/v1/client-eligibility-checks").has("post")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("ClientEligibilityCheckRequest")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("ClientEligibilityCheckResponse")).isTrue();
+        assertThat(artifact.path("paths").has("/internal/v1/client-lifecycle-reservations")).isTrue();
+        assertThat(artifact.path("paths").path("/internal/v1/client-lifecycle-reservations").has("post")).isTrue();
+        assertThat(artifact.path("paths").has("/internal/v1/client-lifecycle-reservations/{reservationId}/commit")).isTrue();
+        assertThat(artifact.path("paths").path("/internal/v1/client-lifecycle-reservations/{reservationId}/commit").has("post")).isTrue();
+        assertThat(artifact.path("paths").has("/internal/v1/client-lifecycle-reservations/{reservationId}/release")).isTrue();
+        assertThat(artifact.path("paths").path("/internal/v1/client-lifecycle-reservations/{reservationId}/release").has("post")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("AcquireReservationRequest")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ReservationResponse")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ReleaseReservationRequest")).isTrue();
     }
 }

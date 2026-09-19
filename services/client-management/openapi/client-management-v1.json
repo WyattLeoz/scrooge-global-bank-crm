@@ -102,6 +102,271 @@
         }
       }
     },
+    "/internal/v1/client-lifecycle-reservations": {
+      "post": {
+        "tags": [
+          "Client Lifecycle Reservations"
+        ],
+        "summary": "Acquire client lifecycle reservation",
+        "description": "Acquires an exclusive timed reservation on an active, approved client to close the check-create-delete race during account creation. Zero PII is returned.",
+        "operationId": "acquireLifecycleReservation",
+        "security": [
+          {
+            "bearerAuth": [
+              "client-management/internal.access"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcquireReservationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Lifecycle reservation acquired successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error or malformed request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired, or invalid machine bearer token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope (requires client-management/internal.access)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Client in ineligible lifecycle state, unverified, or undergoing deletion",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downstream dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/client-lifecycle-reservations/{reservationId}/commit": {
+      "post": {
+        "tags": [
+          "Client Lifecycle Reservations"
+        ],
+        "summary": "Commit client lifecycle reservation",
+        "description": "Confirms successful account persistence in Account Management, committing the reservation and releasing the lease.",
+        "operationId": "commitLifecycleReservation",
+        "security": [
+          {
+            "bearerAuth": [
+              "client-management/internal.access"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "description": "Reservation identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reservation committed successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired, or invalid machine bearer token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope (requires client-management/internal.access)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Reservation not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reservation already released or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/client-lifecycle-reservations/{reservationId}/release": {
+      "post": {
+        "tags": [
+          "Client Lifecycle Reservations"
+        ],
+        "summary": "Release client lifecycle reservation",
+        "description": "Releases an active reservation when account creation is aborted or failed, immediately unblocking client lifecycle operations.",
+        "operationId": "releaseLifecycleReservation",
+        "security": [
+          {
+            "bearerAuth": [
+              "client-management/internal.access"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "description": "Reservation identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseReservationRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "description": "Reservation released successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired, or invalid machine bearer token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope (requires client-management/internal.access)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Reservation not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/clients": {
       "post": {
         "tags": [
@@ -1240,6 +1505,107 @@
           "legalEntityId",
           "checkedAt"
         ]
+      },
+      "AcquireReservationRequest": {
+        "type": "object",
+        "description": "Request payload for acquiring a client lifecycle reservation during account creation",
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Target client identifier",
+            "example": "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+          },
+          "requestingActorId": {
+            "type": "string",
+            "description": "User identifier of the requesting agent attempting account creation",
+            "example": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1"
+          },
+          "legalEntityId": {
+            "type": "string",
+            "description": "Hosting legal entity identifier",
+            "example": "SG-TEST-ENTITY"
+          },
+          "leaseDurationSeconds": {
+            "type": "integer",
+            "description": "Lease duration in seconds before automatic reservation expiry (default: 30, max: 60)",
+            "example": 30,
+            "minimum": 5,
+            "maximum": 60,
+            "default": 30
+          }
+        },
+        "required": [
+          "clientId",
+          "requestingActorId",
+          "legalEntityId"
+        ]
+      },
+      "ReservationResponse": {
+        "type": "object",
+        "description": "Client lifecycle reservation details (zero PII)",
+        "properties": {
+          "reservationId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique identifier of the lifecycle reservation",
+            "example": "11111111-2222-3333-4444-555555555555"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Target client identifier",
+            "example": "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+          },
+          "legalEntityId": {
+            "type": "string",
+            "description": "Hosting legal entity identifier",
+            "example": "SG-TEST-ENTITY"
+          },
+          "status": {
+            "type": "string",
+            "description": "Current status of the reservation (ACQUIRED, COMMITTED, RELEASED, EXPIRED)",
+            "example": "ACQUIRED",
+            "enum": [
+              "ACQUIRED",
+              "COMMITTED",
+              "RELEASED",
+              "EXPIRED"
+            ]
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timestamp when the lease expires",
+            "example": "2026-09-19T03:00:30Z"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timestamp when the reservation was acquired",
+            "example": "2026-09-19T03:00:00Z"
+          }
+        },
+        "required": [
+          "reservationId",
+          "clientId",
+          "legalEntityId",
+          "status",
+          "expiresAt",
+          "createdAt"
+        ]
+      },
+      "ReleaseReservationRequest": {
+        "type": "object",
+        "description": "Optional payload providing context for releasing a reservation",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Reason code explaining why account creation was aborted",
+            "example": "ACCOUNT_CREATION_FAILED",
+            "nullable": true
+          }
+        }
       }
     },
     "parameters": {
