@@ -75,3 +75,14 @@ crm:
     dispatcher:
       enabled: ${CRM_AUDIT_DISPATCHER_ENABLED:true}
       interval-ms: ${CRM_AUDIT_DISPATCHER_INTERVAL_MS:5000}
+  ses:
+    region: ${CRM_SES_REGION:ap-southeast-1}
+    endpoint-url: ${CRM_SES_ENDPOINT_URL:}
+    from-address: ${CRM_SES_FROM_ADDRESS:no-reply@scrooge.example}
+    max-delivery-attempts: ${CRM_SES_MAX_DELIVERY_ATTEMPTS:3}
+    backoff-base-ms: ${CRM_SES_BACKOFF_BASE_MS:1000}
+    batch-size: ${CRM_SES_BATCH_SIZE:50}
+  email:
+    dispatcher:
+      enabled: ${CRM_EMAIL_DISPATCHER_ENABLED:true}
+      interval-ms: ${CRM_EMAIL_DISPATCHER_INTERVAL_MS:5000}

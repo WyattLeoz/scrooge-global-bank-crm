@@ -23,6 +23,16 @@ crm:
   audit:
     dispatcher:
       enabled: false
+  ses:
+    region: ap-southeast-1
+    from-address: no-reply@scrooge.example
+    max-delivery-attempts: 3
+    backoff-base-ms: 50
+    batch-size: 50
+  email:
+    dispatcher:
+      enabled: false
+
 
 
 spring:

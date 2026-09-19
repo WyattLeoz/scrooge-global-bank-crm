@@ -57,4 +57,31 @@ public class AesGcmPayloadEncryptionAdapter implements PayloadEncryptionPort {
             throw new IllegalStateException("Payload encryption failed", exception);
         }
     }
+
+    @Override
+    public byte[] decryptBytes(EncryptedPayload payload) {
+        if (payload == null || payload.ciphertext() == null || payload.ciphertext().length == 0) {
+            throw new IllegalArgumentException("encrypted payload is required");
+        }
+        if (!keyId.equals(payload.keyId())) {
+            throw new IllegalArgumentException("Unknown encryption key ID: " + payload.keyId());
+        }
+        byte[] ciphertext = payload.ciphertext();
+        if (ciphertext.length < GCM_IV_LENGTH_BYTES + (GCM_TAG_LENGTH_BITS / 8)) {
+            throw new IllegalArgumentException("Ciphertext is too short");
+        }
+        try {
+            byte[] iv = new byte[GCM_IV_LENGTH_BYTES];
+            System.arraycopy(ciphertext, 0, iv, 0, GCM_IV_LENGTH_BYTES);
+            int cipherBytesLen = ciphertext.length - GCM_IV_LENGTH_BYTES;
+            byte[] cipherBytes = new byte[cipherBytesLen];
+            System.arraycopy(ciphertext, GCM_IV_LENGTH_BYTES, cipherBytes, 0, cipherBytesLen);
+
+            Cipher cipher = Cipher.getInstance(ALGORITHM);
+            cipher.init(Cipher.DECRYPT_MODE, secretKey, new GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv));
+            return cipher.doFinal(cipherBytes);
+        } catch (GeneralSecurityException exception) {
+            throw new IllegalStateException("Payload decryption failed", exception);
+        }
+    }
 }

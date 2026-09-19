@@ -66,4 +66,43 @@ class AesGcmPayloadEncryptionAdapterTest {
         assertThatThrownBy(() -> adapter.encrypt(new byte[0]))
             .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void decryptsEncryptedPayloadRoundTrip() {
+        String original = "sensitive.client.email@example.com";
+        EncryptedPayload encrypted = adapter.encrypt(original);
+
+        String decrypted = adapter.decrypt(encrypted);
+        assertThat(decrypted).isEqualTo(original);
+    }
+
+    @Test
+    void decryptBytesWithMismatchedKeyIdThrowsIllegalArgumentException() {
+        EncryptedPayload encrypted = adapter.encrypt("test");
+        EncryptedPayload mismatched = new EncryptedPayload("other-key", encrypted.ciphertext());
+
+        assertThatThrownBy(() -> adapter.decryptBytes(mismatched))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Unknown encryption key ID");
+    }
+
+    @Test
+    void decryptBytesWithCorruptedCiphertextThrowsIllegalStateException() {
+        EncryptedPayload encrypted = adapter.encrypt("test");
+        byte[] corruptedCiphertext = encrypted.ciphertext().clone();
+        corruptedCiphertext[corruptedCiphertext.length - 1] ^= 0x01; // flip a bit in auth tag
+        EncryptedPayload corrupted = new EncryptedPayload(encrypted.keyId(), corruptedCiphertext);
+
+        assertThatThrownBy(() -> adapter.decryptBytes(corrupted))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("Payload decryption failed");
+    }
+
+    @Test
+    void decryptWithNullOrEmptyPayloadThrowsIllegalArgumentException() {
+        assertThatThrownBy(() -> adapter.decrypt(null))
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> adapter.decryptBytes(new EncryptedPayload(KEY_ID, new byte[0])))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
 }

@@ -12,4 +12,13 @@ public interface PayloadEncryptionPort {
         }
         return encrypt(plaintext.getBytes(StandardCharsets.UTF_8));
     }
+
+    byte[] decryptBytes(EncryptedPayload payload);
+
+    default String decrypt(EncryptedPayload payload) {
+        if (payload == null) {
+            throw new IllegalArgumentException("payload is required");
+        }
+        return new String(decryptBytes(payload), StandardCharsets.UTF_8);
+    }
 }
