@@ -115,5 +115,9 @@ class OpenApiIT {
         assertThat(artifact.path("components").path("schemas").has("ClientResponse")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("ClientPageResponse")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("PageMetadata")).isTrue();
+        assertThat(artifact.path("paths").has("/internal/v1/client-eligibility-checks")).isTrue();
+        assertThat(artifact.path("paths").path("/internal/v1/client-eligibility-checks").has("post")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ClientEligibilityCheckRequest")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ClientEligibilityCheckResponse")).isTrue();
     }
 }

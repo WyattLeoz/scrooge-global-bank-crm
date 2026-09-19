@@ -12,6 +12,96 @@
     }
   ],
   "paths": {
+    "/internal/v1/client-eligibility-checks": {
+      "post": {
+        "tags": [
+          "Client Eligibility"
+        ],
+        "summary": "Check client eligibility for account creation",
+        "description": "Evaluates whether a client exists, belongs to the deployment legal entity, is owned by the requesting actor, is active, and is approved for account creation. Zero PII is returned.",
+        "operationId": "checkClientEligibility",
+        "security": [
+          {
+            "bearerAuth": [
+              "client-management/internal.access"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Correlation-ID",
+            "in": "header",
+            "description": "Caller correlation ID",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientEligibilityCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Client eligibility check evaluated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientEligibilityCheckResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request payload",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired, or invalid machine bearer token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope (requires client-management/internal.access)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downstream authorization dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/clients": {
       "post": {
         "tags": [
@@ -1070,6 +1160,85 @@
           "state",
           "country",
           "postalCode"
+        ]
+      },
+      "ClientEligibilityCheckRequest": {
+        "type": "object",
+        "description": "Request payload for service-to-service client eligibility verification",
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Target client identifier",
+            "example": "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+          },
+          "requestingActorId": {
+            "type": "string",
+            "description": "User identifier of the requesting agent attempting account creation",
+            "example": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1"
+          },
+          "legalEntityId": {
+            "type": "string",
+            "description": "Hosting legal entity identifier",
+            "example": "SG-TEST-ENTITY"
+          }
+        },
+        "required": [
+          "clientId",
+          "requestingActorId",
+          "legalEntityId"
+        ]
+      },
+      "ClientEligibilityCheckResponse": {
+        "type": "object",
+        "description": "Minimal operational eligibility evaluation for account creation (zero PII)",
+        "properties": {
+          "eligible": {
+            "type": "boolean",
+            "description": "True if the client is eligible for account creation (active, approved, owned by requesting actor, same legal entity)",
+            "example": true
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Target client identifier",
+            "example": "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+          },
+          "legalEntityId": {
+            "type": "string",
+            "description": "Hosting legal entity identifier",
+            "example": "SG-TEST-ENTITY"
+          },
+          "lifecycle": {
+            "type": "string",
+            "description": "Client lifecycle state (ACTIVE, INACTIVE, DELETED)",
+            "example": "ACTIVE",
+            "nullable": true
+          },
+          "verificationStatus": {
+            "type": "string",
+            "description": "Client verification status (APPROVED, UNVERIFIED)",
+            "example": "APPROVED",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "description": "Reason code explaining ineligibility when eligible is false",
+            "example": "CLIENT_UNVERIFIED",
+            "nullable": true
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Evaluation timestamp",
+            "example": "2026-09-19T03:00:00Z"
+          }
+        },
+        "required": [
+          "eligible",
+          "clientId",
+          "legalEntityId",
+          "checkedAt"
         ]
       }
     },
