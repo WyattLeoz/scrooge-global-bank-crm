@@ -1,0 +1,129 @@
+name: Client Management CI
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: services/client-management
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: services/client-management/pom.xml
+      - name: Require Docker for PostgreSQL Testcontainers
+        run: docker info > /dev/null
+      - name: Verify unit, architecture, contract, migration, and integration tests
+        run: mvn --batch-mode --no-transfer-progress clean verify
+      - name: Require executed PostgreSQL integration tests
+        if: success()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          reports = list(Path('target/failsafe-reports').glob('TEST-*.xml'))
+          executed = sum(int(root.attrib.get('tests', 0)) - int(root.attrib.get('skipped', 0))
+                         for root in (ET.parse(path).getroot() for path in reports))
+          print(f'Executed integration tests: {executed}')
+          if executed == 0:
+              raise SystemExit('No PostgreSQL integration tests ran')
+          PY
+      - name: Publish test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-management-test-reports
+          path: |
+            services/client-management/target/surefire-reports/TEST-*.xml
+            services/client-management/target/failsafe-reports/TEST-*.xml
+          if-no-files-found: warn
+      - name: Publish application jar for image build
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-management-jar
+          path: services/client-management/target/client-management-*.jar
+          if-no-files-found: error
+          retention-days: 1
+
+  contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Validate OpenAPI 3.1 contract
+        uses: oasdiff/oasdiff-action/validate@v0
+        with:
+          spec: services/client-management/openapi/client-management-v1.json
+          fail-on: ERR
+      - name: Reject breaking changes against pull request base
+        if: github.event_name == 'pull_request'
+        uses: oasdiff/oasdiff-action/breaking@v0
+        with:
+          base: '${{ github.event.pull_request.base.sha }}:services/client-management/openapi/client-management-v1.json'
+          revision: 'HEAD:services/client-management/openapi/client-management-v1.json'
+          fail-on: ERR
+          review: false
+      - name: Reject breaking changes against previous push
+        if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
+        uses: oasdiff/oasdiff-action/breaking@v0
+        with:
+          base: '${{ github.event.before }}:services/client-management/openapi/client-management-v1.json'
+          revision: 'HEAD:services/client-management/openapi/client-management-v1.json'
+          fail-on: ERR
+          review: false
+
+  infrastructure:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Install CloudFormation linter
+        run: python3 -m pip install 'cfn-lint==1.56.3'
+      - name: Validate legal-entity and observability templates
+        run: cfn-lint -t infra/*.yaml
+
+  secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Scan tracked source for secrets
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          exit-code: '1'
+
+  image:
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: client-management-jar
+          path: services/client-management/target
+      - name: Build production image
+        run: docker build -t client-management:ci services/client-management
+      - name: Scan image for high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: client-management:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: '1'

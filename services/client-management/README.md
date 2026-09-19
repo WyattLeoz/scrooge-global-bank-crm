@@ -1,5 +1,23 @@
 # Client Management service
 
+## CI quality gates
+
+The repository workflow at `.github/workflows/client-management-ci.yml` runs on every push and pull request. It uses a clean Ubuntu runner, Java 25, and the runner's Docker daemon. `mvn clean verify` runs unit, MVC, architecture, consumer-contract, OpenAPI, and PostgreSQL Testcontainers tests. The PostgreSQL integration tests apply all Flyway migrations; CI fails if none actually execute. Surefire and Failsafe XML reports are uploaded even when tests fail, and the verified jar is passed to the image job. Only Maven dependencies and the scanner's public vulnerability database are cached; no credentials, test reports, or built images are cached.
+
+Independent jobs validate the versioned OpenAPI 3.1 artifact, reject breaking contract changes against the pull request base or previous push, lint all CloudFormation templates, scan the checked-out source for secrets, build the production image, and reject high or critical image vulnerabilities. Deployment is separate from this workflow. The workflow grants only read access to repository contents and supplies no cloud credentials. A new branch's first push has no previous revision to compare; its pull request runs the compatibility check against its base branch.
+
+To reproduce the principal gates locally from this service directory:
+
+```powershell
+docker info # Docker must be running; otherwise Testcontainers tests can be skipped locally.
+mvn clean verify
+docker build -t client-management:ci .
+```
+
+From the repository root, run `cfn-lint -t infra/*.yaml` in a shell that expands the glob. Review `target/surefire-reports/` and `target/failsafe-reports/` for test evidence. The [oasdiff validation and breaking-change actions](https://github.com/oasdiff/oasdiff-action), [cfn-lint](https://github.com/aws-cloudformation/cfn-lint), and [Trivy](https://github.com/aquasecurity/trivy-action) document the corresponding CI tools. A failed architecture dependency rule or removed OpenAPI operation fails the verification or compatibility job; high-severity image findings and detected secrets fail their scanning jobs.
+
+T29 local gate evidence (2026-09-19): `mvn clean verify` passed 247 unit/slice/architecture tests; all 100 Docker-backed integration tests were skipped because Docker Desktop's daemon was unavailable. `cfn-lint 1.56.3` passed all three CloudFormation templates. To prove a representative failure, a temporary `api.ClientController` field typed as an `infrastructure.config` class made `ArchitectureRulesTest.apiDoesNotDependOnInfrastructure` fail with one violation; the field was removed afterward. The GitHub-hosted workflow, image scan, secret scan, and PostgreSQL integration run have not been executed locally.
+
 Requires Java 25, Maven 3.9+, and PostgreSQL 18 (18.6). Production secrets are supplied through the later Secrets Manager adapter; the local profile contains synthetic local-only database credentials.
 
 The local profile imports the ignored `.env` file. Copy `.env.example` to `.env`, then configure the PostgreSQL connection, host port, application port, timeouts, deployment region, Cognito issuer, JWKS URI, allowed frontend app-client ID, User Management base/token URLs, machine client ID, synthetic local machine secret, and trusted legal-entity ID there. Compose reads the same `.env` automatically, so the database container and application share credentials without tracked secrets. `DB_URL` must use the same host port as `DB_HOST_PORT`. The committed example contains synthetic values only; production secrets must come from the deployment secret mechanism rather than an `.env` file. The default custom scopes are:
@@ -79,6 +97,4 @@ The service compute and networking tier is provisioned via the AWS CloudFormatio
   - `TaskExecutionRole`: Grants permissions for ECR image pull, CloudWatch logging (`awslogs`), and Secrets Manager secret resolution at container launch.
   - `TaskRole`: Attaches the data stack access policy (`ClientManagementDataStackAccessPolicy`) for database secret and DynamoDB audit store access, plus scoped SES send permissions for the legal-entity sender address.
 - **Operational Logging**: CloudWatch Log Group `/ecs/crm-${LegalEntityId}-${Environment}-client-management` with 30-day retention matching the project operational log lifecycle (LCC08).
-
-
 

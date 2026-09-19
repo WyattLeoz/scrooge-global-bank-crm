@@ -23,6 +23,7 @@
         <swagger-parser.version>2.1.48</swagger-parser.version>
         <testcontainers.version>2.0.5</testcontainers.version>
         <aws.sdk.version>2.30.36</aws.sdk.version>
+        <archunit.version>1.5.0</archunit.version>
     </properties>
 
     <dependencyManagement>
@@ -96,6 +97,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <version>${archunit.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
