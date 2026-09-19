@@ -1,0 +1,644 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  AWS CloudFormation template for Scrooge CRM legal-entity application tier:
+  Application Load Balancer (ALB), multi-AZ ECS Fargate deployment, readiness health check routing,
+  deployment rollback circuit breaker, application autoscaling (2-10 tasks), and least-privilege IAM roles.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label:
+          default: "Deployment and Legal Entity Scope"
+        Parameters:
+          - Environment
+          - LegalEntityId
+          - DataStackName
+      - Label:
+          default: "Networking and Network Isolation"
+        Parameters:
+          - VpcId
+          - PublicSubnetIds
+          - PrivateSubnetIds
+      - Label:
+          default: "Application Load Balancer & TLS Configuration"
+        Parameters:
+          - CertificateArn
+      - Label:
+          default: "Container & Compute Sizing"
+        Parameters:
+          - ContainerImage
+          - ContainerPort
+          - TaskCpu
+          - TaskMemory
+      - Label:
+          default: "Application Autoscaling & High Availability"
+        Parameters:
+          - DesiredCount
+          - MinCapacity
+          - MaxCapacity
+          - TargetCpuUtilization
+          - TargetMemoryUtilization
+      - Label:
+          default: "Upstream & Service Configuration"
+        Parameters:
+          - UserManagementBaseUrl
+          - AccountManagementBaseUrl
+          - CognitoIssuerUri
+          - CognitoJwkSetUri
+          - CognitoAllowedClientIds
+          - SesFromAddress
+
+Parameters:
+  Environment:
+    Type: String
+    Default: prod
+    AllowedValues:
+      - prod
+      - staging
+      - dev
+    Description: Environment tier (prod, staging, dev).
+
+  LegalEntityId:
+    Type: String
+    Default: sg
+    AllowedPattern: '^[a-z0-9\-]+$'
+    ConstraintDescription: Must contain only lowercase alphanumeric characters and hyphens.
+    Description: Unique identifier for the legal entity / jurisdiction (e.g., sg, hk, ch).
+
+  DataStackName:
+    Type: String
+    Default: crm-sg-prod-data
+    Description: Name of the deployed legal-entity data stack to import outputs from.
+
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Target VPC identifier hosting the application.
+
+  PublicSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: List of public subnet IDs across at least 2 distinct Availability Zones for the ALB.
+
+  PrivateSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: List of private isolated subnet IDs across at least 2 distinct Availability Zones for ECS tasks.
+
+  CertificateArn:
+    Type: String
+    Default: ''
+    Description: Optional ACM certificate ARN for the ALB HTTPS listener. When empty, HTTP port 80 is used.
+
+  ContainerImage:
+    Type: String
+    Default: 'scrooge/client-management:latest'
+    Description: Container image URI for the client-management service.
+
+  ContainerPort:
+    Type: Number
+    Default: 8080
+    Description: Port on which the Spring Boot application listens in the container.
+
+  TaskCpu:
+    Type: String
+    Default: '1024'
+    AllowedValues:
+      - '256'
+      - '512'
+      - '1024'
+      - '2048'
+      - '4096'
+    Description: CPU units allocated for the ECS Fargate task (1024 = 1 vCPU).
+
+  TaskMemory:
+    Type: String
+    Default: '2048'
+    AllowedValues:
+      - '512'
+      - '1024'
+      - '2048'
+      - '4096'
+      - '8192'
+    Description: Memory in MB allocated for the ECS Fargate task (2048 = 2 GB).
+
+  DesiredCount:
+    Type: Number
+    Default: 2
+    MinValue: 1
+    MaxValue: 50
+    Description: Baseline desired task count distributed across distinct AZs for multi-AZ high availability.
+
+  MinCapacity:
+    Type: Number
+    Default: 2
+    MinValue: 1
+    MaxValue: 50
+    Description: Minimum task count for application autoscaling.
+
+  MaxCapacity:
+    Type: Number
+    Default: 10
+    MinValue: 1
+    MaxValue: 50
+    Description: Maximum task count for application autoscaling.
+
+  TargetCpuUtilization:
+    Type: Number
+    Default: 70
+    MinValue: 10
+    MaxValue: 90
+    Description: Target average CPU utilization percentage for autoscaling.
+
+  TargetMemoryUtilization:
+    Type: Number
+    Default: 70
+    MinValue: 10
+    MaxValue: 90
+    Description: Target average memory utilization percentage for autoscaling.
+
+  UserManagementBaseUrl:
+    Type: String
+    Default: 'https://users.internal.scrooge.bank'
+    Description: Internal HTTPS base URL for User Management service-to-service calls.
+
+  AccountManagementBaseUrl:
+    Type: String
+    Default: 'https://accounts.internal.scrooge.bank'
+    Description: Internal HTTPS base URL for Account Management service-to-service calls.
+
+  CognitoIssuerUri:
+    Type: String
+    Default: 'https://cognito-idp.ap-southeast-1.amazonaws.com/ap-southeast-1_example'
+    Description: OAuth2 token issuer URI for Cognito.
+
+  CognitoJwkSetUri:
+    Type: String
+    Default: 'https://cognito-idp.ap-southeast-1.amazonaws.com/ap-southeast-1_example/.well-known/jwks.json'
+    Description: JWKS URI for Cognito token signature verification.
+
+  CognitoAllowedClientIds:
+    Type: String
+    Default: 'crm-client-management-app'
+    Description: Allowed Cognito app client ID(s) for access-token verification.
+
+  SesFromAddress:
+    Type: String
+    Default: 'no-reply@scrooge.example'
+    Description: Authorized sender email address for SES notification dispatches.
+
+Conditions:
+  HasCertificateArn: !Not [!Equals [!Ref CertificateArn, '']]
+
+Resources:
+  # ----------------------------------------------------------------------------
+  # Security Groups: ALB Ingress and Strict App Task Isolation
+  # ----------------------------------------------------------------------------
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub 'Security group for Scrooge CRM legal-entity ${LegalEntityId} Application Load Balancer'
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - Description: 'Inbound HTTP traffic for public or API gateway access'
+          IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+        - Description: 'Inbound HTTPS traffic for secure TLS access'
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-alb-sg'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  AppSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub 'Security group for Scrooge CRM legal-entity ${LegalEntityId} ECS Fargate tasks'
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - Description: 'Allow HTTP traffic strictly and exclusively from the ALB'
+          IpProtocol: tcp
+          FromPort: !Ref ContainerPort
+          ToPort: !Ref ContainerPort
+          SourceSecurityGroupId: !Ref AlbSecurityGroup
+      SecurityGroupEgress:
+        - Description: 'Allow outbound to Aurora PostgreSQL database cluster'
+          IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          DestinationSecurityGroupId: !ImportValue
+            'Fn::Sub': '${DataStackName}-DatabaseSecurityGroupId'
+        - Description: 'Allow outbound HTTPS to AWS services (Secrets Manager, KMS, DynamoDB, SES, Cognito) and peer services'
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-app-sg'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  # ----------------------------------------------------------------------------
+  # Application Load Balancer, Target Group, and Listeners
+  # ----------------------------------------------------------------------------
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub 'crm-${LegalEntityId}-${Environment}-alb'
+      Scheme: internet-facing
+      Type: application
+      Subnets: !Ref PublicSubnetIds
+      SecurityGroups:
+        - !Ref AlbSecurityGroup
+      LoadBalancerAttributes:
+        - Key: deletion_protection.enabled
+          Value: 'false'
+        - Key: idle_timeout.timeout_seconds
+          Value: '60'
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-alb'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub 'crm-${LegalEntityId}-${Environment}-tg'
+      VpcId: !Ref VpcId
+      Protocol: HTTP
+      Port: !Ref ContainerPort
+      TargetType: ip
+      HealthCheckEnabled: true
+      HealthCheckProtocol: HTTP
+      HealthCheckPort: !Ref ContainerPort
+      HealthCheckPath: /actuator/health/readiness
+      HealthCheckIntervalSeconds: 15
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher:
+        HttpCode: '200'
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: '20'
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-tg'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - !If
+          - HasCertificateArn
+          - Type: redirect
+            RedirectConfig:
+              Protocol: HTTPS
+              Port: '443'
+              StatusCode: HTTP_301
+          - Type: forward
+            TargetGroupArn: !Ref TargetGroup
+
+  HttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Condition: HasCertificateArn
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 443
+      Protocol: HTTPS
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      Certificates:
+        - CertificateArn: !Ref CertificateArn
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroup
+
+  # ----------------------------------------------------------------------------
+  # ECS Cluster & CloudWatch Operational Logging (30-day lifecycle)
+  # ----------------------------------------------------------------------------
+  ECSCluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Sub 'crm-${LegalEntityId}-${Environment}-cluster'
+      ClusterSettings:
+        - Name: containerInsights
+          Value: enabled
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-cluster'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/ecs/crm-${LegalEntityId}-${Environment}-client-management'
+      RetentionInDays: 30
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-log-group'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  # ----------------------------------------------------------------------------
+  # IAM Execution and Task Roles (Least Privilege)
+  # ----------------------------------------------------------------------------
+  TaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'crm-${LegalEntityId}-${Environment}-ecs-execution-role'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: 'sts:AssumeRole'
+      ManagedPolicyArns:
+        - 'arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
+      Policies:
+        - PolicyName: SecretAndKmsAccessForExecution
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - 'secretsmanager:GetSecretValue'
+                Resource:
+                  - !ImportValue
+                    'Fn::Sub': '${DataStackName}-AppUserSecretArn'
+              - Effect: Allow
+                Action:
+                  - 'kms:Decrypt'
+                Resource:
+                  - !ImportValue
+                    'Fn::Sub': '${DataStackName}-KmsKeyArn'
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-execution-role'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'crm-${LegalEntityId}-${Environment}-ecs-task-role'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: 'sts:AssumeRole'
+      ManagedPolicyArns:
+        - !ImportValue
+          'Fn::Sub': '${DataStackName}-TaskRoleManagedPolicyArn'
+      Policies:
+        - PolicyName: SesEmailDeliveryScopedAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - 'ses:SendEmail'
+                  - 'ses:SendRawEmail'
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    'ses:FromAddress': !Ref SesFromAddress
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-task-role'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  # ----------------------------------------------------------------------------
+  # ECS Task Definition (Non-Root Fargate with Injected Config & Secrets)
+  # ----------------------------------------------------------------------------
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub 'crm-${LegalEntityId}-${Environment}-client-management'
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      Cpu: !Ref TaskCpu
+      Memory: !Ref TaskMemory
+      ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: client-management
+          Image: !Ref ContainerImage
+          Essential: true
+          PortMappings:
+            - ContainerPort: !Ref ContainerPort
+              Protocol: tcp
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ecs
+          Environment:
+            - Name: SPRING_PROFILES_ACTIVE
+              Value: prod
+            - Name: SERVER_PORT
+              Value: !Ref ContainerPort
+            - Name: CRM_LEGAL_ENTITY_ID
+              Value: !Ref LegalEntityId
+            - Name: CRM_USER_MANAGEMENT_BASE_URL
+              Value: !Ref UserManagementBaseUrl
+            - Name: CRM_ACCOUNT_MANAGEMENT_BASE_URL
+              Value: !Ref AccountManagementBaseUrl
+            - Name: CRM_COGNITO_ISSUER_URI
+              Value: !Ref CognitoIssuerUri
+            - Name: CRM_COGNITO_JWK_SET_URI
+              Value: !Ref CognitoJwkSetUri
+            - Name: CRM_COGNITO_ALLOWED_CLIENT_IDS
+              Value: !Ref CognitoAllowedClientIds
+            - Name: CRM_DYNAMODB_AUDIT_TABLE_NAME
+              Value: !Sub 'crm-audit-events-${LegalEntityId}-${Environment}'
+            - Name: CRM_SES_FROM_ADDRESS
+              Value: !Ref SesFromAddress
+            - Name: DB_POOL_MAX_SIZE
+              Value: '10'
+            - Name: DB_POOL_MIN_IDLE
+              Value: '2'
+            - Name: DB_POOL_MAX_LIFETIME_MS
+              Value: '900000'
+            - Name: SPRING_DATASOURCE_URL
+              Value: !Sub
+                - 'jdbc:postgresql://${ClusterEndpoint}:${ClusterPort}/crm_client_management?sslmode=require'
+                - ClusterEndpoint:
+                    Fn::ImportValue: !Sub '${DataStackName}-DBClusterEndpoint'
+                  ClusterPort:
+                    Fn::ImportValue: !Sub '${DataStackName}-DBClusterPort'
+          Secrets:
+            - Name: SPRING_DATASOURCE_USERNAME
+              ValueFrom: !Sub
+                - '${SecretArn}:username::'
+                - SecretArn:
+                    Fn::ImportValue: !Sub '${DataStackName}-AppUserSecretArn'
+            - Name: SPRING_DATASOURCE_PASSWORD
+              ValueFrom: !Sub
+                - '${SecretArn}:password::'
+                - SecretArn:
+                    Fn::ImportValue: !Sub '${DataStackName}-AppUserSecretArn'
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-task-def'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  # ----------------------------------------------------------------------------
+  # ECS Service with Circuit Breaker Rollback & Multi-AZ Placement
+  # ----------------------------------------------------------------------------
+  ECSService:
+    Type: AWS::ECS::Service
+    DependsOn:
+      - HttpListener
+    Properties:
+      ServiceName: !Sub 'crm-${LegalEntityId}-${Environment}-client-management'
+      Cluster: !Ref ECSCluster
+      TaskDefinition: !Ref TaskDefinition
+      LaunchType: FARGATE
+      DesiredCount: !Ref DesiredCount
+      DeploymentConfiguration:
+        MaximumPercent: 200
+        MinimumHealthyPercent: 100
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets: !Ref PrivateSubnetIds
+          SecurityGroups:
+            - !Ref AppSecurityGroup
+          AssignPublicIp: DISABLED
+      LoadBalancers:
+        - ContainerName: client-management
+          ContainerPort: !Ref ContainerPort
+          TargetGroupArn: !Ref TargetGroup
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-service'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  # ----------------------------------------------------------------------------
+  # Application Auto Scaling (Decoupled from Database Scaling)
+  # ----------------------------------------------------------------------------
+  ScalableTarget:
+    Type: AWS::ApplicationAutoScaling::ScalableTarget
+    Properties:
+      MaxCapacity: !Ref MaxCapacity
+      MinCapacity: !Ref MinCapacity
+      ResourceId: !Sub 'service/${ECSCluster}/${ECSService.Name}'
+      RoleARN: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/ecs.application-autoscaling.amazonaws.com/AWSServiceRoleForApplicationAutoScaling_ECSService'
+      ScalableDimension: ecs:service:DesiredCount
+      ServiceNamespace: ecs
+
+  CpuScalingPolicy:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Properties:
+      PolicyName: !Sub 'crm-${LegalEntityId}-${Environment}-cpu-scaling'
+      PolicyType: TargetTrackingScaling
+      ScalingTargetId: !Ref ScalableTarget
+      TargetTrackingScalingPolicyConfiguration:
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ECSServiceAverageCPUUtilization
+        TargetValue: !Ref TargetCpuUtilization
+        ScaleInCooldown: 300
+        ScaleOutCooldown: 60
+
+  MemoryScalingPolicy:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Properties:
+      PolicyName: !Sub 'crm-${LegalEntityId}-${Environment}-memory-scaling'
+      PolicyType: TargetTrackingScaling
+      ScalingTargetId: !Ref ScalableTarget
+      TargetTrackingScalingPolicyConfiguration:
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ECSServiceAverageMemoryUtilization
+        TargetValue: !Ref TargetMemoryUtilization
+        ScaleInCooldown: 300
+        ScaleOutCooldown: 60
+
+Outputs:
+  LoadBalancerDnsName:
+    Description: Fully qualified DNS name of the Application Load Balancer
+    Value: !GetAtt LoadBalancer.DNSName
+    Export:
+      Name: !Sub '${AWS::StackName}-LoadBalancerDnsName'
+
+  LoadBalancerArn:
+    Description: ARN of the Application Load Balancer
+    Value: !Ref LoadBalancer
+    Export:
+      Name: !Sub '${AWS::StackName}-LoadBalancerArn'
+
+  TargetGroupArn:
+    Description: ARN of the ECS target group
+    Value: !Ref TargetGroup
+    Export:
+      Name: !Sub '${AWS::StackName}-TargetGroupArn'
+
+  ECSClusterName:
+    Description: Name of the ECS Fargate cluster
+    Value: !Ref ECSCluster
+    Export:
+      Name: !Sub '${AWS::StackName}-ECSClusterName'
+
+  ECSServiceName:
+    Description: Name of the ECS Fargate service
+    Value: !GetAtt ECSService.Name
+    Export:
+      Name: !Sub '${AWS::StackName}-ECSServiceName'
+
+  AppSecurityGroupId:
+    Description: Security Group ID for ECS Fargate tasks
+    Value: !Ref AppSecurityGroup
+    Export:
+      Name: !Sub '${AWS::StackName}-AppSecurityGroupId'
+
+  AlbSecurityGroupId:
+    Description: Security Group ID for the ALB
+    Value: !Ref AlbSecurityGroup
+    Export:
+      Name: !Sub '${AWS::StackName}-AlbSecurityGroupId'
+
+  LogGroupName:
+    Description: CloudWatch Log Group name for operational logs
+    Value: !Ref LogGroup
+    Export:
+      Name: !Sub '${AWS::StackName}-LogGroupName'

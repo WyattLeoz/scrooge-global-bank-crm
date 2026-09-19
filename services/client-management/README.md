@@ -66,4 +66,19 @@ The service durable storage is provisioned via the AWS CloudFormation template [
 - **Encryption & Backups**: Customer-managed KMS key with annual rotation (`EnableKeyRotation: true`), 30-day continuous PITR automated backups, and deletion protection enabled.
 - **Secrets Management & Connection Pool Refresh**: Master and application credentials dynamically managed in AWS Secrets Manager. HikariCP connection pool configured with `max-lifetime: 15m` (`900000ms`) and `idle-timeout: 5m` (`300000ms`), ensuring transparent connection retirement and zero-downtime credential refresh upon Secrets Manager rotation.
 
+## Legal-Entity Application Infrastructure
+
+The service compute and networking tier is provisioned via the AWS CloudFormation template [`infra/legal-entity-app-stack.yaml`](../../infra/legal-entity-app-stack.yaml):
+
+- **Application Load Balancer (ALB)**: Internet-facing or internal ingress load balancer deployed across public subnets, supporting TLS 1.3/1.2 (`ELBSecurityPolicy-TLS13-1-2-2021-06`) and automatic HTTP (port 80) to HTTPS (port 443) redirection.
+- **Target Group & Readiness Routing**: Routes traffic to ECS Fargate IP targets on port 8080 with health checks targeted at `/actuator/health/readiness` (15s interval, 5s timeout, 2 healthy / 3 unhealthy thresholds). Tasks receive traffic only when both the application and database connectivity are healthy. Deregistration delay is set to 20 seconds to match the container's graceful shutdown window.
+- **Private Multi-AZ ECS Fargate Deployment**: Tasks run in private isolated subnets across 2+ AZs with `AssignPublicIp: DISABLED`. The application security group allows inbound traffic strictly and exclusively from the ALB security group on port 8080.
+- **Deployment Circuit Breaker & Automatic Rollback**: ECS service configured with `MinimumHealthyPercent: 100`, `MaximumPercent: 200`, and `DeploymentCircuitBreaker` with `Enable: true` and `Rollback: true`, guaranteeing zero-downtime rolling updates and automatic rollback on container startup or health check failures.
+- **Application Autoscaling**: Managed via Application Auto Scaling with a baseline of 2 tasks (multi-AZ) up to 10 tasks, driven by target tracking scaling policies on average CPU utilization (70%) and average memory utilization (70%). Application autoscaling is explicitly decoupled from Aurora Serverless v2 database capacity scaling.
+- **Least-Privilege IAM Roles**:
+  - `TaskExecutionRole`: Grants permissions for ECR image pull, CloudWatch logging (`awslogs`), and Secrets Manager secret resolution at container launch.
+  - `TaskRole`: Attaches the data stack access policy (`ClientManagementDataStackAccessPolicy`) for database secret and DynamoDB audit store access, plus scoped SES send permissions for the legal-entity sender address.
+- **Operational Logging**: CloudWatch Log Group `/ecs/crm-${LegalEntityId}-${Environment}-client-management` with 30-day retention matching the project operational log lifecycle (LCC08).
+
+
 
