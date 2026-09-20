@@ -47,26 +47,28 @@ public class MeetingPackService {
     public List<GeneratedDocument> generatePack(ClientAccessGrant grant, Meeting meeting, List<ContextItem> items) {
         requireGrantMatches(grant, meeting);
         UUID packId = UUID.randomUUID();
-        GeneratedDocument brief = generateOne(meeting, packId, DocumentKind.MEETING_BRIEF, items);
-        GeneratedDocument talkingPoints = generateOne(meeting, packId, DocumentKind.TALKING_POINTS, items);
+        GeneratedDocument brief = generateOne(meeting, packId, DocumentKind.MEETING_BRIEF, items, "");
+        GeneratedDocument talkingPoints = generateOne(meeting, packId, DocumentKind.TALKING_POINTS, items, "");
         return List.of(brief, talkingPoints);
     }
 
     /**
-     * Generates one follow-up document (email draft or recap) from
-     * post-meeting notes, carried as {@code items}.
+     * Generates one follow-up email draft from the agent's own post-meeting
+     * {@code notes} - free text the agent wrote, not a retrieved record, so
+     * it produces no {@link SourceReference} (there is nothing to trace it
+     * back to).
      *
      * @throws IllegalArgumentException if {@code grant} was not issued for this meeting's client
      */
     @Transactional
-    public GeneratedDocument generateFollowUp(ClientAccessGrant grant, Meeting meeting, List<ContextItem> items) {
+    public GeneratedDocument generateFollowUp(ClientAccessGrant grant, Meeting meeting, String notes) {
         requireGrantMatches(grant, meeting);
-        return generateOne(meeting, UUID.randomUUID(), DocumentKind.FOLLOW_UP_EMAIL, items);
+        return generateOne(meeting, UUID.randomUUID(), DocumentKind.FOLLOW_UP_EMAIL, List.of(), notes);
     }
 
-    private GeneratedDocument generateOne(Meeting meeting, UUID packId, DocumentKind kind, List<ContextItem> sources) {
+    private GeneratedDocument generateOne(Meeting meeting, UUID packId, DocumentKind kind, List<ContextItem> sources, String notes) {
         Instant now = clock.instant();
-        String body = generator.generate(new GenerationRequest(kind, meeting.title(), meeting.scheduledStart(), sources));
+        String body = generator.generate(new GenerationRequest(kind, meeting.title(), meeting.scheduledStart(), sources, notes));
 
         GeneratedDocument document = documents.save(GeneratedDocument.generate(
                 UUID.randomUUID(), meeting.id(), packId, kind, DocumentStatus.READY_FOR_REVIEW, body, now));
@@ -79,6 +81,16 @@ public class MeetingPackService {
         sourceReferences.saveAll(references);
 
         return document;
+    }
+
+    /** Every document generated for a meeting, across every pack - backs the meeting detail/readiness read. */
+    public List<GeneratedDocument> documentsOf(UUID meetingId) {
+        return documents.findByMeetingId(meetingId);
+    }
+
+    /** Every document in one generation run. */
+    public List<GeneratedDocument> documentsOfPack(UUID packId) {
+        return documents.findByPackId(packId);
     }
 
     private static void requireGrantMatches(ClientAccessGrant grant, Meeting meeting) {

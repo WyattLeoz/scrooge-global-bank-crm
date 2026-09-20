@@ -72,4 +72,14 @@ class ArchitectureTest {
                 .because("domain code receives values, never HTTP request or response types")
                 .check(CLASSES);
     }
+
+    @Test
+    void springSecurityTypesDoNotLeakIntoDomain() {
+        noClasses().that().resideInAPackage("..domain..")
+                .should().dependOnClassesThat().resideInAPackage("org.springframework.security..")
+                .allowEmptyShould(true)
+                .because("authentication is a delivery-layer concern - controllers may depend on "
+                        + "org.springframework.security, domain code takes a plain UUID agent ID")
+                .check(CLASSES);
+    }
 }

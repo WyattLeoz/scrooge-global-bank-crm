@@ -57,6 +57,26 @@ public class DocumentReviewService {
     }
 
     /**
+     * Reads {@code documentId} after confirming agent-to-client access.
+     *
+     * @throws com.scrooge.crm.meetingcopilot.domain.access.AccessDeniedException if the agent is not assigned this document's client
+     */
+    public GeneratedDocument get(UUID agentId, UUID documentId) {
+        return authorize(agentId, documentId).document();
+    }
+
+    /**
+     * The traced sources behind {@code documentId} (invariant 3), after
+     * confirming agent-to-client access.
+     *
+     * @throws com.scrooge.crm.meetingcopilot.domain.access.AccessDeniedException if the agent is not assigned this document's client
+     */
+    public List<SourceReference> sources(UUID agentId, UUID documentId) {
+        authorize(agentId, documentId);
+        return sourceReferences.findByDocumentId(documentId);
+    }
+
+    /**
      * Applies an agent's edit to {@code documentId}.
      *
      * @throws com.scrooge.crm.meetingcopilot.domain.access.AccessDeniedException if the agent is not assigned this document's client

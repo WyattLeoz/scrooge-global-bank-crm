@@ -36,7 +36,10 @@ public class StubDocumentGenerationAdapter implements DocumentGenerationPort {
 
     private static String followUpEmail(GenerationRequest request) {
         StringBuilder body = new StringBuilder("Subject: Follow-up - ").append(request.meetingTitle()).append("\n\n");
-        body.append("Hi,\n\nFollowing up on our meeting. Notes:\n");
+        body.append("Hi,\n\nFollowing up on our meeting.\n");
+        if (!request.notes().isBlank()) {
+            body.append('\n').append(request.notes()).append('\n');
+        }
         for (ContextItem item : request.items()) {
             body.append("- ").append(item.content()).append('\n');
         }

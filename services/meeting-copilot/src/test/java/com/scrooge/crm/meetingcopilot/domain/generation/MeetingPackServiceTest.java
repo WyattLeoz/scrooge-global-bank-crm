@@ -97,15 +97,30 @@ class MeetingPackServiceTest {
         UUID agentId = UUID.randomUUID();
         UUID clientId = UUID.randomUUID();
         Meeting meeting = meeting(agentId, clientId);
-        List<ContextItem> notes = List.of(item(0));
 
         when(documents.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         MeetingPackService service = new MeetingPackService(clock, request -> "stub body", documents, sourceReferences);
 
-        GeneratedDocument followUp = service.generateFollowUp(new ClientAccessGrant(agentId, clientId), meeting, notes);
+        GeneratedDocument followUp = service.generateFollowUp(
+                new ClientAccessGrant(agentId, clientId), meeting, "Client wants a portfolio summary sent over.");
 
         assertThat(followUp.kind()).isEqualTo(DocumentKind.FOLLOW_UP_EMAIL);
         assertThat(followUp.status()).isEqualTo(DocumentStatus.READY_FOR_REVIEW);
+    }
+
+    @Test
+    void generateFollowUpRecordsNoSourceReferencesSinceNotesAreNotARetrievedRecord() {
+        UUID agentId = UUID.randomUUID();
+        UUID clientId = UUID.randomUUID();
+        Meeting meeting = meeting(agentId, clientId);
+
+        when(documents.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        MeetingPackService service = new MeetingPackService(clock, request -> "stub body", documents, sourceReferences);
+
+        service.generateFollowUp(new ClientAccessGrant(agentId, clientId), meeting, "Client wants a portfolio summary sent over.");
+
+        verify(sourceReferences).saveAll(List.of());
     }
 }

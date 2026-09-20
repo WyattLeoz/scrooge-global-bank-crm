@@ -91,4 +91,15 @@ public class ContextAssemblyService {
 
         return snapshot;
     }
+
+    /** The most recently built snapshot for a meeting - backs the API's "latest snapshot" reads. */
+    public MeetingContextSnapshot requireLatestSnapshot(UUID meetingId) {
+        return snapshots.findFirstByMeetingIdOrderByBuiltAtDesc(meetingId)
+                .orElseThrow(() -> new SnapshotNotFoundException(meetingId));
+    }
+
+    /** The items selected into one snapshot, in selection order. */
+    public List<ContextItem> itemsOf(UUID snapshotId) {
+        return items.findBySnapshotIdOrderByOrdinalAsc(snapshotId);
+    }
 }
