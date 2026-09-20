@@ -1,0 +1,543 @@
+<title>Copilot Console</title>
+<style>
+  :root {
+    --ink: #1c2430;
+    --paper: #f6f4ef;
+    --surface: #ffffff;
+    --line: #dedad1;
+    --muted: #6b7280;
+    --accent: #2f6f5e;
+    --accent-soft: #e3eee9;
+    --live: #1d4ed8;
+    --live-soft: #e6ecfc;
+    --warn: #8a6400;
+    --warn-soft: #fbf1d9;
+    --danger: #a8402b;
+    --danger-soft: #f8e5e0;
+    --ok: #2f7d4f;
+    --ok-soft: #e3f0e8;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ink: #eceae4;
+      --paper: #14181f;
+      --surface: #1b212b;
+      --line: #2c3340;
+      --muted: #9aa3af;
+      --accent: #6fbfa6;
+      --accent-soft: #1e332c;
+      --live: #7fa2f5;
+      --live-soft: #1c2740;
+      --warn: #e0b64a;
+      --warn-soft: #362d10;
+      --danger: #e58b78;
+      --danger-soft: #3a1f19;
+      --ok: #7fcb9d;
+      --ok-soft: #1c3324;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ink: #eceae4;
+    --paper: #14181f;
+    --surface: #1b212b;
+    --line: #2c3340;
+    --muted: #9aa3af;
+    --accent: #6fbfa6;
+    --accent-soft: #1e332c;
+    --live: #7fa2f5;
+    --live-soft: #1c2740;
+    --warn: #e0b64a;
+    --warn-soft: #362d10;
+    --danger: #e58b78;
+    --danger-soft: #3a1f19;
+    --ok: #7fcb9d;
+    --ok-soft: #1c3324;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    padding-inline: 16px;
+    padding-block: 0;
+  }
+  code, .mono, input, .pill, .kv dd, .timestamp {
+    font-family: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
+
+  main { max-width: 760px; margin: 0 auto; padding-bottom: 48px; }
+
+  header.bar {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 5;
+    background: var(--paper);
+    padding-block: 14px 10px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 20px;
+  }
+  header.bar h1 {
+    font-size: 1.05rem;
+    font-weight: 600;
+    margin: 0 0 10px;
+    letter-spacing: 0.01em;
+  }
+  header.bar h1 span { color: var(--accent); }
+
+  .conn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .conn-row input {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    border-radius: 6px;
+    padding: 7px 9px;
+    font-size: 0.82rem;
+  }
+  .conn-row input#baseUrl { flex: 1 1 200px; min-width: 160px; }
+  .conn-row input#agentUuid { flex: 1 1 260px; min-width: 220px; }
+
+  button {
+    font: inherit;
+    font-weight: 600;
+    font-size: 0.82rem;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 7px 13px;
+    cursor: pointer;
+    background: var(--accent);
+    color: #fff;
+    transition: opacity 0.15s ease;
+  }
+  button:hover { opacity: 0.88; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button.secondary { background: var(--surface); color: var(--ink); border-color: var(--line); }
+  button.danger { background: var(--danger); }
+  button.small { padding: 4px 9px; font-size: 0.75rem; }
+
+  .status-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--muted); flex-shrink: 0; }
+  .status-dot.ok { background: var(--ok); }
+  .status-dot.bad { background: var(--danger); }
+  .status-line { display: flex; align-items: center; gap: 7px; font-size: 0.78rem; color: var(--muted); margin-top: 8px; }
+
+  section.card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px 18px;
+    margin-bottom: 16px;
+  }
+  section.card h2 {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin: 0 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  section.card h2 .actions { display: flex; gap: 8px; }
+  .empty-note { color: var(--muted); font-size: 0.85rem; }
+
+  .setup ol { margin: 0; padding-left: 20px; font-size: 0.85rem; line-height: 1.7; }
+  .setup code { background: var(--accent-soft); padding: 1px 6px; border-radius: 4px; font-size: 0.8rem; }
+
+  ul.meeting-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .meeting-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+    cursor: pointer; background: var(--paper);
+  }
+  .meeting-row:hover { border-color: var(--accent); }
+  .meeting-row.selected { border-color: var(--accent); background: var(--accent-soft); }
+  .meeting-row .title { font-weight: 600; font-size: 0.9rem; }
+  .meeting-row .when { color: var(--muted); font-size: 0.78rem; margin-top: 2px; }
+
+  .pill {
+    display: inline-block; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.03em;
+    padding: 2px 8px; border-radius: 99px; text-transform: uppercase;
+  }
+  .pill.live { background: var(--live-soft); color: var(--live); }
+  .pill.stub { background: var(--line); color: var(--muted); }
+  .pill.status-ready_for_review, .pill.status-needs_review { background: var(--warn-soft); color: var(--warn); }
+  .pill.status-approved { background: var(--ok-soft); color: var(--ok); }
+  .pill.status-generation_failed { background: var(--danger-soft); color: var(--danger); }
+
+  ul.item-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .item-row { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; background: var(--paper); }
+  .item-row .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+  .item-row .kind { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
+  .item-row .content { font-size: 0.86rem; line-height: 1.45; }
+  .item-row .meta { font-size: 0.72rem; color: var(--muted); margin-top: 4px; }
+
+  .doc-card { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; background: var(--paper); }
+  .doc-card .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .doc-card .kind { font-weight: 600; font-size: 0.88rem; }
+  .doc-card .body-text { font-size: 0.85rem; line-height: 1.55; white-space: pre-wrap; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; }
+  .doc-card textarea {
+    width: 100%; min-height: 110px; font: inherit; font-size: 0.85rem; line-height: 1.5;
+    background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px;
+  }
+  .doc-card .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sources-list { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 0.78rem; }
+  .sources-list .src { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; color: var(--muted); }
+
+  .banner { border-radius: 8px; padding: 10px 12px; font-size: 0.82rem; margin-bottom: 14px; display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+  .banner.error { background: var(--danger-soft); color: var(--danger); }
+  .banner button.small { background: transparent; color: inherit; border: none; padding: 0; font-weight: 700; }
+
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 0.78rem; margin: 0; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; }
+
+  footer.hint { text-align: center; color: var(--muted); font-size: 0.75rem; margin-top: 24px; padding-bottom: env(safe-area-inset-bottom, 0px); }
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+
+<main>
+  <header class="bar">
+    <h1>Meeting <span>Copilot</span> Console</h1>
+    <div class="conn-row">
+      <input id="baseUrl" value="http://localhost:8080" aria-label="Backend base URL">
+      <input id="agentUuid" placeholder="agent UUID (e.g. 11111111-1111-1111-1111-111111111111)" aria-label="Agent UUID">
+      <button id="connectBtn">Connect</button>
+    </div>
+    <div class="status-line"><span id="statusDot" class="status-dot"></span><span id="statusText">Not connected</span></div>
+  </header>
+
+  <div id="banners"></div>
+
+  <section class="card setup" id="setupCard">
+    <h2>Before you connect</h2>
+    <ol>
+      <li>In <code>services/meeting-copilot/</code>: <code>docker compose up -d</code> (local Postgres).</li>
+      <li>Then: <code>./run-local.ps1</code> (loads your real <code>.env</code>, starts the app on <code>:8080</code>).</li>
+      <li>Seed one meeting for the agent UUID above (a SQL snippet or a running <code>MeetingPreparationIT</code>-style flow works) - the console reads it, nothing here writes fixture data for you.</li>
+      <li>Paste that agent's UUID above and click <strong>Connect</strong>. Any password works - see <code>SecurityConfig</code>'s dev-only auth note.</li>
+    </ol>
+  </section>
+
+  <section class="card" id="meetingsCard" hidden>
+    <h2>Upcoming meetings</h2>
+    <ul class="item-list meeting-list" id="meetingsList"></ul>
+  </section>
+
+  <section class="card" id="snapshotCard" hidden>
+    <h2>
+      Context snapshot
+      <span class="actions">
+        <button class="secondary small" id="latestSnapshotBtn">Load latest</button>
+        <button class="small" id="buildSnapshotBtn">Build / refresh</button>
+      </span>
+    </h2>
+    <div id="snapshotMeta" class="empty-note">No snapshot loaded yet.</div>
+    <ul class="item-list" id="snapshotItems" style="margin-top:10px;"></ul>
+  </section>
+
+  <section class="card" id="packCard" hidden>
+    <h2>
+      Smart Meeting Pack
+      <span class="actions"><button class="small" id="generatePackBtn">Generate pack</button></span>
+    </h2>
+    <div id="packEmpty" class="empty-note">No pack generated yet for this meeting.</div>
+    <div id="packDocs"></div>
+  </section>
+
+  <section class="card" id="followUpCard" hidden>
+    <h2>Follow-up email</h2>
+    <textarea id="followUpNotes" placeholder="Post-meeting notes for the agent's follow-up email..."></textarea>
+    <button class="small" id="followUpBtn">Generate follow-up</button>
+    <div id="followUpResult" style="margin-top:10px;"></div>
+  </section>
+
+  <footer class="hint">Every action here is a real request to your local backend - nothing on this page is simulated.</footer>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var state = { meetingId: null, meetingTitle: null, snapshot: null };
+
+  function el(id) { return document.getElementById(id); }
+  function show(id) { el(id).hidden = false; }
+  function hide(id) { el(id).hidden = true; }
+
+  function authHeader() {
+    var uuid = el("agentUuid").value.trim();
+    return "Basic " + btoa(uuid + ":console");
+  }
+
+  function banner(message) {
+    var div = document.createElement("div");
+    div.className = "banner error";
+    var span = document.createElement("span");
+    span.textContent = message;
+    var closeBtn = document.createElement("button");
+    closeBtn.className = "small";
+    closeBtn.textContent = "✕";
+    closeBtn.onclick = function () { div.remove(); };
+    div.appendChild(span);
+    div.appendChild(closeBtn);
+    el("banners").prepend(div);
+  }
+
+  function api(path, method, body) {
+    var url = el("baseUrl").value.replace(/\/$/, "") + path;
+    var opts = { method: method || "GET", headers: { Authorization: authHeader() } };
+    if (body !== undefined) {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(body);
+    }
+    return fetch(url, opts).then(function (response) {
+      if (!response.ok) {
+        return response.json().catch(function () { return {}; }).then(function (problem) {
+          throw new Error((problem.title || response.status) + ": " + (problem.detail || response.statusText));
+        });
+      }
+      if (response.status === 204) return null;
+      return response.json();
+    });
+  }
+
+  function fmtTime(iso) {
+    try { return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); }
+    catch (e) { return iso; }
+  }
+
+  function sourceKindPill(kind) {
+    var span = document.createElement("span");
+    span.className = "pill " + (kind === "CALENDAR_EVENT" ? "live" : "stub");
+    span.textContent = kind === "CALENDAR_EVENT" ? "LIVE · Calendar" : kind.replace(/_/g, " ");
+    return span;
+  }
+
+  // --- Connection ---
+
+  el("connectBtn").addEventListener("click", function () {
+    var uuid = el("agentUuid").value.trim();
+    if (!uuid) { banner("Enter an agent UUID first."); return; }
+    api("/api/v1/meetings").then(function (page) {
+      el("statusDot").className = "status-dot ok";
+      el("statusText").textContent = "Connected as " + uuid;
+      hide("setupCard");
+      show("meetingsCard");
+      renderMeetings(page.items || []);
+    }).catch(function (err) {
+      el("statusDot").className = "status-dot bad";
+      el("statusText").textContent = "Connection failed";
+      banner("Could not reach the backend: " + err.message);
+    });
+  });
+
+  function renderMeetings(meetings) {
+    var list = el("meetingsList");
+    list.innerHTML = "";
+    if (meetings.length === 0) {
+      list.innerHTML = '<li class="empty-note">No upcoming meetings for this agent yet. Seed one and reconnect.</li>';
+      return;
+    }
+    meetings.forEach(function (meeting) {
+      var li = document.createElement("li");
+      li.className = "meeting-row";
+      li.innerHTML =
+        '<div><div class="title"></div><div class="when mono"></div></div>' +
+        '<span class="pill stub">' + meeting.origin + '</span>';
+      li.querySelector(".title").textContent = meeting.title;
+      li.querySelector(".when").textContent = fmtTime(meeting.scheduledStart);
+      li.addEventListener("click", function () { selectMeeting(meeting, li); });
+      list.appendChild(li);
+    });
+  }
+
+  function selectMeeting(meeting, rowEl) {
+    state.meetingId = meeting.id;
+    state.meetingTitle = meeting.title;
+    document.querySelectorAll(".meeting-row").forEach(function (row) { row.classList.remove("selected"); });
+    rowEl.classList.add("selected");
+    show("snapshotCard");
+    show("packCard");
+    show("followUpCard");
+    el("snapshotMeta").textContent = "No snapshot loaded yet.";
+    el("snapshotItems").innerHTML = "";
+    el("packDocs").innerHTML = "";
+    el("packEmpty").hidden = false;
+  }
+
+  // --- Snapshot ---
+
+  function renderSnapshot(snapshot) {
+    state.snapshot = snapshot;
+    el("snapshotMeta").textContent =
+      snapshot.itemCount + " items selected · " + snapshot.budgetUsed + " characters · built " + fmtTime(snapshot.builtAt);
+    var list = el("snapshotItems");
+    list.innerHTML = "";
+    (snapshot.items || []).forEach(function (item) {
+      var li = document.createElement("li");
+      li.className = "item-row";
+      var head = document.createElement("div");
+      head.className = "head";
+      var kind = document.createElement("span");
+      kind.className = "kind";
+      kind.textContent = item.sourceKind.replace(/_/g, " ");
+      head.appendChild(kind);
+      head.appendChild(sourceKindPill(item.sourceKind));
+      var content = document.createElement("div");
+      content.className = "content";
+      content.textContent = item.content;
+      var meta = document.createElement("div");
+      meta.className = "meta mono";
+      meta.textContent = item.sourceRef + " · " + fmtTime(item.occurredAt);
+      li.appendChild(head);
+      li.appendChild(content);
+      li.appendChild(meta);
+      list.appendChild(li);
+    });
+  }
+
+  el("buildSnapshotBtn").addEventListener("click", function () {
+    if (!state.meetingId) return;
+    api("/api/v1/meetings/" + state.meetingId + "/context-snapshots", "POST")
+      .then(renderSnapshot)
+      .catch(function (err) { banner("Build snapshot failed: " + err.message); });
+  });
+
+  el("latestSnapshotBtn").addEventListener("click", function () {
+    if (!state.meetingId) return;
+    api("/api/v1/meetings/" + state.meetingId + "/context-snapshots/latest")
+      .then(renderSnapshot)
+      .catch(function (err) { banner("No snapshot yet: " + err.message); });
+  });
+
+  // --- Meeting pack ---
+
+  function renderPack(pack) {
+    el("packEmpty").hidden = true;
+    var container = el("packDocs");
+    container.innerHTML = "";
+    (pack.documents || []).forEach(function (doc) { container.appendChild(renderDocCard(doc)); });
+  }
+
+  function renderDocCard(doc) {
+    var card = document.createElement("div");
+    card.className = "doc-card";
+    card.dataset.documentId = doc.id;
+
+    var head = document.createElement("div");
+    head.className = "head";
+    var kind = document.createElement("span");
+    kind.className = "kind";
+    kind.textContent = doc.kind.replace(/_/g, " ") + " · v" + doc.version;
+    var statusPill = document.createElement("span");
+    statusPill.className = "pill status-" + doc.status.toLowerCase();
+    statusPill.textContent = doc.status.replace(/_/g, " ");
+    head.appendChild(kind);
+    head.appendChild(statusPill);
+
+    var body = document.createElement("div");
+    body.className = "body-text";
+    body.textContent = doc.body;
+
+    var actions = document.createElement("div");
+    actions.className = "row-actions";
+
+    var editBtn = button("Edit", "secondary small", function () { openEditor(card, doc); });
+    var regenBtn = button("Regenerate", "secondary small", function () { regenerate(card, doc.id); });
+    var approveBtn = button("Approve", "small", function () { approve(card, doc.id); });
+    var sourcesBtn = button("Sources", "secondary small", function () { toggleSources(card, doc.id); });
+    actions.appendChild(editBtn);
+    actions.appendChild(regenBtn);
+    actions.appendChild(approveBtn);
+    actions.appendChild(sourcesBtn);
+
+    card.appendChild(head);
+    card.appendChild(body);
+    card.appendChild(actions);
+    return card;
+  }
+
+  function button(label, cls, onClick) {
+    var b = document.createElement("button");
+    b.className = cls;
+    b.textContent = label;
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  function replaceDocCard(oldCard, doc) {
+    var fresh = renderDocCard(doc);
+    oldCard.replaceWith(fresh);
+  }
+
+  function openEditor(card, doc) {
+    if (card.querySelector("textarea")) return;
+    var textarea = document.createElement("textarea");
+    textarea.value = doc.body;
+    var save = button("Save edit", "small", function () {
+      api("/api/v1/documents/" + doc.id, "PATCH", { body: textarea.value })
+        .then(function (updated) { replaceDocCard(card, updated); })
+        .catch(function (err) { banner("Edit failed: " + err.message); });
+    });
+    var cancel = button("Cancel", "secondary small", function () { textarea.remove(); save.remove(); cancel.remove(); });
+    card.insertBefore(textarea, card.querySelector(".row-actions"));
+    card.querySelector(".row-actions").appendChild(save);
+    card.querySelector(".row-actions").appendChild(cancel);
+  }
+
+  function regenerate(card, documentId) {
+    api("/api/v1/documents/" + documentId + "/regenerate", "POST")
+      .then(function (doc) { replaceDocCard(card, doc); })
+      .catch(function (err) { banner("Regenerate failed: " + err.message); });
+  }
+
+  function approve(card, documentId) {
+    api("/api/v1/documents/" + documentId + "/approve", "POST")
+      .then(function (doc) { replaceDocCard(card, doc); })
+      .catch(function (err) { banner("Approve failed: " + err.message); });
+  }
+
+  function toggleSources(card, documentId) {
+    var existing = card.querySelector(".sources-list");
+    if (existing) { existing.remove(); return; }
+    api("/api/v1/documents/" + documentId + "/sources")
+      .then(function (page) {
+        var box = document.createElement("div");
+        box.className = "sources-list";
+        (page.items || []).forEach(function (source) {
+          var row = document.createElement("div");
+          row.className = "src mono";
+          row.textContent = source.sourceKind + "  " + source.sourceRef;
+          box.appendChild(row);
+        });
+        if ((page.items || []).length === 0) box.textContent = "No sources recorded.";
+        card.appendChild(box);
+      })
+      .catch(function (err) { banner("Sources failed: " + err.message); });
+  }
+
+  el("generatePackBtn").addEventListener("click", function () {
+    if (!state.meetingId) return;
+    api("/api/v1/meetings/" + state.meetingId + "/meeting-packs", "POST")
+      .then(renderPack)
+      .catch(function (err) { banner("Generate pack failed: " + err.message); });
+  });
+
+  // --- Follow-up ---
+
+  el("followUpBtn").addEventListener("click", function () {
+    if (!state.meetingId) return;
+    var notes = el("followUpNotes").value.trim();
+    if (!notes) { banner("Add some post-meeting notes first."); return; }
+    api("/api/v1/meetings/" + state.meetingId + "/follow-ups", "POST", { notes: notes })
+      .then(function (doc) {
+        var result = el("followUpResult");
+        result.innerHTML = "";
+        result.appendChild(renderDocCard(doc));
+      })
+      .catch(function (err) { banner("Follow-up failed: " + err.message); });
+  });
+})();
+</script>
