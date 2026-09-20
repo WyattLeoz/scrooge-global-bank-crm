@@ -1,0 +1,33 @@
+{
+  "runDate": "2026-09-19",
+  "environment": "Windows 11, Intel Core Ultra 7 155H (22 logical processors), 15.4 GiB RAM, Java 25.0.4, Docker Engine 29.1.3, PostgreSQL 18.6 Testcontainers",
+  "measurementBoundary": "Spring MockMvc through security filters, controllers, domain, JPA, and PostgreSQL; synthetic current-user authorization and audit sink; no TCP/ALB/Cognito/User Management/DynamoDB/SES",
+  "agents": 100,
+  "clientsPerAgent": 20,
+  "endpointMix": {
+    "listClientsPercent": 70,
+    "getClientPercent": 30
+  },
+  "targetRps": 100,
+  "durationSeconds": 30,
+  "requests": 3000,
+  "achievedRps": 100.0,
+  "httpErrors": 0,
+  "p50Ms": 7.99,
+  "p90Ms": 615.2,
+  "p99Ms": 1438.01,
+  "maxMs": 2217.76,
+  "hikariPeakActive": 10,
+  "hikariPoolLimit": 10,
+  "auditOutboxPendingBeforeRecovery": 900,
+  "auditOutboxDispatchedAfterRecovery": 900,
+  "auditOutboxPendingAfterRecovery": 0,
+  "outboxRecoverySeconds": 1.01,
+  "authorizationDependencyProbe": {
+    "duringOutageStatus": 503,
+    "afterRecoveryStatus": 200
+  },
+  "gracefulShutdown": "not exercised in this in-process run",
+  "scaleEvents": "not applicable to this single-process local run",
+  "cloudFailover": "not exercised"
+}

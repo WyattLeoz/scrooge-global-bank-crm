@@ -1,3 +1,22 @@
+# Maven / Java build output
+*.jar
+*.war
+*.ear
+
+# Application and test logs
+*.log
+logs/
+
+# Coverage and test reports
+coverage/
+.nyc_output/
+
+# Local Docker overrides and persistent data
+docker-compose.override.yml
+docker-data/
+
+# docs
+docs/
 *.log
 .terraform/
 *.tfstate*
@@ -12,6 +31,7 @@ build/
 # Local configuration and secrets. Nothing sensitive is ever committed.
 .env
 .env.*
+!.env.example
 *.local.yml
 application-local-*.yml
 
@@ -25,6 +45,8 @@ application-local-*.yml
 
 # OS
 .DS_Store
+Thumbs.db
+Desktop.ini
 
 # Node (shared frontend)
 node_modules/

@@ -1,0 +1,68 @@
+crm:
+  crypto:
+    key-id: synthetic-test-key
+    secret-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+  cognito:
+    issuer-uri: https://cognito-idp.us-east-1.amazonaws.com/us-east-1_TESTPOOL
+    jwk-set-uri: https://cognito-idp.us-east-1.amazonaws.com/us-east-1_TESTPOOL/.well-known/jwks.json
+    allowed-client-ids: test-frontend-client
+    scopes:
+      clients-read: client-management/clients.read
+      clients-write: client-management/clients.write
+      internal-access: client-management/internal.access
+  user-management:
+    base-url: http://127.0.0.1:1
+    timeout: 250ms
+    legal-entity-id: SG-TEST-ENTITY
+  account-management:
+    base-url: http://127.0.0.1:1
+    timeout: 250ms
+  dynamodb:
+    region: ap-southeast-1
+    audit-table-name: crm-audit-events-test
+    max-delivery-attempts: 3
+    backoff-base-ms: 50
+    batch-size: 50
+  audit:
+    dispatcher:
+      enabled: false
+  ses:
+    region: ap-southeast-1
+    from-address: no-reply@scrooge.example
+    max-delivery-attempts: 3
+    backoff-base-ms: 50
+    batch-size: 50
+  email:
+    dispatcher:
+      enabled: false
+
+
+
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          user-management:
+            provider: user-management-cognito
+            client-id: client-service-machine
+            client-secret: synthetic-test-secret
+            client-authentication-method: client_secret_basic
+            authorization-grant-type: client_credentials
+            scope: user-management/authorization.check
+          account-management:
+            provider: user-management-cognito
+            client-id: client-service-machine
+            client-secret: synthetic-test-secret
+            client-authentication-method: client_secret_basic
+            authorization-grant-type: client_credentials
+            scope: account-management/internal.access
+        provider:
+          user-management-cognito:
+            token-uri: http://127.0.0.1:1/oauth2/token
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
