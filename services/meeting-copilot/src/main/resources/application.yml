@@ -35,6 +35,15 @@ spring:
       # were never meant to change.
       fail-on-unknown-properties: true
 
+crm:
+  copilot:
+    # ContextSelectionPolicy's relevance window and size budget (invariant 4).
+    # Duration values use Spring's simple format (90d, 2d, ...).
+    relevance-lookback: ${CRM_COPILOT_RELEVANCE_LOOKBACK:90d}
+    relevance-lookahead: ${CRM_COPILOT_RELEVANCE_LOOKAHEAD:2d}
+    max-items: ${CRM_COPILOT_MAX_ITEMS:12}
+    max-characters: ${CRM_COPILOT_MAX_CHARACTERS:6000}
+
 management:
   endpoints:
     web:

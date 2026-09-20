@@ -12,3 +12,10 @@ spring:
   jackson:
     deserialization:
       fail-on-unknown-properties: true
+
+crm:
+  copilot:
+    relevance-lookback: 90d
+    relevance-lookahead: 2d
+    max-items: 12
+    max-characters: 6000

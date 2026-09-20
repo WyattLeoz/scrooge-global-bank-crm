@@ -2,17 +2,17 @@ package com.scrooge.crm.meetingcopilot.domain.access;
 
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.stereotype.Service;
 
 /**
  * Enforces invariant 1: no client data is read - not even to build a context
  * snapshot - before this check passes.
  *
- * <p>Not yet a Spring {@code @Service}: nothing autowires it into an
- * application context this phase, and no {@link AgentClientAccessPort} bean
- * exists for Spring to satisfy until Phase 4 adds one. Annotating it now
- * would break every existing {@code @SpringBootTest}'s context startup for
- * no benefit.
+ * <p>A Spring {@code @Service} since Phase 4, which adds the first
+ * {@link AgentClientAccessPort} bean ({@code InMemoryAgentClientAccessAdapter})
+ * for Spring to satisfy the constructor with.
  */
+@Service
 public class AgentClientAccessService {
 
     private final AgentClientAccessPort accessPort;
