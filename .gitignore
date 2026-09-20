@@ -25,3 +25,7 @@ application-local-*.yml
 # Node (shared frontend)
 node_modules/
 dist/
+
+# Personal agent notes (not shared with the team)
+CLAUDE.local.md
+.claude/settings.local.json
