@@ -19,3 +19,9 @@ crm:
     relevance-lookahead: 2d
     max-items: 12
     max-characters: 6000
+    calendar:
+      enabled: false
+      client-id: test-client-id
+      client-secret: test-client-secret
+      refresh-token: test-refresh-token
+      calendar-id: primary

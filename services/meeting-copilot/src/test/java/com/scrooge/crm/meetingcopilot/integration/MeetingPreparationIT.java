@@ -12,7 +12,7 @@ import com.scrooge.crm.meetingcopilot.domain.transaction.TransactionDirection;
 import com.scrooge.crm.meetingcopilot.domain.transaction.TransactionSummary;
 import com.scrooge.crm.meetingcopilot.infrastructure.bank.InMemoryTransactionQueryAdapter;
 import com.scrooge.crm.meetingcopilot.infrastructure.crm.InMemoryClientDirectoryAdapter;
-import com.scrooge.crm.meetingcopilot.infrastructure.mcp.InMemoryExternalContextAdapter;
+import com.scrooge.crm.meetingcopilot.infrastructure.mcp.GmailStubExternalContextAdapter;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -33,7 +33,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * against the real schema: Upcoming Meeting -> Gather -> Snapshot ->
  * Generate -> Review -> Save. Only the three external boundaries are
  * stubbed - {@link InMemoryClientDirectoryAdapter}, {@link InMemoryTransactionQueryAdapter}
- * and {@link InMemoryExternalContextAdapter}, named explicitly here so a
+ * and {@link GmailStubExternalContextAdapter}, named explicitly here so a
  * stubbed connector is never mistaken for evidence of real connector
  * behaviour - everything else is the real Spring context, the real
  * PostgreSQL schema, and the real service chain.
@@ -60,7 +60,7 @@ class MeetingPreparationIT {
     private InMemoryTransactionQueryAdapter transactions;
 
     @Autowired
-    private InMemoryExternalContextAdapter externalContext;
+    private GmailStubExternalContextAdapter externalContext;
 
     @Test
     void anAgentPreparesForAMeetingFromUpcomingMeetingThroughApprovedDocument() throws Exception {

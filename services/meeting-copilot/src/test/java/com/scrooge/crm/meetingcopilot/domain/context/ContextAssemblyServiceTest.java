@@ -64,7 +64,7 @@ class ContextAssemblyServiceTest {
                 clock, budget,
                 clientId1 -> manyCrmNotes,
                 (clientId2, since) -> List.of(),
-                (clientId3, meetingStart) -> List.of(),
+                List.of((clientId3, meetingStart) -> List.of()),
                 snapshots, items, events);
 
         MeetingContextSnapshot snapshot = service.assemble(new ClientAccessGrant(agentId, clientId), meeting);
@@ -81,7 +81,7 @@ class ContextAssemblyServiceTest {
         Meeting meeting = meeting(agentId, clientId);
 
         ContextAssemblyService service = new ContextAssemblyService(
-                clock, budget, c -> List.of(), (c, since) -> List.of(), (c, start) -> List.of(), snapshots, items, events);
+                clock, budget, c -> List.of(), (c, since) -> List.of(), List.of((c, start) -> List.of()), snapshots, items, events);
 
         assertThatThrownBy(() -> service.assemble(new ClientAccessGrant(agentId, otherClientId), meeting))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -105,7 +105,7 @@ class ContextAssemblyServiceTest {
                 clock, budget,
                 c -> List.of(),
                 (c, since) -> List.of(transfer),
-                (c, start) -> List.of(calendarEvent),
+                List.of((c, start) -> List.of(calendarEvent)),
                 snapshots, items, events);
 
         MeetingContextSnapshot snapshot = service.assemble(new ClientAccessGrant(agentId, clientId), meeting);

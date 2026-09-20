@@ -50,9 +50,9 @@ class ContextAssemblyDegradationTest {
                 clock, budget,
                 clientId1 -> List.of(crmNote),
                 (clientId2, since) -> List.of(),
-                (clientId3, meetingStart) -> {
+                List.of((clientId3, meetingStart) -> {
                     throw new RuntimeException("Gmail connector unreachable");
-                },
+                }),
                 snapshots, items, events);
 
         MeetingContextSnapshot snapshot = service.assemble(new ClientAccessGrant(agentId, clientId), meeting);

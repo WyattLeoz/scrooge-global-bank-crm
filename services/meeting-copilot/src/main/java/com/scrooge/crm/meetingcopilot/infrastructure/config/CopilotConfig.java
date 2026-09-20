@@ -5,6 +5,7 @@ import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.web.client.RestClient;
 
 /**
  * Translates {@link CopilotProperties} into the domain's {@link ContextBudget}
@@ -12,7 +13,7 @@ import org.springframework.context.annotation.Configuration;
  * imports a config type (ArchUnit-enforced layering).
  */
 @Configuration
-@EnableConfigurationProperties(CopilotProperties.class)
+@EnableConfigurationProperties({CopilotProperties.class, CalendarProperties.class})
 public class CopilotConfig {
 
     @Bean
@@ -25,5 +26,12 @@ public class CopilotConfig {
         return new ContextBudget(
                 properties.relevanceLookback(), properties.relevanceLookahead(),
                 properties.maxItems(), properties.maxCharacters());
+    }
+
+    // Explicit rather than relying on Boot's RestClientAutoConfiguration, which was
+    // observed not to register this bean in this application context (Phase 9).
+    @Bean
+    RestClient.Builder restClientBuilder() {
+        return RestClient.builder();
     }
 }

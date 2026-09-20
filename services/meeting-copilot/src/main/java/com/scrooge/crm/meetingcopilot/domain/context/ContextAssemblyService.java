@@ -39,21 +39,27 @@ public class ContextAssemblyService {
     private final ContextSelectionPolicy policy;
     private final ClientDirectoryPort clientDirectory;
     private final TransactionQueryPort transactions;
-    private final ExternalContextPort externalContext;
+    private final List<ExternalContextPort> externalContextPorts;
     private final MeetingContextSnapshotRepository snapshots;
     private final ContextItemRepository items;
     private final CopilotEventService auditEvents;
 
+    /**
+     * @param externalContextPorts every approved external source (Phase 9: Google Calendar
+     *                             live plus the Gmail stub) - Spring collects every
+     *                             {@link ExternalContextPort} bean into this list automatically,
+     *                             so adding a source is a new adapter, not a wiring change here
+     */
     public ContextAssemblyService(
             Clock clock, ContextBudget budget, ClientDirectoryPort clientDirectory,
-            TransactionQueryPort transactions, ExternalContextPort externalContext,
+            TransactionQueryPort transactions, List<ExternalContextPort> externalContextPorts,
             MeetingContextSnapshotRepository snapshots, ContextItemRepository items, CopilotEventService auditEvents) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.budget = Objects.requireNonNull(budget, "budget");
         this.policy = new ContextSelectionPolicy();
         this.clientDirectory = Objects.requireNonNull(clientDirectory, "clientDirectory");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
-        this.externalContext = Objects.requireNonNull(externalContext, "externalContext");
+        this.externalContextPorts = List.copyOf(Objects.requireNonNull(externalContextPorts, "externalContextPorts"));
         this.snapshots = Objects.requireNonNull(snapshots, "snapshots");
         this.items = Objects.requireNonNull(items, "items");
         this.auditEvents = Objects.requireNonNull(auditEvents, "auditEvents");
@@ -84,8 +90,10 @@ public class ContextAssemblyService {
                 .summarize(grant.clientId(), referenceTime.minus(budget.lookback())).stream()
                 .map(TransactionSummary::toCandidate)
                 .toList()));
-        candidates.addAll(gatherSafely("external", grant, meeting.id(),
-                () -> externalContext.gather(grant.clientId(), meeting.scheduledStart())));
+        for (ExternalContextPort port : externalContextPorts) {
+            candidates.addAll(gatherSafely(port.getClass().getSimpleName(), grant, meeting.id(),
+                    () -> port.gather(grant.clientId(), meeting.scheduledStart())));
+        }
 
         List<SelectedContextItem> selected = policy.select(candidates, referenceTime, budget);
 

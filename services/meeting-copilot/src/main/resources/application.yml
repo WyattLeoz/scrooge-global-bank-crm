@@ -44,6 +44,15 @@ crm:
     max-items: ${CRM_COPILOT_MAX_ITEMS:12}
     max-characters: ${CRM_COPILOT_MAX_CHARACTERS:6000}
 
+    calendar:
+      # Live Google Calendar connector (Phase 9). Disabled by default so
+      # every test and CI run is unaffected unless explicitly turned on.
+      enabled: ${CRM_COPILOT_CALENDAR_ENABLED:false}
+      client-id: ${CRM_COPILOT_CALENDAR_CLIENT_ID:}
+      client-secret: ${CRM_COPILOT_CALENDAR_CLIENT_SECRET:}
+      refresh-token: ${CRM_COPILOT_CALENDAR_REFRESH_TOKEN:}
+      calendar-id: ${CRM_COPILOT_CALENDAR_ID:primary}
+
 management:
   endpoints:
     web:
