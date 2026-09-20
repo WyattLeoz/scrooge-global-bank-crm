@@ -1,8 +1,31 @@
-.idea/
-.vscode/
-target/
 *.log
-.env
 .terraform/
 *.tfstate*
 
+# Build output
+target/
+build/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+
+# Local configuration and secrets. Nothing sensitive is ever committed.
+.env
+.env.*
+*.local.yml
+application-local-*.yml
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# OS
+.DS_Store
+
+# Node (shared frontend)
+node_modules/
+dist/

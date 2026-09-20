@@ -1,0 +1,368 @@
+openapi: 3.1.1
+info:
+  title: Scrooge CRM User Management API
+  version: v1
+  license: { name: Proprietary, identifier: LicenseRef-Proprietary }
+  description: |
+    Authoritative CRM user role, account-status and session-validity API. Cognito
+    owns credentials, MFA challenges and token issuance; this service does not
+    expose an authentication-token endpoint.
+
+    Every /api operation is checked against the caller's current role, account
+    status and session validity before it runs: 401 when the CRM session is no
+    longer valid, 403 when the account is not permitted. User Management classifies
+    all of its /api routes as activity-eligible. A request counts as user activity
+    only when it carries the UserInitiated header (X-CRM-User-Initiated: true), which
+    the shared frontend sends for user-initiated requests and never for polling,
+    prefetching or token refresh. Consuming services report that header's presence
+    as userInitiated in the authorization check.
+servers:
+  - url: https://api.scrooge.example
+security:
+  - humanBearer: []
+paths:
+  /api/v1/users:
+    get:
+      operationId: listUsers
+      summary: List non-deleted users, disabled ones included; Admins and root only
+      parameters: [ { $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/Size' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '200': { description: Page of users, content: { application/json: { schema: { $ref: '#/components/schemas/UserPage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createUser
+      summary: Invite an Agent or, for root, a non-root Admin
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateUserRequest' } } } }
+      responses:
+        '202': { description: Invitation creation accepted; replays with the same Idempotency-Key return the original command, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/CreateUserConflict' }
+  /api/v1/users/{userId}:
+    parameters: [ { $ref: '#/components/parameters/UserId' } ]
+    get:
+      operationId: getUser
+      summary: Read one non-deleted user; an Agent may read only themselves
+      parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '200': { description: User, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/UserNotFound' }
+    patch:
+      operationId: updateUserName
+      summary: Update first and last name only, on oneself or a user the caller administers
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpdateUserNameRequest' } } } }
+      responses:
+        '200': { description: Updated user, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/UserNotFound' }
+        '409': { $ref: '#/components/responses/NameUpdateConflict' }
+    delete:
+      operationId: deleteUser
+      summary: Irreversibly soft-delete a pending, active or disabled user the caller administers; root is never deletable. Ends every session, keeps the email reserved and disables, never deletes, the identity-provider profile
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '202': { description: Deletion accepted; replays with the same Idempotency-Key return the original command, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/UserNotFound' }
+        '409': { $ref: '#/components/responses/LifecycleConflict' }
+  /api/v1/users/{userId}/invitation-resends:
+    post:
+      operationId: resendInvitation
+      summary: Resend an authorized pending-user invitation
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '202': { description: Resend accepted; replays with the same Idempotency-Key return the original command, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/UserNotFound' }
+        '409': { $ref: '#/components/responses/ResendConflict' }
+  /api/v1/users/{userId}/password-resets:
+    post:
+      operationId: initiatePasswordReset
+      summary: Authorize Cognito reset-code delivery for an Agent or non-root Admin
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '202': { description: Reset-code delivery accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/users/{userId}/disable:
+    post:
+      operationId: disableUser
+      summary: Disable an active user the caller administers and end every one of their sessions; root is never disableable and nobody disables themselves
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '202': { description: Disable accepted; replays with the same Idempotency-Key return the original command and never disable a user re-enabled since, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/UserNotFound' }
+        '409': { $ref: '#/components/responses/LifecycleConflict' }
+  /api/v1/users/{userId}/enable:
+    post:
+      operationId: enableUser
+      summary: Re-enable a disabled user the caller administers under the same identity; no earlier session is revived, so the user must sign in again with password and TOTP
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '202': { description: Enable accepted; replays with the same Idempotency-Key return the original command, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/UserNotFound' }
+        '409': { $ref: '#/components/responses/LifecycleConflict' }
+  /api/v1/users/{userId}/promotion-transitions:
+    post:
+      operationId: startPromotionTransition
+      summary: Start root-authorized Agent-to-Admin handover
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '202': { description: Transition accepted, content: { application/json: { schema: { $ref: '#/components/schemas/PromotionTransitionResponse' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/users/{userId}/promotion-transitions/{transitionId}/complete:
+    post:
+      operationId: completePromotionTransition
+      summary: Complete a handover after Client Service reports zero assignments
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/TransitionId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '200': { description: Completed transition; repeated completion is idempotent, content: { application/json: { schema: { $ref: '#/components/schemas/PromotionTransitionResponse' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/users/{userId}/promotion-transitions/{transitionId}:
+    delete:
+      operationId: cancelPromotionTransition
+      summary: Cancel an uncompleted Agent-to-Admin handover
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/TransitionId' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '200': { description: Cancelled transition, content: { application/json: { schema: { $ref: '#/components/schemas/PromotionTransitionResponse' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/me:
+    get:
+      operationId: getMyProfile
+      summary: Read the authenticated user's own profile
+      parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '200': { description: Current user, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/UserNotFound' }
+    patch:
+      operationId: updateMyName
+      summary: Update the authenticated user's own first and last name only
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpdateUserNameRequest' } } } }
+      responses:
+        '200': { description: Updated user, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/NameUpdateConflict' }
+  /api/v1/me/onboarding-completions:
+    post:
+      operationId: completeOnboarding
+      summary: Complete onboarding for the token's own pending user after verified Cognito password and TOTP setup
+      description: The only /api operation reachable by a PENDING user. It accepts no user ID or body. A caller who is not pending gets exactly what an ordinary protected request would, so the operation grants no other access.
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '200': { description: Active user; repeated completion is idempotent, content: { application/json: { schema: { $ref: '#/components/schemas/UserResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/OnboardingConflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/me/logout:
+    post:
+      operationId: logoutCurrentSession
+      summary: Terminate only the authenticated origin_jti session family
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '204': { description: Session is terminated; repeat requests are idempotent. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/users/{userId}/email-change-requests:
+    post:
+      operationId: requestEmailChange
+      summary: Start an authorized administrator email-change workflow
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RequestEmailChangeRequest' } } } }
+      responses:
+        '202': { description: Verification delivery accepted, content: { application/json: { schema: { $ref: '#/components/schemas/EmailChangeRequestResponse' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/users/{userId}/email-change-requests/{requestId}/verifications:
+    post:
+      operationId: verifyEmailChange
+      summary: Redeem a single-use email-change verification code
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/RequestId' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/VerificationCodeRequest' } } } }
+      responses:
+        '202': { description: Verification accepted; the provider update is pending or has completed, content: { application/json: { schema: { $ref: '#/components/schemas/EmailChangeRequestResponse' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/me/password-changes:
+    post:
+      operationId: changeMyPassword
+      summary: Replace the authenticated user's password after fresh Cognito password-and-TOTP authentication
+      parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordChangeRequest' } } } }
+      responses:
+        '204': { description: Password changed and all CRM sessions terminated. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/me/credential-transition-completions:
+    post:
+      operationId: completeCredentialTransition
+      summary: Settle a password-change transition after a newer same-user Cognito authentication
+      parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '204': { description: The pending transition is settled and prior CRM sessions are terminated. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/me/mfa-recovery-completions:
+    post:
+      operationId: completeMfaRecovery
+      summary: Complete a lost-TOTP recovery after a newer verified Cognito authentication
+      parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '204': { description: Recovery completed; a final clean login is required. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/password-reset-requests:
+    post:
+      operationId: requestPasswordReset
+      security: []
+      summary: Begin a non-enumerating password reset
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordResetRequest' } } } }
+      responses:
+        '202': { description: Always returns the same accepted outcome. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /api/v1/password-reset-completions:
+    post:
+      operationId: completePasswordReset
+      security: []
+      summary: Finalize a provider-verified, Cognito-owned password reset
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordResetCompletionRequest' } } } }
+      responses:
+        '204': { description: Reset completion accepted without exposing provider state. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/users/{userId}/mfa-recoveries:
+    post:
+      operationId: startMfaRecovery
+      summary: Start authorized lost-TOTP recovery
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/MfaRecoveryRequest' } } } }
+      responses:
+        '202': { description: Recovery accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/audit-events:
+    get:
+      operationId: listAuditEvents
+      summary: Read-only administrator audit search
+      parameters: [ { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '200': { description: Page of sanitized audit events, content: { application/json: { schema: { $ref: '#/components/schemas/AuditEventPage' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/audit-events/{eventId}:
+    get:
+      operationId: getAuditEvent
+      summary: Read one sanitized audit event
+      parameters: [ { $ref: '#/components/parameters/EventId' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '200': { description: Audit event, content: { application/json: { schema: { $ref: '#/components/schemas/AuditEventResponse' } } } }
+        '404': { $ref: '#/components/responses/UserNotFound' }
+  /internal/v1/authorization-checks:
+    post:
+      operationId: checkAuthorization
+      summary: Obtain the current authorization decision for validated token-derived fields
+      security: [ { machineBearer: [ user-management/authorization.check ] } ]
+      x-required-scope: user-management/authorization.check
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AuthorizationCheckRequest' } } } }
+      responses:
+        '200': { description: Authoritative allow or deny decision, content: { application/json: { schema: { $ref: '#/components/schemas/AuthorizationCheckResponse' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    humanBearer: { type: http, scheme: bearer, bearerFormat: JWT, description: Cognito human access token only. }
+    machineBearer: { type: oauth2, flows: { clientCredentials: { tokenUrl: https://cognito.example/oauth2/token, scopes: { user-management/authorization.check: Perform authorization checks. } } } }
+  parameters:
+    UserInitiated: { name: X-CRM-User-Initiated, in: header, required: false, schema: { type: string }, description: 'Send the value true only for a request the user initiated. Any other value is accepted but, like an absent header, means the request does not count as user activity. Never send it for polling, prefetching or token refresh.' }
+    UserId: { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+    TransitionId: { name: transitionId, in: path, required: true, schema: { type: string, format: uuid } }
+    RequestId: { name: requestId, in: path, required: true, schema: { type: string, format: uuid } }
+    EventId: { name: eventId, in: path, required: true, schema: { type: string, format: uuid } }
+    IdempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 128 }, description: Stable caller-generated key. Replays return the original accepted result and never duplicate local or provider effects. }
+    Page: { name: page, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 }, description: Zero-based page number. }
+    Size: { name: size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 }, description: 'Page size. Results are ordered by lastName, firstName, id.' }
+  responses:
+    BadRequest: { description: 'Malformed request: invalid parameter, unknown or invalid body property, or missing or blank Idempotency-Key', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    NameUpdateConflict: { description: 'Target is deleted (code USER_DELETED), or this Idempotency-Key was already used for different names', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    Unauthorized: { description: 'Missing, invalid or expired token', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    Forbidden: { description: Authenticated caller lacks permission or machine scope, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    UserNotFound: { description: Unknown or deleted normal-read target, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    UserDeleted: { description: Mutation target is deleted, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    Conflict: { description: Current state prevents the command, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    CreateUserConflict: { description: 'Email already reserved, case-insensitively and including disabled or deleted owners (code EMAIL_UNAVAILABLE); this Idempotency-Key was already used for a different creation; or a concurrent creation reserved the email first', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    ResendConflict: { description: 'Target is deleted (code USER_DELETED) or has no pending invitation (code USER_NOT_PENDING)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    LifecycleConflict: { description: 'Target is deleted (code USER_DELETED; a deleted user is never disabled, enabled or deleted again, though the original deletion''s replay still returns 202); disable needs an active user and enable a disabled one (code USER_STATUS_CONFLICT); or this Idempotency-Key already recorded this action for another actor or target', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    OnboardingConflict: { description: 'Password setup and TOTP enrolment are not both verified at the identity provider (code ONBOARDING_INCOMPLETE); the user stays PENDING', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    ServiceUnavailable: { description: 'The identity provider could not be read (code IDENTITY_PROVIDER_UNAVAILABLE); nothing changed', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  schemas:
+    PasswordChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [ newPassword ]
+      properties:
+        newPassword: { type: string, minLength: 1, maxLength: 256, writeOnly: true }
+    UserRole: { type: string, enum: [ ROOT_ADMIN, ADMIN, AGENT ] }
+    AccountStatus: { type: string, enum: [ PENDING, ACTIVE, DISABLED, DELETED ] }
+    UserResponse:
+      type: object
+      required: [ id, firstName, lastName, email, role, status, createdAt ]
+      properties:
+        id: { type: string, format: uuid }
+        firstName: { type: string }
+        lastName: { type: string }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/UserRole' }
+        status: { $ref: '#/components/schemas/AccountStatus' }
+        createdAt: { type: string, format: date-time }
+        onboardingCompletedAt: { type: [ string, 'null' ], format: date-time }
+    UserPage: { type: object, required: [ items, page, size, totalItems ], properties: { items: { type: array, items: { $ref: '#/components/schemas/UserResponse' } }, page: { type: integer, minimum: 0 }, size: { type: integer, minimum: 1 }, totalItems: { type: integer, minimum: 0 } } }
+    CreateUserRequest: { type: object, additionalProperties: false, required: [ firstName, lastName, email, role ], properties: { firstName: { type: string, minLength: 1, maxLength: 50 }, lastName: { type: string, minLength: 1, maxLength: 50 }, email: { type: string, format: email, maxLength: 255 }, role: { type: string, enum: [ ADMIN, AGENT ] } } }
+    UpdateUserNameRequest: { type: object, additionalProperties: false, required: [ firstName, lastName ], properties: { firstName: { type: string, minLength: 1, maxLength: 50 }, lastName: { type: string, minLength: 1, maxLength: 50 } } }
+    UserCommandResponse: { type: object, required: [ commandId, status ], properties: { commandId: { type: string, format: uuid }, status: { type: string, enum: [ ACCEPTED, COMPLETED ] } } }
+    PromotionTransitionResponse: { type: object, required: [ transitionId, status ], properties: { transitionId: { type: string, format: uuid }, status: { type: string, enum: [ PENDING, BLOCKED, READY, COMPLETED, CANCELLED ] } } }
+    RequestEmailChangeRequest: { type: object, additionalProperties: false, required: [ email ], properties: { email: { type: string, format: email, maxLength: 255 } } }
+    EmailChangeRequestResponse: { type: object, required: [ requestId, status, expiresAt ], properties: { requestId: { type: string, format: uuid }, status: { type: string, enum: [ PENDING, APPLYING, COMPLETED, FAILED, EXPIRED ] }, expiresAt: { type: string, format: date-time } } }
+    VerificationCodeRequest: { type: object, additionalProperties: false, required: [ code ], properties: { code: { type: string, pattern: '^\\d{8}$', writeOnly: true } } }
+    PasswordResetRequest: { type: object, additionalProperties: false, required: [ email ], properties: { email: { type: string, format: email, maxLength: 255 } } }
+    PasswordResetCompletionRequest: { type: object, additionalProperties: false, required: [ email, code, newPassword ], properties: { email: { type: string, format: email, maxLength: 255 }, code: { type: string, minLength: 1, maxLength: 256, writeOnly: true }, newPassword: { type: string, minLength: 1, maxLength: 256, writeOnly: true } } }
+    MfaRecoveryRequest: { type: object, additionalProperties: false, required: [ verificationReference ], properties: { verificationReference: { type: string, minLength: 1, maxLength: 128, writeOnly: true } } }
+    AuthorizationCheckRequest:
+      type: object
+      additionalProperties: false
+      required: [ subject, originJti, authTime, activityEligible, userInitiated ]
+      description: Fields are extracted from an already validated human access token and trusted route metadata; no bearer token or CRM session identifier is accepted.
+      properties:
+        subject: { type: string, minLength: 1, maxLength: 255 }
+        originJti: { type: string, minLength: 1, maxLength: 255 }
+        authTime: { type: string, format: date-time }
+        activityEligible: { type: boolean }
+        userInitiated: { type: boolean }
+    AuthorizationCheckResponse: { type: object, required: [ granted, checkedAt ], properties: { granted: { type: boolean }, userId: { type: [ string, 'null' ], format: uuid }, role: { anyOf: [ { $ref: '#/components/schemas/UserRole' }, { type: 'null' } ] }, accountStatus: { anyOf: [ { $ref: '#/components/schemas/AccountStatus' }, { type: 'null' } ] }, denialReason: { type: [ string, 'null' ], description: 'One of SESSION_UNKNOWN, SESSION_TERMINATED, SESSION_EXPIRED_INACTIVITY, SESSION_EXPIRED_ABSOLUTE, SESSION_IDENTITY_MISMATCH, ACCOUNT_UNKNOWN, ACCOUNT_NOT_ACTIVE or CREDENTIAL_TRANSITION_ACTIVE. The first check for an origin_jti establishes its session; a refused establishment creates neither a session nor a login record.' }, checkedAt: { type: string, format: date-time } } }
+    AuditEventResponse: { type: object, required: [ eventId, action, outcome, occurredAt ], properties: { eventId: { type: string, format: uuid }, actorUserId: { type: [ string, 'null' ], format: uuid }, targetUserId: { type: [ string, 'null' ], format: uuid }, action: { type: string }, outcome: { type: string }, occurredAt: { type: string, format: date-time }, correlationId: { type: string } } }
+    AuditEventPage: { type: object, required: [ items, page, size, totalItems ], properties: { items: { type: array, items: { $ref: '#/components/schemas/AuditEventResponse' } }, page: { type: integer, minimum: 0 }, size: { type: integer, minimum: 1 }, totalItems: { type: integer, minimum: 0 } } }
+    Problem: { type: object, required: [ type, title, status ], properties: { type: { type: string, format: uri-reference }, title: { type: string }, status: { type: integer }, detail: { type: string }, instance: { type: string, format: uri-reference }, code: { type: string } } }
