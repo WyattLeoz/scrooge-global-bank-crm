@@ -1,22 +1,7 @@
 # Maven / Java build output
-target/
-*.class
 *.jar
 *.war
 *.ear
-
-# IDE metadata
-.idea/
-*.iml
-.project
-.classpath
-.settings/
-.vscode/
-
-# Local environment and secrets
-.env
-.env.*
-!.env.example
 
 # Application and test logs
 *.log
@@ -26,14 +11,43 @@ logs/
 coverage/
 .nyc_output/
 
-# OS-generated files
-.DS_Store
-Thumbs.db
-Desktop.ini
-
 # Local Docker overrides and persistent data
 docker-compose.override.yml
 docker-data/
 
 # docs
 docs/
+*.log
+.terraform/
+*.tfstate*
+
+# Build output
+target/
+build/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+
+# Local configuration and secrets. Nothing sensitive is ever committed.
+.env
+.env.*
+!.env.example
+*.local.yml
+application-local-*.yml
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Node (shared frontend)
+node_modules/
+dist/
