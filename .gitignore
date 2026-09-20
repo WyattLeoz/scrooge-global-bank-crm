@@ -1,3 +1,7 @@
+*.log
+.terraform/
+*.tfstate*
+
 # Build output
 target/
 build/
