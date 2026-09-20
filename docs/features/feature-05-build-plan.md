@@ -35,13 +35,24 @@ Settle with the team before anything is generated:
    Phase 9 picks one.
 3. **External sources**: Gmail + Google Calendar, matching the worked example
    in `feature-05-source-spec.md`.
-4. **Agent→client check**: calls user-management's
-   `/internal/v1/authorization-checks` through `AgentClientAccessPort` /
-   `UserManagementAgentClientAccessAdapter` (Phase 3). One copy of the
-   permission rule instead of two that can drift. A failed or unreachable
-   check **fails closed** — this is not covered by invariant 5's graceful
-   degradation, which applies to connector/AI failure only, never to access
-   control.
+4. **Agent→client check**: ~~calls user-management's
+   `/internal/v1/authorization-checks`~~ **corrected during Phase 3** — that
+   endpoint answers "is this session valid, and what role does the caller
+   hold," not "is this client assigned to this agent"
+   (`AuthorizationDecision` carries `userId`/`role`/`accountStatus`, never a
+   client identity). User-management's own `ClientTransitionPort` documents
+   this explicitly: an implementation "must never return client identities or
+   business data." That data belongs to Client Service
+   (`microservice/client-mgmt`), which is not yet built in this repo.
+   **Revised decision**: `AgentClientAccessPort` in `domain/access` (Phase 3)
+   backs `AgentClientAccessService`; a stub adapter (in-memory assignment set,
+   injected) stands in until Client Service exists, following the same
+   stub-then-real pattern already used for the MCP connectors (Phase 9) and
+   the AI provider (Phase 2 decision 2) — swap happens behind the unchanged
+   port when Client Service ships. A failed or unreachable real check still
+   **fails closed**; that is unchanged and is not covered by invariant 5's
+   graceful degradation, which applies to connector/AI failure only, never to
+   access control.
 5. **Transaction summarisation**: lives in this service, `domain/transaction`
    behind `TransactionQueryPort`, reading the bank's read-only API
    (`CRM_BANK_TRANSACTION_BASE_URL`). Summarisation is meeting-relevance
