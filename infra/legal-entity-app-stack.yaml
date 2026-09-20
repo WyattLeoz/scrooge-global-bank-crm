@@ -1,4 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::LanguageExtensions
 Description: >
   AWS CloudFormation template for Scrooge CRM legal-entity application tier:
   Application Load Balancer (ALB), multi-AZ ECS Fargate deployment, readiness health check routing,
@@ -17,8 +18,9 @@ Metadata:
           default: "Networking and Network Isolation"
         Parameters:
           - VpcId
-          - PublicSubnetIds
+          - InternalAlbSubnetIds
           - PrivateSubnetIds
+          - AllowedCallerSecurityGroupIds
       - Label:
           default: "Application Load Balancer & TLS Configuration"
         Parameters:
@@ -27,6 +29,8 @@ Metadata:
           default: "Container & Compute Sizing"
         Parameters:
           - ContainerImage
+          - BootstrapImage
+          - MigrationImage
           - ContainerPort
           - TaskCpu
           - TaskMemory
@@ -46,6 +50,15 @@ Metadata:
           - CognitoIssuerUri
           - CognitoJwkSetUri
           - CognitoAllowedClientIds
+          - CognitoTokenUri
+          - UserManagementMachineClientId
+          - UserManagementMachineSecretArn
+          - UserManagementMachineSecretKmsKeyArn
+          - AccountManagementMachineClientId
+          - AccountManagementMachineSecretArn
+          - AccountManagementMachineSecretKmsKeyArn
+          - CryptoSecretArn
+          - CryptoSecretKmsKeyArn
           - SesFromAddress
 
 Parameters:
@@ -74,23 +87,34 @@ Parameters:
     Type: AWS::EC2::VPC::Id
     Description: Target VPC identifier hosting the application.
 
-  PublicSubnetIds:
+  InternalAlbSubnetIds:
     Type: List<AWS::EC2::Subnet::Id>
-    Description: List of public subnet IDs across at least 2 distinct Availability Zones for the ALB.
+    Description: Private subnet IDs across at least 2 Availability Zones for the internal ALB.
 
   PrivateSubnetIds:
     Type: List<AWS::EC2::Subnet::Id>
     Description: List of private isolated subnet IDs across at least 2 distinct Availability Zones for ECS tasks.
 
+  AllowedCallerSecurityGroupIds:
+    Type: CommaDelimitedList
+    Description: Security group IDs attached to the frontend gateway and backend services allowed to call the internal ALB over HTTPS.
+
   CertificateArn:
     Type: String
-    Default: ''
-    Description: Optional ACM certificate ARN for the ALB HTTPS listener. When empty, HTTP port 80 is used.
+    AllowedPattern: '^arn:[^:]+:acm:[^:]+:[0-9]{12}:certificate/[A-Za-z0-9-]+$'
+    Description: Required ACM certificate ARN for the ALB HTTPS listener.
 
   ContainerImage:
     Type: String
-    Default: 'scrooge/client-management:latest'
-    Description: Container image URI for the client-management service.
+    Description: Immutable ECR container image URI for the client-management service.
+
+  BootstrapImage:
+    Type: String
+    Description: Immutable ECR image URI built from infra/db-bootstrap.
+
+  MigrationImage:
+    Type: String
+    Description: Immutable ECR image URI built from services/client-management/Dockerfile.migration.
 
   ContainerPort:
     Type: Number
@@ -156,36 +180,73 @@ Parameters:
 
   UserManagementBaseUrl:
     Type: String
-    Default: 'https://users.internal.scrooge.bank'
     Description: Internal HTTPS base URL for User Management service-to-service calls.
 
   AccountManagementBaseUrl:
     Type: String
-    Default: 'https://accounts.internal.scrooge.bank'
     Description: Internal HTTPS base URL for Account Management service-to-service calls.
 
   CognitoIssuerUri:
     Type: String
-    Default: 'https://cognito-idp.ap-southeast-1.amazonaws.com/ap-southeast-1_example'
     Description: OAuth2 token issuer URI for Cognito.
 
   CognitoJwkSetUri:
     Type: String
-    Default: 'https://cognito-idp.ap-southeast-1.amazonaws.com/ap-southeast-1_example/.well-known/jwks.json'
     Description: JWKS URI for Cognito token signature verification.
 
   CognitoAllowedClientIds:
     Type: String
-    Default: 'crm-client-management-app'
     Description: Allowed Cognito app client ID(s) for access-token verification.
+
+  CognitoTokenUri:
+    Type: String
+    AllowedPattern: '^https://[^ ]+/oauth2/token$'
+    Description: Cognito token endpoint for outbound User and Account Management client credentials.
+
+  UserManagementMachineClientId:
+    Type: String
+    MinLength: 1
+    Description: Cognito machine app client ID for User Management authorization checks.
+
+  UserManagementMachineSecretArn:
+    Type: String
+    AllowedPattern: '^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$'
+    Description: ARN of a Secrets Manager JSON secret with clientSecret for the User Management machine client.
+
+  UserManagementMachineSecretKmsKeyArn:
+    Type: String
+    AllowedPattern: '^arn:[^:]+:kms:[^:]+:[0-9]{12}:key/.+$'
+    Description: KMS key ARN encrypting the User Management machine client secret.
+
+  AccountManagementMachineClientId:
+    Type: String
+    MinLength: 1
+    Description: Cognito machine app client ID for Account Management calls.
+
+  AccountManagementMachineSecretArn:
+    Type: String
+    AllowedPattern: '^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$'
+    Description: ARN of a Secrets Manager JSON secret with clientSecret for the Account Management machine client.
+
+  AccountManagementMachineSecretKmsKeyArn:
+    Type: String
+    AllowedPattern: '^arn:[^:]+:kms:[^:]+:[0-9]{12}:key/.+$'
+    Description: KMS key ARN encrypting the Account Management machine client secret.
+
+  CryptoSecretArn:
+    Type: String
+    AllowedPattern: '^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$'
+    Description: ARN of a Secrets Manager JSON secret with keyId and base64-encoded 256-bit secretKey.
+
+  CryptoSecretKmsKeyArn:
+    Type: String
+    AllowedPattern: '^arn:[^:]+:kms:[^:]+:[0-9]{12}:key/.+$'
+    Description: KMS key ARN encrypting the Client Management payload-encryption secret.
 
   SesFromAddress:
     Type: String
     Default: 'no-reply@scrooge.example'
     Description: Authorized sender email address for SES notification dispatches.
-
-Conditions:
-  HasCertificateArn: !Not [!Equals [!Ref CertificateArn, '']]
 
 Resources:
   # ----------------------------------------------------------------------------
@@ -196,17 +257,6 @@ Resources:
     Properties:
       GroupDescription: !Sub 'Security group for Scrooge CRM legal-entity ${LegalEntityId} Application Load Balancer'
       VpcId: !Ref VpcId
-      SecurityGroupIngress:
-        - Description: 'Inbound HTTP traffic for public or API gateway access'
-          IpProtocol: tcp
-          FromPort: 80
-          ToPort: 80
-          CidrIp: 0.0.0.0/0
-        - Description: 'Inbound HTTPS traffic for secure TLS access'
-          IpProtocol: tcp
-          FromPort: 443
-          ToPort: 443
-          CidrIp: 0.0.0.0/0
       Tags:
         - Key: Name
           Value: !Sub 'crm-${LegalEntityId}-${Environment}-alb-sg'
@@ -214,6 +264,19 @@ Resources:
           Value: !Ref LegalEntityId
         - Key: Environment
           Value: !Ref Environment
+
+  'Fn::ForEach::AllowedCallerIngress':
+    - CallerSecurityGroupId
+    - !Ref AllowedCallerSecurityGroupIds
+    - 'AlbIngress&{CallerSecurityGroupId}':
+        Type: AWS::EC2::SecurityGroupIngress
+        Properties:
+          Description: Allow HTTPS from an approved frontend gateway or backend service
+          GroupId: !Ref AlbSecurityGroup
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId: !Ref CallerSecurityGroupId
 
   AppSecurityGroup:
     Type: AWS::EC2::SecurityGroup
@@ -246,6 +309,17 @@ Resources:
         - Key: Environment
           Value: !Ref Environment
 
+  DatabaseIngressFromApp:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      Description: Allow PostgreSQL traffic only from the Client Management ECS tasks
+      GroupId: !ImportValue
+        'Fn::Sub': '${DataStackName}-DatabaseSecurityGroupId'
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      SourceSecurityGroupId: !Ref AppSecurityGroup
+
   # ----------------------------------------------------------------------------
   # Application Load Balancer, Target Group, and Listeners
   # ----------------------------------------------------------------------------
@@ -253,9 +327,9 @@ Resources:
     Type: AWS::ElasticLoadBalancingV2::LoadBalancer
     Properties:
       Name: !Sub 'crm-${LegalEntityId}-${Environment}-alb'
-      Scheme: internet-facing
+      Scheme: internal
       Type: application
-      Subnets: !Ref PublicSubnetIds
+      Subnets: !Ref InternalAlbSubnetIds
       SecurityGroups:
         - !Ref AlbSecurityGroup
       LoadBalancerAttributes:
@@ -300,26 +374,8 @@ Resources:
         - Key: Environment
           Value: !Ref Environment
 
-  HttpListener:
-    Type: AWS::ElasticLoadBalancingV2::Listener
-    Properties:
-      LoadBalancerArn: !Ref LoadBalancer
-      Port: 80
-      Protocol: HTTP
-      DefaultActions:
-        - !If
-          - HasCertificateArn
-          - Type: redirect
-            RedirectConfig:
-              Protocol: HTTPS
-              Port: '443'
-              StatusCode: HTTP_301
-          - Type: forward
-            TargetGroupArn: !Ref TargetGroup
-
   HttpsListener:
     Type: AWS::ElasticLoadBalancingV2::Listener
-    Condition: HasCertificateArn
     Properties:
       LoadBalancerArn: !Ref LoadBalancer
       Port: 443
@@ -389,12 +445,18 @@ Resources:
                 Resource:
                   - !ImportValue
                     'Fn::Sub': '${DataStackName}-AppUserSecretArn'
+                  - !Ref UserManagementMachineSecretArn
+                  - !Ref AccountManagementMachineSecretArn
+                  - !Ref CryptoSecretArn
               - Effect: Allow
                 Action:
                   - 'kms:Decrypt'
                 Resource:
                   - !ImportValue
                     'Fn::Sub': '${DataStackName}-KmsKeyArn'
+                  - !Ref UserManagementMachineSecretKmsKeyArn
+                  - !Ref AccountManagementMachineSecretKmsKeyArn
+                  - !Ref CryptoSecretKmsKeyArn
       Tags:
         - Key: Name
           Value: !Sub 'crm-${LegalEntityId}-${Environment}-execution-role'
@@ -437,6 +499,37 @@ Resources:
           Value: !Ref LegalEntityId
         - Key: Environment
           Value: !Ref Environment
+
+  MigrationExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Policies:
+        - PolicyName: DatabaseBootstrapSecretAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource:
+                  - !ImportValue
+                    'Fn::Sub': '${DataStackName}-MasterUserSecretArn'
+                  - !ImportValue
+                    'Fn::Sub': '${DataStackName}-AppUserSecretArn'
+                  - !ImportValue
+                    'Fn::Sub': '${DataStackName}-MigrationUserSecretArn'
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: !ImportValue
+                  'Fn::Sub': '${DataStackName}-KmsKeyArn'
 
   # ----------------------------------------------------------------------------
   # ECS Task Definition (Non-Root Fargate with Injected Config & Secrets)
@@ -482,6 +575,12 @@ Resources:
               Value: !Ref CognitoJwkSetUri
             - Name: CRM_COGNITO_ALLOWED_CLIENT_IDS
               Value: !Ref CognitoAllowedClientIds
+            - Name: CRM_COGNITO_TOKEN_URI
+              Value: !Ref CognitoTokenUri
+            - Name: CRM_USER_MANAGEMENT_CLIENT_ID
+              Value: !Ref UserManagementMachineClientId
+            - Name: CRM_ACCOUNT_MANAGEMENT_CLIENT_ID
+              Value: !Ref AccountManagementMachineClientId
             - Name: CRM_DYNAMODB_AUDIT_TABLE_NAME
               Value: !Sub 'crm-audit-events-${LegalEntityId}-${Environment}'
             - Name: CRM_SES_FROM_ADDRESS
@@ -494,12 +593,22 @@ Resources:
               Value: '900000'
             - Name: SPRING_DATASOURCE_URL
               Value: !Sub
-                - 'jdbc:postgresql://${ClusterEndpoint}:${ClusterPort}/crm_client_management?sslmode=require'
+                - 'jdbc:postgresql://${ClusterEndpoint}:${ClusterPort}/${DbName}?sslmode=require'
                 - ClusterEndpoint:
                     Fn::ImportValue: !Sub '${DataStackName}-DBClusterEndpoint'
                   ClusterPort:
                     Fn::ImportValue: !Sub '${DataStackName}-DBClusterPort'
+                  DbName:
+                    Fn::ImportValue: !Sub '${DataStackName}-DatabaseName'
           Secrets:
+            - Name: CRM_USER_MANAGEMENT_CLIENT_SECRET
+              ValueFrom: !Sub '${UserManagementMachineSecretArn}:clientSecret::'
+            - Name: CRM_ACCOUNT_MANAGEMENT_CLIENT_SECRET
+              ValueFrom: !Sub '${AccountManagementMachineSecretArn}:clientSecret::'
+            - Name: CRM_CRYPTO_KEY_ID
+              ValueFrom: !Sub '${CryptoSecretArn}:keyId::'
+            - Name: CRM_CRYPTO_SECRET_KEY
+              ValueFrom: !Sub '${CryptoSecretArn}:secretKey::'
             - Name: SPRING_DATASOURCE_USERNAME
               ValueFrom: !Sub
                 - '${SecretArn}:username::'
@@ -518,18 +627,156 @@ Resources:
         - Key: Environment
           Value: !Ref Environment
 
+  MigrationTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub 'crm-${LegalEntityId}-${Environment}-database-migration'
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      Cpu: '512'
+      Memory: '1024'
+      ExecutionRoleArn: !GetAtt MigrationExecutionRole.Arn
+      ContainerDefinitions:
+        - Name: bootstrap
+          Image: !Ref BootstrapImage
+          Essential: false
+          Environment:
+            - Name: CRM_DB_HOST
+              Value: !ImportValue
+                'Fn::Sub': '${DataStackName}-DBClusterEndpoint'
+            - Name: CRM_DB_NAME
+              Value: !ImportValue
+                'Fn::Sub': '${DataStackName}-DatabaseName'
+            - Name: PGSSLMODE
+              Value: require
+          Secrets:
+            - Name: CRM_DB_ADMIN_PASSWORD
+              ValueFrom: !Sub
+                - '${SecretArn}:password::'
+                - SecretArn:
+                    Fn::ImportValue: !Sub '${DataStackName}-MasterUserSecretArn'
+            - Name: CRM_DB_APP_PASSWORD
+              ValueFrom: !Sub
+                - '${SecretArn}:password::'
+                - SecretArn:
+                    Fn::ImportValue: !Sub '${DataStackName}-AppUserSecretArn'
+            - Name: CRM_DB_MIGRATOR_PASSWORD
+              ValueFrom: !Sub
+                - '${SecretArn}:password::'
+                - SecretArn:
+                    Fn::ImportValue: !Sub '${DataStackName}-MigrationUserSecretArn'
+        - Name: migration
+          Image: !Ref MigrationImage
+          Essential: true
+          DependsOn:
+            - ContainerName: bootstrap
+              Condition: SUCCESS
+          Environment:
+            - Name: FLYWAY_URL
+              Value: !Sub
+                - 'jdbc:postgresql://${ClusterEndpoint}:${ClusterPort}/${DbName}?sslmode=require'
+                - ClusterEndpoint:
+                    Fn::ImportValue: !Sub '${DataStackName}-DBClusterEndpoint'
+                  ClusterPort:
+                    Fn::ImportValue: !Sub '${DataStackName}-DBClusterPort'
+                  DbName:
+                    Fn::ImportValue: !Sub '${DataStackName}-DatabaseName'
+            - Name: FLYWAY_USER
+              Value: crm_client_migrator
+          Secrets:
+            - Name: FLYWAY_PASSWORD
+              ValueFrom: !Sub
+                - '${SecretArn}:password::'
+                - SecretArn:
+                    Fn::ImportValue: !Sub '${DataStackName}-MigrationUserSecretArn'
+
+  MigrationRunnerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: RunAndObserveMigrationTask
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [ecs:RunTask, ecs:DescribeTasks]
+                Resource: '*'
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt MigrationExecutionRole.Arn
+
+  MigrationRunnerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      Timeout: 900
+      Role: !GetAtt MigrationRunnerRole.Arn
+      Code:
+        ZipFile: |
+          import json, os, time, urllib.request, boto3
+          ecs = boto3.client('ecs')
+          def respond(event, context, status, reason=''):
+              body = json.dumps({'Status':status,'Reason':reason[:1024],'PhysicalResourceId':event.get('PhysicalResourceId','migration-runner'),'StackId':event['StackId'],'RequestId':event['RequestId'],'LogicalResourceId':event['LogicalResourceId'],'Data':{}}).encode()
+              req = urllib.request.Request(event['ResponseURL'], data=body, headers={'content-type':'','content-length':str(len(body))}, method='PUT')
+              urllib.request.urlopen(req, timeout=30).read()
+          def handler(event, context):
+              if event['RequestType'] == 'Delete':
+                  respond(event, context, 'SUCCESS'); return
+              try:
+                  r = ecs.run_task(cluster=os.environ['CLUSTER'], taskDefinition=os.environ['TASKDEF'], launchType='FARGATE', platformVersion='1.4.0', networkConfiguration={'awsvpcConfiguration': {'subnets': os.environ['SUBNETS'].split(','), 'securityGroups': [os.environ['SG']], 'assignPublicIp':'DISABLED'}})
+                  if not r.get('tasks'):
+                      raise RuntimeError(str(r.get('failures','task launch failed')))
+                  arn = r['tasks'][0]['taskArn']
+                  for _ in range(180):
+                      d = ecs.describe_tasks(cluster=os.environ['CLUSTER'], tasks=[arn])['tasks'][0]
+                      if d['lastStatus'] == 'STOPPED':
+                          codes = {c['name']: c.get('exitCode') for c in d.get('containers',[])}
+                          if codes.get('migration') == 0: respond(event, context, 'SUCCESS'); return
+                          raise RuntimeError('migration task failed: ' + str(codes))
+                      time.sleep(5)
+                  raise RuntimeError('migration task timed out')
+              except Exception as e:
+                  respond(event, context, 'FAILED', str(e))
+                  raise
+      Environment:
+        Variables:
+          CLUSTER: !Ref ECSCluster
+          TASKDEF: !Ref MigrationTaskDefinition
+          SUBNETS: !Join [',', !Ref PrivateSubnetIds]
+          SG: !Ref AppSecurityGroup
+
+  RunDatabaseMigration:
+    Type: Custom::RunDatabaseMigration
+    DependsOn: DatabaseIngressFromApp
+    Properties:
+      ServiceToken: !GetAtt MigrationRunnerFunction.Arn
+      TaskDefinition: !Ref MigrationTaskDefinition
+      MigrationImage: !Ref MigrationImage
+
   # ----------------------------------------------------------------------------
   # ECS Service with Circuit Breaker Rollback & Multi-AZ Placement
   # ----------------------------------------------------------------------------
   ECSService:
     Type: AWS::ECS::Service
     DependsOn:
-      - HttpListener
+      - HttpsListener
+      - DatabaseIngressFromApp
+      - RunDatabaseMigration
     Properties:
       ServiceName: !Sub 'crm-${LegalEntityId}-${Environment}-client-management'
       Cluster: !Ref ECSCluster
       TaskDefinition: !Ref TaskDefinition
       LaunchType: FARGATE
+      PlatformVersion: '1.4.0'
       DesiredCount: !Ref DesiredCount
       DeploymentConfiguration:
         MaximumPercent: 200

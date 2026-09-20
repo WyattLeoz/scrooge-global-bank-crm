@@ -299,34 +299,18 @@ WHERE reservation_id = '<reservation-uuid>'
 
 ---
 
-### Procedure 6: Zero-Downtime Application Credential & Secret Rotation
+### Procedure 6: Application Credential Rotation
 
-Database credentials for application user `crm_client_app` are managed in AWS Secrets Manager.
+The application secret is injected into ECS tasks at task start. Updating Secrets Manager alone does not update already-running containers. Use the controlled bootstrap/migration task to change the database role and then perform an ECS rolling deployment.
 
-#### Step 1: Update PostgreSQL Database Password
-Update the password for `crm_client_app` in PostgreSQL:
-```sql
-ALTER USER crm_client_app WITH PASSWORD '<NewSecurePassword32Chars>';
-```
-
-#### Step 2: Update AWS Secrets Manager Secret
-Update the secret value in Secrets Manager:
-```bash
-aws secretsmanager put-secret-value \
-  --secret-id "crm-${LegalEntityId}-${Environment}-db-app-credentials" \
-  --secret-string '{"username":"crm_client_app","password":"<NewSecurePassword32Chars>"}'
-```
-
-#### Step 3: Zero-Downtime Rolling Cutover
-- **Transparent Connection Recycling**: HikariCP is configured with `max-lifetime: 15m`. Over the next 15 minutes, pooled connections naturally retire and fresh connections authenticate using the updated credentials.
-- **Immediate Cutover**: To immediately force all tasks to use the new credentials without dropping active requests, trigger a graceful ECS rolling restart:
-  ```bash
-  aws ecs update-service \
-    --cluster "crm-${LegalEntityId}-${Environment}-ecs-cluster" \
-    --service "crm-${LegalEntityId}-${Environment}-client-mgmt" \
-    --force-new-deployment
-  ```
-  New tasks retrieve the updated password from Secrets Manager on startup. The ALB drains existing tasks over 20 seconds, ensuring zero dropped requests.
+1. Generate a new password in the approved Secrets Manager change procedure. Do not place it in a shell command, ticket, or log.
+2. Update the `crm_client_app` password in PostgreSQL using the master credential through the dedicated bootstrap image, with `PGSSLMODE=require`. The bootstrap operation is idempotent and does not alter schema ownership.
+3. Store the same password in the data stack's application secret version.
+4. Force a rolling ECS deployment and wait for the service health check and deployment circuit breaker to report success:
+   ```bash
+   aws ecs update-service --cluster "crm-${LegalEntityId}-${Environment}-cluster" --service "crm-${LegalEntityId}-${Environment}-client-management" --force-new-deployment
+   ```
+5. Confirm all new tasks are healthy before considering the rotation complete. Existing tasks are drained by ECS; Hikari's lifetime setting is not treated as a secret-refresh mechanism.
 
 ---
 

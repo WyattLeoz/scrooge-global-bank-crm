@@ -25,6 +25,25 @@ class AesGcmPayloadEncryptionAdapterTest {
     private final AesGcmPayloadEncryptionAdapter adapter = new AesGcmPayloadEncryptionAdapter(properties);
 
     @Test
+    void encryptionPropertiesRequireAnExplicitKeyAndIdentifier() {
+        assertThatThrownBy(() -> new CryptoProperties(null, SECRET_KEY_BASE64))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("crm.crypto.key-id");
+        assertThatThrownBy(() -> new CryptoProperties(KEY_ID, null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("crm.crypto.secret-key");
+    }
+
+    @Test
+    void encryptionRejectsKeysShorterThan256Bits() {
+        String shortKey = Base64.getEncoder().encodeToString("0123456789abcdef".getBytes(StandardCharsets.UTF_8));
+
+        assertThatThrownBy(() -> new AesGcmPayloadEncryptionAdapter(new CryptoProperties(KEY_ID, shortKey)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("256 bits");
+    }
+
+    @Test
     void encryptsPayloadWithIvAndAuthenticatesCiphertext() throws Exception {
         byte[] plaintext = "hello-world-payload".getBytes(StandardCharsets.UTF_8);
 

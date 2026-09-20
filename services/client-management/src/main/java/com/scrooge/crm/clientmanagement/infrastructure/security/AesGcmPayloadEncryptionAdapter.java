@@ -27,8 +27,8 @@ public class AesGcmPayloadEncryptionAdapter implements PayloadEncryptionPort {
     public AesGcmPayloadEncryptionAdapter(CryptoProperties properties) {
         this.keyId = properties.keyId();
         byte[] keyBytes = Base64.getDecoder().decode(properties.secretKey());
-        if (keyBytes.length != 16 && keyBytes.length != 24 && keyBytes.length != 32) {
-            throw new IllegalArgumentException("AES key must be 128, 192, or 256 bits");
+        if (keyBytes.length != 32) {
+            throw new IllegalArgumentException("AES key must be 256 bits");
         }
         this.secretKey = new SecretKeySpec(keyBytes, "AES");
         this.secureRandom = new SecureRandom();

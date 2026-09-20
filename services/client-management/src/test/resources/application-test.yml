@@ -1,4 +1,7 @@
 crm:
+  crypto:
+    key-id: synthetic-test-key
+    secret-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
   cognito:
     issuer-uri: https://cognito-idp.us-east-1.amazonaws.com/us-east-1_TESTPOOL
     jwk-set-uri: https://cognito-idp.us-east-1.amazonaws.com/us-east-1_TESTPOOL/.well-known/jwks.json

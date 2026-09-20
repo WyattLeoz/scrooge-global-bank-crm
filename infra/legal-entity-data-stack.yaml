@@ -18,7 +18,6 @@ Metadata:
         Parameters:
           - VpcId
           - PrivateSubnetIds
-          - AppSecurityGroupId
       - Label:
           default: "Aurora PostgreSQL Engine and Capacity Configuration"
         Parameters:
@@ -57,10 +56,6 @@ Parameters:
   PrivateSubnetIds:
     Type: List<AWS::EC2::Subnet::Id>
     Description: List of private isolated subnet IDs spanning at least 2 distinct Availability Zones.
-
-  AppSecurityGroupId:
-    Type: AWS::EC2::SecurityGroup::Id
-    Description: Security Group ID of the ECS Client Management application tasks permitted to connect.
 
   DatabaseName:
     Type: String
@@ -177,12 +172,6 @@ Resources:
     Properties:
       GroupDescription: !Sub 'Security group for Scrooge CRM legal-entity ${LegalEntityId} Aurora PostgreSQL cluster'
       VpcId: !Ref VpcId
-      SecurityGroupIngress:
-        - Description: 'Allow inbound PostgreSQL traffic strictly from the ECS application security group'
-          IpProtocol: tcp
-          FromPort: 5432
-          ToPort: 5432
-          SourceSecurityGroupId: !Ref AppSecurityGroupId
       Tags:
         - Key: Name
           Value: !Sub 'crm-${LegalEntityId}-${Environment}-db-sg'
@@ -331,6 +320,32 @@ Resources:
         - Key: Environment
           Value: !Ref Environment
 
+  MigrationUserSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub '/crm/${LegalEntityId}/${Environment}/aurora/client-management-migration-credentials'
+      Description: !Sub 'Dedicated schema-migration credentials for client-management in legal-entity ${LegalEntityId}'
+      KmsKeyId: !Ref DataKey
+      GenerateSecretString:
+        SecretStringTemplate: !Sub |
+          {
+            "engine": "postgres",
+            "host": "${DBCluster.Endpoint.Address}",
+            "port": 5432,
+            "dbname": "${DatabaseName}",
+            "username": "crm_client_migrator"
+          }
+        GenerateStringKey: password
+        PasswordLength: 32
+        ExcludeCharacters: '"@/\\'''
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-migration-secret'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
   # ----------------------------------------------------------------------------
   # IAM Least-Privilege Policy for ECS Task Role
   # ----------------------------------------------------------------------------
@@ -390,6 +405,12 @@ Outputs:
     Export:
       Name: !Sub '${AWS::StackName}-DBClusterPort'
 
+  DatabaseName:
+    Description: PostgreSQL database name
+    Value: !Ref DatabaseName
+    Export:
+      Name: !Sub '${AWS::StackName}-DatabaseName'
+
   DatabaseSecurityGroupId:
     Description: Security Group ID for the Aurora database cluster
     Value: !Ref DatabaseSecurityGroup
@@ -413,6 +434,18 @@ Outputs:
     Value: !Ref AppUserSecret
     Export:
       Name: !Sub '${AWS::StackName}-AppUserSecretArn'
+
+  MigrationUserSecretArn:
+    Description: ARN of the Secrets Manager secret for schema-migration credentials
+    Value: !Ref MigrationUserSecret
+    Export:
+      Name: !Sub '${AWS::StackName}-MigrationUserSecretArn'
+
+  MasterUserSecretArn:
+    Description: ARN of the RDS-managed master credential secret used only by database bootstrap
+    Value: !GetAtt DBCluster.MasterUserSecret.SecretArn
+    Export:
+      Name: !Sub '${AWS::StackName}-MasterUserSecretArn'
 
   TaskRoleManagedPolicyArn:
     Description: ARN of the IAM Managed Policy for ECS task role data access

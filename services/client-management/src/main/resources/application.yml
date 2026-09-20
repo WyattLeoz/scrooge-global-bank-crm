@@ -53,6 +53,9 @@ logging:
     org.hibernate.orm.jdbc.error: OFF
 
 crm:
+  crypto:
+    key-id: ${CRM_CRYPTO_KEY_ID}
+    secret-key: ${CRM_CRYPTO_SECRET_KEY}
   region:
     country: ${CRM_REGION_COUNTRY:Singapore}
     state: ${CRM_REGION_STATE:Singapore}
@@ -73,7 +76,7 @@ crm:
     base-url: ${CRM_ACCOUNT_MANAGEMENT_BASE_URL:http://127.0.0.1:8082}
     timeout: ${CRM_ACCOUNT_MANAGEMENT_TIMEOUT:250ms}
   dynamodb:
-    region: ${CRM_DYNAMODB_REGION:ap-southeast-1}
+    region: ${CRM_DYNAMODB_REGION:us-east-1}
     endpoint-url: ${CRM_DYNAMODB_ENDPOINT_URL:}
     audit-table-name: ${CRM_DYNAMODB_AUDIT_TABLE_NAME:crm-audit-events}
     max-delivery-attempts: ${CRM_DYNAMODB_MAX_DELIVERY_ATTEMPTS:3}
@@ -84,7 +87,7 @@ crm:
       enabled: ${CRM_AUDIT_DISPATCHER_ENABLED:true}
       interval-ms: ${CRM_AUDIT_DISPATCHER_INTERVAL_MS:5000}
   ses:
-    region: ${CRM_SES_REGION:ap-southeast-1}
+    region: ${CRM_SES_REGION:us-east-1}
     endpoint-url: ${CRM_SES_ENDPOINT_URL:}
     from-address: ${CRM_SES_FROM_ADDRESS:no-reply@scrooge.example}
     max-delivery-attempts: ${CRM_SES_MAX_DELIVERY_ATTEMPTS:3}

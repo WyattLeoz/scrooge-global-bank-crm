@@ -3,3 +3,28 @@ springdoc:
     enabled: false
   swagger-ui:
     enabled: false
+
+spring:
+  flyway:
+    enabled: false
+  security:
+    oauth2:
+      client:
+        registration:
+          user-management:
+            provider: cognito-machine
+            client-id: ${CRM_USER_MANAGEMENT_CLIENT_ID}
+            client-secret: ${CRM_USER_MANAGEMENT_CLIENT_SECRET}
+            client-authentication-method: client_secret_basic
+            authorization-grant-type: client_credentials
+            scope: user-management/authorization.check
+          account-management:
+            provider: cognito-machine
+            client-id: ${CRM_ACCOUNT_MANAGEMENT_CLIENT_ID}
+            client-secret: ${CRM_ACCOUNT_MANAGEMENT_CLIENT_SECRET}
+            client-authentication-method: client_secret_basic
+            authorization-grant-type: client_credentials
+            scope: account-management/internal.access
+        provider:
+          cognito-machine:
+            token-uri: ${CRM_COGNITO_TOKEN_URI}
