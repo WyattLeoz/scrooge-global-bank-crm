@@ -60,24 +60,48 @@ jobs:
   contract:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
       - name: Validate OpenAPI 3.1 contract
         uses: oasdiff/oasdiff-action/validate@v0
         with:
           spec: services/client-management/openapi/client-management-v1.json
           fail-on: ERR
+
+      - name: Check if base spec exists in git history
+        id: check_base
+        shell: bash
+        run: |
+          SPEC_PATH="services/client-management/openapi/client-management-v1.json"
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_REF="${{ github.event.pull_request.base.sha }}"
+          else
+            BASE_REF="${{ github.event.before }}"
+          fi
+
+          # Check if the commit exists and contains the file
+          if [ -n "$BASE_REF" ] && [ "$BASE_REF" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BASE_REF:$SPEC_PATH" 2>/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Base spec found at $BASE_REF:$SPEC_PATH"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Base spec not found in base commit. Skipping breaking change check for new file."
+          fi
+
       - name: Reject breaking changes against pull request base
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.check_base.outputs.exists == 'true'
         uses: oasdiff/oasdiff-action/breaking@v0
         with:
           base: '${{ github.event.pull_request.base.sha }}:services/client-management/openapi/client-management-v1.json'
           revision: 'HEAD:services/client-management/openapi/client-management-v1.json'
           fail-on: ERR
           review: false
+
       - name: Reject breaking changes against previous push
-        if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
+        if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && steps.check_base.outputs.exists == 'true'
         uses: oasdiff/oasdiff-action/breaking@v0
         with:
           base: '${{ github.event.before }}:services/client-management/openapi/client-management-v1.json'
