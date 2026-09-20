@@ -169,6 +169,55 @@ never committed.
 
 **Exit:** the same tests pass against real adapters; stubs stay for CI.
 
+### Phase 9 — decided scope (21 Sep 2026)
+
+**Google Calendar goes live. Gmail stays stubbed.** The source spec permits
+"at least two working **or simulated** external sources", so one real connector
+plus one realistic stub satisfies the MVP while keeping the demo independent of
+a token that can expire mid-presentation. Calendar's `calendar.readonly` is a
+non-restricted OAuth scope; Gmail's `gmail.readonly` is *restricted* and would
+need Google app verification for anyone but the developer.
+
+**No MCP client dependency, and no `pom.xml` edit.** `ExternalContextPort` needs
+only `List<ContextCandidate> gather(UUID, Instant)`. Google Calendar is a REST
+API and `spring-boot-starter-web` is already a dependency, so
+`RestClient` covers it. The spec says "MCP connectors **or connector
+adapters**" — an adapter is enough. This closes the blocker the earlier session
+recorded.
+
+The AI-provider decision the earlier session listed as a Phase 9 blocker belongs
+to `DocumentGenerationPort` (Phase 5) and does not gate this phase.
+
+**Bean wiring.** Two beans will implement `ExternalContextPort`, so a bare
+`@Component` on each fails startup with an ambiguous-bean error. Inject
+`List<ExternalContextPort>` into `ContextAssemblyService` rather than adding a
+composite class or an `@Primary` — one constructor change, no new file, and it
+is truer to a spec that describes several approved sources.
+
+**Failure isolation.** Each adapter is called independently and a failure in one
+must not lose the others. Reuse the Phase 8 degradation path rather than adding a
+second mechanism; verify where that path currently wraps the port before moving
+it.
+
+**Adapters.**
+
+| Class | Package | Source |
+| --- | --- | --- |
+| `GoogleCalendarExternalContextAdapter` | `infrastructure/google/` | live, `RestClient` |
+| `GmailStubExternalContextAdapter` | `infrastructure/mcp/` | the existing in-memory adapter, renamed and seeded with realistic fixtures |
+
+**Credentials** come from the environment via a `@ConfigurationProperties`
+record — client id, client secret, refresh token. The refresh-token grant is
+used so the service needs no interactive consent at runtime. Nothing is
+committed; `.env` is gitignored and must never be read into a prompt or a log.
+
+**Migrations:** none. The `V8`–`V9` range stays unused.
+
+**Exit for this phase:** the Phase 4 context-selection tests and the Phase 10
+end-to-end test pass unchanged with the live Calendar adapter wired in, a forced
+Calendar failure still produces a usable meeting pack and a recorded failure
+event, and no credential appears anywhere in the repo.
+
 ---
 
 ## Phase 10 — End-to-end and demo
