@@ -30,3 +30,6 @@ dist/
 # Personal agent notes (not shared with the team)
 CLAUDE.local.md
 .claude/settings.local.json
+
+# Claude Code worktrees
+.claude/worktrees/
