@@ -70,7 +70,7 @@ services/meeting-copilot/
     │   │                  MeetingPackService, DocumentGenerationPort,
     │   │                  GeneratedDocumentRepository
     │   ├── traceability/  SourceReference, SourceReferenceRepository
-    │   ├── external/      ExternalContextPort, ExternalContextItem
+    │   ├── external/      ExternalContextPort (produces domain/context's ContextCandidate)
     │   ├── transaction/   TransactionQueryPort, TransactionSummary
     │   └── review/        DocumentReviewPolicy, DocumentReviewService
     └── infrastructure/
@@ -165,9 +165,8 @@ vector search / advanced RAG if curated context suffices.
 
 ## Open questions for the team
 
-1. Module name and package — `meeting-copilot` / `com.scrooge.crm.meetingcopilot`?
-2. Which AI provider, given AWS free-tier-only constraint?
-3. Which two external sources for the MVP demo (Gmail + Calendar is the default)?
-4. Does the authorization check call user-management's
-   `/internal/v1/authorization-checks`, or is it duplicated locally?
-5. Where does transaction summarisation live — this service, or the bank service?
+**Answered** — see `feature-05-build-plan.md` Phase 0 decisions (module name,
+AI provider, external sources, authorization check, transaction
+summarisation) and its Phase 10 "Outcomes" section (API auth, the
+`ContextCandidate` naming, why "ignore" is not a status, and why Phase 9 is
+still open).

@@ -179,3 +179,58 @@ the demo: a client with a recent large transfer and one outstanding document,
 so the pack has something real to surface.
 
 **Exit:** the worked example in the source spec runs end to end.
+
+---
+
+## Outcomes — recorded 2026-09-21
+
+Phases 4–8 and 10 are green (`mvn verify` from `services/meeting-copilot/`):
+84 unit/slice tests, 14 integration tests, ArchUnit clean. Commits
+`e7f4836`…`65c0342` on `microservice/meeting-copilot`. **Phase 9 was
+deliberately not attempted** — see below.
+
+### Deviations from the engineering spec, and why
+
+- **`ContextCandidate` replaces the proposed `ExternalContextItem`.** All
+  three gathering ports (`ClientDirectoryPort`, `TransactionQueryPort` via
+  `TransactionSummary.toCandidate()`, `ExternalContextPort`) produce the same
+  shape — one type for `ContextSelectionPolicy` to reason about instead of
+  three near-identical records. `ClientDirectoryPort` lives in `domain/context`
+  alongside it rather than a new `domain/client` package, since it needs no
+  source-specific type the way `domain/transaction` and `domain/external` do.
+- **"Ignore" is not a status.** The build plan's Phase 6 line lists it as a
+  review action; the source spec's readiness states are only *Not generated /
+  Ready for review / Needs review / Ready to share*, with no ignored state.
+  The source spec wins. Ignoring a draft is the absence of approval — the
+  agent prepares manually and the draft stays `READY_FOR_REVIEW`; there is no
+  `ignore` method, no enum value, no status-check-constraint change.
+- **API auth is minimal Spring Security, not a Cognito resource server.**
+  `infrastructure/security/SecurityConfig`: `httpBasic`, stateless, `/api/**`
+  authenticated, `/actuator/health` permitted, everything else denied.
+  `CallingAgent.from(Authentication)` reads the agent's UUID from the
+  principal name. With no `UserDetailsService` bean, every request that gets
+  past `httpBasic` currently shares Spring Security's one auto-generated
+  identity — it does not yet distinguish real agents; `@WithMockUser` does not
+  propagate through `MockMvcTester` in this Boot 4.1.1 / Spring Security 7
+  combination, so tests use `SecurityMockMvcRequestPostProcessors.user(...)`
+  per request instead. The swap to real per-agent identity is exactly
+  user-management's shape — a `JwtDecoder` and an authentication converter
+  behind this same filter chain, replacing `httpBasic` with
+  `oauth2ResourceServer` — and touches no controller, since `CallingAgent`
+  already isolates the one parse.
+- **`generateFollowUp` takes the agent's free-text notes, not `ContextItem`
+  rows.** The source spec has the agent supply post-meeting notes directly;
+  there is no pre-existing retrieved record to trace, so `GenerationRequest`
+  gained a `notes` field and this path produces no `SourceReference` rows —
+  invariant 3 only ever claimed to trace *retrieved* context.
+
+### Phase 9 — why it stops here
+
+Real Gmail + Google Calendar MCP connectors need three things this session
+could not supply: Google OAuth credentials, an MCP client dependency choice
+(a spine-only `pom.xml` edit per the worktree plan), and the AI provider
+decision Phase 0 already deferred. The source spec's MVP scope permits
+"stubbed connector adapters" and "stubbed or working connectors" explicitly,
+so Phase 10's end-to-end flow is complete and demoable on stubs. Phase 9
+becomes a swap behind the three unchanged ports (`ClientDirectoryPort`,
+`TransactionQueryPort`, `ExternalContextPort`) once those blockers clear.
