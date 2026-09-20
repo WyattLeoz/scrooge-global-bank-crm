@@ -48,6 +48,19 @@ The consumer integration guide for the shared CRM frontend and Account Managemen
 
 The authoritative architectural compliance record covering NFRs 1–13 and the ten Appendix 1 Digital Principles is documented in [`COMPLIANCE.md`](COMPLIANCE.md).
 
+## Deployment prerequisites
+
+Complete this checklist before deploying the service. Do not put passwords, client secrets, private keys, or other secret values in source control or chat; create and reference them through AWS Secrets Manager.
+
+- AWS account access through an IAM role or IAM Identity Center, in `us-east-1`.
+- The target VPC ID, private subnet IDs spanning at least two Availability Zones, and security group IDs for the frontend gateway and backend services that are allowed to call Client Management.
+- Immutable ECR image URIs for the application image, database-bootstrap image (`infra/db-bootstrap`), and Flyway migration image (`services/client-management/Dockerfile.migration`).
+- An ACM certificate ARN and an internal DNS name for the private HTTPS Application Load Balancer.
+- Cognito issuer URI, JWKS URI, token endpoint, client IDs, and final OAuth scopes after the User Management and Account Management contracts are agreed.
+- Verified SES identity and the production sender address used by the notification task role.
+
+The frontend server or gateway and backend services must call Client Management from the same VPC. User browsers must not call this service directly. The application stack intentionally requires the network, certificate, OAuth, and secret references as deployment parameters so an incomplete environment cannot be mistaken for a production-ready deployment. Use the data stack first, then the application stack; the application stack runs the dedicated database bootstrap and Flyway migration task before starting the ECS service.
+
 The generated consumer artifact is `openapi/client-management-v1.json`. Regenerate it from a running local profile after every application endpoint change:
 
 ```powershell
