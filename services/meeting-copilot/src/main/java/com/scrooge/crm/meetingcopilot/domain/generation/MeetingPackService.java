@@ -1,6 +1,8 @@
 package com.scrooge.crm.meetingcopilot.domain.generation;
 
 import com.scrooge.crm.meetingcopilot.domain.access.ClientAccessGrant;
+import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventOutcome;
+import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventService;
 import com.scrooge.crm.meetingcopilot.domain.context.ContextItem;
 import com.scrooge.crm.meetingcopilot.domain.meeting.Meeting;
 import com.scrooge.crm.meetingcopilot.domain.traceability.SourceReference;
@@ -10,6 +12,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,18 +27,22 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class MeetingPackService {
 
+    private static final Logger log = LoggerFactory.getLogger(MeetingPackService.class);
+
     private final Clock clock;
     private final DocumentGenerationPort generator;
     private final GeneratedDocumentRepository documents;
     private final SourceReferenceRepository sourceReferences;
+    private final CopilotEventService auditEvents;
 
     public MeetingPackService(
-            Clock clock, DocumentGenerationPort generator,
-            GeneratedDocumentRepository documents, SourceReferenceRepository sourceReferences) {
+            Clock clock, DocumentGenerationPort generator, GeneratedDocumentRepository documents,
+            SourceReferenceRepository sourceReferences, CopilotEventService auditEvents) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.generator = Objects.requireNonNull(generator, "generator");
         this.documents = Objects.requireNonNull(documents, "documents");
         this.sourceReferences = Objects.requireNonNull(sourceReferences, "sourceReferences");
+        this.auditEvents = Objects.requireNonNull(auditEvents, "auditEvents");
     }
 
     /**
@@ -47,8 +55,9 @@ public class MeetingPackService {
     public List<GeneratedDocument> generatePack(ClientAccessGrant grant, Meeting meeting, List<ContextItem> items) {
         requireGrantMatches(grant, meeting);
         UUID packId = UUID.randomUUID();
-        GeneratedDocument brief = generateOne(meeting, packId, DocumentKind.MEETING_BRIEF, items, "");
-        GeneratedDocument talkingPoints = generateOne(meeting, packId, DocumentKind.TALKING_POINTS, items, "");
+        GeneratedDocument brief = generateOne(meeting, grant, packId, DocumentKind.MEETING_BRIEF, items, "");
+        GeneratedDocument talkingPoints = generateOne(meeting, grant, packId, DocumentKind.TALKING_POINTS, items, "");
+        auditEvents.record(grant.agentId(), meeting.id(), grant.clientId(), "PACK_GENERATED", CopilotEventOutcome.SUCCEEDED, null);
         return List.of(brief, talkingPoints);
     }
 
@@ -63,22 +72,40 @@ public class MeetingPackService {
     @Transactional
     public GeneratedDocument generateFollowUp(ClientAccessGrant grant, Meeting meeting, String notes) {
         requireGrantMatches(grant, meeting);
-        return generateOne(meeting, UUID.randomUUID(), DocumentKind.FOLLOW_UP_EMAIL, List.of(), notes);
+        return generateOne(meeting, grant, UUID.randomUUID(), DocumentKind.FOLLOW_UP_EMAIL, List.of(), notes);
     }
 
-    private GeneratedDocument generateOne(Meeting meeting, UUID packId, DocumentKind kind, List<ContextItem> sources, String notes) {
+    /**
+     * Generates one document. Invariant 5: a generation failure never
+     * propagates - it lands the document as {@link DocumentStatus#GENERATION_FAILED},
+     * records the failure, and still returns a row the agent can see and
+     * retry, rather than losing the whole pack to one failed call.
+     */
+    private GeneratedDocument generateOne(Meeting meeting, ClientAccessGrant grant, UUID packId, DocumentKind kind, List<ContextItem> sources, String notes) {
         Instant now = clock.instant();
-        String body = generator.generate(new GenerationRequest(kind, meeting.title(), meeting.scheduledStart(), sources, notes));
+        String body;
+        DocumentStatus status;
+        try {
+            body = generator.generate(new GenerationRequest(kind, meeting.title(), meeting.scheduledStart(), sources, notes));
+            status = DocumentStatus.READY_FOR_REVIEW;
+        } catch (RuntimeException e) {
+            log.warn("generation failed for kind {}", kind, e);
+            auditEvents.record(grant.agentId(), meeting.id(), grant.clientId(), "PACK_GENERATION_FAILED",
+                    CopilotEventOutcome.FAILED, kind + ": " + e.getMessage());
+            body = "Generation failed. Prepare this document manually.";
+            status = DocumentStatus.GENERATION_FAILED;
+        }
 
-        GeneratedDocument document = documents.save(GeneratedDocument.generate(
-                UUID.randomUUID(), meeting.id(), packId, kind, DocumentStatus.READY_FOR_REVIEW, body, now));
+        GeneratedDocument document = documents.save(GeneratedDocument.generate(UUID.randomUUID(), meeting.id(), packId, kind, status, body, now));
 
-        List<SourceReference> references = sources.stream()
-                .map(item -> SourceReference.trace(
-                        UUID.randomUUID(), document.id(), item.id(), item.sourceKind(),
-                        item.sourceRef(), item.occurredAt(), now))
-                .toList();
-        sourceReferences.saveAll(references);
+        if (status == DocumentStatus.READY_FOR_REVIEW) {
+            List<SourceReference> references = sources.stream()
+                    .map(item -> SourceReference.trace(
+                            UUID.randomUUID(), document.id(), item.id(), item.sourceKind(),
+                            item.sourceRef(), item.occurredAt(), now))
+                    .toList();
+            sourceReferences.saveAll(references);
+        }
 
         return document;
     }

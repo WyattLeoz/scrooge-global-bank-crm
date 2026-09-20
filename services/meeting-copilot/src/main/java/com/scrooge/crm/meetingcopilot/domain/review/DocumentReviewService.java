@@ -1,6 +1,8 @@
 package com.scrooge.crm.meetingcopilot.domain.review;
 
 import com.scrooge.crm.meetingcopilot.domain.access.AgentClientAccessService;
+import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventOutcome;
+import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventService;
 import com.scrooge.crm.meetingcopilot.domain.context.ContextItem;
 import com.scrooge.crm.meetingcopilot.domain.context.ContextItemRepository;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentGenerationPort;
@@ -41,11 +43,12 @@ public class DocumentReviewService {
     private final SourceReferenceRepository sourceReferences;
     private final ContextItemRepository contextItems;
     private final DocumentGenerationPort generator;
+    private final CopilotEventService auditEvents;
 
     public DocumentReviewService(
             Clock clock, AgentClientAccessService accessControl, MeetingRepository meetings,
             GeneratedDocumentRepository documents, SourceReferenceRepository sourceReferences,
-            ContextItemRepository contextItems, DocumentGenerationPort generator) {
+            ContextItemRepository contextItems, DocumentGenerationPort generator, CopilotEventService auditEvents) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.policy = new DocumentReviewPolicy();
         this.accessControl = Objects.requireNonNull(accessControl, "accessControl");
@@ -54,6 +57,7 @@ public class DocumentReviewService {
         this.sourceReferences = Objects.requireNonNull(sourceReferences, "sourceReferences");
         this.contextItems = Objects.requireNonNull(contextItems, "contextItems");
         this.generator = Objects.requireNonNull(generator, "generator");
+        this.auditEvents = Objects.requireNonNull(auditEvents, "auditEvents");
     }
 
     /**
@@ -87,7 +91,9 @@ public class DocumentReviewService {
         Authorized authorized = authorize(agentId, documentId);
         DocumentStatus newStatus = policy.resultOfEdit(authorized.document().status());
         authorized.document().applyEdit(newBody, newStatus, clock.instant());
-        return documents.save(authorized.document());
+        GeneratedDocument saved = documents.save(authorized.document());
+        auditEvents.record(agentId, saved.meetingId(), authorized.meeting().clientId(), "DOCUMENT_EDITED", CopilotEventOutcome.SUCCEEDED, null);
+        return saved;
     }
 
     /**
@@ -102,7 +108,9 @@ public class DocumentReviewService {
         Authorized authorized = authorize(agentId, documentId);
         policy.resultOfApprove(authorized.document().status());
         authorized.document().approve(clock.instant());
-        return documents.save(authorized.document());
+        GeneratedDocument saved = documents.save(authorized.document());
+        auditEvents.record(agentId, saved.meetingId(), authorized.meeting().clientId(), "DOCUMENT_APPROVED", CopilotEventOutcome.SUCCEEDED, null);
+        return saved;
     }
 
     /**
@@ -138,6 +146,8 @@ public class DocumentReviewService {
                         item.sourceRef(), item.occurredAt(), clock.instant()))
                 .toList();
         sourceReferences.saveAll(newReferences);
+
+        auditEvents.record(agentId, saved.meetingId(), authorized.meeting().clientId(), "DOCUMENT_REGENERATED", CopilotEventOutcome.SUCCEEDED, null);
 
         return saved;
     }

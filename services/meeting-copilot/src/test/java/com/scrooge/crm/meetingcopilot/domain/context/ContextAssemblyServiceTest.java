@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.meetingcopilot.domain.access.ClientAccessGrant;
+import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventService;
 import com.scrooge.crm.meetingcopilot.domain.meeting.Meeting;
 import com.scrooge.crm.meetingcopilot.domain.meeting.MeetingOrigin;
 import com.scrooge.crm.meetingcopilot.domain.transaction.TransactionDirection;
@@ -37,6 +38,7 @@ class ContextAssemblyServiceTest {
     private final ContextBudget budget = new ContextBudget(Duration.ofDays(90), Duration.ofDays(2), 12, 6_000);
     private final MeetingContextSnapshotRepository snapshots = mock(MeetingContextSnapshotRepository.class);
     private final ContextItemRepository items = mock(ContextItemRepository.class);
+    private final CopilotEventService events = mock(CopilotEventService.class);
 
     private static Meeting meeting(UUID agentId, UUID clientId) {
         return Meeting.schedule(
@@ -63,7 +65,7 @@ class ContextAssemblyServiceTest {
                 clientId1 -> manyCrmNotes,
                 (clientId2, since) -> List.of(),
                 (clientId3, meetingStart) -> List.of(),
-                snapshots, items);
+                snapshots, items, events);
 
         MeetingContextSnapshot snapshot = service.assemble(new ClientAccessGrant(agentId, clientId), meeting);
 
@@ -79,7 +81,7 @@ class ContextAssemblyServiceTest {
         Meeting meeting = meeting(agentId, clientId);
 
         ContextAssemblyService service = new ContextAssemblyService(
-                clock, budget, c -> List.of(), (c, since) -> List.of(), (c, start) -> List.of(), snapshots, items);
+                clock, budget, c -> List.of(), (c, since) -> List.of(), (c, start) -> List.of(), snapshots, items, events);
 
         assertThatThrownBy(() -> service.assemble(new ClientAccessGrant(agentId, otherClientId), meeting))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -104,7 +106,7 @@ class ContextAssemblyServiceTest {
                 c -> List.of(),
                 (c, since) -> List.of(transfer),
                 (c, start) -> List.of(calendarEvent),
-                snapshots, items);
+                snapshots, items, events);
 
         MeetingContextSnapshot snapshot = service.assemble(new ClientAccessGrant(agentId, clientId), meeting);
 

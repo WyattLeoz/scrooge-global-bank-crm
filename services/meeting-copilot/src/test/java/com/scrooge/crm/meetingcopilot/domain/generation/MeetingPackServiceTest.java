@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.meetingcopilot.domain.access.ClientAccessGrant;
+import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventService;
 import com.scrooge.crm.meetingcopilot.domain.context.ContextItem;
 import com.scrooge.crm.meetingcopilot.domain.context.SourceKind;
 import com.scrooge.crm.meetingcopilot.domain.meeting.Meeting;
@@ -36,6 +37,7 @@ class MeetingPackServiceTest {
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final GeneratedDocumentRepository documents = mock(GeneratedDocumentRepository.class);
     private final SourceReferenceRepository sourceReferences = mock(SourceReferenceRepository.class);
+    private final CopilotEventService events = mock(CopilotEventService.class);
 
     private static Meeting meeting(UUID agentId, UUID clientId) {
         return Meeting.schedule(
@@ -59,7 +61,7 @@ class MeetingPackServiceTest {
 
         when(documents.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        MeetingPackService service = new MeetingPackService(clock, request -> "stub body", documents, sourceReferences);
+        MeetingPackService service = new MeetingPackService(clock, request -> "stub body", documents, sourceReferences, events);
 
         List<GeneratedDocument> pack = service.generatePack(new ClientAccessGrant(agentId, clientId), meeting, items);
 
@@ -80,7 +82,7 @@ class MeetingPackServiceTest {
 
         when(documents.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        MeetingPackService service = new MeetingPackService(clock, request -> "stub body", documents, sourceReferences);
+        MeetingPackService service = new MeetingPackService(clock, request -> "stub body", documents, sourceReferences, events);
 
         service.generatePack(new ClientAccessGrant(agentId, clientId), meeting, items);
 
@@ -100,7 +102,7 @@ class MeetingPackServiceTest {
 
         when(documents.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        MeetingPackService service = new MeetingPackService(clock, request -> "stub body", documents, sourceReferences);
+        MeetingPackService service = new MeetingPackService(clock, request -> "stub body", documents, sourceReferences, events);
 
         GeneratedDocument followUp = service.generateFollowUp(
                 new ClientAccessGrant(agentId, clientId), meeting, "Client wants a portfolio summary sent over.");
@@ -117,7 +119,7 @@ class MeetingPackServiceTest {
 
         when(documents.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        MeetingPackService service = new MeetingPackService(clock, request -> "stub body", documents, sourceReferences);
+        MeetingPackService service = new MeetingPackService(clock, request -> "stub body", documents, sourceReferences, events);
 
         service.generateFollowUp(new ClientAccessGrant(agentId, clientId), meeting, "Client wants a portfolio summary sent over.");
 

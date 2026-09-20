@@ -1,6 +1,8 @@
 package com.scrooge.crm.meetingcopilot.domain.context;
 
 import com.scrooge.crm.meetingcopilot.domain.access.ClientAccessGrant;
+import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventOutcome;
+import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventService;
 import com.scrooge.crm.meetingcopilot.domain.meeting.Meeting;
 import com.scrooge.crm.meetingcopilot.domain.transaction.TransactionQueryPort;
 import com.scrooge.crm.meetingcopilot.domain.transaction.TransactionSummary;
@@ -11,6 +13,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ContextAssemblyService {
 
+    private static final Logger log = LoggerFactory.getLogger(ContextAssemblyService.class);
+
     private final Clock clock;
     private final ContextBudget budget;
     private final ContextSelectionPolicy policy;
@@ -35,11 +42,12 @@ public class ContextAssemblyService {
     private final ExternalContextPort externalContext;
     private final MeetingContextSnapshotRepository snapshots;
     private final ContextItemRepository items;
+    private final CopilotEventService auditEvents;
 
     public ContextAssemblyService(
             Clock clock, ContextBudget budget, ClientDirectoryPort clientDirectory,
             TransactionQueryPort transactions, ExternalContextPort externalContext,
-            MeetingContextSnapshotRepository snapshots, ContextItemRepository items) {
+            MeetingContextSnapshotRepository snapshots, ContextItemRepository items, CopilotEventService auditEvents) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.budget = Objects.requireNonNull(budget, "budget");
         this.policy = new ContextSelectionPolicy();
@@ -48,6 +56,7 @@ public class ContextAssemblyService {
         this.externalContext = Objects.requireNonNull(externalContext, "externalContext");
         this.snapshots = Objects.requireNonNull(snapshots, "snapshots");
         this.items = Objects.requireNonNull(items, "items");
+        this.auditEvents = Objects.requireNonNull(auditEvents, "auditEvents");
     }
 
     /**
@@ -67,12 +76,16 @@ public class ContextAssemblyService {
 
         Instant referenceTime = meeting.scheduledStart();
 
+        // Invariant 5: a failed connector must not fail the whole snapshot - the agent
+        // still gets what the surviving sources found, and the failure is recorded.
         List<ContextCandidate> candidates = new ArrayList<>();
-        candidates.addAll(clientDirectory.gather(grant.clientId()));
-        candidates.addAll(transactions.summarize(grant.clientId(), referenceTime.minus(budget.lookback())).stream()
+        candidates.addAll(gatherSafely("crm", grant, meeting.id(), () -> clientDirectory.gather(grant.clientId())));
+        candidates.addAll(gatherSafely("transactions", grant, meeting.id(), () -> transactions
+                .summarize(grant.clientId(), referenceTime.minus(budget.lookback())).stream()
                 .map(TransactionSummary::toCandidate)
-                .toList());
-        candidates.addAll(externalContext.gather(grant.clientId(), meeting.scheduledStart()));
+                .toList()));
+        candidates.addAll(gatherSafely("external", grant, meeting.id(),
+                () -> externalContext.gather(grant.clientId(), meeting.scheduledStart())));
 
         List<SelectedContextItem> selected = policy.select(candidates, referenceTime, budget);
 
@@ -89,7 +102,26 @@ public class ContextAssemblyService {
                 .toList();
         items.saveAll(rows);
 
+        auditEvents.record(grant.agentId(), meeting.id(), grant.clientId(), "SNAPSHOT_BUILT", CopilotEventOutcome.SUCCEEDED, null);
+
         return snapshot;
+    }
+
+    /**
+     * Runs one gathering call, recording {@code CONNECTOR_FAILED} and returning
+     * an empty list instead of propagating - see invariant 5. Access control is
+     * never in this path; a failed access check fails closed, not gracefully.
+     */
+    private List<ContextCandidate> gatherSafely(
+            String sourceName, ClientAccessGrant grant, UUID meetingId, Supplier<List<ContextCandidate>> gather) {
+        try {
+            return gather.get();
+        } catch (RuntimeException e) {
+            log.warn("connector failed: {}", sourceName, e);
+            auditEvents.record(grant.agentId(), meetingId, grant.clientId(), "CONNECTOR_FAILED",
+                    CopilotEventOutcome.FAILED, sourceName + ": " + e.getMessage());
+            return List.of();
+        }
     }
 
     /** The most recently built snapshot for a meeting - backs the API's "latest snapshot" reads. */
