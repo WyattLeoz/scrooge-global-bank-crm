@@ -7,6 +7,7 @@ Spring Boot 4.1.1 / Java 25 microservice owning bank-account records and lifecyc
 - [Requirement matrix](docs/requirements-matrix.md)
 - [OpenAPI contract](openapi/account-management.yaml)
 - [Integration contracts](docs/integrations.md)
+- [Machine-token authority ADR](docs/adr/0001-machine-token-authority-boundaries.md)
 - [NFR and principle review](docs/nfr-and-principles.md)
 - [Run, deploy, rollback and restore](docs/operations.md)
 

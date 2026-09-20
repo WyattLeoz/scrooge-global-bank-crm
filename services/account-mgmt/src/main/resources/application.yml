@@ -1,5 +1,8 @@
 spring:
   application.name: account-management
+  security:
+    oauth2:
+      resourceserver.jwt.issuer-uri: ${COGNITO_ISSUER:https://cognito-idp.ap-southeast-1.amazonaws.com/ap-southeast-1_example}
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/account_management}
     username: ${DATABASE_USERNAME:account_service}
@@ -11,7 +14,6 @@ spring:
   jpa:
     open-in-view: false
     hibernate.ddl-auto: validate
-  security.oauth2.resourceserver.jwt.issuer-uri: ${COGNITO_ISSUER:https://cognito-idp.ap-southeast-1.amazonaws.com/ap-southeast-1_example}
 server:
   shutdown: graceful
   forward-headers-strategy: framework
@@ -22,9 +24,31 @@ management:
 crm:
   security.client-id: ${COGNITO_CLIENT_ID:local-client}
   integration:
+    user-base-url: ${USER_SERVICE_URL:http://localhost:8080}
     client-base-url: ${CLIENT_SERVICE_URL:http://localhost:8081}
     transaction-base-url: ${TRANSACTION_SERVICE_URL:http://localhost:8082}
     audit-base-url: ${AUDIT_SERVICE_URL:http://localhost:8083}
     connect-timeout: 500ms
     read-timeout: 1500ms
-
+---
+spring:
+  config.activate.on-profile: "!local"
+  security.oauth2.client:
+    registration:
+      user-management:
+        provider: cognito-machine
+        client-id: ${USER_MANAGEMENT_CLIENT_ID}
+        client-secret: ${USER_MANAGEMENT_CLIENT_SECRET}
+        client-authentication-method: client_secret_basic
+        authorization-grant-type: client_credentials
+        scope: user-management/authorization.check
+      client-management:
+        provider: cognito-machine
+        client-id: ${CLIENT_MANAGEMENT_CLIENT_ID}
+        client-secret: ${CLIENT_MANAGEMENT_CLIENT_SECRET}
+        client-authentication-method: client_secret_basic
+        authorization-grant-type: client_credentials
+        scope: client-management/internal.access
+    provider:
+      cognito-machine:
+        token-uri: ${COGNITO_TOKEN_URI}

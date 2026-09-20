@@ -6,7 +6,7 @@ Local without AWS: `docker compose up -d postgres`, then `SPRING_PROFILES_ACTIVE
 
 If the shell exports a `DEBUG` environment variable for another tool, run with `DEBUG=false`. Spring Boot treats any such variable as its application debug switch, which enables verbose framework and Hibernate SQL output on every audit-outbox poll.
 
-Production-like local execution omits the `local` profile and requires real `COGNITO_ISSUER`, `COGNITO_CLIENT_ID`, Client Service, Transaction Service and Audit Service configuration. Never commit real tokens or credentials.
+Production-like local execution omits the `local` profile and requires real `COGNITO_ISSUER`, `COGNITO_CLIENT_ID`, `COGNITO_TOKEN_URI`, `USER_MANAGEMENT_CLIENT_ID`, `USER_MANAGEMENT_CLIENT_SECRET`, `CLIENT_MANAGEMENT_CLIENT_ID`, `CLIENT_MANAGEMENT_CLIENT_SECRET`, `USER_SERVICE_URL`, `CLIENT_SERVICE_URL`, Transaction Service and Audit Service configuration. The machine registrations require `user-management/authorization.check` and `client-management/internal.access` respectively. Never commit real tokens or credentials.
 
 Build/test with Java 25: `JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home ./mvnw clean verify`; container: `./mvnw package && docker build -t account-management:local .`. Deploy each legal entity from a distinct Terraform backend/state and distinct variables/secrets: `terraform -chdir=infra init`, `terraform -chdir=infra plan -var-file=<entity>.tfvars`, `terraform -chdir=infra apply <saved-plan>`.
 

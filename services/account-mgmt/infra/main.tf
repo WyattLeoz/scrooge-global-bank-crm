@@ -73,6 +73,44 @@ variable "cognito_client_id" {
   type = string
 }
 
+variable "cognito_token_uri" {
+  type = string
+}
+
+variable "user_management_client_id" {
+  type = string
+}
+
+variable "user_management_client_secret_arn" {
+  type      = string
+  sensitive = true
+}
+
+variable "client_management_client_id" {
+  type = string
+}
+
+variable "client_management_client_secret_arn" {
+  type      = string
+  sensitive = true
+}
+
+variable "user_service_url" {
+  type = string
+}
+
+variable "client_service_url" {
+  type = string
+}
+
+variable "transaction_service_url" {
+  type = string
+}
+
+variable "audit_service_url" {
+  type = string
+}
+
 resource "aws_rds_cluster" "account" {
   cluster_identifier          = "${var.legal_entity}-account"
   engine                      = "aurora-postgresql"
@@ -143,6 +181,34 @@ resource "aws_ecs_task_definition" "account" {
           value = var.cognito_client_id
         },
         {
+          name  = "COGNITO_TOKEN_URI"
+          value = var.cognito_token_uri
+        },
+        {
+          name  = "USER_MANAGEMENT_CLIENT_ID"
+          value = var.user_management_client_id
+        },
+        {
+          name  = "CLIENT_MANAGEMENT_CLIENT_ID"
+          value = var.client_management_client_id
+        },
+        {
+          name  = "USER_SERVICE_URL"
+          value = var.user_service_url
+        },
+        {
+          name  = "CLIENT_SERVICE_URL"
+          value = var.client_service_url
+        },
+        {
+          name  = "TRANSACTION_SERVICE_URL"
+          value = var.transaction_service_url
+        },
+        {
+          name  = "AUDIT_SERVICE_URL"
+          value = var.audit_service_url
+        },
+        {
           name  = "DATABASE_USERNAME"
           value = "account_admin"
         }
@@ -155,6 +221,14 @@ resource "aws_ecs_task_definition" "account" {
         {
           name      = "DATABASE_PASSWORD"
           valueFrom = "${aws_rds_cluster.account.master_user_secret[0].secret_arn}:password::"
+        },
+        {
+          name      = "USER_MANAGEMENT_CLIENT_SECRET"
+          valueFrom = var.user_management_client_secret_arn
+        },
+        {
+          name      = "CLIENT_MANAGEMENT_CLIENT_SECRET"
+          valueFrom = var.client_management_client_secret_arn
         }
       ]
       logConfiguration = {

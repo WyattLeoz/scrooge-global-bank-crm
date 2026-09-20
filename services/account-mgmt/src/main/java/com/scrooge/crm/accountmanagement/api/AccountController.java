@@ -32,11 +32,12 @@ public class AccountController {
 	public ResponseEntity<AccountResponse> create(@Valid @RequestBody CreateAccountRequest r,
 			@AuthenticationPrincipal Jwt jwt, @RequestHeader("Authorization") String auth,
 			@RequestHeader(value = "X-Correlation-ID", required = false) String correlation,
+			@RequestHeader(value = "X-CRM-User-Initiated", defaultValue = "false") boolean userInitiated,
 			@RequestHeader("Idempotency-Key") @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 128) String operation) {
 		var a = service.create(
 				new AccountService.CreateCommand(r.clientId(), r.accountType(), r.accountStatus(), r.openingDate(),
 						r.initialDeposit(), r.currency(), r.branchId()),
-				actors.from(jwt, auth), id(correlation), operation);
+				actors.from(jwt, auth, userInitiated), id(correlation), operation);
 		return ResponseEntity.created(URI.create("/api/v1/accounts/" + a.accountId())).body(AccountResponse.from(a));
 	}
 
@@ -45,8 +46,10 @@ public class AccountController {
 	public AccountPageResponse list(@PathVariable UUID clientId, @RequestParam(defaultValue = "0") @Min(0) int page,
 			@RequestParam(defaultValue = "20") @Min(1) @Max(100) int size, @AuthenticationPrincipal Jwt jwt,
 			@RequestHeader("Authorization") String auth,
-			@RequestHeader(value = "X-Correlation-ID", required = false) String correlation) {
-		var result = service.list(clientId, PageRequest.of(page, size), actors.from(jwt, auth), id(correlation));
+			@RequestHeader(value = "X-Correlation-ID", required = false) String correlation,
+			@RequestHeader(value = "X-CRM-User-Initiated", defaultValue = "false") boolean userInitiated) {
+		var result = service.list(clientId, PageRequest.of(page, size), actors.from(jwt, auth, userInitiated),
+				id(correlation));
 		return new AccountPageResponse(result.map(AccountResponse::from).getContent(), page, size,
 				result.getTotalElements(), result.getTotalPages());
 	}
@@ -55,8 +58,9 @@ public class AccountController {
 	@PreAuthorize("hasAuthority('SCOPE_accounts.read')")
 	public AccountResponse get(@PathVariable UUID accountId, @AuthenticationPrincipal Jwt jwt,
 			@RequestHeader("Authorization") String auth,
-			@RequestHeader(value = "X-Correlation-ID", required = false) String correlation) {
-		return AccountResponse.from(service.get(accountId, actors.from(jwt, auth), id(correlation)));
+			@RequestHeader(value = "X-Correlation-ID", required = false) String correlation,
+			@RequestHeader(value = "X-CRM-User-Initiated", defaultValue = "false") boolean userInitiated) {
+		return AccountResponse.from(service.get(accountId, actors.from(jwt, auth, userInitiated), id(correlation)));
 	}
 
 	@DeleteMapping("/accounts/{accountId}")
@@ -65,8 +69,9 @@ public class AccountController {
 	public void delete(@PathVariable UUID accountId, @AuthenticationPrincipal Jwt jwt,
 			@RequestHeader("Authorization") String auth,
 			@RequestHeader(value = "X-Correlation-ID", required = false) String correlation,
+			@RequestHeader(value = "X-CRM-User-Initiated", defaultValue = "false") boolean userInitiated,
 			@RequestHeader("Idempotency-Key") @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 128) String operation) {
-		service.delete(accountId, actors.from(jwt, auth), id(correlation), operation);
+		service.delete(accountId, actors.from(jwt, auth, userInitiated), id(correlation), operation);
 	}
 
 	private String id(String supplied) {

@@ -42,4 +42,12 @@ class GlobalExceptionHandlerTest {
 		assertEquals(missing.getProperties().get("code"), inaccessible.getProperties().get("code"));
 		assertEquals(missing.getDetail(), inaccessible.getDetail());
 	}
+
+	@Test
+	void currentSessionDenialIsForbidden() {
+		var problem = handler.account(new AccountException("user-unauthorized", "Session is not authorized"), request);
+
+		assertEquals(HttpStatus.FORBIDDEN.value(), problem.getStatus());
+		assertEquals("user-unauthorized", problem.getProperties().get("code"));
+	}
 }

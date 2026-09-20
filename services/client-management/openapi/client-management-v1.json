@@ -12,6 +12,86 @@
     }
   ],
   "paths": {
+    "/internal/v1/client-access-decisions": {
+      "post": {
+        "tags": [
+          "Client Access Decisions"
+        ],
+        "summary": "Decide whether an actor may access accounts for a client",
+        "description": "Checks client ownership, legal entity and lifecycle without returning PII.",
+        "operationId": "decideClientAccess",
+        "security": [
+          {
+            "bearerAuth": [
+              "client-management/internal.access"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Correlation-ID",
+            "in": "header",
+            "description": "Caller correlation ID",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientAccessDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Access decision evaluated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientAccessDecisionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request payload",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired, or invalid machine bearer token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Token lacks client-management/internal.access scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/client-eligibility-checks": {
       "post": {
         "tags": [
@@ -2834,6 +2914,73 @@
           "state",
           "country",
           "postalCode"
+        ]
+      },
+      "ClientAccessDecisionRequest": {
+        "type": "object",
+        "description": "Internal request for a client-scoped Account Management access decision",
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestingActorId": {
+            "type": "string"
+          },
+          "legalEntityId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "READ_ACCOUNTS",
+              "DELETE_ACCOUNT"
+            ]
+          }
+        },
+        "required": [
+          "clientId",
+          "requestingActorId",
+          "legalEntityId",
+          "action"
+        ]
+      },
+      "ClientAccessDecisionResponse": {
+        "type": "object",
+        "description": "Zero-PII client access decision",
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "legalEntityId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "READ_ACCOUNTS",
+              "DELETE_ACCOUNT"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "allowed",
+          "clientId",
+          "legalEntityId",
+          "action",
+          "checkedAt"
         ]
       },
       "ClientEligibilityCheckRequest": {

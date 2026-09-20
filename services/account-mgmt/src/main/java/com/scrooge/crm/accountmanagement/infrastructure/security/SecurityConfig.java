@@ -30,7 +30,8 @@ public class SecurityConfig {
 		OAuth2TokenValidator<Jwt> claims = jwt -> {
 			boolean ok = "access".equals(jwt.getClaimAsString("token_use"))
 					&& clientId.equals(jwt.getClaimAsString("client_id")) && jwt.getSubject() != null
-					&& jwt.getClaimAsString("custom:legal_entity_id") != null;
+					&& jwt.getClaimAsString("custom:legal_entity_id") != null
+					&& jwt.getClaimAsString("origin_jti") != null && jwt.getClaimAsInstant("auth_time") != null;
 			return ok
 					? OAuth2TokenValidatorResult.success()
 					: OAuth2TokenValidatorResult.failure(

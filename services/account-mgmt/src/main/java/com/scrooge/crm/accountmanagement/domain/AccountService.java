@@ -1,8 +1,7 @@
 package com.scrooge.crm.accountmanagement.domain;
 
-import static com.scrooge.crm.accountmanagement.domain.ClientAuthorizationPort.ClientAction.CREATE_ACCOUNT;
-import static com.scrooge.crm.accountmanagement.domain.ClientAuthorizationPort.ClientAction.DELETE_ACCOUNT;
-import static com.scrooge.crm.accountmanagement.domain.ClientAuthorizationPort.ClientAction.READ_ACCOUNTS;
+import static com.scrooge.crm.accountmanagement.domain.ClientCoordinationPort.ClientAction.DELETE_ACCOUNT;
+import static com.scrooge.crm.accountmanagement.domain.ClientCoordinationPort.ClientAction.READ_ACCOUNTS;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -16,50 +15,58 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AccountService {
-	private static final String ACCOUNT_CREATED = "ACCOUNT_CREATED";
 	private static final String ACCOUNT_DELETED = "ACCOUNT_DELETED";
 	private static final String ACCOUNT_READ = "ACCOUNT_READ";
 	private static final String ACCOUNTS_LISTED = "ACCOUNTS_LISTED";
 
 	private final AccountRepository accounts;
 	private final AuditOutboxRepository audits;
-	private final ClientAuthorizationPort clients;
+	private final AccountCreationStore creationStore;
+	private final CurrentUserAuthorizationPort users;
+	private final ClientCoordinationPort clients;
 	private final TransactionReferencePort transactions;
 	private final Clock clock;
 
-	public AccountService(AccountRepository accounts, AuditOutboxRepository audits, ClientAuthorizationPort clients,
-			TransactionReferencePort transactions, Clock clock) {
+	public AccountService(AccountRepository accounts, AuditOutboxRepository audits, AccountCreationStore creationStore,
+			CurrentUserAuthorizationPort users, ClientCoordinationPort clients, TransactionReferencePort transactions,
+			Clock clock) {
 		this.accounts = accounts;
 		this.audits = audits;
+		this.creationStore = creationStore;
+		this.users = users;
 		this.clients = clients;
 		this.transactions = transactions;
 		this.clock = clock;
 	}
 
-	@Transactional
-	public Account create(CreateCommand command, ClientAuthorizationPort.Actor actor, String correlationId,
-			String operationId) {
-		clients.authorize(command.clientId(), actor, CREATE_ACCOUNT, correlationId);
-
-		var prior = audits.findByOperationIdAndActionAndActorSubject(operationId, ACCOUNT_CREATED, actor.subject());
-		if (prior.isPresent()) {
-			if (!prior.get().clientId().equals(command.clientId())) {
-				throw new AccountException("idempotency-conflict", "Idempotency key was used for another request");
-			}
-			return active(prior.get().accountId());
+	public Account create(CreateCommand command, RequestActor request, String correlationId, String operationId) {
+		var actor = users.authorize(request, true);
+		var eligibility = clients.checkEligibility(command.clientId(), actor, correlationId);
+		if (!eligibility.eligible()) {
+			throw new AccountException("client-not-found", "Client is unavailable");
 		}
 
-		var accountId = UUID.randomUUID();
-		var now = clock.instant();
-		var account = new Account(accountId, command.clientId(), command.accountType(), command.accountStatus(),
-				command.openingDate(), command.initialDeposit(), command.currency(), command.branchId(), now);
-		accounts.save(account);
-		audits.save(event(operationId, correlationId, actor, command.clientId(), accountId, ACCOUNT_CREATED, now));
-		return account;
+		var replay = creationStore.findReplay(operationId, actor.userId(), command.clientId());
+		if (replay.isPresent()) {
+			return replay.get();
+		}
+
+		var reservation = clients.acquireReservation(command.clientId(), actor, operationId, correlationId);
+		try {
+			return creationStore.persist(command, actor, correlationId, operationId, reservation.reservationId());
+		} catch (RuntimeException persistenceFailure) {
+			try {
+				clients.releaseReservation(reservation.reservationId(), "ACCOUNT_CREATION_FAILED", correlationId);
+			} catch (RuntimeException releaseFailure) {
+				persistenceFailure.addSuppressed(releaseFailure);
+			}
+			throw persistenceFailure;
+		}
 	}
 
 	@Transactional
-	public Page<Account> list(UUID clientId, Pageable page, ClientAuthorizationPort.Actor actor, String correlationId) {
+	public Page<Account> list(UUID clientId, Pageable page, RequestActor request, String correlationId) {
+		var actor = users.authorize(request, false);
 		clients.authorize(clientId, actor, READ_ACCOUNTS, correlationId);
 		var result = accounts.findByClientIdAndDeletedAtIsNull(clientId, page);
 		audits.save(readEvent(correlationId, actor, clientId, null, ACCOUNTS_LISTED));
@@ -67,7 +74,8 @@ public class AccountService {
 	}
 
 	@Transactional
-	public Account get(UUID accountId, ClientAuthorizationPort.Actor actor, String correlationId) {
+	public Account get(UUID accountId, RequestActor request, String correlationId) {
+		var actor = users.authorize(request, false);
 		var account = active(accountId);
 		clients.authorize(account.clientId(), actor, READ_ACCOUNTS, correlationId);
 		audits.save(readEvent(correlationId, actor, account.clientId(), accountId, ACCOUNT_READ));
@@ -75,13 +83,14 @@ public class AccountService {
 	}
 
 	@Transactional
-	public void delete(UUID accountId, ClientAuthorizationPort.Actor actor, String correlationId, String operationId) {
+	public void delete(UUID accountId, RequestActor request, String correlationId, String operationId) {
+		var actor = users.authorize(request, true);
 		var account = accounts.findIncludingDeleted(accountId).orElseThrow(this::notFound);
 		clients.authorize(account.clientId(), actor, DELETE_ACCOUNT, correlationId);
 		if (account.deletedAt() != null) {
 			return;
 		}
-		if (transactions.hasReferences(accountId, actor.accessToken(), correlationId)) {
+		if (transactions.hasReferences(accountId, request.accessToken(), correlationId)) {
 			throw new AccountException("dependent-transactions",
 					"Account cannot be deleted while transaction references exist");
 		}
@@ -99,14 +108,14 @@ public class AccountService {
 		return new AccountException("account-not-found", "Account is unavailable");
 	}
 
-	private AuditOutbox event(String operationId, String correlationId, ClientAuthorizationPort.Actor actor,
-			UUID clientId, UUID accountId, String action, Instant occurredAt) {
-		return new AuditOutbox(UUID.randomUUID(), operationId, correlationId, actor.subject(), clientId, accountId,
-				action, "SUCCESS", occurredAt);
+	private AuditOutbox event(String operationId, String correlationId, AuthorizedActor actor, UUID clientId,
+			UUID accountId, String action, Instant occurredAt) {
+		return new AuditOutbox(UUID.randomUUID(), operationId, correlationId, actor.userId().toString(), clientId,
+				accountId, action, "SUCCESS", occurredAt);
 	}
 
-	private AuditOutbox readEvent(String correlationId, ClientAuthorizationPort.Actor actor, UUID clientId,
-			UUID accountId, String action) {
+	private AuditOutbox readEvent(String correlationId, AuthorizedActor actor, UUID clientId, UUID accountId,
+			String action) {
 		return event(UUID.randomUUID().toString(), correlationId, actor, clientId, accountId, action, clock.instant());
 	}
 

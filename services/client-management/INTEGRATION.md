@@ -4,7 +4,7 @@ This document defines the complete integration contract, security rules, protoco
 
 Target consumers:
 1. **Shared CRM Frontend** (calls `/api/v1/...` for agent workflows)
-2. **Account Management Service** (calls `/internal/v1/...` for account-creation eligibility and lifecycle reservations)
+2. **Account Management Service** (calls `/internal/v1/...` for account-creation eligibility, lifecycle reservations, and client-scoped access decisions)
 
 ---
 
@@ -47,7 +47,7 @@ The service functions as an **OAuth 2.0 Resource Server** backed by **Amazon Cog
 |---|---|---|
 | `client-management/clients.read` | Public / Agent | `GET /api/v1/clients`<br>`GET /api/v1/clients/{clientId}`<br>`GET /api/v1/clients/{clientId}/activity` |
 | `client-management/clients.write` | Public / Agent | `POST /api/v1/clients`<br>`PUT /api/v1/clients/{clientId}`<br>`DELETE /api/v1/clients/{clientId}`<br>`POST /api/v1/clients/{clientId}/verify` |
-| `client-management/internal.access` | Internal / Machine | `POST /internal/v1/client-eligibility-checks`<br>`POST /internal/v1/client-lifecycle-reservations`<br>`POST /internal/v1/client-lifecycle-reservations/{reservationId}/commit`<br>`POST /internal/v1/client-lifecycle-reservations/{reservationId}/release` |
+| `client-management/internal.access` | Internal / Machine | `POST /internal/v1/client-access-decisions`<br>`POST /internal/v1/client-eligibility-checks`<br>`POST /internal/v1/client-lifecycle-reservations`<br>`POST /internal/v1/client-lifecycle-reservations/{reservationId}/commit`<br>`POST /internal/v1/client-lifecycle-reservations/{reservationId}/release` |
 
 ---
 
@@ -178,6 +178,26 @@ Content-Type: application/json
 ```
 Releases the lease immediately so subsequent operations are unblocked without waiting for timeout expiration.
 
+### Account read and deletion access decisions
+
+Account Management requests a fresh client-scoped decision before listing or retrieving accounts and before deleting an account:
+
+```http
+POST /internal/v1/client-access-decisions HTTP/1.1
+Host: client-management:8080
+Authorization: Bearer <machine-token>
+Content-Type: application/json
+
+{
+  "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+  "requestingActorId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+  "legalEntityId": "SG-TEST-ENTITY",
+  "action": "READ_ACCOUNTS"
+}
+```
+
+The only supported actions are `READ_ACCOUNTS` and `DELETE_ACCOUNT`. The response contains identifiers, the action, the decision, an optional denial reason, and `checkedAt`; it returns no client PII. Missing clients, ownership mismatch, entity mismatch, and deleted clients all use the same `CLIENT_UNAVAILABLE` denial reason.
+
 ---
 
 ## 6. Error Handling Contract (RFC 9457)
@@ -232,6 +252,7 @@ All operations define a stable `operationId` that can be used for client SDK gen
 | `POST` | `/api/v1/clients/{clientId}/verify` | `verifyClient` | `clients.write` | Onboarding manual verification approval |
 | `GET` | `/api/v1/clients/{clientId}/activity` | `getClientActivity` | `clients.read` | Safe client activity log |
 | `POST` | `/internal/v1/client-eligibility-checks` | `checkClientEligibility` | `internal.access` | Check account-opening eligibility |
+| `POST` | `/internal/v1/client-access-decisions` | `decideClientAccess` | `internal.access` | Decide Account read/delete access without PII |
 | `POST` | `/internal/v1/client-lifecycle-reservations` | `acquireLifecycleReservation` | `internal.access` | Acquire exclusive reservation lease |
 | `POST` | `/internal/v1/client-lifecycle-reservations/{reservationId}/commit` | `commitLifecycleReservation` | `internal.access` | Commit reservation after account creation |
 | `POST` | `/internal/v1/client-lifecycle-reservations/{reservationId}/release` | `releaseLifecycleReservation` | `internal.access` | Release reservation on abort/failure |
