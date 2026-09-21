@@ -19,11 +19,11 @@ This register tracks the decisions, external contracts, and verification materia
 |---|---|---|---|
 | 1 | Client integration direction | **Complete** | Account uses Client's implemented eligibility, reservation, and access-decision contracts with machine OAuth. |
 | 2 | Transaction Management source | **Blocked — external input** | No provider repository or approved Account-ID reference contract is available. |
-| 3 | Shared Audit owner | **Partial — User owner core implemented** | User Management now owns the canonical contract, ingestion, immutable mapping, and safe reads locally; producer migrations, infrastructure, observability, Java 25, and AWS verification remain. |
+| 3 | Shared Audit owner | **Implementation complete locally** | User owner, Account and Client producers, Client filtered read, shared IaC, observability, and cross-service emulator verification are done. Cognito scope grants (`scripts/grant-shared-audit-scopes.sh`) and every AWS-only check remain. |
 | 4 | Account deletion policy | **Decision required** | Current behavior is an idempotent soft-deletion tombstone; the brief can be read as requiring physical deletion. |
-| 5 | Service-to-service authentication | **Partial** | Account → Client is implemented; Account → Audit is designed but not implemented/provisioned; Account → Transaction remains undefined. |
+| 5 | Service-to-service authentication | **Partial** | Account → Client and Account/Client → shared Audit are implemented; Cognito provisioning and staging verification remain. Account → Transaction remains undefined. |
 | 6 | Supplementary requirements | **Blocked — external input** | The main project brief is present, but the referenced implementation request and named supplementary documents are absent. |
-| 7 | Java 25 verification environment | **Pending verification** | Local behavioral tests pass with a Java-version override, but Java 25 and authoritative CI results are unavailable locally. |
+| 7 | Java 25 verification environment | **Local verification complete / CI pending** | All three services pass their full Java 25 suites with Docker locally; no CI run exists yet for these commits. |
 
 ## 1. Client integration direction
 
@@ -328,7 +328,8 @@ Completion tasks:
 | Account → Client | Implemented with OAuth client credentials and `client-management/internal.access`. | Provision and staging-verify the configured Account machine client. |
 | Client → Account | Implemented for account summaries with `account-management/internal.access`; Account validates the configured Client machine `client_id`. | Provision matching client IDs and scope in Cognito, then staging-verify. |
 | Account → Transaction | Missing machine registration and scope; the unresolved adapter forwards a human token. | Approved Transaction scope/client and provider contract. |
-| Account → Audit | Centralized User-owned design approved; the current audit client remains unauthenticated until implementation. | Provision `user-management/audit-events.write` after the code and registration are added. |
+| Account → Audit | Implemented: the `user-management-audit` client-credentials registration requests `user-management/audit-events.write`; User Management maps the caller's machine `client_id` to `ACCOUNT_MANAGEMENT`. | Grant the scope with `scripts/grant-shared-audit-scopes.sh`, then staging-verify. |
+| Client → Audit | Implemented: the `user-management-audit` registration requests `audit-events.write` and `audit-events.read`. | Grant both scopes with the same script, then staging-verify. |
 
 No concrete client IDs or secrets should be recorded in this file. They belong in the deployment secret/configuration system after the registrations are approved.
 
@@ -338,7 +339,7 @@ Completion tasks:
 - [x] Implement Client → Account caller validation.
 - [ ] Define and provision Account → Transaction authentication.
 - [x] Define Account → Audit authentication direction and scope.
-- [ ] Implement and provision Account → Audit authentication.
+- [ ] Implement and provision Account → Audit authentication. Implemented; provisioning is AWS-only (`scripts/grant-shared-audit-scopes.sh`).
 - [ ] Run Cognito-backed negative tests for wrong client, wrong scope, issuer, expiry, and token type.
 
 ## 6. Referenced supplementary requirements
@@ -368,9 +369,19 @@ Completion tasks:
 
 ## 7. Java 25 verification environment
 
-**Status: Pending verification**
+**Status: Local verification complete / CI pending**
 
-Both Account Management and Client Management declare Java 25. The current machine exposes Java 21, so the normal Maven lifecycle correctly stops at the Java-version enforcer rule.
+All three services declare Java 25. Homebrew `openjdk@25` (25.0.4.1) and Docker are now available locally. The historical Java 21 notes below are superseded.
+
+Java 25 local verification on 2026-09-21 (commit `b80f861` plus working-tree changes, Docker-backed):
+
+- User Management: 742 unit tests and 134 Testcontainers ITs (PostgreSQL and LocalStack DynamoDB), including `SharedAuditCrossServiceIT`.
+- Account Management: 60 unit tests and 6 PostgreSQL ITs, plus Spotless.
+- Client Management: 271 unit tests and 102 PostgreSQL ITs, with the 2 opt-in load tests skipped by design.
+- `cfn-lint` 1.56.3 on `infra/*.yaml`, `terraform validate` and `fmt`, `actionlint`, JSON/YAML parsing, and `git diff --check` passed.
+- User Management had no CI workflow; `.github/workflows/user-management-ci.yml` now runs its full Docker-backed suite and image build.
+
+Historical supplementary verification (Java 21 with the version property overridden, before a Java 25 runtime was available):
 
 Supplementary local verification completed with the Java version property overridden:
 
@@ -388,17 +399,17 @@ Required material/action:
 
 Completion tasks:
 
-- [ ] Run the full Account and Client verification suites on Java 25.
-- [ ] Run the PostgreSQL/Testcontainers repository integration test with Docker available.
+- [x] Run the full Account and Client verification suites on Java 25. User Management was also run.
+- [x] Run the PostgreSQL/Testcontainers repository integration test with Docker available.
 - [ ] Record the CI run identifier, commit SHA, date, and result here.
 - [ ] Run Cognito-backed and cross-service staging verification when the external contracts are ready.
 
 ## Current blocking order
 
 1. Transaction provider and Account-ID association contract.
-2. Implement and AWS-verify the approved shared Audit consolidation plan.
-3. Owner/assessor decision on soft versus physical Account deletion.
-4. Missing supplementary requirement sources or confirmation that they are non-binding.
-5. Java 25 and Docker-backed authoritative verification.
+2. Owner/assessor decision on soft versus physical Account deletion.
+3. Missing supplementary requirement sources or confirmation that they are non-binding.
+4. Cognito scope grants and AWS-only verification of the shared Audit consolidation.
+5. Authoritative CI runs for these commits (push the branch; all three service workflows run on push).
 
 Client integration direction is no longer a functional blocker; only its real-environment provisioning and staging verification remain.

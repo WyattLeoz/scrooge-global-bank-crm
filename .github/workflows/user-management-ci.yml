@@ -1,0 +1,55 @@
+name: User Management CI
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: services/user-management
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: services/user-management/pom.xml
+      - name: Require Docker for PostgreSQL and LocalStack Testcontainers
+        run: docker info > /dev/null
+      # Includes the shared audit contract tests: the producer fixtures reused by Account and
+      # Client, infra/shared-audit-stack.yaml, and the cross-service LocalStack IT.
+      - name: Verify unit, architecture, contract, and integration tests
+        run: mvn --batch-mode --no-transfer-progress clean verify
+      - name: Require executed integration tests
+        if: success()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          reports = list(Path('target/failsafe-reports').glob('TEST-*.xml'))
+          executed = sum(int(root.attrib.get('tests', 0)) - int(root.attrib.get('skipped', 0))
+                         for root in (ET.parse(path).getroot() for path in reports))
+          print(f'Executed integration tests: {executed}')
+          if executed == 0:
+              raise SystemExit('No Testcontainers integration tests ran')
+          PY
+      - name: Publish test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: user-management-test-reports
+          path: |
+            services/user-management/target/surefire-reports/TEST-*.xml
+            services/user-management/target/failsafe-reports/TEST-*.xml
+          if-no-files-found: warn
+      - name: Build production image
+        run: docker build -t user-management:${{ github.sha }} .
