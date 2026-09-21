@@ -7,6 +7,7 @@ This register tracks the decisions, external contracts, and verification materia
 ## Status legend
 
 - **Complete**: the decision is approved, implemented, documented, and locally verified to the extent the environment permits.
+- **Approved design**: the owner and contract direction are agreed, but implementation and verification remain open.
 - **Partial**: useful implementation exists, but required external agreement, provider behavior, or deployment verification is missing.
 - **Decision required**: the codebase contains an explicit implementation choice that still needs owner or assessor approval.
 - **Blocked — external input**: Account Management cannot safely finish the item from this repository alone.
@@ -18,9 +19,9 @@ This register tracks the decisions, external contracts, and verification materia
 |---|---|---|---|
 | 1 | Client integration direction | **Complete** | Account uses Client's implemented eligibility, reservation, and access-decision contracts with machine OAuth. |
 | 2 | Transaction Management source | **Blocked — external input** | No provider repository or approved Account-ID reference contract is available. |
-| 3 | Shared Audit owner | **Partial / owner approval required** | Account has a transactional outbox and assumed HTTP delivery shape; no approved shared ingestion/auth contract exists. |
+| 3 | Shared Audit owner | **Approved design / implementation pending** | User Management will own canonical ingestion, immutable storage, and combined reads; Account and Client will be authenticated producers. |
 | 4 | Account deletion policy | **Decision required** | Current behavior is an idempotent soft-deletion tombstone; the brief can be read as requiring physical deletion. |
-| 5 | Service-to-service authentication | **Partial** | Account → Client is implemented; Account → Transaction and Account → Audit machine identities/scopes are missing. |
+| 5 | Service-to-service authentication | **Partial** | Account → Client is implemented; Account → Audit is designed but not implemented/provisioned; Account → Transaction remains undefined. |
 | 6 | Supplementary requirements | **Blocked — external input** | The main project brief is present, but the referenced implementation request and named supplementary documents are absent. |
 | 7 | Java 25 verification environment | **Pending verification** | Local behavioral tests pass with a Java-version override, but Java 25 and authoritative CI results are unavailable locally. |
 
@@ -77,9 +78,17 @@ Completion tasks:
 - [ ] Replace human-token forwarding with client-credentials authentication.
 - [ ] Add provider/consumer contract tests and cross-service verification.
 
-## 3. Shared Audit owner
+## 3. Shared Audit consolidation
 
-**Status: Partial / owner approval required**
+**Status: Approved design / implementation pending**
+
+Approved direction:
+
+- User Management is the sole owner of the canonical audit contract, ingestion API, immutable DynamoDB store, and combined audit reads.
+- Account Management and Client Management retain transactional PostgreSQL outboxes and deliver through machine-authenticated HTTP.
+- Client Management stops writing to and reading from the audit DynamoDB table directly.
+- User Management's own events use the same canonical domain and storage model without an HTTP loopback.
+- Existing environments contain development data only. The audit table may be recreated using the canonical schema; no legacy migration, compatibility reader, or dual-write period is required.
 
 Implemented locally in Account Management:
 
@@ -88,28 +97,172 @@ Implemented locally in Account Management:
 - `HttpAuditAdapter` currently assumes `POST /internal/v1/audit-events`.
 - It sends the event ID as `Idempotency-Key` and a payload containing event, operation, correlation, actor, client, account, action, outcome, and occurrence-time fields.
 
-What the checkout does not prove:
+Current gaps before implementation:
 
 - User Management exposes audit read endpoints and its own immutable audit-store implementation, but it does not expose the assumed cross-service ingestion endpoint.
 - Account's audit HTTP client has no machine OAuth registration or scope.
-- The assumed Account payload has not been accepted by a shared Audit owner.
+- Client writes to and reads from DynamoDB directly with a different event schema.
 - Cross-service deduplication, conflict behavior, retention, immutability, encryption, and service-principal restrictions have not been verified.
 
-Required decision/material:
+### Approved target architecture
 
-- Confirm whether User Management owns shared audit ingestion or identify the actual Audit service owner.
-- Approve the ingestion endpoint and payload schema.
-- Approve the machine OAuth client and scope.
-- Define identical-retry and conflicting-reuse behavior for the idempotency key.
-- Define retention, immutability/object-lock, encryption, and update/delete restrictions.
-- Decide whether denied Account requests must be audit events and, if so, approve their event shape and volume policy.
+1. A producer commits its business change and canonical audit intent in one local PostgreSQL transaction.
+2. Its dispatcher obtains a client-credentials token and calls User Management's `POST /internal/v1/audit-events`.
+3. User Management validates the machine identity, legal entity, source-specific event vocabulary, identifiers, occurrence time, outcome, and payload bounds.
+4. User Management derives `sourceService` from the authenticated machine client instead of trusting the body.
+5. User Management computes the canonical content digest and conditionally writes the event to DynamoDB.
+6. The producer marks its outbox event delivered only after a new-event or identical-replay response.
+
+Only User Management receives DynamoDB audit-table permissions. Account and Client communicate with the owner through versioned internal APIs.
+
+### Canonical event contract
+
+The version-one request envelope is:
+
+```json
+{
+  "schemaVersion": 1,
+  "eventId": "00000000-0000-0000-0000-000000000000",
+  "idempotencyKey": "producer-stable-key",
+  "legalEntityId": "SG",
+  "correlationId": "correlation-reference",
+  "actorId": "authoritative-user-or-system-reference",
+  "userId": "optional-user-uuid",
+  "clientId": "optional-client-uuid",
+  "accountId": "optional-account-uuid",
+  "action": "ACCOUNT_CREATED",
+  "outcome": "SUCCEEDED",
+  "occurredAt": "2026-09-21T00:00:00Z",
+  "encryptedPayload": {
+    "keyId": "optional-client-key-id",
+    "ciphertext": "base64"
+  }
+}
+```
+
+Contract rules:
+
+- `schemaVersion`, `eventId`, `idempotencyKey`, `legalEntityId`, `correlationId`, `actorId`, `action`, `outcome`, and `occurredAt` are required.
+- `sourceService` is stored but never accepted from an external request; it is derived from the configured caller identity.
+- User-owned events derive `legalEntityId` from trusted deployment configuration; external producers must send the matching value.
+- System-originated events use an explicit bounded system actor reference instead of a missing or invented human identity.
+- Outcomes are exactly `SUCCEEDED`, `DENIED`, or `FAILED`.
+- Actions use bounded uppercase source-owned vocabularies so one service can add an action without forcing every producer to release simultaneously.
+- `userId`, `clientId`, and `accountId` are explicit optional identifiers. Source-specific validation requires the identifiers needed by that action.
+- Account records the authoritative CRM user ID returned by User Management, not the raw token subject.
+- Client's encrypted change payload remains opaque ciphertext with its key ID. User Management stores and digests it but does not decrypt it.
+- User Management's sanitized change payload remains internal and is stored as the canonical event's mutually exclusive sanitized-payload variant. External ingestion accepts only no payload or the encrypted-payload variant; it never accepts caller-supplied plaintext change data.
+- General read APIs never return encrypted or internal sanitized payloads.
+- User Management computes a deterministic digest over all immutable event content.
+- A repeated `eventId` with the same digest is an identical retry. A repeated `eventId` with a different digest is a permanent conflict and never overwrites the stored event.
+- Producers never dual-write to the old and new storage paths.
+
+### Authentication and authorization
+
+- Audit ingestion requires `user-management/audit-events.write`.
+- Safe internal audit reads require `user-management/audit-events.read`.
+- User Management maintains an explicit mapping of configured machine `client_id` values to `ACCOUNT_MANAGEMENT` and `CLIENT_MANAGEMENT`.
+- The caller's machine identity determines the stored source service and its permitted action vocabulary.
+- `legalEntityId` must match the receiving deployment and the caller's authorized deployment context.
+- Account receives write permission only.
+- Client receives write permission and the narrowly filtered read permission needed by `/api/v1/clients/{clientId}/activity`.
+- Human tokens and unrecognized machine clients cannot call internal audit endpoints.
+
+### Ingestion response and producer behavior
+
+| Response | Meaning | Producer action |
+|---|---|---|
+| `201 Created` | New immutable event accepted | Mark the local outbox event delivered. |
+| `200 OK` | Identical event already exists | Mark delivered; this is a successful idempotent replay. |
+| `400 Bad Request` | Malformed or source-invalid event | Retain as a permanent failure and alert. |
+| `401 Unauthorized` | Missing or invalid machine token | Retain as a permanent configuration failure and alert. |
+| `403 Forbidden` | Wrong client, scope, source, or legal entity | Retain as a permanent configuration failure and alert. |
+| `409 Conflict` | The event ID exists with different content | Retain as a permanent integrity failure and alert; never overwrite. |
+| `429 Too Many Requests` | Owner is throttling | Retry with bounded exponential backoff. |
+| `503 Service Unavailable` | Audit storage is unavailable | Retry with bounded exponential backoff. |
+
+Network failures and other `5xx` responses are retryable. Automatic retries use the existing confirmed three-attempt policy; exhausted events remain durably `FAILED` and can be redriven. No audit intent is deleted because delivery failed.
+
+### Combined and service-specific read paths
+
+- User Management's administrator audit endpoints return a safe combined view across User, Client, and Account sources.
+- The combined response includes source, identifiers, action, outcome, occurrence time, and correlation ID, but excludes payload content.
+- Client's public `/api/v1/clients/{clientId}/activity` contract remains unchanged.
+- Client replaces its DynamoDB `AuditAccessPort` implementation with a machine-authenticated User Management adapter.
+- User Management exposes a paginated internal query filtered to `CLIENT_MANAGEMENT`, the caller's legal entity, and the requested `clientId`.
+- Account receives no shared audit-read permission until an explicit use case is approved.
+
+### Implementation split by microservice
+
+#### User Management — owner
+
+- [ ] Introduce the canonical audit envelope, source-service vocabulary, digest calculation, and source-specific validation.
+- [ ] Add `POST /internal/v1/audit-events` with machine identity and write-scope enforcement.
+- [ ] Add the narrowly filtered internal Client activity query with read-scope enforcement.
+- [ ] Convert User-owned events and the DynamoDB adapter/read model to the canonical schema.
+- [ ] Expand administrator audit responses to the safe combined view.
+- [ ] Update canonical OpenAPI, security configuration, typed properties, metrics, and operations documentation.
+- [ ] Recreate the development audit table with canonical keys and indexes.
+
+#### Account Management — producer
+
+- [ ] Replace the unauthenticated audit `RestClient` with a dedicated OAuth client-credentials registration.
+- [ ] Map Account outbox events to the canonical envelope using authoritative CRM user, client, and account identifiers.
+- [ ] Handle accepted, identical, retryable, permanent, and integrity-conflict responses explicitly.
+- [ ] Add bounded retry, terminal failure, redrive, metrics, and alertable status without losing existing outbox rows.
+- [ ] Update configuration, Terraform variables/secrets, integration docs, and tests.
+
+#### Client Management — producer and filtered reader
+
+- [ ] Replace direct DynamoDB audit delivery with the authenticated ingestion adapter.
+- [ ] Preserve existing encrypted change ciphertext and key ID in the canonical envelope.
+- [ ] Replace the direct DynamoDB activity reader with the filtered User Management read adapter.
+- [ ] Keep the public Client activity API response unchanged.
+- [ ] Remove DynamoDB audit SDK configuration and direct task-role permissions after the HTTP adapters are verified.
+- [ ] Update CloudFormation, configuration, integration docs, and tests.
+
+#### Combined verification
+
+- [ ] Add producer/consumer contract tests using the same canonical examples in all three services.
+- [ ] Verify Account create/read/delete and Client create/read/update/delete/verify events reach the combined read view once.
+- [ ] Verify identical delivery retries are successful and do not duplicate records.
+- [ ] Verify conflicting reuse of an event ID returns `409` and preserves the original event.
+- [ ] Verify wrong source actions, malformed identifiers, plaintext payload attempts, and oversized ciphertext are rejected.
+- [ ] Verify Client activity returns only its legal entity, requested client, safe fields, and no payload.
+- [ ] Verify DynamoDB failure leaves producer outboxes retryable and eventual recovery delivers exactly once.
+- [ ] Verify exhausted events remain retained and can be redriven.
+
+### AWS-only verification flags
+
+The following checks cannot be considered complete from local unit or mocked integration tests. Record the AWS environment, deployment version, commit SHA, execution date, and evidence link for each result.
+
+| AWS verification | Why AWS is required | Status |
+|---|---|---|
+| Cognito machine registrations for Account and Client | Verifies real client-credentials grants, configured client IDs, issuer, token type, and custom scopes. | **Required — not run** |
+| Wrong-client and wrong-scope denial | Confirms Cognito token claims and deployed User Management resource-server rules agree. | **Required — not run** |
+| Legal-entity isolation | Requires separately configured legal-entity deployments and real machine tokens to prove cross-entity events and reads are denied. | **Required — not run** |
+| DynamoDB canonical table and indexes | Verifies deployed key definitions, combined chronological index, conditional puts, pagination, and consistent event lookup. | **Required — not run** |
+| DynamoDB immutability conflict | Confirms `attribute_not_exists` and returned existing-item behavior produce identical-replay versus conflict results in AWS. | **Required — not run** |
+| DynamoDB encryption, PITR, retention, and deletion protection | Verifies customer-managed KMS encryption, point-in-time recovery, no TTL, project-lifetime retention, and deletion safeguards in the deployed table. | **Required — not run** |
+| ECS task-role least privilege | Confirms User can access the audit table while Account and Client cannot call DynamoDB directly after cutover. | **Required — not run** |
+| Secrets Manager and KMS access | Confirms OAuth client secrets and Client payload-encryption keys are readable only by the intended task roles. | **Required — not run** |
+| Private service networking | Verifies Account and Client can reach User Management and Cognito token endpoints from deployed subnets while unapproved callers cannot reach internal routes. | **Required — not run** |
+| Retry under DynamoDB outage/throttling | Exercises real AWS failure/throttle behavior and confirms producer backoff, retention, recovery, and no duplicate events. | **Required — not run** |
+| CloudWatch observability | Verifies success, retry, conflict, terminal-failure, redrive, and backlog metrics, dashboards, alarms, and sanitized logs. | **Required — not run** |
+| Deployment cutover | Confirms the development table recreation, removal of Client direct permissions, service ordering, health checks, and rollback procedure. | **Required — not run** |
+
+AWS verification evidence must not include tokens, secrets, encrypted payload plaintext, or full sensitive identifiers.
 
 Completion tasks:
 
-- [ ] Obtain owner approval for the provider contract.
-- [ ] Add Account → Audit client-credentials authentication.
-- [ ] Align the adapter payload and error handling with the approved contract.
-- [ ] Add provider/consumer contract tests and end-to-end delivery verification.
+- [x] Confirm User Management as the shared Audit owner.
+- [x] Approve the centralized ingestion architecture and clean development-data cutover.
+- [x] Approve the canonical envelope, opaque Client ciphertext, response semantics, and filtered read path.
+- [ ] Implement the User Management owner contract.
+- [ ] Implement the Account producer migration.
+- [ ] Implement the Client producer/read migration.
+- [ ] Pass combined local contract and integration verification.
+- [ ] Complete and record all AWS-only checks above.
 
 ## 4. Account deletion policy
 
@@ -139,7 +292,7 @@ Completion tasks:
 | Account → Client | Implemented with OAuth client credentials and `client-management/internal.access`. | Provision and staging-verify the configured Account machine client. |
 | Client → Account | Implemented for account summaries with `account-management/internal.access`; Account validates the configured Client machine `client_id`. | Provision matching client IDs and scope in Cognito, then staging-verify. |
 | Account → Transaction | Missing machine registration and scope; the unresolved adapter forwards a human token. | Approved Transaction scope/client and provider contract. |
-| Account → Audit | Missing machine registration and scope; the current audit client is unauthenticated. | Approved Audit scope/client and ingestion contract. |
+| Account → Audit | Centralized User-owned design approved; the current audit client remains unauthenticated until implementation. | Provision `user-management/audit-events.write` after the code and registration are added. |
 
 No concrete client IDs or secrets should be recorded in this file. They belong in the deployment secret/configuration system after the registrations are approved.
 
@@ -148,7 +301,8 @@ Completion tasks:
 - [x] Implement Account → Client client-credentials support.
 - [x] Implement Client → Account caller validation.
 - [ ] Define and provision Account → Transaction authentication.
-- [ ] Define and provision Account → Audit authentication.
+- [x] Define Account → Audit authentication direction and scope.
+- [ ] Implement and provision Account → Audit authentication.
 - [ ] Run Cognito-backed negative tests for wrong client, wrong scope, issuer, expiry, and token type.
 
 ## 6. Referenced supplementary requirements
@@ -206,7 +360,7 @@ Completion tasks:
 ## Current blocking order
 
 1. Transaction provider and Account-ID association contract.
-2. Shared Audit owner, ingestion contract, and machine authentication.
+2. Implement and AWS-verify the approved shared Audit consolidation plan.
 3. Owner/assessor decision on soft versus physical Account deletion.
 4. Missing supplementary requirement sources or confirmation that they are non-binding.
 5. Java 25 and Docker-backed authoritative verification.
