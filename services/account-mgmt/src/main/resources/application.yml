@@ -52,3 +52,6 @@ spring:
     provider:
       cognito-machine:
         token-uri: ${COGNITO_TOKEN_URI}
+crm.security:
+  client-management-client-id: ${CLIENT_MANAGEMENT_CALLER_CLIENT_ID}
+  legal-entity-id: ${CRM_LEGAL_ENTITY_ID}

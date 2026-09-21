@@ -163,7 +163,7 @@ POST /internal/v1/client-lifecycle-reservations/{reservationId}/commit HTTP/1.1
 Host: client-management:8080
 Authorization: Bearer <machine-token>
 ```
-Called once Account Management has persisted the new bank account. Transitions the lease to `COMMITTED`.
+Called once Account Management has persisted the new bank account. Transitions `ACQUIRED` or `EXPIRED` to `COMMITTED`; repeated commits are idempotent. Lease expiry only ends the temporary deletion lock and does not invalidate a later trusted confirmation. A reservation explicitly released after failed Account persistence cannot be committed.
 
 ### Step 3b: Release Reservation (Failure / Abort)
 ```http

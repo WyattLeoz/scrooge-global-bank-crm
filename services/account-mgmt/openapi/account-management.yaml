@@ -41,9 +41,24 @@ paths:
         - {$ref: '#/components/parameters/CorrelationId'}
         - {$ref: '#/components/parameters/UserInitiated'}
       responses: {'200': {description: Page, content: {application/json: {schema: {$ref: '#/components/schemas/AccountPage'}}}}, '404': {description: Client absent or inaccessible}, '503': {description: Client Service unavailable}}
+  /internal/v1/client-account-summaries/{clientId}:
+    servers: [{url: /}]
+    get:
+      summary: Count active accounts for Client Management's deletion guard
+      description: Machine-only, zero-PII summary. X-Legal-Entity-ID must match this deployment.
+      security: [{cognitoAccessToken: [account-management/internal.access]}]
+      parameters:
+        - {name: clientId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Legal-Entity-ID, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 64}}
+      responses:
+        '200': {description: Active-account count, content: {application/json: {schema: {$ref: '#/components/schemas/ClientAccountSummary'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {description: Legal entity is unavailable or inaccessible}
 components:
   securitySchemes:
-    cognitoAccessToken: {type: oauth2, flows: {authorizationCode: {authorizationUrl: https://AUTH_DOMAIN/oauth2/authorize, tokenUrl: https://AUTH_DOMAIN/oauth2/token, scopes: {accounts.read: Read authorized bank accounts, accounts.write: Create or delete authorized bank accounts}}}}
+    cognitoAccessToken: {type: oauth2, flows: {authorizationCode: {authorizationUrl: https://AUTH_DOMAIN/oauth2/authorize, tokenUrl: https://AUTH_DOMAIN/oauth2/token, scopes: {accounts.read: Read authorized bank accounts, accounts.write: Create or delete authorized bank accounts, account-management/internal.access: Read zero-PII internal account summaries}}}}
   parameters:
     IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
     CorrelationId: {name: X-Correlation-ID, in: header, required: false, schema: {type: string, maxLength: 128}}
@@ -65,4 +80,5 @@ components:
         branchId: {type: string, pattern: '^[A-Za-z0-9_-]+$', maxLength: 40}
     Account: {allOf: [{$ref: '#/components/schemas/CreateAccount'}, {type: object, required: [accountId, createdAt, recordVersion], properties: {accountId: {type: string, format: uuid}, createdAt: {type: string, format: date-time}, recordVersion: {type: integer, format: int64}}}]}
     AccountPage: {type: object, required: [items, page, size, totalElements, totalPages], properties: {items: {type: array, items: {$ref: '#/components/schemas/Account'}}, page: {type: integer}, size: {type: integer}, totalElements: {type: integer}, totalPages: {type: integer}}}
+    ClientAccountSummary: {type: object, additionalProperties: false, required: [clientId, activeAccountCount], properties: {clientId: {type: string, format: uuid}, activeAccountCount: {type: integer, minimum: 0}}}
     Problem: {type: object, properties: {type: {type: string, format: uri}, title: {type: string}, status: {type: integer}, detail: {type: string}, instance: {type: string, format: uri}, code: {type: string}}}

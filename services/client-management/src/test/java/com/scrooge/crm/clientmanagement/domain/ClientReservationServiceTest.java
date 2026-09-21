@@ -199,7 +199,7 @@ class ClientReservationServiceTest {
     }
 
     @Test
-    void commitReservation_alreadyExpired_throwsConflict() {
+    void commitReservation_afterLeaseExpiry_confirmsPersistedAccount() {
         // Created 40s ago with 30s lease -> already expired at NOW
         ClientLifecycleReservation reservation = new ClientLifecycleReservation(
             RESERVATION_ID,
@@ -213,9 +213,13 @@ class ClientReservationServiceTest {
         when(reservationRepository.findByReservationId(RESERVATION_ID))
             .thenReturn(Optional.of(reservation));
 
-        assertThatThrownBy(() -> service.commitReservation(RESERVATION_ID))
-            .isInstanceOf(ClientConflictException.class)
-            .hasMessageContaining("expired");
+        when(reservationRepository.saveAndFlush(reservation)).thenReturn(reservation);
+
+        ClientLifecycleReservation result = service.commitReservation(RESERVATION_ID);
+
+        assertThat(result.status()).isEqualTo(ReservationStatus.COMMITTED);
+        assertThat(result.updatedAt()).isEqualTo(NOW);
+        verify(reservationRepository).saveAndFlush(reservation);
     }
 
     @Test

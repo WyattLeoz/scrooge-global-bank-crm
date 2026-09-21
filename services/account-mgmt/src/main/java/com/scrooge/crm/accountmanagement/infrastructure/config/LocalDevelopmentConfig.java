@@ -29,9 +29,10 @@ public class LocalDevelopmentConfig {
 	JwtDecoder localDecoder() {
 		return token -> Jwt.withTokenValue(token).header("alg", "local-only").subject("local-agent")
 				.issuedAt(Instant.now().minusSeconds(60)).expiresAt(Instant.now().plusSeconds(3600))
-				.claim("scope", "accounts.read accounts.write").claim("token_use", "access")
-				.claim("client_id", "local-client").claim("custom:legal_entity_id", "sg-local")
-				.claim("origin_jti", "local-session").claim("auth_time", Instant.now().minusSeconds(60)).build();
+				.claim("scope", "accounts.read accounts.write account-management/internal.access")
+				.claim("token_use", "access").claim("client_id", "local-client")
+				.claim("custom:legal_entity_id", "sg-local").claim("origin_jti", "local-session")
+				.claim("auth_time", Instant.now().minusSeconds(60)).build();
 	}
 
 	@Bean

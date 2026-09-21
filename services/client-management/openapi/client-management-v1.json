@@ -472,7 +472,7 @@
           "Client Lifecycle Reservations"
         ],
         "summary": "Commit client lifecycle reservation",
-        "description": "Confirms successful account persistence in Account Management, committing the reservation and releasing the lease.",
+        "description": "Confirms successful account persistence in Account Management, including trusted confirmation after lease expiry, and commits the reservation.",
         "operationId": "commitLifecycleReservation",
         "security": [
           {
@@ -593,21 +593,21 @@
             }
           },
           "409": {
-            "description": "Reservation already released or expired",
+            "description": "Reservation was explicitly released after account creation failed",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 },
                 "examples": {
-                  "reservationExpiredOrReleased": {
-                    "summary": "Client ineligible for reservation acquisition",
+                  "reservationReleased": {
+                    "summary": "Reservation was explicitly released after Account persistence failed",
                     "value": {
                       "type": "https://api.scrooge.example/problems/resource-conflict",
                       "title": "Conflict",
                       "status": 409,
-                      "detail": "Client in ineligible lifecycle state, unverified, or undergoing deletion",
-                      "instance": "/internal/v1/client-lifecycle-reservations",
+                      "detail": "Reservation already released",
+                      "instance": "/internal/v1/client-lifecycle-reservations/11111111-2222-3333-4444-555555555555/commit",
                       "code": "resource-conflict",
                       "correlationId": "req-01J7EXAMPLE"
                     }

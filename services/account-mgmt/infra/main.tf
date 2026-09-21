@@ -95,6 +95,11 @@ variable "client_management_client_secret_arn" {
   sensitive = true
 }
 
+variable "client_management_caller_client_id" {
+  description = "OAuth client_id used by Client Management when calling Account internal APIs"
+  type        = string
+}
+
 variable "user_service_url" {
   type = string
 }
@@ -191,6 +196,14 @@ resource "aws_ecs_task_definition" "account" {
         {
           name  = "CLIENT_MANAGEMENT_CLIENT_ID"
           value = var.client_management_client_id
+        },
+        {
+          name  = "CLIENT_MANAGEMENT_CALLER_CLIENT_ID"
+          value = var.client_management_caller_client_id
+        },
+        {
+          name  = "CRM_LEGAL_ENTITY_ID"
+          value = var.legal_entity
         },
         {
           name  = "USER_SERVICE_URL"

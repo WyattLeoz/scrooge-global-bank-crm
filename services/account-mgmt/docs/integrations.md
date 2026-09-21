@@ -18,7 +18,9 @@ Creation uses the implemented protocol:
 
 Reads and deletion call `POST /internal/v1/client-access-decisions` with `{clientId, requestingActorId, legalEntityId, action}`. Allowed actions are `READ_ACCOUNTS` and `DELETE_ACCOUNT`. Denials are exposed as the same unavailable-resource response as absence, so ownership, entity, and lifecycle details cannot be probed.
 
-Client Management's deletion flow also expects `GET /internal/v1/client-account-summaries/{clientId}` from Account Management. That inbound endpoint and its reciprocal machine-token audience rules are not defined in the Account contract in this checkout. Client deletion safety is therefore not production-complete until that separate contract is supplied and implemented.
+For its deletion guard, Client Management calls `GET /internal/v1/client-account-summaries/{clientId}` using its client-credentials token with `account-management/internal.access` and `X-Legal-Entity-ID`. Account validates the configured Client Management machine `client_id`, deployment legal entity, and scope, then returns `{clientId, activeAccountCount}`. Only accounts whose `deleted_at` is null are counted. The endpoint returns no account or client PII, and dependency failure keeps Client deletion fail-closed.
+
+Reservation expiry ends the temporary deletion lock but does not invalidate a later trusted confirmation. Client accepts `ACQUIRED → COMMITTED`, `EXPIRED → COMMITTED`, and idempotent `COMMITTED → COMMITTED`; an explicitly `RELEASED` reservation remains a conflict.
 
 ## Transaction references
 

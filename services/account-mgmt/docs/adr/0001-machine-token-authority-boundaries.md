@@ -16,4 +16,4 @@ No caller-provided actor ID or role is trusted. The authoritative CRM user UUID 
 
 Each protected request has two fail-closed authorization layers: local JWT/scope validation and a fresh User decision, followed by Client authorization where client state matters. Creation coordinates with a timed Client reservation and records its commit intent durably in the Account transaction.
 
-Transaction Management remains an exception because its provider contract and machine scope are absent. Client Management's reciprocal Account-summary dependency is also unresolved. Both are documented deployment blockers rather than silently inferred contracts.
+Transaction Management remains an exception because its provider contract and machine scope are absent. Client Management's reciprocal Account-summary dependency is implemented from the existing consumer contract using a dedicated machine scope and zero-PII count response.
