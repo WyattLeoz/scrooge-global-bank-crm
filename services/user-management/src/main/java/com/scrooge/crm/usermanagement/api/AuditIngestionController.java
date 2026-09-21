@@ -6,8 +6,11 @@ import com.scrooge.crm.usermanagement.domain.audit.AuditDeliveryOutcome;
 import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionCommand;
 import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionService;
 import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Metrics;
 import jakarta.validation.Valid;
 import java.util.Base64;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -23,16 +26,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuditIngestionController {
 
     private final AuditIngestionService ingestion;
+    private final AuditIngestionMetrics metrics;
 
-    public AuditIngestionController(AuditIngestionService ingestion) {
+    public AuditIngestionController(AuditIngestionService ingestion, ObjectProvider<MeterRegistry> meters) {
         this.ingestion = ingestion;
+        this.metrics = new AuditIngestionMetrics(meters.getIfAvailable(() -> Metrics.globalRegistry));
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<IngestAuditEventResponse> ingest(
             @AuthenticationPrincipal CallingService caller,
             @Valid @RequestBody IngestAuditEventRequest request) {
-        AuditDeliveryOutcome outcome = ingestion.ingest(caller, commandOf(request));
+        AuditDeliveryOutcome outcome = metrics.record(caller, request.eventId(),
+                () -> ingestion.ingest(caller, commandOf(request)));
         HttpStatus status = outcome == AuditDeliveryOutcome.ACCEPTED ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status)
                 .body(new IngestAuditEventResponse(request.eventId(), outcome.name()));

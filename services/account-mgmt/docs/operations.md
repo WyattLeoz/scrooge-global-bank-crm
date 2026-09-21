@@ -14,7 +14,16 @@ Audit delivery is tuned with `crm.audit.delivery-delay` (poll interval, default 
 - `crm.audit.delivery.terminal{category}`, where `category` is `INTEGRITY_CONFLICT`, `PERMANENT_REJECTION`, or `RETRY_EXHAUSTED`
 - `crm.audit.delivery.backlog{status=PENDING|FAILED}`
 
-Alert on any terminal increment, on `FAILED` backlog above zero, and on a steadily growing `PENDING` backlog. Error logs carry only the event ID and action. After fixing the cause, redrive a failed event with `AuditRedriveService.redrive(eventId)`. A deployed operator trigger does not exist yet and is tracked in the shared audit plan (Phase 4.2).
+Alert on any terminal increment, on `FAILED` backlog above zero, and on a steadily growing `PENDING` backlog. Error logs carry only the event ID and action. After fixing the cause, redrive failed events with the `redrive-audit-event` maintenance command. It runs as a one-off, non-web ECS task using the service's task definition and exits when done, so it adds no HTTP surface. Repeat `--event-id` to redrive several events. Every ID is validated before any event changes, and each event is redriven in its own transaction. Only `FAILED` events can be redriven. Never redrive an `INTEGRITY_CONFLICT` before establishing why User Management holds different content for that event ID.
+
+```bash
+aws ecs run-task --cluster <cluster> --task-definition <entity>-account-management \
+  --launch-type FARGATE --network-configuration '<same private subnets/security group as the service>' \
+  --overrides '{"containerOverrides":[{"name":"account","command":[
+    "--spring.main.web-application-type=none",
+    "--crm.maintenance.command=redrive-audit-event",
+    "--event-id=<failed-event-uuid>"]}]}'
+```
 
 `CLIENT_MANAGEMENT_CALLER_CLIENT_ID` must equal the OAuth client ID configured as Client Management's `CRM_ACCOUNT_MANAGEMENT_CLIENT_ID`. They name the same Client Management machine identity from the resource-server and OAuth-client perspectives.
 

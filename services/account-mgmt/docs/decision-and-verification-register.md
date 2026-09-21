@@ -80,7 +80,7 @@ Completion tasks:
 
 ## 3. Shared Audit consolidation
 
-**Status: Partial — User owner, Account producer, and Client producer/reader implemented locally**
+**Status: Implementation complete locally / Cognito scope grants and AWS verification pending**
 
 Approved direction:
 
@@ -98,9 +98,7 @@ Implemented locally in Account Management:
 
 Current remaining gaps:
 
-- Account has no deployed operator trigger for redrive yet (Phase 4.2).
-- The Cognito app-client grant of `audit-events.write` to Account's User Management machine client lives in shared infrastructure (Phase 4.1).
-- Cognito must grant Client's User Management machine client `audit-events.write` and `audit-events.read` (Phase 4.1).
+- The Cognito grants of `audit-events.write` (Account) and `audit-events.write`/`audit-events.read` (Client) must be applied per legal entity with `scripts/grant-shared-audit-scopes.sh`. The script is AWS-only and has not been run.
 - Shared infrastructure, production metrics/alarms, Java 25 verification, and every AWS-only check remain open.
 
 User Management progress recorded on 2026-09-21:
@@ -129,6 +127,16 @@ Client Management progress recorded on 2026-09-21:
 - The activity read fails closed on any item outside the Client source, the requested client, or the caller's legal entity, and on any unknown action or outcome. The public response is unchanged.
 - Removed the DynamoDB SDK, configuration, and adapter, the Client task-role DynamoDB statement, and the table-name environment variable. The payload-encryption key access is retained.
 - The Client suite passed on Java 25: 271 unit tests and 102 Testcontainers ITs (the 2 opt-in load tests skipped). One earlier `verify` run failed and was not reproduced in three later runs; its failing test was not captured.
+
+Shared infrastructure and combined verification recorded on 2026-09-21:
+
+- Added `infra/shared-audit-stack.yaml`. It defines the canonical table and both indexes, a customer-managed KMS key, PITR, deletion protection, `Retain` policies, no TTL, a resource policy denying item rewrite and removal, and a User Management-only access policy (`PutItem`/`GetItem`/`Query`). `SharedAuditStackContractTest` holds it to the adapter.
+- Added the `crm.audit.ingestion{source,outcome}` metric and safe logs to User Management ingestion. `docs/shared-audit-operations.md` covers wiring, rollout and rollback order, dev recreation, metrics, alarms, redrive and safe diagnostic fields.
+- Local gate on Java 25 with Docker:
+  - User Management: 742 unit tests and 134 ITs. One run hit a transient Testcontainers PostgreSQL SSL connection error in `OnboardingApiIT` before any test ran; the class and the full suite passed on rerun.
+  - Account: 57 unit tests and 6 ITs.
+  - Client: 271 unit tests and 102 ITs, with the 2 opt-in load tests skipped.
+  - `cfn-lint` 1.56.3, `terraform validate` and `terraform fmt`, JSON, YAML, fixture byte-equality and `git diff --check` all passed.
 
 ### Approved target architecture
 
@@ -229,15 +237,15 @@ Network failures and other `5xx` responses are retryable. Automatic retries use 
 - [x] Add the narrowly filtered internal Client activity query with read-scope enforcement.
 - [x] Convert User-owned events and the DynamoDB adapter/read model to the canonical schema.
 - [x] Expand administrator audit responses to the safe combined view.
-- [ ] Update canonical OpenAPI, security configuration, typed properties, metrics, and operations documentation. OpenAPI/security/properties are complete; metrics and operations documentation remain.
-- [ ] Recreate the development audit table with canonical keys and indexes.
+- [x] Update canonical OpenAPI, security configuration, typed properties, metrics, and operations documentation.
+- [ ] Recreate the development audit table with canonical keys and indexes. `infra/shared-audit-stack.yaml` defines it; deployment is AWS-only.
 
 #### Account Management — producer
 
 - [x] Replace the unauthenticated audit `RestClient` with a dedicated OAuth client-credentials registration.
 - [x] Map Account outbox events to the canonical envelope using authoritative CRM user, client, and account identifiers.
 - [x] Handle accepted, identical, retryable, permanent, and integrity-conflict responses explicitly.
-- [ ] Add bounded retry, terminal failure, redrive, metrics, and alertable status without losing existing outbox rows. Implemented locally. The deployed redrive trigger and CloudWatch alarms remain open.
+- [x] Add bounded retry, terminal failure, redrive, metrics, and alertable status without losing existing outbox rows. Redrive runs through the `redrive-audit-event` maintenance command; alert wiring is AWS-only.
 - [x] Update configuration, Terraform variables/secrets, integration docs, and tests. The Cognito scope grant is tracked with shared infrastructure.
 
 #### Client Management — producer and filtered reader
@@ -251,14 +259,14 @@ Network failures and other `5xx` responses are retryable. Automatic retries use 
 
 #### Combined verification
 
-- [ ] Add producer/consumer contract tests using the same canonical examples in all three services.
-- [ ] Verify Account create/read/delete and Client create/read/update/delete/verify events reach the combined read view once.
-- [ ] Verify identical delivery retries are successful and do not duplicate records.
-- [ ] Verify conflicting reuse of an event ID returns `409` and preserves the original event.
-- [ ] Verify wrong source actions, malformed identifiers, plaintext payload attempts, and oversized ciphertext are rejected.
-- [ ] Verify Client activity returns only its legal entity, requested client, safe fields, and no payload.
-- [ ] Verify DynamoDB failure leaves producer outboxes retryable and eventual recovery delivers exactly once.
-- [ ] Verify exhausted events remain retained and can be redriven.
+- [x] Add producer/consumer contract tests using the same canonical examples in all three services.
+- [x] Verify Account create/read/delete and Client create/read/update/delete/verify events reach the combined read view once. Emulator evidence: `SharedAuditCrossServiceIT`; AWS evidence pending.
+- [x] Verify identical delivery retries are successful and do not duplicate records.
+- [x] Verify conflicting reuse of an event ID returns `409` and preserves the original event.
+- [x] Verify wrong source actions, malformed identifiers, plaintext payload attempts, and oversized ciphertext are rejected.
+- [x] Verify Client activity returns only its legal entity, requested client, safe fields, and no payload.
+- [x] Verify DynamoDB failure leaves producer outboxes retryable and eventual recovery delivers exactly once. Local and emulator evidence; the AWS outage check remains pending.
+- [x] Verify exhausted events remain retained and can be redriven.
 
 ### AWS-only verification flags
 
@@ -286,10 +294,10 @@ Completion tasks:
 - [x] Confirm User Management as the shared Audit owner.
 - [x] Approve the centralized ingestion architecture and clean development-data cutover.
 - [x] Approve the canonical envelope, opaque Client ciphertext, response semantics, and filtered read path.
-- [ ] Implement the User Management owner contract. Core code is implemented and locally tested; metrics, operations, shared IaC, Java 25, and AWS verification remain.
-- [ ] Implement the Account producer migration. Code is implemented and locally tested, including the Docker-backed schema IT. The redrive trigger, shared IaC scope grant, and AWS checks remain.
+- [x] Implement the User Management owner contract. AWS verification remains in the flags table.
+- [ ] Implement the Account producer migration. Code, the redrive command, and the Docker-backed schema IT are implemented and locally tested. The Cognito scope grant and AWS checks remain.
 - [ ] Implement the Client producer/read migration. Code, CloudFormation, and docs are implemented and locally tested; the Cognito scope grant and AWS checks remain.
-- [ ] Pass combined local contract and integration verification.
+- [x] Pass combined local contract and integration verification.
 - [ ] Complete and record all AWS-only checks above.
 
 ## 4. Account deletion policy
