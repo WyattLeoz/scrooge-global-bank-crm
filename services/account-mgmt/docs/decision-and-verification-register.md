@@ -19,7 +19,7 @@ This register tracks the decisions, external contracts, and verification materia
 |---|---|---|---|
 | 1 | Client integration direction | **Complete** | Account uses Client's implemented eligibility, reservation, and access-decision contracts with machine OAuth. |
 | 2 | Transaction Management source | **Blocked — external input** | No provider repository or approved Account-ID reference contract is available. |
-| 3 | Shared Audit owner | **Approved design / implementation pending** | User Management will own canonical ingestion, immutable storage, and combined reads; Account and Client will be authenticated producers. |
+| 3 | Shared Audit owner | **Partial — User owner core implemented** | User Management now owns the canonical contract, ingestion, immutable mapping, and safe reads locally; producer migrations, infrastructure, observability, Java 25, and AWS verification remain. |
 | 4 | Account deletion policy | **Decision required** | Current behavior is an idempotent soft-deletion tombstone; the brief can be read as requiring physical deletion. |
 | 5 | Service-to-service authentication | **Partial** | Account → Client is implemented; Account → Audit is designed but not implemented/provisioned; Account → Transaction remains undefined. |
 | 6 | Supplementary requirements | **Blocked — external input** | The main project brief is present, but the referenced implementation request and named supplementary documents are absent. |
@@ -80,7 +80,7 @@ Completion tasks:
 
 ## 3. Shared Audit consolidation
 
-**Status: Approved design / implementation pending**
+**Status: Partial — User Management owner core implemented**
 
 Approved direction:
 
@@ -97,12 +97,21 @@ Implemented locally in Account Management:
 - `HttpAuditAdapter` currently assumes `POST /internal/v1/audit-events`.
 - It sends the event ID as `Idempotency-Key` and a payload containing event, operation, correlation, actor, client, account, action, outcome, and occurrence-time fields.
 
-Current gaps before implementation:
+Current remaining gaps:
 
-- User Management exposes audit read endpoints and its own immutable audit-store implementation, but it does not expose the assumed cross-service ingestion endpoint.
-- Account's audit HTTP client has no machine OAuth registration or scope.
-- Client writes to and reads from DynamoDB directly with a different event schema.
-- Cross-service deduplication, conflict behavior, retention, immutability, encryption, and service-principal restrictions have not been verified.
+- Account's audit HTTP client has no machine OAuth registration or canonical mapping yet.
+- Client still writes to and reads from DynamoDB directly with a different event schema.
+- Shared infrastructure, production metrics/alarms, Java 25 verification, and every AWS-only check remain open.
+
+User Management progress recorded on 2026-09-21:
+
+- Published and parser-validated the canonical ingestion and filtered-read OpenAPI contract.
+- Added route-specific write/read scopes and machine-principal source derivation.
+- Added schema-versioned canonical validation, deterministic digesting, payload exclusivity, legal-entity matching, and bounded encrypted payload handling.
+- Converted User-owned delivery to the canonical DynamoDB item schema while retaining conditional create-only writes and identical-replay/conflict classification.
+- Added safe combined responses and a Client-source/legal-entity/client-ID filtered read.
+- Full User Management local unit/architecture/controller/contract suite passed: 731 tests on the available Java 21 runtime using `-Djava.version=21`.
+- Docker was unavailable, so the updated LocalStack/PostgreSQL integration test was not executed. Java 25 and all AWS checks remain pending.
 
 ### Approved target architecture
 
@@ -132,6 +141,7 @@ The version-one request envelope is:
   "accountId": "optional-account-uuid",
   "action": "ACCOUNT_CREATED",
   "outcome": "SUCCEEDED",
+  "reasonCode": "optional-bounded-system-reason",
   "occurredAt": "2026-09-21T00:00:00Z",
   "encryptedPayload": {
     "keyId": "optional-client-key-id",
@@ -147,6 +157,7 @@ Contract rules:
 - User-owned events derive `legalEntityId` from trusted deployment configuration; external producers must send the matching value.
 - System-originated events use an explicit bounded system actor reference instead of a missing or invented human identity.
 - Outcomes are exactly `SUCCEEDED`, `DENIED`, or `FAILED`.
+- `reasonCode` is optional, bounded, and restricted to uppercase enum-style codes. It preserves Client system authorization denial/failure evidence without accepting arbitrary plaintext and is never returned by the public Client activity API.
 - Actions use bounded uppercase source-owned vocabularies so one service can add an action without forcing every producer to release simultaneously.
 - `userId`, `clientId`, and `accountId` are explicit optional identifiers. Source-specific validation requires the identifiers needed by that action.
 - Account records the authoritative CRM user ID returned by User Management, not the raw token subject.
@@ -196,12 +207,12 @@ Network failures and other `5xx` responses are retryable. Automatic retries use 
 
 #### User Management — owner
 
-- [ ] Introduce the canonical audit envelope, source-service vocabulary, digest calculation, and source-specific validation.
-- [ ] Add `POST /internal/v1/audit-events` with machine identity and write-scope enforcement.
-- [ ] Add the narrowly filtered internal Client activity query with read-scope enforcement.
-- [ ] Convert User-owned events and the DynamoDB adapter/read model to the canonical schema.
-- [ ] Expand administrator audit responses to the safe combined view.
-- [ ] Update canonical OpenAPI, security configuration, typed properties, metrics, and operations documentation.
+- [x] Introduce the canonical audit envelope, source-service vocabulary, digest calculation, and source-specific validation.
+- [x] Add `POST /internal/v1/audit-events` with machine identity and write-scope enforcement.
+- [x] Add the narrowly filtered internal Client activity query with read-scope enforcement.
+- [x] Convert User-owned events and the DynamoDB adapter/read model to the canonical schema.
+- [x] Expand administrator audit responses to the safe combined view.
+- [ ] Update canonical OpenAPI, security configuration, typed properties, metrics, and operations documentation. OpenAPI/security/properties are complete; metrics and operations documentation remain.
 - [ ] Recreate the development audit table with canonical keys and indexes.
 
 #### Account Management — producer
@@ -258,7 +269,7 @@ Completion tasks:
 - [x] Confirm User Management as the shared Audit owner.
 - [x] Approve the centralized ingestion architecture and clean development-data cutover.
 - [x] Approve the canonical envelope, opaque Client ciphertext, response semantics, and filtered read path.
-- [ ] Implement the User Management owner contract.
+- [ ] Implement the User Management owner contract. Core code is implemented and locally tested; metrics, operations, shared IaC, Java 25, and AWS verification remain.
 - [ ] Implement the Account producer migration.
 - [ ] Implement the Client producer/read migration.
 - [ ] Pass combined local contract and integration verification.

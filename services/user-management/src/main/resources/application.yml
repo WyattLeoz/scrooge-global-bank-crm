@@ -124,6 +124,10 @@ crm:
     # because it would put a database poll on every latency-critical API task.
     dispatcher-enabled: ${AUDIT_DISPATCHER_ENABLED:false}
 
+  audit-owner:
+    legal-entity-id: ${LEGAL_ENTITY_ID}
+    max-encrypted-payload-bytes: ${AUDIT_MAX_ENCRYPTED_PAYLOAD_BYTES:262144}
+
   retention:
     # Final audit/business records never expire automatically during the project.
     project-record-expiry-enabled: false

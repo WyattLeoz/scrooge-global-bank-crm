@@ -5,7 +5,11 @@ import com.scrooge.crm.usermanagement.domain.audit.AuditEvent;
 import com.scrooge.crm.usermanagement.domain.audit.AuditPort;
 import com.scrooge.crm.usermanagement.domain.audit.AuditReadPort;
 import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
+import com.scrooge.crm.usermanagement.domain.audit.CanonicalAuditEvent;
+import com.scrooge.crm.usermanagement.domain.audit.CanonicalAuditPayload;
+import com.scrooge.crm.usermanagement.domain.audit.CanonicalAuditStorePort;
 import com.scrooge.crm.usermanagement.infrastructure.config.AuditProperties;
+import com.scrooge.crm.usermanagement.infrastructure.config.SharedAuditOwnerProperties;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -22,6 +26,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
@@ -51,23 +56,36 @@ import software.amazon.awssdk.services.dynamodb.model.QueryRequest;
  * width now so that a later sort key over it needs no data rewrite.
  */
 @Component
-public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort {
+public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, CanonicalAuditStorePort {
 
     private static final Logger log = LoggerFactory.getLogger(DynamoDbAuditAdapter.class);
 
     static final String EVENT_ID = "event_id";
+    static final String SCHEMA_VERSION = "schema_version";
+    static final String IDEMPOTENCY_KEY = "idempotency_key";
+    static final String SOURCE_SERVICE = "source_service";
+    static final String LEGAL_ENTITY_ID = "legal_entity_id";
     static final String ACTION = "action";
     static final String OUTCOME = "outcome";
-    static final String ACTOR_USER_ID = "actor_user_id";
-    static final String TARGET_USER_ID = "target_user_id";
+    static final String ACTOR_ID = "actor_id";
+    static final String USER_ID = "user_id";
+    static final String CLIENT_ID = "client_id";
+    static final String ACCOUNT_ID = "account_id";
+    static final String REASON_CODE = "reason_code";
     static final String OCCURRED_AT = "occurred_at";
     static final String CORRELATION_ID = "correlation_id";
     static final String PAYLOAD = "payload";
+    static final String PAYLOAD_KIND = "payload_kind";
+    static final String PAYLOAD_KEY_ID = "payload_key_id";
+    static final String PAYLOAD_CIPHERTEXT = "payload_ciphertext";
     static final String CONTENT_DIGEST = "content_digest";
     static final String AUDIT_LIST_PARTITION = "audit_list_partition";
     static final String AUDIT_LIST_SORT = "audit_list_sort";
     static final String AUDIT_LIST_PARTITION_VALUE = "ALL";
     static final String AUDIT_LIST_INDEX = "audit-list-by-occurred-at";
+    static final String SOURCE_RESOURCE_PARTITION = "source_resource_partition";
+    static final String SOURCE_RESOURCE_SORT = "source_resource_sort";
+    static final String SOURCE_RESOURCE_INDEX = "audit-by-source-resource";
 
     /**
      * Page-number navigation has no DynamoDB continuation-token equivalent. A request for page
@@ -97,14 +115,21 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort {
 
     private final DynamoDbClient dynamoDb;
     private final String tableName;
+    private final String legalEntityId;
 
-    public DynamoDbAuditAdapter(DynamoDbClient dynamoDb, AuditProperties audit) {
+    public DynamoDbAuditAdapter(DynamoDbClient dynamoDb, AuditProperties audit, SharedAuditOwnerProperties owner) {
         this.dynamoDb = dynamoDb;
         this.tableName = audit.tableName();
+        this.legalEntityId = owner.legalEntityId();
     }
 
     @Override
     public AuditDeliveryOutcome deliver(AuditEvent event) {
+        return deliver(CanonicalAuditEvent.fromUser(event, legalEntityId));
+    }
+
+    @Override
+    public AuditDeliveryOutcome deliver(CanonicalAuditEvent event) {
         PutItemRequest request = PutItemRequest.builder()
                 .tableName(tableName)
                 .item(itemOf(event))
@@ -117,9 +142,9 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort {
             dynamoDb.putItem(request);
             return AuditDeliveryOutcome.ACCEPTED;
         } catch (ConditionalCheckFailedException existing) {
-            return compareWithStored(event, existing);
+            return compareWithStored(event.eventId(), event.action(), event.contentDigest(), existing);
         } catch (DynamoDbException rejected) {
-            return unavailable(event, rejected);
+            return unavailable(event.eventId(), event.action(), rejected);
         } catch (SdkException unreachable) {
             log.warn("Audit store unreachable for eventId={} action={}: {}",
                     event.eventId(), event.action(), unreachable.getClass().getSimpleName());
@@ -182,18 +207,66 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort {
         }
     }
 
+    @Override
+    public Page<AuditReadRecord> listClient(UUID clientId, String legalEntityId, Pageable pageable) {
+        if (pageable.getPageNumber() > MAX_AUDIT_LIST_PAGE) {
+            throw new IllegalArgumentException("audit page exceeds the supported depth");
+        }
+        String partition = resourcePartition(legalEntityId, "CLIENT_MANAGEMENT", clientId);
+        try {
+            Map<String, AttributeValue> lastEvaluatedKey = null;
+            for (int currentPage = 0; currentPage <= pageable.getPageNumber(); currentPage++) {
+                var request = QueryRequest.builder()
+                        .tableName(tableName)
+                        .indexName(SOURCE_RESOURCE_INDEX)
+                        .keyConditionExpression("#p = :p")
+                        .expressionAttributeNames(Map.of("#p", SOURCE_RESOURCE_PARTITION))
+                        .expressionAttributeValues(Map.of(":p", string(partition)))
+                        .scanIndexForward(false)
+                        .limit(pageable.getPageSize());
+                if (lastEvaluatedKey != null) {
+                    request.exclusiveStartKey(lastEvaluatedKey);
+                }
+                var response = dynamoDb.query(request.build());
+                if (currentPage == pageable.getPageNumber()) {
+                    var records = response.items().stream().map(DynamoDbAuditAdapter::readRecord).toList();
+                    long knownTotal = pageable.getOffset() + records.size()
+                            + (response.hasLastEvaluatedKey() ? 1 : 0);
+                    return new PageImpl<>(records, pageable, knownTotal);
+                }
+                if (!response.hasLastEvaluatedKey()) {
+                    return new PageImpl<>(java.util.List.of(), pageable, pageable.getOffset());
+                }
+                lastEvaluatedKey = response.lastEvaluatedKey();
+            }
+            throw new IllegalStateException("unreachable audit page traversal state");
+        } catch (SdkException unavailable) {
+            throw new IllegalStateException("audit store unavailable", unavailable);
+        }
+    }
+
     private static AuditReadRecord readRecord(Map<String, AttributeValue> item) {
         return new AuditReadRecord(
                 UUID.fromString(item.get(EVENT_ID).s()),
-                com.scrooge.crm.usermanagement.domain.audit.AuditAction.valueOf(item.get(ACTION).s()),
+                com.scrooge.crm.usermanagement.domain.audit.AuditSourceService.valueOf(item.get(SOURCE_SERVICE).s()),
+                item.get(LEGAL_ENTITY_ID).s(),
+                item.get(ACTOR_ID).s(),
+                optionalUuid(item, USER_ID),
+                optionalUuid(item, CLIENT_ID),
+                optionalUuid(item, ACCOUNT_ID),
+                item.get(ACTION).s(),
                 com.scrooge.crm.usermanagement.domain.audit.AuditOutcome.valueOf(item.get(OUTCOME).s()),
-                item.containsKey(ACTOR_USER_ID) ? UUID.fromString(item.get(ACTOR_USER_ID).s()) : null,
-                item.containsKey(TARGET_USER_ID) ? UUID.fromString(item.get(TARGET_USER_ID).s()) : null,
+                item.containsKey(REASON_CODE) ? item.get(REASON_CODE).s() : null,
                 Instant.parse(item.get(OCCURRED_AT).s()),
-                new com.scrooge.crm.usermanagement.domain.CorrelationId(item.get(CORRELATION_ID).s()));
+                item.get(CORRELATION_ID).s());
     }
 
-    private AuditDeliveryOutcome compareWithStored(AuditEvent event, ConditionalCheckFailedException existing) {
+    private static UUID optionalUuid(Map<String, AttributeValue> item, String name) {
+        return item.containsKey(name) ? UUID.fromString(item.get(name).s()) : null;
+    }
+
+    private AuditDeliveryOutcome compareWithStored(UUID eventId, String action, String contentDigest,
+            ConditionalCheckFailedException existing) {
         Map<String, AttributeValue> stored = existing.hasItem() ? existing.item() : null;
         if (stored == null) {
             // An endpoint that ignores ReturnValuesOnConditionCheckFailure. The condition already
@@ -201,66 +274,92 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort {
             try {
                 var response = dynamoDb.getItem(GetItemRequest.builder()
                         .tableName(tableName)
-                        .key(Map.of(EVENT_ID, string(event.eventId().toString())))
+                        .key(Map.of(EVENT_ID, string(eventId.toString())))
                         .projectionExpression("#digest")
                         .expressionAttributeNames(Map.of("#digest", CONTENT_DIGEST))
                         .consistentRead(true)
                         .build());
                 if (!response.hasItem() || response.item().isEmpty()) {
                     // Cannot happen with an append-only store; retrying re-evaluates the condition.
-                    log.warn("Audit store reported eventId={} present but returned no record", event.eventId());
+                    log.warn("Audit store reported eventId={} present but returned no record", eventId);
                     return AuditDeliveryOutcome.UNAVAILABLE;
                 }
                 stored = response.item();
             } catch (SdkException readFailure) {
                 log.warn("Audit store read-back failed for eventId={}: {}",
-                        event.eventId(), readFailure.getClass().getSimpleName());
+                        eventId, readFailure.getClass().getSimpleName());
                 return AuditDeliveryOutcome.UNAVAILABLE;
             }
         }
 
         AttributeValue storedDigest = stored.get(CONTENT_DIGEST);
-        if (storedDigest != null && event.contentDigest().equals(storedDigest.s())) {
+        if (storedDigest != null && contentDigest.equals(storedDigest.s())) {
             return AuditDeliveryOutcome.ALREADY_PRESENT;
         }
         // Digests only, never content: the record under investigation stays in the store.
         log.error("Audit store holds different content under eventId={} action={}; refusing to replace it",
-                event.eventId(), event.action());
+                eventId, action);
         return AuditDeliveryOutcome.CONFLICTED;
     }
 
-    private static AuditDeliveryOutcome unavailable(AuditEvent event, DynamoDbException rejected) {
+    private static AuditDeliveryOutcome unavailable(UUID eventId, String action, DynamoDbException rejected) {
         if (rejected.isThrottlingException() || rejected.statusCode() >= 500) {
             log.warn("Audit store transiently refused eventId={} action={}: status={}",
-                    event.eventId(), event.action(), rejected.statusCode());
+                    eventId, action, rejected.statusCode());
         } else {
             // A missing table, a validation error or a denied permission. Not a content conflict,
             // so not terminal: the record exhausts its attempts, reaches FAILED and raises the
             // alert, and a redrive delivers it once the configuration is repaired.
             log.error("Audit store rejected eventId={} action={}: status={} code={}",
-                    event.eventId(), event.action(), rejected.statusCode(),
+                    eventId, action, rejected.statusCode(),
                     rejected.awsErrorDetails() == null ? null : rejected.awsErrorDetails().errorCode());
         }
         return AuditDeliveryOutcome.UNAVAILABLE;
     }
 
-    static Map<String, AttributeValue> itemOf(AuditEvent event) {
+    static Map<String, AttributeValue> itemOf(CanonicalAuditEvent event) {
         Map<String, AttributeValue> item = new HashMap<>();
+        item.put(SCHEMA_VERSION, AttributeValue.fromN(String.valueOf(event.schemaVersion())));
         item.put(EVENT_ID, string(event.eventId().toString()));
-        item.put(ACTION, string(event.action().name()));
+        item.put(IDEMPOTENCY_KEY, string(event.idempotencyKey()));
+        item.put(SOURCE_SERVICE, string(event.sourceService().name()));
+        item.put(LEGAL_ENTITY_ID, string(event.legalEntityId()));
+        item.put(ACTION, string(event.action()));
         item.put(OUTCOME, string(event.outcome().name()));
-        // Absent rather than "null": a system-originated event has no actor, and an event that
-        // concerns no single user has no target.
-        putIfPresent(item, ACTOR_USER_ID, event.actorUserId());
-        putIfPresent(item, TARGET_USER_ID, event.targetUserId());
+        item.put(ACTOR_ID, string(event.actorId()));
+        putIfPresent(item, USER_ID, event.userId());
+        putIfPresent(item, CLIENT_ID, event.clientId());
+        putIfPresent(item, ACCOUNT_ID, event.accountId());
+        putIfPresent(item, REASON_CODE, event.reasonCode());
         item.put(OCCURRED_AT, string(OCCURRED_AT_FORMAT.format(event.occurredAt())));
         item.put(AUDIT_LIST_PARTITION, string(AUDIT_LIST_PARTITION_VALUE));
         item.put(AUDIT_LIST_SORT, string(OCCURRED_AT_FORMAT.format(event.occurredAt()) + "#" + event.eventId()));
-        item.put(CORRELATION_ID, string(event.correlationId().value()));
-        // Already sanitised by construction: AuditPayload can only be built from AuditField values.
-        item.put(PAYLOAD, string(event.payload().json()));
+        if (event.clientId() != null) {
+            item.put(SOURCE_RESOURCE_PARTITION, string(resourcePartition(
+                    event.legalEntityId(), event.sourceService().name(), event.clientId())));
+            item.put(SOURCE_RESOURCE_SORT,
+                    string(OCCURRED_AT_FORMAT.format(event.occurredAt()) + "#" + event.eventId()));
+        }
+        item.put(CORRELATION_ID, string(event.correlationId()));
+        writePayload(item, event.payload());
         item.put(CONTENT_DIGEST, string(event.contentDigest()));
         return item;
+    }
+
+    private static void writePayload(Map<String, AttributeValue> item, CanonicalAuditPayload payload) {
+        switch (payload) {
+            case CanonicalAuditPayload.None ignored -> item.put(PAYLOAD_KIND, string("NONE"));
+            case CanonicalAuditPayload.Sanitized sanitized -> {
+                item.put(PAYLOAD_KIND, string("SANITIZED"));
+                item.put(PAYLOAD, string(sanitized.json()));
+            }
+            case CanonicalAuditPayload.Encrypted encrypted -> {
+                item.put(PAYLOAD_KIND, string("ENCRYPTED"));
+                item.put(PAYLOAD_KEY_ID, string(encrypted.keyId()));
+                item.put(PAYLOAD_CIPHERTEXT,
+                        AttributeValue.fromB(SdkBytes.fromByteArray(encrypted.ciphertext())));
+            }
+        }
     }
 
     private static void putIfPresent(Map<String, AttributeValue> item, String name, UUID value) {
@@ -269,7 +368,17 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort {
         }
     }
 
+    private static void putIfPresent(Map<String, AttributeValue> item, String name, String value) {
+        if (value != null) {
+            item.put(name, string(value));
+        }
+    }
+
     private static AttributeValue string(String value) {
         return AttributeValue.fromS(value);
+    }
+
+    private static String resourcePartition(String legalEntityId, String source, UUID resourceId) {
+        return legalEntityId + '#' + source + '#' + resourceId;
     }
 }

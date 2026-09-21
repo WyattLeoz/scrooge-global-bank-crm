@@ -1,6 +1,9 @@
 package com.scrooge.crm.usermanagement.api.error;
 
 import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
+import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionConflictException;
+import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionUnavailableException;
+import com.scrooge.crm.usermanagement.domain.audit.AuditCallerForbiddenException;
 import com.scrooge.crm.usermanagement.domain.user.EmailUnavailableException;
 import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeVerificationException;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
@@ -58,6 +61,8 @@ public class GlobalExceptionHandler {
     private static final URI USER_STATUS_CONFLICT = URI.create("urn:crm:problem:user-status-conflict");
     private static final URI ONBOARDING_INCOMPLETE = URI.create("urn:crm:problem:onboarding-incomplete");
     private static final URI PROVIDER_UNAVAILABLE = URI.create("urn:crm:problem:identity-provider-unavailable");
+    private static final URI AUDIT_CONFLICT = URI.create("urn:crm:problem:audit-event-conflict");
+    private static final URI AUDIT_UNAVAILABLE = URI.create("urn:crm:problem:audit-store-unavailable");
     private static final String NOT_PERMITTED_DETAIL = "The caller is not permitted to perform this operation.";
 
     /**
@@ -133,6 +138,25 @@ public class GlobalExceptionHandler {
         problem.setType(CONFLICT);
         problem.setTitle("Conflicting state");
         return problem;
+    }
+
+    @ExceptionHandler(AuditIngestionConflictException.class)
+    public ProblemDetail handleAuditConflict(AuditIngestionConflictException ex) {
+        log.warn("conflicting shared audit event refused");
+        return problem(HttpStatus.CONFLICT, AUDIT_CONFLICT, "Audit event conflict", "AUDIT_EVENT_CONFLICT",
+                "A different audit event already uses this event identifier.");
+    }
+
+    @ExceptionHandler(AuditIngestionUnavailableException.class)
+    public ProblemDetail handleAuditUnavailable(AuditIngestionUnavailableException ex) {
+        log.warn("shared audit store unavailable");
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, AUDIT_UNAVAILABLE, "Audit store unavailable",
+                "AUDIT_STORE_UNAVAILABLE", "The audit event could not be durably accepted.");
+    }
+
+    @ExceptionHandler(AuditCallerForbiddenException.class)
+    public ProblemDetail handleAuditCallerForbidden(AuditCallerForbiddenException ex) {
+        return problem(HttpStatus.FORBIDDEN, FORBIDDEN, "Forbidden", "FORBIDDEN", NOT_PERMITTED_DETAIL);
     }
 
     /** Verification failures intentionally commit their attempt count, expiry, or reservation release. */
