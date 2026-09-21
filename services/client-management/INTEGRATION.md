@@ -155,7 +155,7 @@ Content-Type: application/json
   "leaseDurationSeconds": 30
 }
 ```
-*Guarantees*: While an `ACQUIRED` reservation exists, `DELETE /api/v1/clients/{clientId}` is blocked with `409 Conflict`. Leases automatically expire after `leaseDurationSeconds` (default: 30s, max: 60s) if neither committed nor released.
+*Guarantees*: While an `ACQUIRED` reservation exists, `DELETE /api/v1/clients/{clientId}` is blocked with `409 Conflict`. Leases automatically expire after `leaseDurationSeconds` (default: 30s, max: 60s) if neither committed nor released. Acquisition and deletion both lock the client row, so they never interleave. A reservation requested while a deletion is in progress waits for it (bounded by the deletion's Account summary call, at most 250 ms) and then fails with `409` because the client is deleted. A deletion requested while an acquisition is in progress waits and then sees the reservation.
 
 ### Step 3a: Commit Reservation (Success)
 ```http

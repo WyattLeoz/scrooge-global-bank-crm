@@ -53,7 +53,7 @@ class ClientReservationServiceTest {
         Client client = createActiveApprovedClient(CLIENT_ID, LEGAL_ENTITY_ID, AGENT_ID);
         when(reservationRepository.findByLegalEntityIdAndIdempotencyKey(LEGAL_ENTITY_ID, IDEMPOTENCY_KEY))
             .thenReturn(Optional.empty());
-        when(clientRepository.findByClientId(CLIENT_ID))
+        when(clientRepository.findWithLockByClientId(CLIENT_ID))
             .thenReturn(Optional.of(client));
         when(reservationRepository.saveAndFlush(any(ClientLifecycleReservation.class)))
             .thenAnswer(invocation -> invocation.getArgument(0));
@@ -94,14 +94,14 @@ class ClientReservationServiceTest {
 
         assertThat(result).isSameAs(existing);
         verify(reservationRepository, never()).saveAndFlush(any());
-        verify(clientRepository, never()).findByClientId(any());
+        verify(clientRepository, never()).findWithLockByClientId(any());
     }
 
     @Test
     void acquireReservation_clientNotFound_throwsConflict() {
         when(reservationRepository.findByLegalEntityIdAndIdempotencyKey(LEGAL_ENTITY_ID, IDEMPOTENCY_KEY))
             .thenReturn(Optional.empty());
-        when(clientRepository.findByClientId(CLIENT_ID))
+        when(clientRepository.findWithLockByClientId(CLIENT_ID))
             .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.acquireReservation(
@@ -115,7 +115,7 @@ class ClientReservationServiceTest {
         Client client = createActiveApprovedClient(CLIENT_ID, LEGAL_ENTITY_ID, OTHER_AGENT_ID);
         when(reservationRepository.findByLegalEntityIdAndIdempotencyKey(LEGAL_ENTITY_ID, IDEMPOTENCY_KEY))
             .thenReturn(Optional.empty());
-        when(clientRepository.findByClientId(CLIENT_ID))
+        when(clientRepository.findWithLockByClientId(CLIENT_ID))
             .thenReturn(Optional.of(client));
 
         assertThatThrownBy(() -> service.acquireReservation(
@@ -129,7 +129,7 @@ class ClientReservationServiceTest {
         Client client = createActiveApprovedClient(CLIENT_ID, "OTHER-ENTITY", AGENT_ID);
         when(reservationRepository.findByLegalEntityIdAndIdempotencyKey(LEGAL_ENTITY_ID, IDEMPOTENCY_KEY))
             .thenReturn(Optional.empty());
-        when(clientRepository.findByClientId(CLIENT_ID))
+        when(clientRepository.findWithLockByClientId(CLIENT_ID))
             .thenReturn(Optional.of(client));
 
         assertThatThrownBy(() -> service.acquireReservation(
@@ -143,7 +143,7 @@ class ClientReservationServiceTest {
         Client client = createRawClient(CLIENT_ID, LEGAL_ENTITY_ID, AGENT_ID); // Unverified, inactive
         when(reservationRepository.findByLegalEntityIdAndIdempotencyKey(LEGAL_ENTITY_ID, IDEMPOTENCY_KEY))
             .thenReturn(Optional.empty());
-        when(clientRepository.findByClientId(CLIENT_ID))
+        when(clientRepository.findWithLockByClientId(CLIENT_ID))
             .thenReturn(Optional.of(client));
 
         assertThatThrownBy(() -> service.acquireReservation(
@@ -158,7 +158,7 @@ class ClientReservationServiceTest {
         client.softDelete(NOW);
         when(reservationRepository.findByLegalEntityIdAndIdempotencyKey(LEGAL_ENTITY_ID, IDEMPOTENCY_KEY))
             .thenReturn(Optional.empty());
-        when(clientRepository.findByClientId(CLIENT_ID))
+        when(clientRepository.findWithLockByClientId(CLIENT_ID))
             .thenReturn(Optional.of(client));
 
         assertThatThrownBy(() -> service.acquireReservation(
@@ -274,7 +274,7 @@ class ClientReservationServiceTest {
         Client client = createActiveApprovedClient(CLIENT_ID, LEGAL_ENTITY_ID, AGENT_ID);
         when(reservationRepository.findByLegalEntityIdAndIdempotencyKey(LEGAL_ENTITY_ID, IDEMPOTENCY_KEY))
             .thenReturn(Optional.empty());
-        when(clientRepository.findByClientId(CLIENT_ID))
+        when(clientRepository.findWithLockByClientId(CLIENT_ID))
             .thenReturn(Optional.of(client));
         when(reservationRepository.saveAndFlush(any(ClientLifecycleReservation.class)))
             .thenAnswer(invocation -> invocation.getArgument(0));
@@ -304,7 +304,7 @@ class ClientReservationServiceTest {
         when(reservationRepository.findByLegalEntityIdAndIdempotencyKey(LEGAL_ENTITY_ID, "idem-conflict"))
             .thenReturn(Optional.empty());
         UUID unknownClientId = UUID.randomUUID();
-        when(clientRepository.findByClientId(unknownClientId)).thenReturn(Optional.empty());
+        when(clientRepository.findWithLockByClientId(unknownClientId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.acquireReservation(
             unknownClientId, AGENT_ID, LEGAL_ENTITY_ID, 30, "idem-conflict"

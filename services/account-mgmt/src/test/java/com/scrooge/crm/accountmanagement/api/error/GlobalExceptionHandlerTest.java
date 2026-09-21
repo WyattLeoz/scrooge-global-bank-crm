@@ -11,7 +11,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 
 class GlobalExceptionHandlerTest {
 	private final GlobalExceptionHandler handler = new GlobalExceptionHandler();
@@ -49,5 +53,27 @@ class GlobalExceptionHandlerTest {
 
 		assertEquals(HttpStatus.FORBIDDEN.value(), problem.getStatus());
 		assertEquals("user-unauthorized", problem.getProperties().get("code"));
+	}
+
+	@Test
+	void clientLifecycleConflictIsAStableConflict() {
+		var problem = handler.lifecycle(
+				HttpClientErrorException.create(HttpStatus.CONFLICT, "Conflict", HttpHeaders.EMPTY, null, null),
+				request);
+
+		assertEquals(HttpStatus.CONFLICT.value(), problem.getStatus());
+		assertEquals("client-lifecycle-conflict", problem.getProperties().get("code"));
+	}
+
+	@Test
+	void timeoutsOwnerFailuresAndMachineTokenFailuresAreDependencyUnavailable() {
+		for (Exception failure : new Exception[]{new ResourceAccessException("timeout"),
+				HttpServerErrorException.create(HttpStatus.BAD_GATEWAY, "Bad Gateway", HttpHeaders.EMPTY, null, null),
+				new OAuth2AuthorizationException(new OAuth2Error("invalid_client"))}) {
+			var problem = handler.dependencyFailure(failure, request);
+
+			assertEquals(HttpStatus.SERVICE_UNAVAILABLE.value(), problem.getStatus());
+			assertEquals("dependency-unavailable", problem.getProperties().get("code"));
+		}
 	}
 }
