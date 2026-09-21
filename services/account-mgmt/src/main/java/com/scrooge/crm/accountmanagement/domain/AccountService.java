@@ -111,7 +111,7 @@ public class AccountService {
 	private AuditOutbox event(String operationId, String correlationId, AuthorizedActor actor, UUID clientId,
 			UUID accountId, String action, Instant occurredAt) {
 		return new AuditOutbox(UUID.randomUUID(), operationId, correlationId, actor.userId().toString(), clientId,
-				accountId, action, "SUCCESS", occurredAt);
+				accountId, action, "SUCCEEDED", occurredAt);
 	}
 
 	private AuditOutbox readEvent(String correlationId, AuthorizedActor actor, UUID clientId, UUID accountId,

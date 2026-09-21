@@ -84,7 +84,6 @@ public class LocalDevelopmentConfig {
 
 	@Bean
 	AuditDeliveryPort localAudit() {
-		return event -> {
-		};
+		return event -> AuditDeliveryOutcome.ACCEPTED;
 	}
 }

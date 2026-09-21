@@ -28,4 +28,25 @@ Reservation expiry ends the temporary deletion lock but does not invalidate a la
 
 ## Audit
 
-The database transaction inserts the account operation and its outbox event together. The dispatcher posts to `/internal/v1/audit-events` with event ID as idempotency key. The shared sink must deduplicate, encrypt, deny update/delete to service principals, and apply retention/object-lock controls. Failed delivery stays pending and is retried; operational logs and audit events remain separate. Outbox payloads contain identifiers and operational metadata, never tokens or client PII.
+User Management owns the shared audit store. Account Management is a producer only and has no audit-read permission.
+
+The database transaction inserts the account change and its `audit_outbox` row together. `AuditOutboxDispatcher` polls pending rows that are due, using `SKIP LOCKED` so concurrent tasks split the backlog. It posts each row to User Management `POST /internal/v1/audit-events` through the `user-management-audit` client-credentials registration, which requests only `user-management/audit-events.write`.
+
+The body is the canonical version-1 envelope (`src/test/resources/contracts/audit/account-created.json`, byte-identical to User Management's fixture):
+
+- `eventId` is the outbox event ID, and `idempotencyKey` is the Account operation ID. For reads, the operation ID is generated per read.
+- `legalEntityId` is `CRM_LEGAL_ENTITY_ID`.
+- `actorId` is the authoritative CRM user ID returned by User Management, never the raw token subject.
+- `clientId` is always sent. `accountId` is sent for every action except `ACCOUNTS_LISTED`.
+- Actions are `ACCOUNT_CREATED`, `ACCOUNT_READ`, `ACCOUNTS_LISTED`, and `ACCOUNT_DELETED`. Outcome is `SUCCEEDED`.
+- There is no payload, token, or client PII. User Management derives the source service from the machine identity.
+
+| Owner response | Outcome | Outbox result |
+|---|---|---|
+| `201` | `ACCEPTED` | `DELIVERED` |
+| `200` | `ALREADY_PRESENT` (identical replay) | `DELIVERED` |
+| `409` | `INTEGRITY_CONFLICT` | `FAILED`, no retry, error log |
+| other `4xx` (`400`, `401`, `403`) | `PERMANENT_FAILURE` | `FAILED`, no retry, error log |
+| `429`, `5xx`, transport error | `RETRYABLE_FAILURE` | retry with backoff until the attempt limit |
+
+Retries use three attempts in total, with exponential backoff starting at `crm.audit.retry-backoff` (5s) and capped at `crm.audit.max-backoff` (1m). An exhausted event becomes `FAILED` with category `RETRY_EXHAUSTED`. A failed row is never deleted. `AuditRedriveService.redrive(eventId)` returns it to `PENDING` with a fresh attempt budget and increments `redrive_count`. Operational logs and audit events remain separate.

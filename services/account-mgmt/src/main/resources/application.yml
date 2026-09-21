@@ -22,12 +22,16 @@ management:
   endpoints.web.exposure.include: health,info,prometheus
   endpoint.health.probes.enabled: true
 crm:
+  audit:
+    delivery-delay: PT5S
+    max-attempts: 3
+    retry-backoff: 5s
+    max-backoff: 1m
   security.client-id: ${COGNITO_CLIENT_ID:local-client}
   integration:
     user-base-url: ${USER_SERVICE_URL:http://localhost:8080}
     client-base-url: ${CLIENT_SERVICE_URL:http://localhost:8081}
     transaction-base-url: ${TRANSACTION_SERVICE_URL:http://localhost:8082}
-    audit-base-url: ${AUDIT_SERVICE_URL:http://localhost:8083}
     connect-timeout: 500ms
     read-timeout: 1500ms
 ---
@@ -42,6 +46,13 @@ spring:
         client-authentication-method: client_secret_basic
         authorization-grant-type: client_credentials
         scope: user-management/authorization.check
+      user-management-audit:
+        provider: cognito-machine
+        client-id: ${USER_MANAGEMENT_CLIENT_ID}
+        client-secret: ${USER_MANAGEMENT_CLIENT_SECRET}
+        client-authentication-method: client_secret_basic
+        authorization-grant-type: client_credentials
+        scope: user-management/audit-events.write
       client-management:
         provider: cognito-machine
         client-id: ${CLIENT_MANAGEMENT_CLIENT_ID}

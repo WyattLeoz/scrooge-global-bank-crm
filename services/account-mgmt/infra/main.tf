@@ -112,10 +112,6 @@ variable "transaction_service_url" {
   type = string
 }
 
-variable "audit_service_url" {
-  type = string
-}
-
 resource "aws_rds_cluster" "account" {
   cluster_identifier          = "${var.legal_entity}-account"
   engine                      = "aurora-postgresql"
@@ -216,10 +212,6 @@ resource "aws_ecs_task_definition" "account" {
         {
           name  = "TRANSACTION_SERVICE_URL"
           value = var.transaction_service_url
-        },
-        {
-          name  = "AUDIT_SERVICE_URL"
-          value = var.audit_service_url
         },
         {
           name  = "DATABASE_USERNAME"

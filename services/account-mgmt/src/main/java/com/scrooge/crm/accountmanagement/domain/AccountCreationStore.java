@@ -24,7 +24,7 @@ public class AccountCreationStore {
 
 	@Transactional(readOnly = true)
 	public Optional<Account> findReplay(String operationId, UUID actorId, UUID expectedClientId) {
-		return audits.findByOperationIdAndActionAndActorSubject(operationId, ACCOUNT_CREATED, actorId.toString())
+		return audits.findByOperationIdAndActionAndActorId(operationId, ACCOUNT_CREATED, actorId.toString())
 				.map(event -> {
 					if (!event.clientId().equals(expectedClientId)) {
 						throw new AccountException("idempotency-conflict",
@@ -42,7 +42,7 @@ public class AccountCreationStore {
 				command.openingDate(), command.initialDeposit(), command.currency(), command.branchId(), now);
 		accounts.save(account);
 		audits.save(new AuditOutbox(UUID.randomUUID(), operationId, correlationId, actor.userId().toString(),
-				command.clientId(), account.accountId(), ACCOUNT_CREATED, "SUCCESS", now));
+				command.clientId(), account.accountId(), ACCOUNT_CREATED, "SUCCEEDED", now));
 		reservationCommits.save(new ReservationCommitCommand(UUID.randomUUID(), reservationId, correlationId, now));
 		return account;
 	}

@@ -72,6 +72,12 @@ public class HttpIntegrationConfig {
 		return oauthClient(manager, properties.clientBaseUrl().toString(), properties);
 	}
 
+	@Bean
+	@Qualifier("auditManagementRestClient")
+	RestClient auditManagementRestClient(OAuth2AuthorizedClientManager manager, IntegrationProperties properties) {
+		return oauthClient(manager, properties.userBaseUrl().toString(), properties);
+	}
+
 	private RestClient oauthClient(OAuth2AuthorizedClientManager manager, String baseUrl,
 			IntegrationProperties properties) {
 		var oauth = new OAuth2ClientHttpRequestInterceptor(manager);

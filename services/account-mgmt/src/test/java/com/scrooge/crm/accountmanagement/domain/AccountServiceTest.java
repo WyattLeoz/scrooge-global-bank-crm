@@ -2,6 +2,7 @@ package com.scrooge.crm.accountmanagement.domain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -21,6 +22,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 
@@ -113,7 +115,12 @@ class AccountServiceTest {
 
 		verify(users).authorize(request, false);
 		verify(clients).authorize(clientId, actor, ClientCoordinationPort.ClientAction.READ_ACCOUNTS, "corr");
-		verify(audits).save(any(AuditOutbox.class));
+		ArgumentCaptor<AuditOutbox> captured = ArgumentCaptor.forClass(AuditOutbox.class);
+		verify(audits).save(captured.capture());
+		assertEquals(userId.toString(), captured.getValue().actorId());
+		assertNotEquals(request.subject(), captured.getValue().actorId());
+		assertEquals("SUCCEEDED", captured.getValue().outcome());
+		assertEquals(AuditDeliveryStatus.PENDING, captured.getValue().deliveryStatus());
 	}
 
 	@Test

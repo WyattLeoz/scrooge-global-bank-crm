@@ -42,6 +42,7 @@ application-local-*.yml
 .classpath
 .project
 .settings/
+/graphify-out/
 
 # OS
 .DS_Store

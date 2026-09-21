@@ -6,7 +6,15 @@ Local without AWS: `docker compose up -d postgres`, then `SPRING_PROFILES_ACTIVE
 
 If the shell exports a `DEBUG` environment variable for another tool, run with `DEBUG=false`. Spring Boot treats any such variable as its application debug switch, which enables verbose framework and Hibernate SQL output on every audit-outbox poll.
 
-Production-like local execution omits the `local` profile and requires real `COGNITO_ISSUER`, `COGNITO_CLIENT_ID`, `COGNITO_TOKEN_URI`, `USER_MANAGEMENT_CLIENT_ID`, `USER_MANAGEMENT_CLIENT_SECRET`, `CLIENT_MANAGEMENT_CLIENT_ID`, `CLIENT_MANAGEMENT_CLIENT_SECRET`, `CLIENT_MANAGEMENT_CALLER_CLIENT_ID`, `CRM_LEGAL_ENTITY_ID`, `USER_SERVICE_URL`, `CLIENT_SERVICE_URL`, Transaction Service and Audit Service configuration. Outbound machine registrations require `user-management/authorization.check` and `client-management/internal.access`; the configured Client Management caller requires `account-management/internal.access`. Never commit real tokens or credentials.
+Production-like local execution omits the `local` profile and requires real `COGNITO_ISSUER`, `COGNITO_CLIENT_ID`, `COGNITO_TOKEN_URI`, `USER_MANAGEMENT_CLIENT_ID`, `USER_MANAGEMENT_CLIENT_SECRET`, `CLIENT_MANAGEMENT_CLIENT_ID`, `CLIENT_MANAGEMENT_CLIENT_SECRET`, `CLIENT_MANAGEMENT_CALLER_CLIENT_ID`, `CRM_LEGAL_ENTITY_ID`, `USER_SERVICE_URL`, `CLIENT_SERVICE_URL`, and Transaction Service configuration. Audit events are delivered to User Management at `USER_SERVICE_URL`; there is no separate audit service URL. Outbound machine registrations require `user-management/authorization.check`, `user-management/audit-events.write` (the same User Management machine client, via the `user-management-audit` registration), and `client-management/internal.access`; the configured Client Management caller requires `account-management/internal.access`. Never commit real tokens or credentials.
+
+Audit delivery is tuned with `crm.audit.delivery-delay` (poll interval, default `PT5S`), `crm.audit.retry-backoff` (`5s`), and `crm.audit.max-backoff` (`1m`). `crm.audit.max-attempts` must stay `3`; startup fails on any other value. Prometheus exposes these metrics, none of which carry event, actor, client, or account identifiers:
+
+- `crm.audit.delivery.attempts{outcome}`
+- `crm.audit.delivery.terminal{category}`, where `category` is `INTEGRITY_CONFLICT`, `PERMANENT_REJECTION`, or `RETRY_EXHAUSTED`
+- `crm.audit.delivery.backlog{status=PENDING|FAILED}`
+
+Alert on any terminal increment, on `FAILED` backlog above zero, and on a steadily growing `PENDING` backlog. Error logs carry only the event ID and action. After fixing the cause, redrive a failed event with `AuditRedriveService.redrive(eventId)`. A deployed operator trigger does not exist yet and is tracked in the shared audit plan (Phase 4.2).
 
 `CLIENT_MANAGEMENT_CALLER_CLIENT_ID` must equal the OAuth client ID configured as Client Management's `CRM_ACCOUNT_MANAGEMENT_CLIENT_ID`. They name the same Client Management machine identity from the resource-server and OAuth-client perspectives.
 

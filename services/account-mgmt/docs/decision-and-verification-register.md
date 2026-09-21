@@ -80,7 +80,7 @@ Completion tasks:
 
 ## 3. Shared Audit consolidation
 
-**Status: Partial — User Management owner core implemented**
+**Status: Partial — User Management owner core and Account producer implemented locally**
 
 Approved direction:
 
@@ -92,14 +92,14 @@ Approved direction:
 
 Implemented locally in Account Management:
 
-- Account mutations and successful reads append sanitized audit events to a transactional outbox.
-- Delivery is retried by `AuditOutboxDispatcher`.
-- `HttpAuditAdapter` currently assumes `POST /internal/v1/audit-events`.
-- It sends the event ID as `Idempotency-Key` and a payload containing event, operation, correlation, actor, client, account, action, outcome, and occurrence-time fields.
+- Account mutations and successful reads append audit intents to a transactional outbox, using the authoritative CRM user ID as `actorId`.
+- `HttpAuditAdapter` sends the canonical version-1 envelope to User Management through the dedicated `user-management-audit` client-credentials registration, which requests `audit-events.write` only.
+- Owner responses are classified explicitly. The outbox has durable `PENDING`/`DELIVERED`/`FAILED` state (V5), three attempts with bounded exponential backoff, retained terminal failures, redrive, and low-cardinality metrics.
 
 Current remaining gaps:
 
-- Account's audit HTTP client has no machine OAuth registration or canonical mapping yet.
+- Account has no deployed operator trigger for redrive yet (Phase 4.2).
+- The Cognito app-client grant of `audit-events.write` to Account's User Management machine client lives in shared infrastructure (Phase 4.1).
 - Client still writes to and reads from DynamoDB directly with a different event schema.
 - Shared infrastructure, production metrics/alarms, Java 25 verification, and every AWS-only check remain open.
 
@@ -112,6 +112,14 @@ User Management progress recorded on 2026-09-21:
 - Added safe combined responses and a Client-source/legal-entity/client-ID filtered read.
 - Full User Management local unit/architecture/controller/contract suite passed: 731 tests on the available Java 21 runtime using `-Djava.version=21`.
 - Docker was unavailable, so the updated LocalStack/PostgreSQL integration test was not executed. Java 25 and all AWS checks remain pending.
+
+Account Management progress recorded on 2026-09-21:
+
+- Added migration V5, which renames `actor_subject` to `actor_id` and adds delivery status, next attempt, error category, failure time, redrive count, state check constraints, and a pending index.
+- Replaced the unauthenticated audit client with the OAuth-backed User Management client and mapped outbox rows to the canonical envelope. The shared `account-created.json` fixture is byte-identical in both services.
+- Classified `201`/`200` as delivered, `409` as an integrity failure, other `4xx` as permanent failures, and `429`/`5xx`/transport errors as retryable. Added `SKIP LOCKED` polling, attempt/terminal/backlog metrics, and `AuditRedriveService`.
+- Removed `AUDIT_SERVICE_URL` from configuration and Terraform.
+- The Account unit/adapter/contract suite passed: 57 tests on Java 25. Docker was unavailable, so `AccountSchemaIT` (V5 constraints and replay uniqueness) was skipped and remains pending.
 
 ### Approved target architecture
 
@@ -217,11 +225,11 @@ Network failures and other `5xx` responses are retryable. Automatic retries use 
 
 #### Account Management — producer
 
-- [ ] Replace the unauthenticated audit `RestClient` with a dedicated OAuth client-credentials registration.
-- [ ] Map Account outbox events to the canonical envelope using authoritative CRM user, client, and account identifiers.
-- [ ] Handle accepted, identical, retryable, permanent, and integrity-conflict responses explicitly.
-- [ ] Add bounded retry, terminal failure, redrive, metrics, and alertable status without losing existing outbox rows.
-- [ ] Update configuration, Terraform variables/secrets, integration docs, and tests.
+- [x] Replace the unauthenticated audit `RestClient` with a dedicated OAuth client-credentials registration.
+- [x] Map Account outbox events to the canonical envelope using authoritative CRM user, client, and account identifiers.
+- [x] Handle accepted, identical, retryable, permanent, and integrity-conflict responses explicitly.
+- [ ] Add bounded retry, terminal failure, redrive, metrics, and alertable status without losing existing outbox rows. Implemented locally. The deployed redrive trigger and CloudWatch alarms remain open.
+- [x] Update configuration, Terraform variables/secrets, integration docs, and tests. The Cognito scope grant is tracked with shared infrastructure.
 
 #### Client Management — producer and filtered reader
 
@@ -270,7 +278,7 @@ Completion tasks:
 - [x] Approve the centralized ingestion architecture and clean development-data cutover.
 - [x] Approve the canonical envelope, opaque Client ciphertext, response semantics, and filtered read path.
 - [ ] Implement the User Management owner contract. Core code is implemented and locally tested; metrics, operations, shared IaC, Java 25, and AWS verification remain.
-- [ ] Implement the Account producer migration.
+- [ ] Implement the Account producer migration. Code is implemented and unit-tested; the Docker-backed schema IT, redrive trigger, shared IaC scope grant, Java 25 CI, and AWS checks remain.
 - [ ] Implement the Client producer/read migration.
 - [ ] Pass combined local contract and integration verification.
 - [ ] Complete and record all AWS-only checks above.
