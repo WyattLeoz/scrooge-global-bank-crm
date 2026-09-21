@@ -99,7 +99,7 @@ Implemented locally in Account Management:
 Current remaining gaps:
 
 - The Cognito grants of `audit-events.write` (Account) and `audit-events.write`/`audit-events.read` (Client) must be applied per legal entity with `scripts/grant-shared-audit-scopes.sh`. The script is AWS-only and has not been run.
-- Shared infrastructure, production metrics/alarms, Java 25 verification, and every AWS-only check remain open.
+- Shared infrastructure deployment, production metrics/alarms, and every AWS-only check remain open.
 
 User Management progress recorded on 2026-09-21:
 
@@ -108,34 +108,34 @@ User Management progress recorded on 2026-09-21:
 - Added schema-versioned canonical validation, deterministic digesting, payload exclusivity, legal-entity matching, and bounded encrypted payload handling.
 - Converted User-owned delivery to the canonical DynamoDB item schema while retaining conditional create-only writes and identical-replay/conflict classification.
 - Added safe combined responses and a Client-source/legal-entity/client-ID filtered read.
-- Full User Management local unit/architecture/controller/contract suite passed: 731 tests on the available Java 21 runtime using `-Djava.version=21`.
-- Docker was unavailable, so the updated LocalStack/PostgreSQL integration test was not executed. Java 25 and all AWS checks remain pending.
+- Full User Management local unit/architecture/controller/contract suite passed on Java 25: 742 tests.
+- The latest complete Docker-backed verification report contains 134 passing LocalStack/PostgreSQL integration tests. All AWS-environment checks remain pending.
 
 Account Management progress recorded on 2026-09-21:
 
 - Added migration V5, which renames `actor_subject` to `actor_id` and adds delivery status, next attempt, error category, failure time, redrive count, state check constraints, and a pending index.
-- Replaced the unauthenticated audit client with the OAuth-backed User Management client and mapped outbox rows to the canonical envelope. The shared `account-created.json` fixture is byte-identical in both services.
+- Replaced the unauthenticated audit client with the OAuth-backed User Management client and mapped outbox rows to the canonical envelope. The repository-level shared-audit contract check verifies that Account's `account-created.json` fixture is byte-identical to the owner fixture without coupling Account's own test suite to User Management's source tree.
 - Classified `201`/`200` as delivered, `409` as an integrity failure, other `4xx` as permanent failures, and `429`/`5xx`/transport errors as retryable. Added `SKIP LOCKED` polling, attempt/terminal/backlog metrics, and `AuditRedriveService`.
 - Removed `AUDIT_SERVICE_URL` from configuration and Terraform.
-- The Account suite passed on Java 25: 57 unit/adapter/contract tests and 6 Testcontainers ITs, including `AccountSchemaIT` for the V5 state constraint and `actor_id` replay uniqueness.
+- The Account suite passed on Java 25: 67 unit/adapter/contract tests. The latest complete Docker-backed report contains 6 passing Testcontainers ITs, including `AccountSchemaIT` for the V5 state constraint and `actor_id` replay uniqueness.
 
 Client Management progress recorded on 2026-09-21:
 
 - `UserManagementAuditAdapter` replaces `DynamoDbAuditStoreAdapter` for both delivery and the activity read, through the `user-management-audit` client-credentials registration (`audit-events.write` and `audit-events.read`).
-- Business events map to the `CLIENT_*` canonical actions, and `SUCCESS` is sent as `SUCCEEDED`. The encrypted change data is forwarded as base64 of the exact ciphertext bytes plus its key ID. Authorization denials and failures are sent as `CLIENT_AUTHORIZATION_CHECKED` with a bounded `reasonCode`. The shared `client-updated.json` fixture is byte-identical in both services.
+- Business events map to the `CLIENT_*` canonical actions, and `SUCCESS` is sent as `SUCCEEDED`. The encrypted change data is forwarded as base64 of the exact ciphertext bytes plus its key ID. Authorization denials and failures are sent as `CLIENT_AUTHORIZATION_CHECKED` with a bounded `reasonCode`. The repository-level shared-audit contract check verifies that Client's `client-updated.json` fixture is byte-identical to the owner fixture without coupling Client's own test suite to User Management's source tree.
 - `409` and other `4xx` responses fail the outbox row immediately, with category `INTEGRITY_CONFLICT` or `PERMANENT_REJECTION`. `429`, `5xx`, and transport failures keep the existing 3-attempt backoff. A tagged `crm.audit.dispatch.terminal{category}` counter was added.
 - The activity read fails closed on any item outside the Client source, the requested client, or the caller's legal entity, and on any unknown action or outcome. The public response is unchanged.
 - Removed the DynamoDB SDK, configuration, and adapter, the Client task-role DynamoDB statement, and the table-name environment variable. The payload-encryption key access is retained.
-- The Client suite passed on Java 25: 271 unit tests and 102 Testcontainers ITs (the 2 opt-in load tests skipped). One earlier `verify` run failed and was not reproduced in three later runs; its failing test was not captured.
+- The Client suite passed on Java 25: 273 unit tests. The latest complete Docker-backed report contains 103 passing Testcontainers ITs, with the 2 opt-in load tests skipped.
 
 Shared infrastructure and combined verification recorded on 2026-09-21:
 
 - Added `infra/shared-audit-stack.yaml`. It defines the canonical table and both indexes, a customer-managed KMS key, PITR, deletion protection, `Retain` policies, no TTL, a resource policy denying item rewrite and removal, and a User Management-only access policy (`PutItem`/`GetItem`/`Query`). `SharedAuditStackContractTest` holds it to the adapter.
 - Added the `crm.audit.ingestion{source,outcome}` metric and safe logs to User Management ingestion. `docs/shared-audit-operations.md` covers wiring, rollout and rollback order, dev recreation, metrics, alarms, redrive and safe diagnostic fields.
-- Local gate on Java 25 with Docker:
+- Latest local Java 25 and Docker-backed verification evidence:
   - User Management: 742 unit tests and 134 ITs. One run hit a transient Testcontainers PostgreSQL SSL connection error in `OnboardingApiIT` before any test ran; the class and the full suite passed on rerun.
-  - Account: 57 unit tests and 6 ITs.
-  - Client: 271 unit tests and 102 ITs, with the 2 opt-in load tests skipped.
+  - Account: 67 unit tests and 6 ITs.
+  - Client: 273 unit tests and 103 ITs, with the 2 opt-in load tests skipped.
   - `cfn-lint` 1.56.3, `terraform validate` and `terraform fmt`, JSON, YAML, fixture byte-equality and `git diff --check` all passed.
 
 ### Approved target architecture

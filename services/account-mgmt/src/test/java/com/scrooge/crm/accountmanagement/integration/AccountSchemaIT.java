@@ -20,12 +20,16 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers(disabledWithoutDocker = true)
 class AccountSchemaIT {
+	/** The service's own schema, matching spring.flyway.default-schema. */
+	private static final String SCHEMA = "account_management";
+
 	@Container
 	static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
 	@BeforeAll
 	static void migrate() {
-		Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).load()
+		Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+				.defaultSchema(SCHEMA).schemas(SCHEMA).locations("classpath:db/migration/account-management").load()
 				.migrate();
 	}
 
@@ -138,6 +142,8 @@ class AccountSchemaIT {
 	}
 
 	private static java.sql.Connection connection() throws SQLException {
-		return DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+		String url = postgres.getJdbcUrl();
+		return DriverManager.getConnection(url + (url.contains("?") ? "&" : "?") + "currentSchema=" + SCHEMA,
+				postgres.getUsername(), postgres.getPassword());
 	}
 }

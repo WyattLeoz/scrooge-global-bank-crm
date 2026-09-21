@@ -10,14 +10,6 @@ import org.junit.jupiter.api.Test;
 class SharedAuditContractConfigurationTest {
 
     @Test
-    void clientCanonicalFixtureMatchesTheOwnerFixture() throws IOException {
-        String producer = Files.readString(Path.of("src/test/resources/contracts/audit/client-updated.json"));
-        String owner = Files.readString(
-            Path.of("../user-management/src/test/resources/contracts/audit/client-updated.json"));
-        assertThat(producer).isEqualTo(owner);
-    }
-
-    @Test
     void deployedRegistrationsRequestOnlyTheAuditWriteAndReadScopes() throws IOException {
         for (String profile : new String[] {"local", "prod"}) {
             String configuration = Files.readString(Path.of("src/main/resources/application-" + profile + ".yml"));

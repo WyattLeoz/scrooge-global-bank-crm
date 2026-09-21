@@ -34,17 +34,22 @@ class SchemaMigrationIT {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
+    /** The service's own schema, matching spring.flyway.default-schema. */
+    private static final String SCHEMA = "user_management";
+
     static DataSource dataSource;
 
     @BeforeAll
     static void migrate() {
         PGSimpleDataSource ds = new PGSimpleDataSource();
         ds.setUrl(POSTGRES.getJdbcUrl());
+        ds.setCurrentSchema(SCHEMA);
         ds.setUser(POSTGRES.getUsername());
         ds.setPassword(POSTGRES.getPassword());
         dataSource = ds;
 
-        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
+        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration/user-management")
+                .defaultSchema(SCHEMA).schemas(SCHEMA).load().migrate();
     }
 
     @Test
@@ -326,7 +331,7 @@ class SchemaMigrationIT {
         try (Connection c = dataSource.getConnection();
                 Statement s = c.createStatement();
                 ResultSet rs = s.executeQuery(
-                        "select to_regclass('public." + name + "') is not null as present")) {
+                        "select to_regclass('user_management." + name + "') is not null as present")) {
             return rs.next() && rs.getBoolean("present");
         }
     }
@@ -341,14 +346,14 @@ class SchemaMigrationIT {
 
     private static int serviceTableCount() throws SQLException {
         try (Connection c = dataSource.getConnection(); Statement s = c.createStatement(); ResultSet rs = s.executeQuery(
-                "select count(*) from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' and table_name <> 'flyway_schema_history'")) {
+                "select count(*) from information_schema.tables where table_schema = 'user_management' and table_type = 'BASE TABLE' and table_name <> 'flyway_schema_history'")) {
             return rs.next() ? rs.getInt(1) : 0;
         }
     }
 
     private static boolean indexExists(String name) throws SQLException {
         try (Connection c = dataSource.getConnection(); Statement s = c.createStatement(); ResultSet rs = s.executeQuery(
-                "select exists (select 1 from pg_indexes where schemaname = 'public' and indexname = '" + name + "')")) {
+                "select exists (select 1 from pg_indexes where schemaname = 'user_management' and indexname = '" + name + "')")) {
             return rs.next() && rs.getBoolean(1);
         }
     }
@@ -388,7 +393,7 @@ class SchemaMigrationIT {
 
     private static boolean columnExists(String table, String column) throws SQLException {
         try (Connection c = dataSource.getConnection(); Statement s = c.createStatement(); ResultSet rs = s.executeQuery(
-                "select exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = '" + table + "' and column_name = '" + column + "')")) {
+                "select exists (select 1 from information_schema.columns where table_schema = 'user_management' and table_name = '" + table + "' and column_name = '" + column + "')")) {
             return rs.next() && rs.getBoolean(1);
         }
     }

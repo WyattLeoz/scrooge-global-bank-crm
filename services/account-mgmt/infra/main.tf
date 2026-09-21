@@ -37,8 +37,29 @@ variable "private_subnet_ids" {
   type = list(string)
 }
 
-variable "alb_target_group_arn" {
-  type = string
+variable "alb_subnet_ids" {
+  description = "Private subnets for Account's internal load balancer"
+  type        = list(string)
+}
+
+variable "certificate_arn" {
+  description = "ACM certificate covering service_dns_name"
+  type        = string
+}
+
+variable "allowed_caller_security_group_ids" {
+  description = "Security groups allowed to call Account (Client Management, the public edge)"
+  type        = list(string)
+}
+
+variable "private_zone_id" {
+  description = "Private Route 53 zone that publishes service_dns_name"
+  type        = string
+}
+
+variable "service_dns_name" {
+  description = "Private DNS name other services use for Account, e.g. account.sg.crm.internal"
+  type        = string
 }
 
 variable "ecs_cluster_name" {
@@ -148,160 +169,78 @@ resource "aws_rds_cluster_instance" "account" {
   publicly_accessible = false
 }
 
-resource "aws_cloudwatch_log_group" "account" {
-  name              = "/ecs/${var.legal_entity}/account-management"
-  retention_in_days = 30
-}
+module "service" {
+  source = "../../../infra/terraform/modules/crm-ecs-service"
 
-resource "aws_ecs_task_definition" "account" {
-  family                   = "${var.legal_entity}-account-management"
-  requires_compatibilities = ["FARGATE"]
-  network_mode             = "awsvpc"
-  cpu                      = 512
-  memory                   = 1024
-  execution_role_arn       = var.task_execution_role_arn
-  task_role_arn            = var.task_role_arn
-  container_definitions = jsonencode([
-    {
-      name      = "account"
-      image     = var.image
-      essential = true
-      portMappings = [
-        {
-          containerPort = 8080
-          protocol      = "tcp"
-        }
-      ]
-      environment = [
-        {
-          name  = "COGNITO_ISSUER"
-          value = var.cognito_issuer
-        },
-        {
-          name  = "COGNITO_CLIENT_ID"
-          value = var.cognito_client_id
-        },
-        {
-          name  = "COGNITO_TOKEN_URI"
-          value = var.cognito_token_uri
-        },
-        {
-          name  = "USER_MANAGEMENT_CLIENT_ID"
-          value = var.user_management_client_id
-        },
-        {
-          name  = "CLIENT_MANAGEMENT_CLIENT_ID"
-          value = var.client_management_client_id
-        },
-        {
-          name  = "CLIENT_MANAGEMENT_CALLER_CLIENT_ID"
-          value = var.client_management_caller_client_id
-        },
-        {
-          name  = "CRM_LEGAL_ENTITY_ID"
-          value = var.legal_entity
-        },
-        {
-          name  = "USER_SERVICE_URL"
-          value = var.user_service_url
-        },
-        {
-          name  = "CLIENT_SERVICE_URL"
-          value = var.client_service_url
-        },
-        {
-          name  = "TRANSACTION_SERVICE_URL"
-          value = var.transaction_service_url
-        },
-        {
-          name  = "DATABASE_USERNAME"
-          value = "account_admin"
-        }
-      ]
-      secrets = [
-        {
-          name      = "DATABASE_URL"
-          valueFrom = "/${var.legal_entity}/account/database-url"
-        },
-        {
-          name      = "DATABASE_PASSWORD"
-          valueFrom = "${aws_rds_cluster.account.master_user_secret[0].secret_arn}:password::"
-        },
-        {
-          name      = "USER_MANAGEMENT_CLIENT_SECRET"
-          valueFrom = var.user_management_client_secret_arn
-        },
-        {
-          name      = "CLIENT_MANAGEMENT_CLIENT_SECRET"
-          valueFrom = var.client_management_client_secret_arn
-        }
-      ]
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          "awslogs-group"         = aws_cloudwatch_log_group.account.name
-          "awslogs-region"        = var.region
-          "awslogs-stream-prefix" = "account"
-        }
-      }
-      healthCheck = {
-        command     = ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness || exit 1"]
-        interval    = 30
-        timeout     = 5
-        retries     = 3
-        startPeriod = 60
-      }
-    }
-  ])
-}
+  name                    = "account-management"
+  container_name          = "account"
+  legal_entity            = var.legal_entity
+  region                  = var.region
+  ecs_cluster_name        = var.ecs_cluster_name
+  vpc_id                  = var.vpc_id
+  subnet_ids              = var.private_subnet_ids
+  app_security_group_id   = var.app_security_group_id
+  task_execution_role_arn = var.task_execution_role_arn
+  task_role_arn           = var.task_role_arn
+  image                   = var.image
 
-resource "aws_ecs_service" "account" {
-  name                               = "account-management"
-  cluster                            = var.ecs_cluster_name
-  task_definition                    = aws_ecs_task_definition.account.arn
-  desired_count                      = 2
-  launch_type                        = "FARGATE"
-  deployment_minimum_healthy_percent = 100
-  deployment_maximum_percent         = 200
-  enable_execute_command             = false
-  health_check_grace_period_seconds  = 60
-
-  network_configuration {
-    subnets          = var.private_subnet_ids
-    security_groups  = [var.app_security_group_id]
-    assign_public_ip = false
+  environment = {
+    COGNITO_ISSUER                     = var.cognito_issuer
+    COGNITO_CLIENT_ID                  = var.cognito_client_id
+    COGNITO_TOKEN_URI                  = var.cognito_token_uri
+    USER_MANAGEMENT_CLIENT_ID          = var.user_management_client_id
+    CLIENT_MANAGEMENT_CLIENT_ID        = var.client_management_client_id
+    CLIENT_MANAGEMENT_CALLER_CLIENT_ID = var.client_management_caller_client_id
+    CRM_LEGAL_ENTITY_ID                = var.legal_entity
+    USER_SERVICE_URL                   = var.user_service_url
+    CLIENT_SERVICE_URL                 = var.client_service_url
+    TRANSACTION_SERVICE_URL            = var.transaction_service_url
+    DATABASE_USERNAME                  = "account_admin"
   }
 
-  load_balancer {
-    target_group_arn = var.alb_target_group_arn
-    container_name   = "account"
-    container_port   = 8080
+  secrets = {
+    DATABASE_URL                    = "/${var.legal_entity}/account/database-url"
+    DATABASE_PASSWORD               = "${aws_rds_cluster.account.master_user_secret[0].secret_arn}:password::"
+    USER_MANAGEMENT_CLIENT_SECRET   = var.user_management_client_secret_arn
+    CLIENT_MANAGEMENT_CLIENT_SECRET = var.client_management_client_secret_arn
+  }
+
+  load_balancer = {
+    subnet_ids                        = var.alb_subnet_ids
+    certificate_arn                   = var.certificate_arn
+    allowed_caller_security_group_ids = var.allowed_caller_security_group_ids
+    private_zone_id                   = var.private_zone_id
+    dns_name                          = var.service_dns_name
   }
 }
 
-resource "aws_appautoscaling_target" "account" {
-  max_capacity       = 10
-  min_capacity       = 2
-  resource_id        = "service/${var.ecs_cluster_name}/${aws_ecs_service.account.name}"
-  scalable_dimension = "ecs:service:DesiredCount"
-  service_namespace  = "ecs"
+output "service_url" {
+  description = "Base URL for Client Management's CRM_ACCOUNT_MANAGEMENT_BASE_URL"
+  value       = module.service.service_url
 }
 
-resource "aws_appautoscaling_policy" "cpu" {
-  name               = "cpu-60"
-  policy_type        = "TargetTrackingScaling"
-  resource_id        = aws_appautoscaling_target.account.resource_id
-  scalable_dimension = aws_appautoscaling_target.account.scalable_dimension
-  service_namespace  = aws_appautoscaling_target.account.service_namespace
+# Resources moved into the shared module when it was extracted; keeps addresses stable.
+moved {
+  from = aws_cloudwatch_log_group.account
+  to   = module.service.aws_cloudwatch_log_group.this
+}
 
-  target_tracking_scaling_policy_configuration {
-    target_value = 60
+moved {
+  from = aws_ecs_task_definition.account
+  to   = module.service.aws_ecs_task_definition.this
+}
 
-    predefined_metric_specification {
-      predefined_metric_type = "ECSServiceAverageCPUUtilization"
-    }
+moved {
+  from = aws_ecs_service.account
+  to   = module.service.aws_ecs_service.this
+}
 
-    scale_in_cooldown  = 120
-    scale_out_cooldown = 30
-  }
+moved {
+  from = aws_appautoscaling_target.account
+  to   = module.service.aws_appautoscaling_target.this[0]
+}
+
+moved {
+  from = aws_appautoscaling_policy.cpu
+  to   = module.service.aws_appautoscaling_policy.cpu[0]
 }

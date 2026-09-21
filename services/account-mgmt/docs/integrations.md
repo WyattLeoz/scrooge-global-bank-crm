@@ -49,4 +49,4 @@ The body is the canonical version-1 envelope (`src/test/resources/contracts/audi
 | other `4xx` (`400`, `401`, `403`) | `PERMANENT_FAILURE` | `FAILED`, no retry, error log |
 | `429`, `5xx`, transport error | `RETRYABLE_FAILURE` | retry with backoff until the attempt limit |
 
-Retries use three attempts in total, with exponential backoff starting at `crm.audit.retry-backoff` (5s) and capped at `crm.audit.max-backoff` (1m). An exhausted event becomes `FAILED` with category `RETRY_EXHAUSTED`. A failed row is never deleted. `AuditRedriveService.redrive(eventId)` returns it to `PENDING` with a fresh attempt budget and increments `redrive_count`. Operational logs and audit events remain separate.
+Retries use three attempts in total, with exponential backoff starting at `crm.account.audit.retry-backoff` (5s) and capped at `crm.account.audit.max-backoff` (1m). An exhausted event becomes `FAILED` with category `RETRY_EXHAUSTED`. A failed row is never deleted. `AuditRedriveService.redrive(eventId)` returns it to `PENDING` with a fresh attempt budget and increments `redrive_count`. Operational logs and audit events remain separate.

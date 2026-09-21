@@ -11,7 +11,17 @@ spring:
     url: jdbc:postgresql://localhost:5432/placeholder
     username: placeholder
     password: placeholder
+    hikari:
+      schema: user_management
   # Mirrors main/application.yml, which this file shadows on the test classpath.
+  jpa:
+    properties:
+      hibernate:
+        default_schema: user_management
+  flyway:
+    default-schema: user_management
+    schemas: user_management
+    locations: classpath:db/migration/user-management
   jackson:
     deserialization:
       fail-on-unknown-properties: true

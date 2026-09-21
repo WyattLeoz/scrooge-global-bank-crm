@@ -16,14 +16,6 @@ class AuditContractConfigurationTest {
 	}
 
 	@Test
-	void accountCanonicalFixtureMatchesTheOwnerFixture() throws IOException {
-		String producer = Files.readString(Path.of("src/test/resources/contracts/audit/account-created.json"));
-		String owner = Files
-				.readString(Path.of("../user-management/src/test/resources/contracts/audit/account-created.json"));
-		assertThat(producer).isEqualTo(owner);
-	}
-
-	@Test
 	void accountDeploymentUsesUserManagementAsTheAuditOwner() throws IOException {
 		String terraform = Files.readString(Path.of("infra/main.tf"));
 		String configuration = Files.readString(Path.of("src/main/resources/application.yml"));

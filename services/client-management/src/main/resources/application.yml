@@ -8,12 +8,21 @@ spring:
       connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:3000}
       max-lifetime: ${DB_POOL_MAX_LIFETIME_MS:900000}
       idle-timeout: ${DB_POOL_IDLE_TIMEOUT_MS:300000}
+      # Client Management owns this schema and never reads another service's tables.
+      schema: client_management
   jpa:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+    properties:
+      hibernate:
+        default_schema: client_management
   flyway:
     enabled: true
+    default-schema: client_management
+    schemas: client_management
+    # Migration history is owned and released with Client Management.
+    locations: classpath:db/migration/client-management
 
 management:
   endpoints:
@@ -75,7 +84,7 @@ crm:
   account-management:
     base-url: ${CRM_ACCOUNT_MANAGEMENT_BASE_URL:http://127.0.0.1:8082}
     timeout: ${CRM_ACCOUNT_MANAGEMENT_TIMEOUT:250ms}
-  audit:
+  client.audit:
     dispatcher:
       enabled: ${CRM_AUDIT_DISPATCHER_ENABLED:true}
       interval-ms: ${CRM_AUDIT_DISPATCHER_INTERVAL_MS:5000}

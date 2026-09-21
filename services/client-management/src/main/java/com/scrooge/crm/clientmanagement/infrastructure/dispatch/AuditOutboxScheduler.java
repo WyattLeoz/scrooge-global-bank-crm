@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 @EnableScheduling
-@ConditionalOnProperty(name = "crm.audit.dispatcher.enabled", havingValue = "true")
+@ConditionalOnProperty(name = "crm.client.audit.dispatcher.enabled", havingValue = "true")
 public class AuditOutboxScheduler {
 
     private static final Logger log = LoggerFactory.getLogger(AuditOutboxScheduler.class);
@@ -20,7 +20,7 @@ public class AuditOutboxScheduler {
         this.dispatcher = dispatcher;
     }
 
-    @Scheduled(fixedDelayString = "${crm.audit.dispatcher.interval-ms:5000}")
+    @Scheduled(fixedDelayString = "${crm.client.audit.dispatcher.interval-ms:5000}")
     public void run() {
         try {
             int dispatched = dispatcher.dispatchAllPending();

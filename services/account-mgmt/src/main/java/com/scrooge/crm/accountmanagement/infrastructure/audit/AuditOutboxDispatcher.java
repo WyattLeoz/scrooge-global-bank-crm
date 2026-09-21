@@ -34,7 +34,7 @@ public class AuditOutboxDispatcher {
 		this.metrics = metrics;
 	}
 
-	@Scheduled(fixedDelayString = "${crm.audit.delivery-delay:PT5S}")
+	@Scheduled(fixedDelayString = "${crm.account.audit.delivery-delay:PT5S}")
 	@Transactional
 	public void deliver() {
 		var now = clock.instant();

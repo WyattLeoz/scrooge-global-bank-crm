@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info: {title: Scrooge Account Management API, version: 1.0.0}
-servers: [{url: /api/v1}]
+servers: [{url: /}]
 security: [{cognitoAccessToken: []}]
 paths:
-  /accounts:
+  /api/v1/accounts:
     post:
       summary: Open a bank-account record
       description: Requires accounts.write, a fresh User Management decision, Client eligibility, and a lifecycle reservation. Account state and a durable reservation-commit command are persisted atomically; retries return the original account. No funds or transactions are moved.
@@ -18,7 +18,7 @@ paths:
         '404': {description: Client is absent or inaccessible (indistinguishable)}
         '409': {description: Idempotency-key conflict}
         '503': {description: User or Client Management unavailable; creation is not authorized}
-  /accounts/{accountId}:
+  /api/v1/accounts/{accountId}:
     parameters: [{name: accountId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/CorrelationId'}]
     get:
       summary: Get an active bank account (supporting endpoint)
@@ -30,7 +30,7 @@ paths:
       security: [{cognitoAccessToken: [accounts.write]}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/UserInitiated'}]
       responses: {'204': {description: Deleted or previously deleted}, '404': {description: Absent or inaccessible}, '409': {description: Transaction references block deletion}, '503': {description: Required dependency unavailable; no deletion occurs}}
-  /clients/{clientId}/accounts:
+  /api/v1/clients/{clientId}/accounts:
     get:
       summary: List active accounts for an authorized client
       security: [{cognitoAccessToken: [accounts.read]}]

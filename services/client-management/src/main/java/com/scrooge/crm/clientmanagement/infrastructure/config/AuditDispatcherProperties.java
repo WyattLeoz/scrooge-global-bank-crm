@@ -2,7 +2,7 @@ package com.scrooge.crm.clientmanagement.infrastructure.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-@ConfigurationProperties(prefix = "crm.audit.dispatcher")
+@ConfigurationProperties(prefix = "crm.client.audit.dispatcher")
 public record AuditDispatcherProperties(
     int maxDeliveryAttempts,
     long backoffBaseMs,
