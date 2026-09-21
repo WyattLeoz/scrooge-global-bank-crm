@@ -80,7 +80,7 @@ Completion tasks:
 
 ## 3. Shared Audit consolidation
 
-**Status: Partial — User Management owner core and Account producer implemented locally**
+**Status: Partial — User owner, Account producer, and Client producer/reader implemented locally**
 
 Approved direction:
 
@@ -100,7 +100,7 @@ Current remaining gaps:
 
 - Account has no deployed operator trigger for redrive yet (Phase 4.2).
 - The Cognito app-client grant of `audit-events.write` to Account's User Management machine client lives in shared infrastructure (Phase 4.1).
-- Client still writes to and reads from DynamoDB directly with a different event schema.
+- Cognito must grant Client's User Management machine client `audit-events.write` and `audit-events.read` (Phase 4.1).
 - Shared infrastructure, production metrics/alarms, Java 25 verification, and every AWS-only check remain open.
 
 User Management progress recorded on 2026-09-21:
@@ -119,7 +119,16 @@ Account Management progress recorded on 2026-09-21:
 - Replaced the unauthenticated audit client with the OAuth-backed User Management client and mapped outbox rows to the canonical envelope. The shared `account-created.json` fixture is byte-identical in both services.
 - Classified `201`/`200` as delivered, `409` as an integrity failure, other `4xx` as permanent failures, and `429`/`5xx`/transport errors as retryable. Added `SKIP LOCKED` polling, attempt/terminal/backlog metrics, and `AuditRedriveService`.
 - Removed `AUDIT_SERVICE_URL` from configuration and Terraform.
-- The Account unit/adapter/contract suite passed: 57 tests on Java 25. Docker was unavailable, so `AccountSchemaIT` (V5 constraints and replay uniqueness) was skipped and remains pending.
+- The Account suite passed on Java 25: 57 unit/adapter/contract tests and 6 Testcontainers ITs, including `AccountSchemaIT` for the V5 state constraint and `actor_id` replay uniqueness.
+
+Client Management progress recorded on 2026-09-21:
+
+- `UserManagementAuditAdapter` replaces `DynamoDbAuditStoreAdapter` for both delivery and the activity read, through the `user-management-audit` client-credentials registration (`audit-events.write` and `audit-events.read`).
+- Business events map to the `CLIENT_*` canonical actions, and `SUCCESS` is sent as `SUCCEEDED`. The encrypted change data is forwarded as base64 of the exact ciphertext bytes plus its key ID. Authorization denials and failures are sent as `CLIENT_AUTHORIZATION_CHECKED` with a bounded `reasonCode`. The shared `client-updated.json` fixture is byte-identical in both services.
+- `409` and other `4xx` responses fail the outbox row immediately, with category `INTEGRITY_CONFLICT` or `PERMANENT_REJECTION`. `429`, `5xx`, and transport failures keep the existing 3-attempt backoff. A tagged `crm.audit.dispatch.terminal{category}` counter was added.
+- The activity read fails closed on any item outside the Client source, the requested client, or the caller's legal entity, and on any unknown action or outcome. The public response is unchanged.
+- Removed the DynamoDB SDK, configuration, and adapter, the Client task-role DynamoDB statement, and the table-name environment variable. The payload-encryption key access is retained.
+- The Client suite passed on Java 25: 271 unit tests and 102 Testcontainers ITs (the 2 opt-in load tests skipped). One earlier `verify` run failed and was not reproduced in three later runs; its failing test was not captured.
 
 ### Approved target architecture
 
@@ -233,12 +242,12 @@ Network failures and other `5xx` responses are retryable. Automatic retries use 
 
 #### Client Management — producer and filtered reader
 
-- [ ] Replace direct DynamoDB audit delivery with the authenticated ingestion adapter.
-- [ ] Preserve existing encrypted change ciphertext and key ID in the canonical envelope.
-- [ ] Replace the direct DynamoDB activity reader with the filtered User Management read adapter.
-- [ ] Keep the public Client activity API response unchanged.
-- [ ] Remove DynamoDB audit SDK configuration and direct task-role permissions after the HTTP adapters are verified.
-- [ ] Update CloudFormation, configuration, integration docs, and tests.
+- [x] Replace direct DynamoDB audit delivery with the authenticated ingestion adapter.
+- [x] Preserve existing encrypted change ciphertext and key ID in the canonical envelope.
+- [x] Replace the direct DynamoDB activity reader with the filtered User Management read adapter.
+- [x] Keep the public Client activity API response unchanged.
+- [x] Remove DynamoDB audit SDK configuration and direct task-role permissions after the HTTP adapters are verified.
+- [x] Update CloudFormation, configuration, integration docs, and tests. The Cognito scope grant is tracked with shared infrastructure.
 
 #### Combined verification
 
@@ -278,8 +287,8 @@ Completion tasks:
 - [x] Approve the centralized ingestion architecture and clean development-data cutover.
 - [x] Approve the canonical envelope, opaque Client ciphertext, response semantics, and filtered read path.
 - [ ] Implement the User Management owner contract. Core code is implemented and locally tested; metrics, operations, shared IaC, Java 25, and AWS verification remain.
-- [ ] Implement the Account producer migration. Code is implemented and unit-tested; the Docker-backed schema IT, redrive trigger, shared IaC scope grant, Java 25 CI, and AWS checks remain.
-- [ ] Implement the Client producer/read migration.
+- [ ] Implement the Account producer migration. Code is implemented and locally tested, including the Docker-backed schema IT. The redrive trigger, shared IaC scope grant, and AWS checks remain.
+- [ ] Implement the Client producer/read migration. Code, CloudFormation, and docs are implemented and locally tested; the Cognito scope grant and AWS checks remain.
 - [ ] Pass combined local contract and integration verification.
 - [ ] Complete and record all AWS-only checks above.
 

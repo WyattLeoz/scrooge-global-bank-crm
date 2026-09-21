@@ -67,7 +67,7 @@ Each requirement and principle is evaluated with:
 - **Scope & Adoption Status**: `ADOPTED (Mandatory)`
 - **Owner**: Client Management Service
 - **Concrete Architecture Decisions & Implementation**:
-  - **Hexagonal Architecture**: Modular package isolation separates `api/` (web adapters, DTOs, OpenAPI annotations), `domain/` (entities, value objects, ports, domain services), and `infrastructure/` (secondary adapters for Cognito, DynamoDB, SES, User Management, Account Management, and Spring configuration).
+  - **Hexagonal Architecture**: Modular package isolation separates `api/` (web adapters, DTOs, OpenAPI annotations), `domain/` (entities, value objects, ports, domain services), and `infrastructure/` (secondary adapters for Cognito, SES, User Management (authorization and shared audit), Account Management, and Spring configuration).
   - **Automated Architecture Rules (ArchUnit)**: `ArchitectureRulesTest` enforces:
     1. `api` layer does not depend on `infrastructure`.
     2. `domain` layer does not depend on `api` or `infrastructure`.
@@ -90,7 +90,7 @@ Each requirement and principle is evaluated with:
 - **Concrete Architecture Decisions & Implementation**:
   - **Local Strong Consistency (ACID)**: PostgreSQL `READ_COMMITTED` transactions enforce strong consistency for client profile persistence, optimistic concurrency control (`@Version recordVersion`), and entity-scoped unique constraints on `email` and `phone_number`.
   - **Atomic Local Outbox Capture**: Mutations to client state and corresponding outbox records (`crm_audit_outbox`, `crm_email_outbox`, `crm_authorization_audit_outbox`) commit in the exact same local database transaction.
-  - **Eventual Consistency for External Deliveries**: Asynchronous dispatchers (`AuditOutboxDispatcher`, `EmailOutboxDispatcher`) deliver events to DynamoDB and SES. External delivery failure never rolls back the committed business transaction (LCC11/LCC14).
+  - **Eventual Consistency for External Deliveries**: Asynchronous dispatchers (`AuditOutboxDispatcher`, `EmailOutboxDispatcher`) deliver events to User Management's shared audit API and SES. External delivery failure never rolls back the committed business transaction (LCC11/LCC14).
   - **Distributed Consistency without 2PC**: Two-step lifecycle reservation protocol (ADR 0002 & ADR 0003) between Client Management and Account Management. Exclusive 30-second reservation leases eliminate check-create-delete races during bank account opening without distributed XA transactions.
 - **Verification Evidence**:
   - `ClientUpdateIT` verifies optimistic locking conflict (`409 Conflict`).
@@ -175,7 +175,7 @@ Each requirement and principle is evaluated with:
   - **Multi-AZ Storage Replication**: Aurora Serverless v2 replicates storage synchronously across 3 Availability Zones.
   - **Continuous Backups**: Continuous automated point-in-time recovery (PITR) retained for 30 days (`BackupRetentionPeriod: 30`) with deletion protection enabled.
   - **Transactional Outbox Persistence**: All audit and notification intents persist in PostgreSQL outbox tables within the business transaction before client acknowledgement.
-  - **Tamper-Resistant Audit Store**: Asynchronously dispatched to immutable append-only DynamoDB table.
+  - **Tamper-Resistant Audit Store**: Asynchronously dispatched to User Management's shared audit API, which stores events in a create-only, digest-checked DynamoDB table owned by User Management.
 - **Verification Evidence**:
   - `AuditOutboxDispatcherIT`, `OperationalRunbookRehearsalIT`, and CloudFormation data stack template.
 - **Honest Gap & Distinction**:
@@ -255,7 +255,7 @@ Each requirement and principle is evaluated with:
 | # | Digital Principle | Architectural Decision & Implementation | Verification Evidence |
 |---|---|---|---|
 | **1** | **Cloud Native First** | Stateless containerized microservice deployed on AWS ECS Fargate, backed by Aurora Serverless v2 PostgreSQL, ALB reverse proxy routing, and AWS Secrets Manager. Multi-stage Dockerfile with non-root runtime. | `Dockerfile`, `infra/legal-entity-app-stack.yaml`, `infra/legal-entity-data-stack.yaml`. |
-| **2** | **Do Less - Reuse, Build** | Reused battle-tested frameworks and managed cloud services: Spring Boot 4.1, Spring Security Resource Server, Flyway, HikariCP, Jackson, SpringDoc OpenAPI, AWS KMS, Amazon Cognito, Amazon DynamoDB, and Amazon SES rather than building custom authentication, database engines, or cryptographic primitives. | `pom.xml`, `application.yml`, ADR 0001. |
+| **2** | **Do Less - Reuse, Build** | Reused battle-tested frameworks and managed cloud services: Spring Boot 4.1, Spring Security Resource Server, Flyway, HikariCP, Jackson, SpringDoc OpenAPI, AWS KMS, Amazon Cognito and Amazon SES rather than building custom authentication, database engines, or cryptographic primitives. | `pom.xml`, `application.yml`, ADR 0001. |
 | **3** | **Data Centric, Client Focused, and Predictive** | Centered on rich client profile lifecycle data with optimistic concurrency versioning. Provides transactional activity audit logging (`GET /api/v1/clients/{clientId}/activity`) enabling downstream analytics and AI features (Features 4–6) while strictly excluding sensitive encryption payloads and auth secrets. | `ClientActivitySummary`, `ClientControllerTest`, `ClientRetrievalIT`. |
 | **4** | **Zero Trust Security** | Every request authenticated via Amazon Cognito OAuth 2.0 access tokens. Every `/api/**` request validates live agent status against User Management without caching. Principle of least privilege enforced via separate IAM execution and task roles. Mutual exclusion on cross-entity data. | `SecurityConfig`, `ActorJwtAuthenticationConverterTest`, `UserManagementAuthorizationAdapterTest`. |
 | **5** | **Open, Modular, and Unbundled** | Modular hexagonal architecture separating API, Domain, and Adapters. Standard OpenAPI 3.1 specification (`openapi/client-management-v1.json`). Standard RFC 9457 Problem Details error responses. Service communicates with Account Management and User Management purely over authenticated REST contracts. | `ArchitectureRulesTest`, `OpenApiIT`, `INTEGRATION.md`. |

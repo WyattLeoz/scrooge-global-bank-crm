@@ -75,17 +75,13 @@ crm:
   account-management:
     base-url: ${CRM_ACCOUNT_MANAGEMENT_BASE_URL:http://127.0.0.1:8082}
     timeout: ${CRM_ACCOUNT_MANAGEMENT_TIMEOUT:250ms}
-  dynamodb:
-    region: ${CRM_DYNAMODB_REGION:us-east-1}
-    endpoint-url: ${CRM_DYNAMODB_ENDPOINT_URL:}
-    audit-table-name: ${CRM_DYNAMODB_AUDIT_TABLE_NAME:crm-audit-events}
-    max-delivery-attempts: ${CRM_DYNAMODB_MAX_DELIVERY_ATTEMPTS:3}
-    backoff-base-ms: ${CRM_DYNAMODB_BACKOFF_BASE_MS:1000}
-    batch-size: ${CRM_DYNAMODB_BATCH_SIZE:50}
   audit:
     dispatcher:
       enabled: ${CRM_AUDIT_DISPATCHER_ENABLED:true}
       interval-ms: ${CRM_AUDIT_DISPATCHER_INTERVAL_MS:5000}
+      max-delivery-attempts: ${CRM_AUDIT_MAX_DELIVERY_ATTEMPTS:3}
+      backoff-base-ms: ${CRM_AUDIT_BACKOFF_BASE_MS:1000}
+      batch-size: ${CRM_AUDIT_BATCH_SIZE:50}
   ses:
     region: ${CRM_SES_REGION:us-east-1}
     endpoint-url: ${CRM_SES_ENDPOINT_URL:}

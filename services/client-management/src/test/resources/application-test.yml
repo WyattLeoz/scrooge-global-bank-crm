@@ -14,18 +14,19 @@ crm:
     base-url: http://127.0.0.1:1
     timeout: 250ms
     legal-entity-id: SG-TEST-ENTITY
+  user-management-audit:
+    base-url: http://127.0.0.1:1
+    timeout: 250ms
+    legal-entity-id: SG-TEST-ENTITY
   account-management:
     base-url: http://127.0.0.1:1
     timeout: 250ms
-  dynamodb:
-    region: ap-southeast-1
-    audit-table-name: crm-audit-events-test
-    max-delivery-attempts: 3
-    backoff-base-ms: 50
-    batch-size: 50
   audit:
     dispatcher:
       enabled: false
+      max-delivery-attempts: 3
+      backoff-base-ms: 50
+      batch-size: 50
   ses:
     region: ap-southeast-1
     from-address: no-reply@scrooge.example

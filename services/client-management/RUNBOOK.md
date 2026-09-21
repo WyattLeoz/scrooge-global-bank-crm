@@ -7,7 +7,7 @@ The **Client Management microservice** is deployed in a dedicated, isolated stac
 - **Ingress Tier**: Multi-AZ Application Load Balancer (ALB) terminating TLS 1.3/1.2 (`ELBSecurityPolicy-TLS13-1-2-2021-06`) on port 443 with automatic HTTP port 80 redirect. Routes traffic to private ECS Fargate tasks on port 8080 via Target Group health checks pointing to `/actuator/health/readiness`.
 - **Compute Tier**: Private multi-AZ ECS Fargate tasks (`1 vCPU / 2 GB RAM`, `AssignPublicIp: DISABLED`) autoscaling between 2 and 10 tasks tracking 70% CPU and memory utilization. Zero public ingress.
 - **Data Tier**: Multi-AZ Amazon Aurora Serverless v2 PostgreSQL (0.5–16.0 ACUs) with dedicated customer-managed KMS encryption, 30-day continuous Point-In-Time Recovery (PITR) backups, and deletion protection.
-- **Audit & Email Tier**: Append-only transactional outbox tables in PostgreSQL (`audit_outbox`, `email_outbox`) with asynchronous dispatchers delivering to DynamoDB and Amazon SES v2 with exponential backoff and dead-letter queueing.
+- **Audit & Email Tier**: Append-only transactional outbox tables in PostgreSQL (`audit_outbox`, `email_outbox`) with asynchronous dispatchers delivering to User Management's shared audit API and Amazon SES v2 with exponential backoff and dead-letter queueing.
 
 ### Application and Management Endpoints
 - **Business APIs**: `/api/v1/**` (agent-facing). Guarded by OAuth 2.0 access token with scope `client-management/clients.read` or `client-management/clients.write` and live User Management authorization.
@@ -198,7 +198,7 @@ aws ecs update-service \
 
 Audit and email events are atomically committed into PostgreSQL outbox tables in the same transaction as business data mutations. Dispatchers poll pending records using `FOR UPDATE SKIP LOCKED`.
 
-If downstream services (DynamoDB or Amazon SES v2) experience persistent outages, events retry 3 times with exponential backoff (`1s`, `2s`, `4s`). Upon exhausting 3 attempts, the record transitions to `delivery_state = 'FAILED'` (dead-letter state), triggering CloudWatch alarms:
+If downstream services (User Management's shared audit API or Amazon SES v2) experience persistent outages, events retry 3 times with exponential backoff (`1s`, `2s`, `4s`). An audit `409` (integrity conflict) or other `4xx` rejection skips the retries. Upon exhausting 3 attempts, or on such a rejection, the record transitions to `delivery_state = 'FAILED'` (dead-letter state), triggering CloudWatch alarms:
 - `AuditOutboxDeadLetterAlarm`: Dead-letter audit events >= 1 within 1 minute.
 - `EmailOutboxDeadLetterAlarm`: Dead-letter email events >= 1 within 1 minute.
 
@@ -221,7 +221,7 @@ ORDER BY o.last_attempt_at DESC;
 ```
 
 #### Step 2: Resolve Downstream Dependency
-Verify that DynamoDB table access or Amazon SES quotas/credentials are restored before triggering redrive.
+Verify that User Management audit ingestion (its health, and the `user-management-audit` machine credentials and scopes) or Amazon SES quotas/credentials are restored before triggering redrive. The `AUDIT ALERT` log line names the failure category. Never redrive an `INTEGRITY_CONFLICT` without first confirming why the owner holds different content for that event ID.
 
 #### Step 3: Execute Redrive Operation
 
@@ -361,7 +361,7 @@ The following procedures have been exercised, verified, and rehearsed against lo
 | **Email Outbox Dead-Letter Redrive** | [`OperationalRunbookRehearsalIT`](file:///c:/Users/dev/Documents/smu/Year%203%20Term%201/itsa/proj/project-folder/services/client-management/src/test/java/com/scrooge/crm/clientmanagement/integration/OperationalRunbookRehearsalIT.java) | Verified failed email outbox events transition to dead-letter state, execute redrive, decrypt recipient email addresses, and deliver to SES delivery port. |
 | **Expired Reservation Reconciliation** | [`OperationalRunbookRehearsalIT`](file:///c:/Users/dev/Documents/smu/Year%203%20Term%201/itsa/proj/project-folder/services/client-management/src/test/java/com/scrooge/crm/clientmanagement/integration/OperationalRunbookRehearsalIT.java) | Created expired lease (60s in past); verified domain check `hasActiveReservations` dynamically ignores expired lease; executed SQL maintenance sweep updating status to `EXPIRED`. |
 | **Readiness Health Probe Evaluation** | [`OperationalRunbookRehearsalIT`](file:///c:/Users/dev/Documents/smu/Year%203%20Term%201/itsa/proj/project-folder/services/client-management/src/test/java/com/scrooge/crm/clientmanagement/integration/OperationalRunbookRehearsalIT.java), [`HealthProbesIT`](file:///c:/Users/dev/Documents/smu/Year%203%20Term%201/itsa/proj/project-folder/services/client-management/src/test/java/com/scrooge/crm/clientmanagement/integration/HealthProbesIT.java) | Verified `/actuator/health/readiness` returns `200 UP` when database is healthy and conceals component/connection details (`show-details: never`). |
-| **Transactional Independence** | [`AuditOutboxDispatcherIT`](file:///c:/Users/dev/Documents/smu/Year%203%20Term%201/itsa/proj/project-folder/services/client-management/src/test/java/com/scrooge/crm/clientmanagement/integration/AuditOutboxDispatcherIT.java) | Verified external DynamoDB failure does not roll back committed PostgreSQL business data (LCC11, LCC14). |
+| **Transactional Independence** | [`AuditOutboxDispatcherIT`](file:///c:/Users/dev/Documents/smu/Year%203%20Term%201/itsa/proj/project-folder/services/client-management/src/test/java/com/scrooge/crm/clientmanagement/integration/AuditOutboxDispatcherIT.java) | Verified shared audit delivery failure does not roll back committed PostgreSQL business data (LCC11, LCC14). |
 
 ### Explicitly Unexecuted Cloud Operations
 The following cloud procedures are documented as concrete, production-ready AWS CLI procedures above, but were **not** executed against a live AWS cloud environment due to lack of active AWS account credentials and infrastructure in this local development environment:

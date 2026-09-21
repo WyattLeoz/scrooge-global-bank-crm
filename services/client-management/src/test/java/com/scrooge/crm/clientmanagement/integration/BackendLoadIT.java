@@ -23,7 +23,7 @@ import com.scrooge.crm.clientmanagement.domain.PhoneNumber;
 import com.scrooge.crm.clientmanagement.domain.PostalAddress;
 import com.scrooge.crm.clientmanagement.domain.UserAccountStatus;
 import com.scrooge.crm.clientmanagement.domain.UserRole;
-import com.scrooge.crm.clientmanagement.infrastructure.dynamodb.DynamoDbAuditStoreAdapter;
+import com.scrooge.crm.clientmanagement.infrastructure.usermanagement.UserManagementAuditAdapter;
 import com.scrooge.crm.clientmanagement.infrastructure.dispatch.AuditOutboxDispatcher;
 import com.zaxxer.hikari.HikariDataSource;
 import java.nio.charset.StandardCharsets;
@@ -76,7 +76,7 @@ class BackendLoadIT {
     private CurrentUserAuthorizationPort authorizationPort;
 
     @MockitoBean
-    private DynamoDbAuditStoreAdapter auditStore;
+    private UserManagementAuditAdapter auditStore;
 
     private final MockMvc mvc;
     private final ClientRepository clients;

@@ -19,7 +19,8 @@ import com.scrooge.crm.clientmanagement.domain.AuditStorePort;
 import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditEvent;
 import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.EncryptedPayload;
-import com.scrooge.crm.clientmanagement.infrastructure.config.DynamoDbProperties;
+import com.scrooge.crm.clientmanagement.domain.PermanentAuditDeliveryException;
+import com.scrooge.crm.clientmanagement.infrastructure.config.AuditDispatcherProperties;
 import com.scrooge.crm.clientmanagement.infrastructure.dispatch.AuditOutboxDispatcher.OutboxAuditRow;
 import com.scrooge.crm.clientmanagement.infrastructure.dispatch.AuditOutboxDispatcher.OutboxAuthAuditRow;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -41,14 +42,7 @@ class AuditOutboxDispatcherTest {
 
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final AuditStorePort auditStore = mock(AuditStorePort.class);
-    private final DynamoDbProperties properties = new DynamoDbProperties(
-        "ap-southeast-1",
-        null,
-        "crm-audit-events-test",
-        3,
-        1000,
-        50
-    );
+    private final AuditDispatcherProperties properties = new AuditDispatcherProperties(3, 1000, 50);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
 
@@ -116,7 +110,7 @@ class AuditOutboxDispatcherTest {
 
         when(jdbc.query(contains("FROM audit_outbox"), any(RowMapper.class), any(Timestamp.class), anyInt()))
             .thenReturn(List.of(row));
-        doThrow(new AuditStoreException("Permanent dynamo failure"))
+        doThrow(new AuditStoreException("Shared audit owner unavailable"))
             .when(auditStore).store(any(AuditEvent.class));
 
         int processed = dispatcher.dispatchPendingAuditEvents();
@@ -129,6 +123,52 @@ class AuditOutboxDispatcherTest {
             eq(eventId)
         );
         assertThat(meterRegistry.counter("crm.audit.dispatch.failed_permanent").count()).isEqualTo(1.0);
+    }
+
+    @Test
+    void dispatchPendingAuditEvents_integrityConflict_failsOnFirstAttemptWithoutRetry() {
+        UUID eventId = UUID.randomUUID();
+        AuditEvent event = sampleAuditEvent(eventId);
+        OutboxAuditRow row = new OutboxAuditRow(eventId, 0, event);
+
+        when(jdbc.query(contains("FROM audit_outbox"), any(RowMapper.class), any(Timestamp.class), anyInt()))
+            .thenReturn(List.of(row));
+        doThrow(new PermanentAuditDeliveryException("INTEGRITY_CONFLICT", "conflict"))
+            .when(auditStore).store(any(AuditEvent.class));
+
+        dispatcher.dispatchPendingAuditEvents();
+
+        verify(jdbc).update(
+            contains("SET delivery_state = 'FAILED'"),
+            eq(Timestamp.from(NOW)),
+            eq(1),
+            eq(eventId)
+        );
+        assertThat(meterRegistry.counter("crm.audit.dispatch.terminal", "category", "INTEGRITY_CONFLICT").count())
+            .isEqualTo(1.0);
+        assertThat(meterRegistry.counter("crm.audit.dispatch.failure").count()).isZero();
+    }
+
+    @Test
+    void dispatchPendingAuthorizationAuditEvents_permanentRejection_failsOnFirstAttempt() {
+        UUID eventId = UUID.randomUUID();
+        OutboxAuthAuditRow row = new OutboxAuthAuditRow(eventId, 0, sampleAuthEvent(eventId));
+
+        when(jdbc.query(contains("FROM authorization_audit_outbox"), any(RowMapper.class), any(Timestamp.class), anyInt()))
+            .thenReturn(List.of(row));
+        doThrow(new PermanentAuditDeliveryException("PERMANENT_REJECTION", "rejected"))
+            .when(auditStore).store(any(AuthorizationAuditEvent.class));
+
+        dispatcher.dispatchPendingAuthorizationAuditEvents();
+
+        verify(jdbc).update(
+            contains("SET delivery_state = 'FAILED'"),
+            eq(Timestamp.from(NOW)),
+            eq(1),
+            eq(eventId)
+        );
+        assertThat(meterRegistry.counter("crm.audit.dispatch.terminal", "category", "PERMANENT_REJECTION").count())
+            .isEqualTo(1.0);
     }
 
     @Test

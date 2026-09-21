@@ -9,7 +9,7 @@ import com.scrooge.crm.clientmanagement.domain.AuditAction;
 import com.scrooge.crm.clientmanagement.domain.AuditEvent;
 import com.scrooge.crm.clientmanagement.domain.AuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.AuditOutboxPort;
-import com.scrooge.crm.clientmanagement.infrastructure.dynamodb.DynamoDbAuditStoreAdapter;
+import com.scrooge.crm.clientmanagement.infrastructure.usermanagement.UserManagementAuditAdapter;
 import com.scrooge.crm.clientmanagement.domain.Client;
 import com.scrooge.crm.clientmanagement.domain.ClientId;
 import com.scrooge.crm.clientmanagement.domain.ClientProfile;
@@ -101,7 +101,7 @@ class OperationalRunbookRehearsalIT {
     private MockMvcTester mvc;
 
     @MockitoBean
-    private DynamoDbAuditStoreAdapter auditStore;
+    private UserManagementAuditAdapter auditStore;
 
     @MockitoBean
     private EmailDeliveryPort emailDelivery;

@@ -2,7 +2,7 @@
 
 ## Reproducible PostgreSQL baseline
 
-`BackendLoadIT` is an opt-in, in-process Spring MVC benchmark against a fresh PostgreSQL 18.6 Testcontainers database. It uses the real security filter chain, controllers, domain logic, JPA, Flyway schema, and local audit outbox. The current-user authorization port and final DynamoDB audit store are synthetic mocks. The benchmark does not include TCP, ALB, real JWT validation, User Management latency, SES, or cloud scaling. It is backend evidence, not proof of the shared frontend's five-second render requirement.
+`BackendLoadIT` is an opt-in, in-process Spring MVC benchmark against a fresh PostgreSQL 18.6 Testcontainers database. It uses the real security filter chain, controllers, domain logic, JPA, Flyway schema, and local audit outbox. The current-user authorization port and the shared audit adapter are synthetic mocks. The benchmark does not include TCP, ALB, real JWT validation, User Management latency, SES, or cloud scaling. It is backend evidence, not proof of the shared frontend's five-second render requirement.
 
 From `services/client-management`, with Docker running, execute the default workload:
 

@@ -979,7 +979,7 @@ class ClientServiceTest {
 
         org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 20);
         when(auditAccess.findClientActivity(LEGAL_ENTITY_ID, clientId, pageable))
-            .thenThrow(new AuditStoreException("DynamoDB service outage"));
+            .thenThrow(new AuditStoreException("Shared audit owner outage"));
 
         assertThatThrownBy(() -> service.getClientActivity(clientId, actor(), pageable, "req-activity-3"))
             .isInstanceOf(DependencyUnavailableException.class)

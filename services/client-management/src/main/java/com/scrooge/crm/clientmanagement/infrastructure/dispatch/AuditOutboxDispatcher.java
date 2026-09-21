@@ -7,7 +7,8 @@ import com.scrooge.crm.clientmanagement.domain.AuditStorePort;
 import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditEvent;
 import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.EncryptedPayload;
-import com.scrooge.crm.clientmanagement.infrastructure.config.DynamoDbProperties;
+import com.scrooge.crm.clientmanagement.domain.PermanentAuditDeliveryException;
+import com.scrooge.crm.clientmanagement.infrastructure.config.AuditDispatcherProperties;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Timestamp;
@@ -29,17 +30,18 @@ public class AuditOutboxDispatcher {
 
     private final JdbcTemplate jdbc;
     private final AuditStorePort auditStore;
-    private final DynamoDbProperties properties;
+    private final AuditDispatcherProperties properties;
     private final Clock clock;
     private final Counter successCounter;
     private final Counter failureCounter;
     private final Counter permanentFailureCounter;
     private final Counter redriveCounter;
+    private final MeterRegistry meterRegistry;
 
     public AuditOutboxDispatcher(
         JdbcTemplate jdbc,
         AuditStorePort auditStore,
-        DynamoDbProperties properties,
+        AuditDispatcherProperties properties,
         Clock clock,
         MeterRegistry meterRegistry
     ) {
@@ -51,6 +53,7 @@ public class AuditOutboxDispatcher {
         this.failureCounter = meterRegistry.counter("crm.audit.dispatch.failure");
         this.permanentFailureCounter = meterRegistry.counter("crm.audit.dispatch.failed_permanent");
         this.redriveCounter = meterRegistry.counter("crm.audit.dispatch.redrive");
+        this.meterRegistry = meterRegistry;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -220,7 +223,7 @@ public class AuditOutboxDispatcher {
             log.debug("Delivered audit event {}", row.eventId());
         } catch (Exception e) {
             int nextAttempts = row.attemptCount() + 1;
-            if (nextAttempts >= properties.maxDeliveryAttempts()) {
+            if (e instanceof PermanentAuditDeliveryException || nextAttempts >= properties.maxDeliveryAttempts()) {
                 jdbc.update("""
                     UPDATE audit_outbox
                     SET delivery_state = 'FAILED',
@@ -233,8 +236,9 @@ public class AuditOutboxDispatcher {
                     row.eventId()
                 );
                 permanentFailureCounter.increment();
-                log.error("AUDIT ALERT: Audit outbox event {} failed permanently after {} attempts. Action: {}, LegalEntity: {}, Error: {}",
-                    row.eventId(), nextAttempts, row.event().action(), row.event().legalEntityId(), e.getMessage());
+                meterRegistry.counter("crm.audit.dispatch.terminal", "category", failureCategory(e)).increment();
+                log.error("AUDIT ALERT: Audit outbox event {} failed permanently after {} attempts. Action: {}, LegalEntity: {}, Category: {}, Error: {}",
+                    row.eventId(), nextAttempts, row.event().action(), row.event().legalEntityId(), failureCategory(e), e.getMessage());
             } else {
                 long backoffMs = properties.backoffBaseMs() * (1L << (nextAttempts - 1));
                 Instant nextAvailable = now.plusMillis(backoffMs);
@@ -277,7 +281,7 @@ public class AuditOutboxDispatcher {
             log.debug("Delivered authorization audit event {}", row.eventId());
         } catch (Exception e) {
             int nextAttempts = row.attemptCount() + 1;
-            if (nextAttempts >= properties.maxDeliveryAttempts()) {
+            if (e instanceof PermanentAuditDeliveryException || nextAttempts >= properties.maxDeliveryAttempts()) {
                 jdbc.update("""
                     UPDATE authorization_audit_outbox
                     SET delivery_state = 'FAILED',
@@ -290,8 +294,9 @@ public class AuditOutboxDispatcher {
                     row.eventId()
                 );
                 permanentFailureCounter.increment();
-                log.error("AUDIT ALERT: Authorization audit outbox event {} failed permanently after {} attempts. LegalEntity: {}, Error: {}",
-                    row.eventId(), nextAttempts, row.event().legalEntityId(), e.getMessage());
+                meterRegistry.counter("crm.audit.dispatch.terminal", "category", failureCategory(e)).increment();
+                log.error("AUDIT ALERT: Authorization audit outbox event {} failed permanently after {} attempts. LegalEntity: {}, Category: {}, Error: {}",
+                    row.eventId(), nextAttempts, row.event().legalEntityId(), failureCategory(e), e.getMessage());
             } else {
                 long backoffMs = properties.backoffBaseMs() * (1L << (nextAttempts - 1));
                 Instant nextAvailable = now.plusMillis(backoffMs);
@@ -313,6 +318,10 @@ public class AuditOutboxDispatcher {
                     row.eventId(), nextAttempts, properties.maxDeliveryAttempts(), nextAvailable, e.getMessage());
             }
         }
+    }
+
+    private static String failureCategory(Exception failure) {
+        return failure instanceof PermanentAuditDeliveryException permanent ? permanent.category() : "RETRY_EXHAUSTED";
     }
 
     record OutboxAuditRow(UUID eventId, int attemptCount, AuditEvent event) {}
