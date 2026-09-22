@@ -4,6 +4,7 @@ import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationExc
 import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionConflictException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionUnavailableException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditCallerForbiddenException;
+import com.scrooge.crm.usermanagement.domain.audit.AuditEventNotFoundException;
 import com.scrooge.crm.usermanagement.domain.user.EmailUnavailableException;
 import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeVerificationException;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
@@ -54,6 +55,7 @@ public class GlobalExceptionHandler {
     private static final URI INTERNAL = URI.create("urn:crm:problem:internal-error");
     private static final URI FORBIDDEN = URI.create("urn:crm:problem:forbidden");
     private static final URI USER_NOT_FOUND = URI.create("urn:crm:problem:user-not-found");
+    private static final URI AUDIT_EVENT_NOT_FOUND = URI.create("urn:crm:problem:audit-event-not-found");
     private static final URI USER_DELETED = URI.create("urn:crm:problem:user-deleted");
     private static final URI SESSION_INVALID = URI.create("urn:crm:problem:session-invalid");
     private static final URI EMAIL_UNAVAILABLE = URI.create("urn:crm:problem:email-unavailable");
@@ -220,6 +222,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(UserNotFoundException.class)
     public ProblemDetail handleUserNotFound(UserNotFoundException ex) {
         return problem(HttpStatus.NOT_FOUND, USER_NOT_FOUND, "User not found", "USER_NOT_FOUND", "The user was not found.");
+    }
+
+    /** An audit event ID with no record; the detail never echoes the ID. */
+    @ExceptionHandler(AuditEventNotFoundException.class)
+    public ProblemDetail handleAuditEventNotFound(AuditEventNotFoundException ex) {
+        return problem(HttpStatus.NOT_FOUND, AUDIT_EVENT_NOT_FOUND, "Audit event not found", "AUDIT_EVENT_NOT_FOUND",
+                "The audit event was not found.");
     }
 
     /**

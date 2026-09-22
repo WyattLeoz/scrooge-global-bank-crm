@@ -225,6 +225,26 @@ class SessionEstablishmentIT {
     }
 
     @Test
+    void aNeverUsedTokenCannotEstablishAfterReenableButANewSignInCan() {
+        CrmUser user = activeUser();
+        SessionIdentity stale = newFamily(user, AUTH_TIME);
+        transactions.execute(status -> {
+            CrmUser locked = users.findByCognitoSubForUpdate(user.cognitoSub()).orElseThrow();
+            locked.disable(START.minusSeconds(10));
+            locked.enable(START.minusSeconds(5));
+            return null;
+        });
+
+        assertThat(check(stale, SessionActivity.none()).denialReason()).isEqualTo(DenialReason.SESSION_TERMINATED);
+        assertThat(sessionsOf(user)).isEmpty();
+        assertThat(loginsOf(user)).isEmpty();
+
+        SessionIdentity fresh = newFamily(user, START);
+        assertThat(check(fresh, SessionActivity.none()).granted()).isTrue();
+        assertThat(sessionsOf(user)).hasSize(1);
+    }
+
+    @Test
     void aUserWithAPendingCredentialTransitionGetsNoNewSession() {
         CrmUser user = activeUser(active -> active.beginCredentialTransition(
                 UUID.randomUUID(), CredentialTransitionType.PASSWORD_CHANGE, START.minus(Duration.ofMinutes(10))));

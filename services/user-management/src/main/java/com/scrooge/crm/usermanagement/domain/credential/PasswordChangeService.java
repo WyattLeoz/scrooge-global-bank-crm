@@ -198,7 +198,7 @@ public class PasswordChangeService {
                     .orElseThrow(() -> new IllegalStateException("password transition user disappeared"));
             UUID userId = user.id();
             user.clearCredentialTransition(transitionId, clock.instant().truncatedTo(ChronoUnit.MICROS));
-            lifecycle.terminateAllForUser(userId, SessionTerminationReason.PASSWORD_CHANGED);
+            lifecycle.terminateAllForUser(user, SessionTerminationReason.PASSWORD_CHANGED);
             audit.append(AuditIdempotencyKey.forSession(AuditAction.PASSWORD_CHANGED, identity), AuditAction.PASSWORD_CHANGED,
                     AuditOutcome.SUCCEEDED, userId, userId, correlationId, AuditPayload.empty());
             return userId;
@@ -223,7 +223,7 @@ public class PasswordChangeService {
                 throw new IllegalStateException("no password transition eligible for completion");
             }
             UUID transitionId = user.credentialTransitionId();
-            lifecycle.terminateAllForUser(user.id(), SessionTerminationReason.PASSWORD_CHANGED);
+            lifecycle.terminateAllForUser(user, SessionTerminationReason.PASSWORD_CHANGED);
             user.clearCredentialTransition(transitionId, now);
             audit.append(AuditIdempotencyKey.forRequest(AuditAction.PASSWORD_CHANGED, "recovered:" + transitionId),
                     AuditAction.PASSWORD_CHANGED, AuditOutcome.SUCCEEDED, user.id(), user.id(), correlationId,

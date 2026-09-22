@@ -80,6 +80,10 @@ public class CrmUser {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** Tokens authenticated in or before this second cannot establish a new CRM session. */
+    @Column(name = "authentication_not_before")
+    private Instant authenticationNotBefore;
+
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
@@ -243,6 +247,7 @@ public class CrmUser {
         Instant changedAt = Objects.requireNonNull(now, "now");
         this.status = AccountStatus.DISABLED;
         this.updatedAt = changedAt;
+        revokeAuthenticationAt(changedAt);
     }
 
     public void enable(Instant now) {
@@ -253,6 +258,7 @@ public class CrmUser {
         Instant changedAt = Objects.requireNonNull(now, "now");
         this.status = AccountStatus.ACTIVE;
         this.updatedAt = changedAt;
+        revokeAuthenticationAt(changedAt);
     }
 
     /**
@@ -266,7 +272,22 @@ public class CrmUser {
         Instant deletedAt = Objects.requireNonNull(now, "now");
         this.status = AccountStatus.DELETED;
         this.deletedAt = deletedAt;
+        revokeAuthenticationAt(deletedAt);
         this.updatedAt = deletedAt;
+    }
+
+    /** Advances the barrier even when no session row exists yet for an issued token. */
+    public void revokeAuthenticationAt(Instant at) {
+        Instant cutoff = Objects.requireNonNull(at, "at");
+        if (authenticationNotBefore == null || cutoff.isAfter(authenticationNotBefore)) {
+            authenticationNotBefore = cutoff;
+        }
+    }
+
+    public boolean rejectsAuthentication(Instant authenticatedAt) {
+        return authenticationNotBefore != null
+                && !Objects.requireNonNull(authenticatedAt, "authenticatedAt")
+                        .isAfter(authenticationNotBefore.truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
     }
 
     private void requireNotDeleted(String operation) {

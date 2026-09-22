@@ -5,6 +5,7 @@ import com.scrooge.crm.usermanagement.domain.notification.NotificationResult;
 import com.scrooge.crm.usermanagement.infrastructure.config.NotificationProperties;
 import java.time.Instant;
 import org.springframework.stereotype.Component;
+import org.springframework.context.annotation.Profile;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.sesv2.SesV2Client;
 import software.amazon.awssdk.services.sesv2.model.Body;
@@ -17,6 +18,7 @@ import software.amazon.awssdk.services.sesv2.model.SendEmailRequest;
 
 /** SES v2 delivery; messages are assembled only at send time and never enter the outbox. */
 @Component
+@Profile("!local-test")
 public class SesNotificationAdapter implements NotificationPort {
     private final SesV2Client ses;
     private final String sender;

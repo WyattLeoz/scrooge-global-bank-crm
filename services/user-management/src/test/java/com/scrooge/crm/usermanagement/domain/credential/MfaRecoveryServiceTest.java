@@ -160,7 +160,7 @@ class MfaRecoveryServiceTest {
 
         assertThat(target.credentialTransitionType()).isEqualTo(CredentialTransitionType.MFA_RECOVERY);
         assertThat(target.credentialTransitionStartedAt()).isEqualTo(NOW);
-        verify(sessions).terminateAllForUser(target.id(), SessionTerminationReason.MFA_RECOVERED);
+        verify(sessions).terminateAllForUser(target, SessionTerminationReason.MFA_RECOVERED);
         verify(audit).append(AuditIdempotencyKey.forRequest(AuditAction.MFA_RECOVERY_STARTED, KEY),
                 AuditAction.MFA_RECOVERY_STARTED, AuditOutcome.SUCCEEDED, admin.id(), target.id(), CORRELATION,
                 AuditPayload.of(AuditChangeSet.of(AuditChange.set(AuditField.VERIFICATION_REFERENCE, "HD-1042"))));
@@ -185,6 +185,6 @@ class MfaRecoveryServiceTest {
                 .thenReturn(new AuthorizedTarget(admin, busy));
         assertThatThrownBy(() -> service.start(actor, busy.id(), "HD-1044", KEY, CORRELATION))
                 .isInstanceOf(ActorAuthorizationException.class);
-        verify(sessions, never()).terminateAllForUser(eq(busy.id()), any());
+        verify(sessions, never()).terminateAllForUser(eq(busy), any());
     }
 }

@@ -145,7 +145,7 @@ public class UserLifecycleService {
         }
 
         target.disable(now());
-        int ended = sessions.terminateAllForUser(target.id(), SessionTerminationReason.ACCOUNT_DISABLED);
+        int ended = sessions.terminateAllForUser(target, SessionTerminationReason.ACCOUNT_DISABLED);
         IdentityCommandOutbox command = signOutAndDisable(target, AuditAction.USER_DISABLED, requestKey);
         append(authorized, AuditAction.USER_DISABLED, requestKey, correlationId,
                 statusChange(AccountStatus.ACTIVE, AccountStatus.DISABLED, ended));
@@ -194,7 +194,7 @@ public class UserLifecycleService {
 
         AccountStatus before = target.status();
         target.softDelete(now());
-        int ended = sessions.terminateAllForUser(target.id(), SessionTerminationReason.ACCOUNT_DELETED);
+        int ended = sessions.terminateAllForUser(target, SessionTerminationReason.ACCOUNT_DELETED);
         IdentityCommandOutbox command = signOutAndDisable(target, AuditAction.USER_DELETED, requestKey);
         append(authorized, AuditAction.USER_DELETED, requestKey, correlationId,
                 statusChange(before, AccountStatus.DELETED, ended));

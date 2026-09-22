@@ -1,0 +1,44 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5541/client_management
+    username: local_client
+    password: local-only
+  security:
+    oauth2:
+      client:
+        registration:
+          user-management:
+            client-id: local-client-machine
+            client-secret: local-client-secret
+          user-management-audit:
+            client-id: local-client-machine
+            client-secret: local-client-secret
+          account-management:
+            client-id: local-client-machine
+            client-secret: local-client-secret
+        provider:
+          user-management-cognito:
+            token-uri: http://localhost:9090/oauth2/token
+server:
+  port: 8081
+  address: 127.0.0.1
+crm:
+  cognito:
+    issuer-uri: http://localhost:9090
+    jwk-set-uri: http://localhost:9090/.well-known/jwks.json
+    allowed-client-ids: local-human,local-account-machine,local-user-machine
+  user-management:
+    base-url: http://127.0.0.1:8080
+    legal-entity-id: SG-LOCAL
+  account-management:
+    base-url: http://127.0.0.1:8082
+  crypto:
+    key-id: local-only
+    secret-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  email:
+    dispatcher:
+      enabled: true
+  client:
+    audit:
+      dispatcher:
+        enabled: true

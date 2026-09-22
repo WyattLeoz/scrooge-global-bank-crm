@@ -67,6 +67,29 @@ class UserManagementAuthorizationAdapterTest {
     }
 
     @Test
+    void rootAdminRoleFromContractIsParsedRatherThanTreatedAsInvalid() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("https://user-management.example.internal");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        UserManagementAuthorizationAdapter adapter = new UserManagementAuthorizationAdapter(builder.build());
+        server.expect(requestTo("https://user-management.example.internal/internal/v1/authorization-checks"))
+            .andRespond(withSuccess("""
+                {
+                  "granted": true,
+                  "userId": "8d6648bb-8a15-4b44-9a82-ca5f8d34beb1",
+                  "role": "ROOT_ADMIN",
+                  "accountStatus": "ACTIVE",
+                  "denialReason": null,
+                  "checkedAt": "2026-09-18T06:00:00Z"
+                }
+                """, MediaType.APPLICATION_JSON));
+
+        var decision = adapter.check(check());
+
+        assertThat(decision.role()).isEqualTo(UserRole.ROOT_ADMIN);
+        server.verify();
+    }
+
+    @Test
     void invalidResponseFailsClosed() {
         RestClient.Builder builder = RestClient.builder().baseUrl("https://user-management.example.internal");
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();

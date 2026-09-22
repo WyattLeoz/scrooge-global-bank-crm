@@ -27,6 +27,9 @@ import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationSnapshot;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizedTarget;
 import com.scrooge.crm.usermanagement.domain.authorization.MutationAuthorizationService;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
+import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
 import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
 import com.scrooge.crm.usermanagement.domain.authorization.UserPermissionPolicy;
@@ -68,12 +71,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class LogoutService {
 
     private final MutationAuthorizationService authorization;
+    private final AuthorizationCheckService checks;
     private final SessionLifecycleService sessions;
     private final AuditAppendService audit;
 
     public LogoutService(
-            MutationAuthorizationService authorization, SessionLifecycleService sessions, AuditAppendService audit) {
+            MutationAuthorizationService authorization, AuthorizationCheckService checks,
+            SessionLifecycleService sessions, AuditAppendService audit) {
         this.authorization = authorization;
+        this.checks = checks;
         this.sessions = sessions;
         this.audit = audit;
     }
@@ -87,6 +93,12 @@ public class LogoutService {
         Objects.requireNonNull(identity, "identity must not be null");
         Objects.requireNonNull(correlationId, "correlationId must not be null");
 
+        // A first-request logout must establish its token family before it can end it. A
+        // previously ended family may reach this route only for idempotent replay.
+        AuthorizationDecision decision = checks.check(identity, SessionActivity.none(), correlationId);
+        if (!decision.granted() && decision.denialReason() != AuthorizationDecision.DenialReason.SESSION_TERMINATED) {
+            throw new ActorAuthorizationException(decision.denialReason());
+        }
         CrmSession session = authorization.authorizeOwnLogout(identity);
         sessions.terminate(session.id(), SessionTerminationReason.LOGOUT);
         audit.append(

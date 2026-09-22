@@ -14,6 +14,8 @@ import com.scrooge.crm.clientmanagement.domain.UserRole;
 import java.net.http.HttpTimeoutException;
 import java.time.Instant;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.converter.HttpMessageConversionException;
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
@@ -25,6 +27,7 @@ import org.springframework.web.client.RestClientException;
 @Component
 public class UserManagementAuthorizationAdapter implements CurrentUserAuthorizationPort {
 
+    private static final Logger log = LoggerFactory.getLogger(UserManagementAuthorizationAdapter.class);
     static final String CLIENT_REGISTRATION_ID = "user-management";
     static final String MACHINE_PRINCIPAL = "client-management-service";
     private final RestClient restClient;
@@ -54,23 +57,29 @@ public class UserManagementAuthorizationAdapter implements CurrentUserAuthorizat
             }
             return response.toDecision();
         } catch (IllegalArgumentException exception) {
-            throw new AuthorizationDependencyException(AuthorizationFailureReason.INVALID_RESPONSE, exception);
+            throw failed(AuthorizationFailureReason.INVALID_RESPONSE, exception);
         } catch (ResourceAccessException exception) {
             AuthorizationFailureReason reason = causedByTimeout(exception)
                 ? AuthorizationFailureReason.DEPENDENCY_TIMEOUT
                 : AuthorizationFailureReason.DEPENDENCY_UNAVAILABLE;
-            throw new AuthorizationDependencyException(reason, exception);
+            throw failed(reason, exception);
         } catch (RestClientException exception) {
             AuthorizationFailureReason reason = causedBy(exception, HttpMessageConversionException.class)
                 ? AuthorizationFailureReason.INVALID_RESPONSE
                 : AuthorizationFailureReason.DEPENDENCY_UNAVAILABLE;
-            throw new AuthorizationDependencyException(reason, exception);
+            throw failed(reason, exception);
         } catch (OAuth2AuthorizationException exception) {
             AuthorizationFailureReason reason = causedByTimeout(exception)
                 ? AuthorizationFailureReason.DEPENDENCY_TIMEOUT
                 : AuthorizationFailureReason.DEPENDENCY_UNAVAILABLE;
-            throw new AuthorizationDependencyException(reason, exception);
+            throw failed(reason, exception);
         }
+    }
+
+    private AuthorizationDependencyException failed(AuthorizationFailureReason reason, Exception exception) {
+        log.warn("User Management authorization check failed reason={} failureType={}",
+            reason, exception.getClass().getSimpleName(), exception);
+        return new AuthorizationDependencyException(reason, exception);
     }
 
     private boolean causedByTimeout(Throwable failure) {

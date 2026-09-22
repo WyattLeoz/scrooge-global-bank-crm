@@ -137,6 +137,9 @@ public class AuthorizationCheckService {
         if (!user.status().permitsProtectedAccess()) {
             return Optional.of(AuthorizationDecision.denied(DenialReason.ACCOUNT_NOT_ACTIVE));
         }
+        if (user.rejectsAuthentication(identity.authenticatedAt())) {
+            return Optional.of(AuthorizationDecision.denied(DenialReason.SESSION_TERMINATED));
+        }
         if (user.credentialTransitionId() != null) {
             // A pending credential transition prevents new sessions without ending old ones.
             return Optional.of(AuthorizationDecision.denied(DenialReason.CREDENTIAL_TRANSITION_ACTIVE));

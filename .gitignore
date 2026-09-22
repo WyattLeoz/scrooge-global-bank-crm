@@ -17,6 +17,13 @@ docker-data/
 
 # docs
 docs/
+!docs/
+docs/*
+!docs/superpowers/
+docs/superpowers/*
+!docs/superpowers/plans/
+docs/superpowers/plans/*
+!docs/superpowers/plans/2026-09-22-local-crm-testing.md
 *.log
 .terraform/
 *.tfstate*
@@ -34,6 +41,7 @@ build/
 !.env.example
 *.local.yml
 application-local-*.yml
+!application-local-test.yml
 
 # IDE
 .idea/
@@ -43,6 +51,7 @@ application-local-*.yml
 .project
 .settings/
 /graphify-out/
+/.local-crm/
 
 # OS
 .DS_Store
@@ -52,3 +61,4 @@ Desktop.ini
 # Node (shared frontend)
 node_modules/
 dist/
+__pycache__/

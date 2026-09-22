@@ -37,6 +37,19 @@ public record CognitoProperties(
     }
 
     private static void validateIssuer(URI issuerUri) {
+        boolean localIssuer = java.util.Arrays.asList(System.getProperty("spring.profiles.active", "").split(","))
+            .contains("local-test")
+            && "true".equals(System.getProperty("crm.local-test"))
+            && "http".equalsIgnoreCase(issuerUri.getScheme())
+            && "localhost".equalsIgnoreCase(issuerUri.getHost())
+            && issuerUri.getPort() > 0
+            && (issuerUri.getPath().isEmpty() || "/".equals(issuerUri.getPath()))
+            && issuerUri.getUserInfo() == null
+            && issuerUri.getQuery() == null
+            && issuerUri.getFragment() == null;
+        if (localIssuer) {
+            return;
+        }
         if (!issuerUri.isAbsolute()
             || !"https".equalsIgnoreCase(issuerUri.getScheme())
             || issuerUri.getHost() == null

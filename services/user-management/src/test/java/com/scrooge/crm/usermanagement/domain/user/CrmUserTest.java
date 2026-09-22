@@ -57,6 +57,16 @@ class CrmUserTest {
     }
 
     @Test
+    void revocationRejectsTheAmbiguousSecondAndNeverMovesBackward() {
+        CrmUser user = activeAgent();
+        user.revokeAuthenticationAt(NOW.plusSeconds(2).plusMillis(400));
+        user.revokeAuthenticationAt(NOW.plusSeconds(1));
+
+        assertThat(user.rejectsAuthentication(NOW.plusSeconds(2))).isTrue();
+        assertThat(user.rejectsAuthentication(NOW.plusSeconds(3))).isFalse();
+    }
+
+    @Test
     void activeAgentCanBeRenamedAndPromoted() {
         CrmUser user = activeAgent();
 

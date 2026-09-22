@@ -17,7 +17,6 @@ import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision
 import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
-import java.util.UUID;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -28,6 +27,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
@@ -77,6 +77,8 @@ class SecurityConfigTest {
     private static final String INTERNAL_SCOPE = "user-management/authorization.check";
     private static final String AUDIT_WRITE_SCOPE = "user-management/audit-events.write";
     private static final String AUDIT_READ_SCOPE = "user-management/audit-events.read";
+    /** The read route Client Management actually calls, as declared in the contract. */
+    private static final String CLIENT_AUDIT_READ = "/internal/v1/clients/" + UUID.randomUUID() + "/audit-events";
     private static final UUID USER_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
 
     @TestConfiguration
@@ -106,7 +108,7 @@ class SecurityConfigTest {
             return caller.name();
         }
 
-        @GetMapping("/internal/v1/audit-events/security-probe")
+        @GetMapping("/internal/v1/clients/{clientId}/audit-events")
         String auditReadProbe(@AuthenticationPrincipal CallingService caller) {
             return caller.name();
         }
@@ -374,7 +376,7 @@ class SecurityConfigTest {
                         .header(HttpHeaders.AUTHORIZATION, bearer("audit-writer-token"))
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .hasStatusOk().bodyText().isEqualTo("CLIENT_SERVICE");
-        assertThat(mvc.get().uri("/internal/v1/audit-events/security-probe")
+        assertThat(mvc.get().uri(CLIENT_AUDIT_READ)
                         .header(HttpHeaders.AUTHORIZATION, bearer("audit-reader-token")))
                 .hasStatusOk().bodyText().isEqualTo("CLIENT_SERVICE");
 
@@ -382,7 +384,7 @@ class SecurityConfigTest {
                         .header(HttpHeaders.AUTHORIZATION, bearer("service-token"))
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .hasStatus(403);
-        assertThat(mvc.get().uri("/internal/v1/audit-events/security-probe")
+        assertThat(mvc.get().uri(CLIENT_AUDIT_READ)
                         .header(HttpHeaders.AUTHORIZATION, bearer("audit-writer-token")))
                 .hasStatus(403);
         assertThat(mvc.post().uri("/internal/v1/audit-events")

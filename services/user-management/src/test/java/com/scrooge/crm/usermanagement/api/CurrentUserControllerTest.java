@@ -59,11 +59,12 @@ class CurrentUserControllerTest {
     private final UserProfileService profiles;
     private final LogoutService logout;
     private final MfaRecoveryCompletionService mfaRecoveries;
+    private final PasswordChangeService passwords;
     private Actor agent;
 
     CurrentUserControllerTest(MockMvcTester mvc, JwtDecoder jwtDecoder, AuthorizationCheckService checks,
             UserDirectoryService directory, UserProfileService profiles, LogoutService logout,
-            MfaRecoveryCompletionService mfaRecoveries) {
+            MfaRecoveryCompletionService mfaRecoveries, PasswordChangeService passwords) {
         this.mvc = mvc;
         this.jwtDecoder = jwtDecoder;
         this.checks = checks;
@@ -71,6 +72,7 @@ class CurrentUserControllerTest {
         this.profiles = profiles;
         this.logout = logout;
         this.mfaRecoveries = mfaRecoveries;
+        this.passwords = passwords;
     }
 
     @BeforeEach
@@ -132,6 +134,15 @@ class CurrentUserControllerTest {
                 .hasStatus(204);
 
         verify(logout).logout(eq(HumanCaller.SESSION), any(CorrelationId.class));
+    }
+
+    @Test
+    void passwordChangeRunsBehindTheEntryCheckAndUsesTheActorSession() {
+        assertThat(mvc.post().uri("/api/v1/me/password-changes").header(HttpHeaders.AUTHORIZATION, HumanCaller.BEARER)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"newPassword\":\"replacement-password\"}"))
+                .hasStatus(204);
+
+        verify(passwords).change(eq(HumanCaller.SESSION), eq("replacement-password"), any(CorrelationId.class));
     }
 
     @Test

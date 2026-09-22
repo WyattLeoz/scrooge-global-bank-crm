@@ -97,7 +97,8 @@ public class SecurityConfig {
                                 CognitoAuthenticationConverter.SERVICE_CALLER,
                                 "SCOPE_" + AUDIT_WRITE_SCOPE)
 
-                        .requestMatchers(HttpMethod.GET, "/internal/v1/audit-events/**")
+                        // The contract's only audit read route; it must not fall through to /internal/**.
+                        .requestMatchers(HttpMethod.GET, "/internal/v1/clients/*/audit-events")
                         .hasAllAuthorities(
                                 CognitoAuthenticationConverter.SERVICE_CALLER,
                                 "SCOPE_" + AUDIT_READ_SCOPE)

@@ -337,6 +337,8 @@ class UserLifecycleApiIT {
         CrmUser adminUser = user(Role.ADMIN);
         CrmUser agent = agentWithProfile();
         SessionIdentity beforeDisable = signIn(agent);
+        SessionIdentity unusedBeforeDisable = new SessionIdentity(agent.cognitoSub(),
+                "family-" + UUID.randomUUID(), clock.instant().minusSeconds(60));
         String admin = bearerFor(adminUser);
         assertThat(disable(admin, agent.id(), freshKey())).hasStatus(202);
         dispatchAll();
@@ -347,7 +349,9 @@ class UserLifecycleApiIT {
         assertThat(reEnabled.status()).isEqualTo(AccountStatus.ACTIVE);
         assertThat(reEnabled.cognitoSub()).isEqualTo(agent.cognitoSub());
         assertThat(check(beforeDisable).denialReason()).isEqualTo(DenialReason.SESSION_TERMINATED);
-        SessionIdentity freshSignIn = new SessionIdentity(agent.cognitoSub(), "family-" + UUID.randomUUID(), clock.instant().minusSeconds(30));
+        assertThat(check(unusedBeforeDisable).denialReason()).isEqualTo(DenialReason.SESSION_TERMINATED);
+        clock.advance(Duration.ofSeconds(1));
+        SessionIdentity freshSignIn = new SessionIdentity(agent.cognitoSub(), "family-" + UUID.randomUUID(), clock.instant());
         assertThat(check(freshSignIn).granted()).isTrue();
         assertThat(auditsFor(agent, AuditAction.USER_DISABLED)).hasSize(1);
         assertThat(auditsFor(agent, AuditAction.USER_ENABLED)).singleElement()
