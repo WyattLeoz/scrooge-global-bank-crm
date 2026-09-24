@@ -40,6 +40,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
@@ -339,37 +341,48 @@ class UserInvitationApiIT {
         String email = "race-" + UUID.randomUUID() + "@example.test";
         String loserKey = freshKey();
         CountDownLatch inserted = new CountDownLatch(1);
+        CountDownLatch loserStarted = new CountDownLatch(1);
         CountDownLatch commitFirst = new CountDownLatch(1);
 
-        // A competing creation that has inserted the address but not committed: invisible to the
-        // loser's reservation pre-check, so only the unique index can stop the loser.
-        CompletableFuture<Void> first = CompletableFuture.runAsync(() -> transactions.executeWithoutResult(status -> {
-            users.saveAndFlush(CrmUser.invite(UUID.randomUUID(), "First", "Winner", email, Role.AGENT, clock.instant()));
-            inserted.countDown();
-            await(commitFirst);
-        }));
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            // A competing creation that has inserted the address but not committed: invisible to the
+            // loser's reservation pre-check, so only the unique index can stop the loser.
+            CompletableFuture<Void> first = CompletableFuture.runAsync(() ->
+                    transactions.executeWithoutResult(status -> {
+                        users.saveAndFlush(CrmUser.invite(
+                                UUID.randomUUID(), "First", "Winner", email, Role.AGENT, clock.instant()));
+                        inserted.countDown();
+                        await(commitFirst);
+                    }), executor);
 
-        try {
-            await(inserted);
-            CompletableFuture<IdentityCommandOutbox> second = CompletableFuture.supplyAsync(() -> invitations.create(
-                    admin, new NewUser(new UserName("Second", "Loser"), email.toUpperCase(Locale.ROOT), Role.AGENT),
-                    loserKey, CorrelationId.fresh()));
+            try {
+                await(inserted);
+                CompletableFuture<IdentityCommandOutbox> second = CompletableFuture.supplyAsync(() -> {
+                    loserStarted.countDown();
+                    return invitations.create(admin,
+                            new NewUser(new UserName("Second", "Loser"),
+                                    email.toUpperCase(Locale.ROOT), Role.AGENT),
+                            loserKey, CorrelationId.fresh());
+                }, executor);
+                await(loserStarted);
 
-            // Past the pre-check, the loser waits on the unique index instead of succeeding.
-            assertThatThrownBy(() -> second.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                // Past the pre-check, the loser waits on the unique index instead of succeeding.
+                assertThatThrownBy(() -> second.get(500, TimeUnit.MILLISECONDS))
+                        .isInstanceOf(TimeoutException.class);
 
-            commitFirst.countDown();
-            first.get(10, TimeUnit.SECONDS);
+                commitFirst.countDown();
+                first.get(10, TimeUnit.SECONDS);
 
-            assertThatThrownBy(() -> second.get(10, TimeUnit.SECONDS))
-                    .isInstanceOf(ExecutionException.class)
-                    .cause()
-                    .isInstanceOfSatisfying(DataIntegrityViolationException.class, violation ->
-                            // The unique-violation state GlobalExceptionHandler answers with 409; any other is a 500.
-                            assertThat(violation.getMostSpecificCause()).isInstanceOfSatisfying(SQLException.class,
-                                    sql -> assertThat(sql.getSQLState()).isEqualTo("23505")));
-        } finally {
-            commitFirst.countDown();
+                assertThatThrownBy(() -> second.get(10, TimeUnit.SECONDS))
+                        .isInstanceOf(ExecutionException.class)
+                        .cause()
+                        .isInstanceOfSatisfying(DataIntegrityViolationException.class, violation ->
+                                // The unique-violation state GlobalExceptionHandler answers with 409; any other is a 500.
+                                assertThat(violation.getMostSpecificCause()).isInstanceOfSatisfying(SQLException.class,
+                                        sql -> assertThat(sql.getSQLState()).isEqualTo("23505")));
+            } finally {
+                commitFirst.countDown();
+            }
         }
 
         assertThat(users.findByEmailNormalized(email)).get().extracting(CrmUser::firstName).isEqualTo("First");

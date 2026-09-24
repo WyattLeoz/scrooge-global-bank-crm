@@ -32,6 +32,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
@@ -194,19 +196,21 @@ class SessionEstablishmentIT {
         CountDownLatch startTogether = new CountDownLatch(1);
 
         List<CompletableFuture<AuthorizationDecision>> requests = new ArrayList<>();
-        for (int i = 0; i < 8; i++) {
-            requests.add(CompletableFuture.supplyAsync(() -> {
-                try {
-                    startTogether.await(10, TimeUnit.SECONDS);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException(interrupted);
-                }
-                return check(identity, SessionActivity.none());
-            }));
+        try (ExecutorService executor = Executors.newFixedThreadPool(8)) {
+            for (int i = 0; i < 8; i++) {
+                requests.add(CompletableFuture.supplyAsync(() -> {
+                    try {
+                        startTogether.await(10, TimeUnit.SECONDS);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(interrupted);
+                    }
+                    return check(identity, SessionActivity.none());
+                }, executor));
+            }
+            startTogether.countDown();
+            CompletableFuture.allOf(requests.toArray(CompletableFuture[]::new)).get(60, TimeUnit.SECONDS);
         }
-        startTogether.countDown();
-        CompletableFuture.allOf(requests.toArray(CompletableFuture[]::new)).get(60, TimeUnit.SECONDS);
 
         assertThat(requests).allSatisfy(request -> assertThat(request.join().granted()).isTrue());
         assertThat(sessionsOf(user)).hasSize(1);

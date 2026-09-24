@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.IntStream;
@@ -279,42 +281,47 @@ class IdentityCommandDispatchIT {
         CountDownLatch firstEnqueued = new CountDownLatch(1);
         CountDownLatch commitFirst = new CountDownLatch(1);
 
-        clock.reset(START.plusSeconds(60));
-        CompletableFuture<IdentityCommandOutbox> first = CompletableFuture.supplyAsync(() -> transactions.execute(status -> {
-            IdentityCommandOutbox create = commands.enqueue(user.id(), IdentityCommandType.CREATE_USER,
-                    IdentityCommandKey.once(IdentityCommandType.CREATE_USER, user.id()));
-            firstEnqueued.countDown();
-            await(commitFirst);
-            return create;
-        }));
-        try {
-            await(firstEnqueued);
-            // The second transaction reads an earlier time than the first: ordered by created_at, its
-            // command would be dispatched first although its transaction commits second.
-            clock.reset(START);
-            CompletableFuture<IdentityCommandOutbox> second =
-                    CompletableFuture.supplyAsync(() -> enqueue(user, IdentityCommandType.RESEND_INVITATION));
-
-            // It cannot allocate its place while the first transaction holds the user's row.
-            assertThatThrownBy(() -> second.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-
-            commitFirst.countDown();
-            IdentityCommandOutbox create = first.get(10, TimeUnit.SECONDS);
-            IdentityCommandOutbox resend = second.get(10, TimeUnit.SECONDS);
-            assertThat(create.userSequence()).isEqualTo(1);
-            assertThat(resend.userSequence()).isEqualTo(2);
-            assertThat(resend.createdAt()).isBefore(create.createdAt());
-
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
             clock.reset(START.plusSeconds(60));
-            dispatch.dispatchBatch();
-            dispatch.dispatchBatch();
+            CompletableFuture<IdentityCommandOutbox> first = CompletableFuture.supplyAsync(() ->
+                    transactions.execute(status -> {
+                        IdentityCommandOutbox create = commands.enqueue(user.id(), IdentityCommandType.CREATE_USER,
+                                IdentityCommandKey.once(IdentityCommandType.CREATE_USER, user.id()));
+                        firstEnqueued.countDown();
+                        await(commitFirst);
+                        return create;
+                    }), executor);
+            try {
+                await(firstEnqueued);
+                // The second transaction reads an earlier time than the first: ordered by created_at, its
+                // command would be dispatched first although its transaction commits second.
+                clock.reset(START);
+                CompletableFuture<IdentityCommandOutbox> second = CompletableFuture.supplyAsync(
+                        () -> enqueue(user, IdentityCommandType.RESEND_INVITATION), executor);
 
-            // A resend dispatched first would find no profile and fail terminally.
-            assertThat(provider.callsFor(user.id())).containsExactly(Operation.CREATE_USER, Operation.RESEND_INVITATION);
-            assertThat(reloaded(create).status()).isEqualTo(IdentityCommandStatus.COMPLETED);
-            assertThat(reloaded(resend).status()).isEqualTo(IdentityCommandStatus.COMPLETED);
-        } finally {
-            commitFirst.countDown();
+                // It cannot allocate its place while the first transaction holds the user's row.
+                assertThatThrownBy(() -> second.get(500, TimeUnit.MILLISECONDS))
+                        .isInstanceOf(TimeoutException.class);
+
+                commitFirst.countDown();
+                IdentityCommandOutbox create = first.get(10, TimeUnit.SECONDS);
+                IdentityCommandOutbox resend = second.get(10, TimeUnit.SECONDS);
+                assertThat(create.userSequence()).isEqualTo(1);
+                assertThat(resend.userSequence()).isEqualTo(2);
+                assertThat(resend.createdAt()).isBefore(create.createdAt());
+
+                clock.reset(START.plusSeconds(60));
+                dispatch.dispatchBatch();
+                dispatch.dispatchBatch();
+
+                // A resend dispatched first would find no profile and fail terminally.
+                assertThat(provider.callsFor(user.id()))
+                        .containsExactly(Operation.CREATE_USER, Operation.RESEND_INVITATION);
+                assertThat(reloaded(create).status()).isEqualTo(IdentityCommandStatus.COMPLETED);
+                assertThat(reloaded(resend).status()).isEqualTo(IdentityCommandStatus.COMPLETED);
+            } finally {
+                commitFirst.countDown();
+            }
         }
     }
 
@@ -380,24 +387,29 @@ class IdentityCommandDispatchIT {
         CountDownLatch locked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
 
-        CompletableFuture<List<UUID>> first = CompletableFuture.supplyAsync(() -> transactions.execute(status -> {
-            List<UUID> held = outbox.lockDispatchableBatch(clock.instant(), 2).stream().map(IdentityCommandOutbox::id).toList();
-            locked.countDown();
-            await(release);
-            return held;
-        }));
-        try {
-            await(locked);
-            // SKIP LOCKED: the second dispatcher moves past the held rows rather than queueing behind them.
-            List<UUID> second = CompletableFuture.supplyAsync(() -> claims.claimBatch("second-dispatcher"))
-                    .get(5, TimeUnit.SECONDS).stream().map(IdentityCommandOutbox::id).toList();
-            release.countDown();
-            List<UUID> firstIds = first.get(10, TimeUnit.SECONDS);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            CompletableFuture<List<UUID>> first = CompletableFuture.supplyAsync(() ->
+                    transactions.execute(status -> {
+                        List<UUID> held = outbox.lockDispatchableBatch(clock.instant(), 2).stream()
+                                .map(IdentityCommandOutbox::id).toList();
+                        locked.countDown();
+                        await(release);
+                        return held;
+                    }), executor);
+            try {
+                await(locked);
+                // SKIP LOCKED: the second dispatcher moves past the held rows rather than queueing behind them.
+                List<UUID> second = CompletableFuture
+                        .supplyAsync(() -> claims.claimBatch("second-dispatcher"), executor)
+                        .get(5, TimeUnit.SECONDS).stream().map(IdentityCommandOutbox::id).toList();
+                release.countDown();
+                List<UUID> firstIds = first.get(10, TimeUnit.SECONDS);
 
-            assertThat(firstIds).hasSize(2);
-            assertThat(second).hasSize(1).doesNotContainAnyElementsOf(firstIds);
-        } finally {
-            release.countDown();
+                assertThat(firstIds).hasSize(2);
+                assertThat(second).hasSize(1).doesNotContainAnyElementsOf(firstIds);
+            } finally {
+                release.countDown();
+            }
         }
     }
 

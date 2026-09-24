@@ -41,6 +41,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
@@ -482,24 +484,29 @@ class UserLifecycleApiIT {
         CountDownLatch disabled = new CountDownLatch(1);
         CountDownLatch commit = new CountDownLatch(1);
 
-        CompletableFuture<Void> disabling = CompletableFuture.runAsync(() -> transactions.executeWithoutResult(status -> {
-            lifecycle.disable(admin, agent.id(), freshKey(), CorrelationId.fresh());
-            disabled.countDown();
-            await(commit);
-        }));
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            CompletableFuture<Void> disabling = CompletableFuture.runAsync(() ->
+                    transactions.executeWithoutResult(status -> {
+                        lifecycle.disable(admin, agent.id(), freshKey(), CorrelationId.fresh());
+                        disabled.countDown();
+                        await(commit);
+                    }), executor);
 
-        try {
-            await(disabled);
-            CompletableFuture<AuthorizationDecision> firstRequest = CompletableFuture.supplyAsync(() -> check(racing));
+            try {
+                await(disabled);
+                CompletableFuture<AuthorizationDecision> firstRequest =
+                        CompletableFuture.supplyAsync(() -> check(racing), executor);
 
-            // Establishment waits on the user row the uncommitted disable holds, rather than opening a session.
-            assertThatThrownBy(() -> firstRequest.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                // Establishment waits on the user row the uncommitted disable holds, rather than opening a session.
+                assertThatThrownBy(() -> firstRequest.get(500, TimeUnit.MILLISECONDS))
+                        .isInstanceOf(TimeoutException.class);
 
-            commit.countDown();
-            disabling.get(10, TimeUnit.SECONDS);
-            assertThat(firstRequest.get(10, TimeUnit.SECONDS).granted()).isFalse();
-        } finally {
-            commit.countDown();
+                commit.countDown();
+                disabling.get(10, TimeUnit.SECONDS);
+                assertThat(firstRequest.get(10, TimeUnit.SECONDS).granted()).isFalse();
+            } finally {
+                commit.countDown();
+            }
         }
 
         assertThat(sessions.findByOriginJti(racing.originJti())).isEmpty();
@@ -513,27 +520,31 @@ class UserLifecycleApiIT {
         CountDownLatch deleted = new CountDownLatch(1);
         CountDownLatch commit = new CountDownLatch(1);
 
-        CompletableFuture<Void> first = CompletableFuture.runAsync(() -> transactions.executeWithoutResult(status -> {
-            lifecycle.delete(admin, agent.id(), freshKey(), CorrelationId.fresh());
-            deleted.countDown();
-            await(commit);
-        }));
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            CompletableFuture<Void> first = CompletableFuture.runAsync(() ->
+                    transactions.executeWithoutResult(status -> {
+                        lifecycle.delete(admin, agent.id(), freshKey(), CorrelationId.fresh());
+                        deleted.countDown();
+                        await(commit);
+                    }), executor);
 
-        try {
-            await(deleted);
-            CompletableFuture<IdentityCommandOutbox> second =
-                    CompletableFuture.supplyAsync(() -> lifecycle.delete(admin, agent.id(), freshKey(), CorrelationId.fresh()));
+            try {
+                await(deleted);
+                CompletableFuture<IdentityCommandOutbox> second = CompletableFuture.supplyAsync(
+                        () -> lifecycle.delete(admin, agent.id(), freshKey(), CorrelationId.fresh()), executor);
 
-            assertThatThrownBy(() -> second.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                assertThatThrownBy(() -> second.get(500, TimeUnit.MILLISECONDS))
+                        .isInstanceOf(TimeoutException.class);
 
-            commit.countDown();
-            first.get(10, TimeUnit.SECONDS);
-            assertThatThrownBy(() -> second.get(10, TimeUnit.SECONDS))
-                    .isInstanceOf(ExecutionException.class)
-                    .cause()
-                    .isInstanceOf(UserDeletedException.class);
-        } finally {
-            commit.countDown();
+                commit.countDown();
+                first.get(10, TimeUnit.SECONDS);
+                assertThatThrownBy(() -> second.get(10, TimeUnit.SECONDS))
+                        .isInstanceOf(ExecutionException.class)
+                        .cause()
+                        .isInstanceOf(UserDeletedException.class);
+            } finally {
+                commit.countDown();
+            }
         }
 
         assertThat(auditsFor(agent, AuditAction.USER_DELETED)).hasSize(1);

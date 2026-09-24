@@ -196,7 +196,7 @@ jobs:
         with:
           python-version: '3.13'
       - name: Install linters
-        run: python3 -m pip install 'cfn-lint==1.56.3' 'PyYAML==6.0.2'
+        run: python3 -m pip install 'cfn-lint==1.56.3' 'PyYAML==6.0.3'
       - name: Validate CloudFormation templates
         run: cfn-lint -t infra/*.yaml
       - name: Verify shared audit producer fixtures against the owner contract

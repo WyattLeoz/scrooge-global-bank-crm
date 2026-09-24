@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -269,11 +271,15 @@ class OnboardingApiIT {
         String firstKey = freshKey();
         String secondKey = freshKey();
 
-        CompletableFuture<CrmUser> first = CompletableFuture.supplyAsync(() -> onboarding.complete(identity, firstKey, CorrelationId.fresh()));
-        CompletableFuture<CrmUser> second = CompletableFuture.supplyAsync(() -> onboarding.complete(identity, secondKey, CorrelationId.fresh()));
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            CompletableFuture<CrmUser> first = CompletableFuture.supplyAsync(
+                    () -> onboarding.complete(identity, firstKey, CorrelationId.fresh()), executor);
+            CompletableFuture<CrmUser> second = CompletableFuture.supplyAsync(
+                    () -> onboarding.complete(identity, secondKey, CorrelationId.fresh()), executor);
 
-        assertThat(first.get(10, TimeUnit.SECONDS).status()).isEqualTo(AccountStatus.ACTIVE);
-        assertThat(second.get(10, TimeUnit.SECONDS).status()).isEqualTo(AccountStatus.ACTIVE);
+            assertThat(first.get(10, TimeUnit.SECONDS).status()).isEqualTo(AccountStatus.ACTIVE);
+            assertThat(second.get(10, TimeUnit.SECONDS).status()).isEqualTo(AccountStatus.ACTIVE);
+        }
         assertThat(List.of(firstKey, secondKey).stream().map(this::completionAudit).filter(Optional::isPresent)).hasSize(1);
     }
 
