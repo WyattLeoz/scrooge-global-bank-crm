@@ -20,6 +20,7 @@ docs/
 *.log
 .terraform/
 *.tfstate*
+.superpowers
 
 # Build output
 target/
