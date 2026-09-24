@@ -120,4 +120,17 @@ class LogoutServiceIT {
             assertThat(event.targetUserId()).isEqualTo(user.id());
         });
     }
+
+    @Test
+    void logoutAsTheFirstRequestTerminatesThatTokenFamily() {
+        CrmUser user = activeUser();
+        SessionIdentity unused = family(user);
+
+        logout.logout(unused, new CorrelationId("first-request-logout"));
+
+        assertThat(session(unused).status()).isEqualTo(SessionStatus.TERMINATED);
+        assertThat(checks.check(unused, SessionActivity.none(), CorrelationId.fresh()).denialReason())
+                .isEqualTo(DenialReason.SESSION_TERMINATED);
+        assertThat(logoutAudits(user)).hasSize(1);
+    }
 }

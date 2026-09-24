@@ -402,7 +402,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub 'crm-${LegalEntityId}-${Environment}-audit-outbox-permanent-failure'
-      AlarmDescription: 'Triggers immediately when an audit outbox event fails permanently (3 retry attempts exhausted) and enters the dead-letter state'
+      AlarmDescription: 'Triggers immediately when an audit outbox event fails permanently (3 retry attempts exhausted, or a shared audit 409 conflict or 4xx rejection) and enters the dead-letter state'
       Namespace: Crm/ClientManagement
       MetricName: crm.audit.dispatch.failed_permanent
       Dimensions:

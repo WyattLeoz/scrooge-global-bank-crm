@@ -185,7 +185,7 @@ public class EmailChangeVerificationService {
         }
         request.beginApplying(now);
         user.beginCredentialTransition(requestId, CredentialTransitionType.EMAIL_CHANGE, now);
-        sessionLifecycle.terminateAllForUser(userId, SessionTerminationReason.EMAIL_CHANGE_ACTIVATED);
+        sessionLifecycle.terminateAllForUser(user, SessionTerminationReason.EMAIL_CHANGE_ACTIVATED);
         identityCommands.enqueue(userId, IdentityCommandType.ACTIVATE_EMAIL,
                 IdentityCommandKey.forRequest(IdentityCommandType.ACTIVATE_EMAIL, userId, requestId.toString()));
         return request;

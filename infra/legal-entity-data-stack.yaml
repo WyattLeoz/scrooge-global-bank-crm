@@ -353,7 +353,7 @@ Resources:
     Type: AWS::IAM::ManagedPolicy
     Properties:
       ManagedPolicyName: !Sub 'crm-${LegalEntityId}-${Environment}-client-management-data-access'
-      Description: 'Least-privilege IAM policy allowing client-management ECS task role to read its database secret and access the legal-entity audit table'
+      Description: 'Least-privilege IAM policy allowing client-management ECS task role to read its database secret; shared audit access goes through User Management, never DynamoDB'
       PolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -369,16 +369,6 @@ Resources:
               - 'kms:Decrypt'
               - 'kms:DescribeKey'
             Resource: !GetAtt DataKey.Arn
-          - Sid: LegalEntityDynamoDbAuditStoreAccess
-            Effect: Allow
-            Action:
-              - 'dynamodb:PutItem'
-              - 'dynamodb:BatchWriteItem'
-              - 'dynamodb:GetItem'
-              - 'dynamodb:Query'
-            Resource:
-              - !Sub 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/crm-audit-events-${LegalEntityId}-${Environment}'
-              - !Sub 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/crm-audit-events-${LegalEntityId}-${Environment}/index/*'
 
 Outputs:
   DBClusterIdentifier:

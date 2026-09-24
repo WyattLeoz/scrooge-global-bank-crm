@@ -20,6 +20,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -114,28 +116,32 @@ class AuditDispatchConcurrencyIT {
         CountDownLatch firstHoldsLocks = new CountDownLatch(1);
         CountDownLatch releaseFirst = new CountDownLatch(1);
 
-        CompletableFuture<List<UUID>> first = CompletableFuture.supplyAsync(() -> transactions.execute(status -> {
-            List<UUID> held = outbox.lockDispatchableBatch(clock.instant(), 4).stream()
-                    .map(AuditOutbox::eventId).toList();
-            firstHoldsLocks.countDown();
-            // Keep the transaction, and so the row locks, open until the second dispatcher is done.
-            await(releaseFirst);
-            return held;
-        }));
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            CompletableFuture<List<UUID>> first = CompletableFuture.supplyAsync(() ->
+                    transactions.execute(status -> {
+                        List<UUID> held = outbox.lockDispatchableBatch(clock.instant(), 4).stream()
+                                .map(AuditOutbox::eventId).toList();
+                        firstHoldsLocks.countDown();
+                        // Keep the transaction, and so the row locks, open until the second dispatcher is done.
+                        await(releaseFirst);
+                        return held;
+                    }), executor);
 
-        try {
-            await(firstHoldsLocks);
-            // Times out, failing the test, if the claim blocks on the first dispatcher's rows.
-            List<UUID> claimedBySecond = CompletableFuture
-                    .supplyAsync(() -> claims.claimBatch("second-dispatcher").stream().map(AuditOutbox::eventId).toList())
-                    .get(5, TimeUnit.SECONDS);
-            releaseFirst.countDown();
-            List<UUID> heldByFirst = first.get(10, TimeUnit.SECONDS);
+            try {
+                await(firstHoldsLocks);
+                // Times out, failing the test, if the claim blocks on the first dispatcher's rows.
+                List<UUID> claimedBySecond = CompletableFuture.supplyAsync(
+                                () -> claims.claimBatch("second-dispatcher").stream()
+                                        .map(AuditOutbox::eventId).toList(), executor)
+                        .get(5, TimeUnit.SECONDS);
+                releaseFirst.countDown();
+                List<UUID> heldByFirst = first.get(10, TimeUnit.SECONDS);
 
-            assertThat(heldByFirst).hasSize(4);
-            assertThat(claimedBySecond).hasSize(6).doesNotContainAnyElementsOf(heldByFirst);
-        } finally {
-            releaseFirst.countDown();
+                assertThat(heldByFirst).hasSize(4);
+                assertThat(claimedBySecond).hasSize(6).doesNotContainAnyElementsOf(heldByFirst);
+            } finally {
+                releaseFirst.countDown();
+            }
         }
     }
 
@@ -151,10 +157,12 @@ class AuditDispatchConcurrencyIT {
                 // Keep claiming until this dispatcher finds nothing left.
             }
         };
-        CompletableFuture<Void> dispatcherA = CompletableFuture.runAsync(drain);
-        CompletableFuture<Void> dispatcherB = CompletableFuture.runAsync(drain);
-        startTogether.countDown();
-        CompletableFuture.allOf(dispatcherA, dispatcherB).get(60, TimeUnit.SECONDS);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            CompletableFuture<Void> dispatcherA = CompletableFuture.runAsync(drain, executor);
+            CompletableFuture<Void> dispatcherB = CompletableFuture.runAsync(drain, executor);
+            startTogether.countDown();
+            CompletableFuture.allOf(dispatcherA, dispatcherB).get(60, TimeUnit.SECONDS);
+        }
 
         assertThat(outbox.countByStatus(AuditOutboxStatus.DELIVERED)).isEqualTo(60);
         assertThat(store.storedCount()).isEqualTo(60);

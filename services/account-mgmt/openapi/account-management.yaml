@@ -1,14 +1,14 @@
 openapi: 3.1.0
 info: {title: Scrooge Account Management API, version: 1.0.0}
-servers: [{url: /api/v1}]
+servers: [{url: /}]
 security: [{cognitoAccessToken: []}]
 paths:
-  /accounts:
+  /api/v1/accounts:
     post:
       summary: Open a bank-account record
-      description: Requires accounts.write and a positive Client Service authorization decision. Idempotency-Key is retained; retries return the original account. No funds or transactions are moved.
+      description: Requires accounts.write, a fresh User Management decision, Client eligibility, and a lifecycle reservation. Account state and a durable reservation-commit command are persisted atomically; retries return the original account. No funds or transactions are moved.
       security: [{cognitoAccessToken: [accounts.write]}]
-      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/CorrelationId'}]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/CorrelationId'}, {$ref: '#/components/parameters/UserInitiated'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreateAccount'}}}}
       responses:
         '201': {description: Created or safely replayed, headers: {Location: {schema: {type: string}}}, content: {application/json: {schema: {$ref: '#/components/schemas/Account'}}}}
@@ -17,19 +17,20 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {description: Client is absent or inaccessible (indistinguishable)}
         '409': {description: Idempotency-key conflict}
-        '503': {description: Client Service unavailable; creation is not authorized}
-  /accounts/{accountId}:
+        '503': {description: User or Client Management unavailable; creation is not authorized}
+  /api/v1/accounts/{accountId}:
     parameters: [{name: accountId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/CorrelationId'}]
     get:
       summary: Get an active bank account (supporting endpoint)
       security: [{cognitoAccessToken: [accounts.read]}]
+      parameters: [{$ref: '#/components/parameters/UserInitiated'}]
       responses: {'200': {description: Account, content: {application/json: {schema: {$ref: '#/components/schemas/Account'}}}}, '404': {description: Absent, deleted, or inaccessible}}
     delete:
       summary: Soft-delete an account after dependency checks
       security: [{cognitoAccessToken: [accounts.write]}]
-      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/UserInitiated'}]
       responses: {'204': {description: Deleted or previously deleted}, '404': {description: Absent or inaccessible}, '409': {description: Transaction references block deletion}, '503': {description: Required dependency unavailable; no deletion occurs}}
-  /clients/{clientId}/accounts:
+  /api/v1/clients/{clientId}/accounts:
     get:
       summary: List active accounts for an authorized client
       security: [{cognitoAccessToken: [accounts.read]}]
@@ -38,13 +39,30 @@ paths:
         - {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
         - {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
         - {$ref: '#/components/parameters/CorrelationId'}
+        - {$ref: '#/components/parameters/UserInitiated'}
       responses: {'200': {description: Page, content: {application/json: {schema: {$ref: '#/components/schemas/AccountPage'}}}}, '404': {description: Client absent or inaccessible}, '503': {description: Client Service unavailable}}
+  /internal/v1/client-account-summaries/{clientId}:
+    servers: [{url: /}]
+    get:
+      summary: Count active accounts for Client Management's deletion guard
+      description: Machine-only, zero-PII summary. X-Legal-Entity-ID must match this deployment.
+      security: [{cognitoAccessToken: [account-management/internal.access]}]
+      parameters:
+        - {name: clientId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Legal-Entity-ID, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 64}}
+      responses:
+        '200': {description: Active-account count, content: {application/json: {schema: {$ref: '#/components/schemas/ClientAccountSummary'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {description: Legal entity is unavailable or inaccessible}
 components:
   securitySchemes:
-    cognitoAccessToken: {type: oauth2, flows: {authorizationCode: {authorizationUrl: https://AUTH_DOMAIN/oauth2/authorize, tokenUrl: https://AUTH_DOMAIN/oauth2/token, scopes: {accounts.read: Read authorized bank accounts, accounts.write: Create or delete authorized bank accounts}}}}
+    cognitoAccessToken: {type: oauth2, flows: {authorizationCode: {authorizationUrl: https://AUTH_DOMAIN/oauth2/authorize, tokenUrl: https://AUTH_DOMAIN/oauth2/token, scopes: {accounts.read: Read authorized bank accounts, accounts.write: Create or delete authorized bank accounts, account-management/internal.access: Read zero-PII internal account summaries}}}}
   parameters:
     IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
     CorrelationId: {name: X-Correlation-ID, in: header, required: false, schema: {type: string, maxLength: 128}}
+    UserInitiated: {name: X-CRM-User-Initiated, in: header, required: false, description: True only for an explicit human action; false for polling or prefetch, schema: {type: boolean, default: false}}
   responses:
     Problem: {description: RFC 9457 problem, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
   schemas:
@@ -62,4 +80,5 @@ components:
         branchId: {type: string, pattern: '^[A-Za-z0-9_-]+$', maxLength: 40}
     Account: {allOf: [{$ref: '#/components/schemas/CreateAccount'}, {type: object, required: [accountId, createdAt, recordVersion], properties: {accountId: {type: string, format: uuid}, createdAt: {type: string, format: date-time}, recordVersion: {type: integer, format: int64}}}]}
     AccountPage: {type: object, required: [items, page, size, totalElements, totalPages], properties: {items: {type: array, items: {$ref: '#/components/schemas/Account'}}, page: {type: integer}, size: {type: integer}, totalElements: {type: integer}, totalPages: {type: integer}}}
+    ClientAccountSummary: {type: object, additionalProperties: false, required: [clientId, activeAccountCount], properties: {clientId: {type: string, format: uuid}, activeAccountCount: {type: integer, minimum: 0}}}
     Problem: {type: object, properties: {type: {type: string, format: uri}, title: {type: string}, status: {type: integer}, detail: {type: string}, instance: {type: string, format: uri}, code: {type: string}}}

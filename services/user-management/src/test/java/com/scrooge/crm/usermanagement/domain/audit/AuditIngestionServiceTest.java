@@ -1,0 +1,85 @@
+package com.scrooge.crm.usermanagement.domain.audit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
+import com.scrooge.crm.usermanagement.infrastructure.config.SharedAuditOwnerProperties;
+import java.time.Instant;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+
+class AuditIngestionServiceTest {
+
+    private static final UUID EVENT_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
+    private static final UUID CLIENT_ID = UUID.fromString("22222222-2222-4222-8222-222222222222");
+    private static final UUID ACCOUNT_ID = UUID.fromString("33333333-3333-4333-8333-333333333333");
+    private final AtomicReference<CanonicalAuditEvent> stored = new AtomicReference<>();
+    private AuditDeliveryOutcome nextOutcome = AuditDeliveryOutcome.ACCEPTED;
+    private final AuditIngestionService service = new AuditIngestionService(event -> {
+        stored.set(event);
+        return nextOutcome;
+    }, new SharedAuditOwnerProperties("SG", 4));
+
+    @Test
+    void sourceComesFromMachineIdentityAndAccountPayloadIsAbsent() {
+        AuditDeliveryOutcome outcome = service.ingest(CallingService.ACCOUNT_SERVICE, accountRequest("SG"));
+
+        assertThat(outcome).isEqualTo(AuditDeliveryOutcome.ACCEPTED);
+        assertThat(stored.get().sourceService()).isEqualTo(AuditSourceService.ACCOUNT_MANAGEMENT);
+        assertThat(stored.get().payload()).isInstanceOf(CanonicalAuditPayload.None.class);
+    }
+
+    @Test
+    void preservesDecodedClientCiphertextExactly() {
+        byte[] ciphertext = {1, 2, 3, 4};
+        AuditIngestionCommand request = new AuditIngestionCommand(1, EVENT_ID, "key", "SG", "corr", "actor",
+                null, CLIENT_ID, null, "CLIENT_UPDATED", AuditOutcome.SUCCEEDED, null,
+                Instant.parse("2026-09-21T00:00:00Z"), "kms-key", ciphertext);
+
+        service.ingest(CallingService.CLIENT_SERVICE, request);
+
+        assertThat(((CanonicalAuditPayload.Encrypted) stored.get().payload()).ciphertext())
+                .containsExactly(ciphertext);
+    }
+
+    @Test
+    void rejectsWrongLegalEntityOversizedCiphertextAndTransactionCaller() {
+        assertThatThrownBy(() -> service.ingest(CallingService.ACCOUNT_SERVICE, accountRequest("OTHER")))
+                .isInstanceOf(AuditCallerForbiddenException.class);
+        AuditIngestionCommand oversized = clientRequest(new byte[5]);
+        assertThatIllegalArgumentException().isThrownBy(
+                () -> service.ingest(CallingService.CLIENT_SERVICE, oversized));
+        assertThatThrownBy(() -> service.ingest(CallingService.TRANSACTION_SERVICE, accountRequest("SG")))
+                .isInstanceOf(AuditCallerForbiddenException.class);
+    }
+
+    @Test
+    void mapsConflictAndUnavailableWithoutLosingReplaySuccess() {
+        nextOutcome = AuditDeliveryOutcome.ALREADY_PRESENT;
+        assertThat(service.ingest(CallingService.ACCOUNT_SERVICE, accountRequest("SG")))
+                .isEqualTo(AuditDeliveryOutcome.ALREADY_PRESENT);
+
+        nextOutcome = AuditDeliveryOutcome.CONFLICTED;
+        assertThatThrownBy(() -> service.ingest(CallingService.ACCOUNT_SERVICE, accountRequest("SG")))
+                .isInstanceOf(AuditIngestionConflictException.class);
+
+        nextOutcome = AuditDeliveryOutcome.UNAVAILABLE;
+        assertThatThrownBy(() -> service.ingest(CallingService.ACCOUNT_SERVICE, accountRequest("SG")))
+                .isInstanceOf(AuditIngestionUnavailableException.class);
+    }
+
+    private AuditIngestionCommand accountRequest(String legalEntity) {
+        return new AuditIngestionCommand(1, EVENT_ID, "key", legalEntity, "corr", "actor", null, CLIENT_ID,
+                ACCOUNT_ID, "ACCOUNT_CREATED", AuditOutcome.SUCCEEDED, null,
+                Instant.parse("2026-09-21T00:00:00Z"), null, null);
+    }
+
+    private AuditIngestionCommand clientRequest(byte[] ciphertext) {
+        return new AuditIngestionCommand(1, EVENT_ID, "key", "SG", "corr", "actor", null, CLIENT_ID,
+                null, "CLIENT_UPDATED", AuditOutcome.SUCCEEDED, null,
+                Instant.parse("2026-09-21T00:00:00Z"), "kms-key", ciphertext);
+    }
+}

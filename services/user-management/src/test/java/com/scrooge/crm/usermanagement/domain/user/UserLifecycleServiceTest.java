@@ -161,7 +161,7 @@ class UserLifecycleServiceTest {
         CrmUser agent = active(Role.AGENT);
         Actor actor = signedIn(admin);
         when(authorization.authorize(actor, UserOperation.DISABLE_USER, agent.id())).thenReturn(new AuthorizedTarget(admin, agent));
-        when(sessions.terminateAllForUser(agent.id(), SessionTerminationReason.ACCOUNT_DISABLED)).thenReturn(2);
+        when(sessions.terminateAllForUser(agent, SessionTerminationReason.ACCOUNT_DISABLED)).thenReturn(2);
         enqueueReturnsCommands();
 
         IdentityCommandOutbox result = lifecycle.disable(actor, agent.id(), KEY, CORRELATION);
@@ -169,7 +169,7 @@ class UserLifecycleServiceTest {
         assertThat(agent.status()).isEqualTo(AccountStatus.DISABLED);
         assertThat(result.commandType()).isEqualTo(IdentityCommandType.DISABLE_USER);
         InOrder order = inOrder(sessions, identityCommands, audit);
-        order.verify(sessions).terminateAllForUser(agent.id(), SessionTerminationReason.ACCOUNT_DISABLED);
+        order.verify(sessions).terminateAllForUser(agent, SessionTerminationReason.ACCOUNT_DISABLED);
         // Sign-out first, while the provider profile is still enabled: disabling revokes only access tokens.
         order.verify(identityCommands).enqueue(agent.id(), IdentityCommandType.GLOBAL_SIGN_OUT,
                 commandKey(IdentityCommandType.GLOBAL_SIGN_OUT, agent, AuditAction.USER_DISABLED));
@@ -250,7 +250,7 @@ class UserLifecycleServiceTest {
         CrmUser agent = active(Role.AGENT);
         Actor actor = signedIn(admin);
         when(authorization.authorizeDeletion(actor, agent.id())).thenReturn(new AuthorizedTarget(admin, agent));
-        when(sessions.terminateAllForUser(agent.id(), SessionTerminationReason.ACCOUNT_DELETED)).thenReturn(1);
+        when(sessions.terminateAllForUser(agent, SessionTerminationReason.ACCOUNT_DELETED)).thenReturn(1);
         enqueueReturnsCommands();
 
         IdentityCommandOutbox result = lifecycle.delete(actor, agent.id(), KEY, CORRELATION);
@@ -259,7 +259,7 @@ class UserLifecycleServiceTest {
         assertThat(agent.deletedAt()).isEqualTo(NOW);
         assertThat(result.commandType()).isEqualTo(IdentityCommandType.DISABLE_USER);
         InOrder order = inOrder(sessions, identityCommands, audit);
-        order.verify(sessions).terminateAllForUser(agent.id(), SessionTerminationReason.ACCOUNT_DELETED);
+        order.verify(sessions).terminateAllForUser(agent, SessionTerminationReason.ACCOUNT_DELETED);
         order.verify(identityCommands).enqueue(agent.id(), IdentityCommandType.GLOBAL_SIGN_OUT,
                 commandKey(IdentityCommandType.GLOBAL_SIGN_OUT, agent, AuditAction.USER_DELETED));
         // Disable, never delete: the provider profile is retained for its subject mapping and email reservation.

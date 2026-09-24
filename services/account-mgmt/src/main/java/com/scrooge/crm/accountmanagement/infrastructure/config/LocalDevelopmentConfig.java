@@ -2,6 +2,7 @@ package com.scrooge.crm.accountmanagement.infrastructure.config;
 
 import com.scrooge.crm.accountmanagement.domain.*;
 import java.time.Instant;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.springframework.context.annotation.*;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -28,15 +29,51 @@ public class LocalDevelopmentConfig {
 	JwtDecoder localDecoder() {
 		return token -> Jwt.withTokenValue(token).header("alg", "local-only").subject("local-agent")
 				.issuedAt(Instant.now().minusSeconds(60)).expiresAt(Instant.now().plusSeconds(3600))
-				.claim("scope", "accounts.read accounts.write").claim("token_use", "access")
-				.claim("client_id", "local-client").claim("custom:legal_entity_id", "sg-local").build();
+				.claim("scope", "accounts.read accounts.write account-management/internal.access")
+				.claim("token_use", "access").claim("client_id", "local-client")
+				.claim("custom:legal_entity_id", "sg-local").claim("origin_jti", "local-session")
+				.claim("auth_time", Instant.now().minusSeconds(60)).build();
 	}
 
 	@Bean
-	ClientAuthorizationPort localClients() {
-		return (clientId, actor, action, correlation) -> {
-			if (!DEMO_CLIENT_ID.equals(clientId))
-				throw new AccountException("client-not-found", "Client is unavailable");
+	CurrentUserAuthorizationPort localUsers() {
+		return (actor, activityEligible) -> new AuthorizedActor(
+				UUID.nameUUIDFromBytes(actor.subject().getBytes(StandardCharsets.UTF_8)), "AGENT", "ACTIVE", actor);
+	}
+
+	@Bean
+	ClientCoordinationPort localClients() {
+		return new ClientCoordinationPort() {
+			private void requireDemo(UUID clientId) {
+				if (!DEMO_CLIENT_ID.equals(clientId))
+					throw new AccountException("client-not-found", "Client is unavailable");
+			}
+
+			@Override
+			public Eligibility checkEligibility(UUID clientId, AuthorizedActor actor, String correlationId) {
+				requireDemo(clientId);
+				return new Eligibility(true, null, Instant.now());
+			}
+
+			@Override
+			public Reservation acquireReservation(UUID clientId, AuthorizedActor actor, String idempotencyKey,
+					String correlationId) {
+				requireDemo(clientId);
+				return new Reservation(UUID.randomUUID(), "ACQUIRED", Instant.now().plusSeconds(30));
+			}
+
+			@Override
+			public void commitReservation(UUID reservationId, String correlationId) {
+			}
+
+			@Override
+			public void releaseReservation(UUID reservationId, String reason, String correlationId) {
+			}
+
+			@Override
+			public void authorize(UUID clientId, AuthorizedActor actor, ClientAction action, String correlationId) {
+				requireDemo(clientId);
+			}
 		};
 	}
 
@@ -47,7 +84,6 @@ public class LocalDevelopmentConfig {
 
 	@Bean
 	AuditDeliveryPort localAudit() {
-		return event -> {
-		};
+		return event -> AuditDeliveryOutcome.ACCEPTED;
 	}
 }

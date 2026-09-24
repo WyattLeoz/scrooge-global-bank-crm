@@ -135,7 +135,7 @@ class EmailChangeVerificationServiceTest {
 
         assertThat(request.status()).isEqualTo(EmailChangeStatus.APPLYING);
         assertThat(user.credentialTransitionId()).isEqualTo(requestId);
-        verify(lifecycle).terminateAllForUser(user.id(), SessionTerminationReason.EMAIL_CHANGE_ACTIVATED);
+        verify(lifecycle).terminateAllForUser(user, SessionTerminationReason.EMAIL_CHANGE_ACTIVATED);
         verify(commands).enqueue(eq(user.id()), eq(IdentityCommandType.ACTIVATE_EMAIL), any(IdentityCommandKey.class));
     }
 

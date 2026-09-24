@@ -75,8 +75,9 @@ public class CurrentUserController {
 
     @PostMapping(path = "/password-changes", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Void> changePassword(
-            @AuthenticationPrincipal SessionIdentity identity, @Valid @RequestBody PasswordChangeRequest request) {
-        passwords.change(identity, request.newPassword(), CorrelationId.fresh());
+            @AuthenticationPrincipal Actor actor, @Valid @RequestBody PasswordChangeRequest request) {
+        // Password change is not exempt from the entry check, so the principal is its Actor.
+        passwords.change(actor.session(), request.newPassword(), CorrelationId.fresh());
         return ResponseEntity.noContent().build();
     }
 

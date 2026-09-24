@@ -70,6 +70,7 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -166,6 +167,16 @@ class SessionLifecycleServiceTest {
     @Test
     void accountWideTerminationRejectsLogout() {
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> service.terminateAllForUser(UUID.randomUUID(), SessionTerminationReason.LOGOUT));
+                .isThrownBy(() -> service.terminateAllForUser(activeUser("subject-1"), SessionTerminationReason.LOGOUT));
+    }
+
+    @Test
+    void accountWideTerminationRevokesUnusedTokensEvenWhenNoSessionRowsExist() {
+        CrmUser user = activeUser("subject-1");
+        when(sessions.findActiveByUserIdForUpdate(user.id())).thenReturn(List.of());
+
+        assertThat(service.terminateAllForUser(user, SessionTerminationReason.PASSWORD_CHANGED)).isZero();
+
+        assertThat(user.rejectsAuthentication(AUTH_TIME)).isTrue();
     }
 }

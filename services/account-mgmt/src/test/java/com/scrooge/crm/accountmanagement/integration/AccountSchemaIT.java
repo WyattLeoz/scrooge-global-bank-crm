@@ -20,12 +20,16 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers(disabledWithoutDocker = true)
 class AccountSchemaIT {
+	/** The service's own schema, matching spring.flyway.default-schema. */
+	private static final String SCHEMA = "account_management";
+
 	@Container
 	static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
 	@BeforeAll
 	static void migrate() {
-		Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).load()
+		Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+				.defaultSchema(SCHEMA).schemas(SCHEMA).locations("classpath:db/migration/account-management").load()
 				.migrate();
 	}
 
@@ -52,9 +56,9 @@ class AccountSchemaIT {
 	void clientLevelAuditEventDoesNotRequireAnAccountId() {
 		try (var connection = connection(); var statement = connection.prepareStatement("""
 				insert into audit_outbox(
-				  event_id, operation_id, correlation_id, actor_subject, client_id,
-				  account_id, action, outcome, occurred_at
-				) values (?, ?, ?, ?, ?, ?, ?, ?, now())
+				  event_id, operation_id, correlation_id, actor_id, client_id,
+				  account_id, action, outcome, occurred_at, next_attempt_at
+				) values (?, ?, ?, ?, ?, ?, ?, ?, now(), now())
 				""")) {
 			statement.setObject(1, UUID.randomUUID());
 			statement.setString(2, UUID.randomUUID().toString());
@@ -63,14 +67,54 @@ class AccountSchemaIT {
 			statement.setObject(5, UUID.randomUUID());
 			statement.setObject(6, null);
 			statement.setString(7, "ACCOUNTS_LISTED");
-			statement.setString(8, "SUCCESS");
+			statement.setString(8, "SUCCEEDED");
 			statement.executeUpdate();
 
-			try (var result = connection.createStatement()
-					.executeQuery("select account_id from audit_outbox where action = 'ACCOUNTS_LISTED'")) {
+			try (var result = connection.createStatement().executeQuery("""
+					select account_id, delivery_status, next_attempt_at, attempts, redrive_count
+					from audit_outbox where action = 'ACCOUNTS_LISTED'
+					""")) {
 				assertTrue(result.next());
 				assertNull(result.getObject(1));
+				assertEquals("PENDING", result.getString(2));
+				assertTrue(result.getTimestamp(3) != null);
+				assertEquals(0, result.getInt(4));
+				assertEquals(0, result.getInt(5));
 			}
+		} catch (SQLException exception) {
+			fail(exception);
+		}
+	}
+
+	@Test
+	void databaseRejectsAnInconsistentAuditDeliveryState() {
+		try (var connection = connection(); var statement = connection.prepareStatement("""
+				insert into audit_outbox(
+				  event_id, operation_id, correlation_id, actor_id, client_id,
+				  account_id, action, outcome, occurred_at, next_attempt_at, delivery_status
+				) values (?, ?, 'correlation', 'actor', ?, ?, 'ACCOUNT_CREATED', 'SUCCEEDED', now(), now(), 'DELIVERED')
+				""")) {
+			statement.setObject(1, UUID.randomUUID());
+			statement.setString(2, UUID.randomUUID().toString());
+			statement.setObject(3, UUID.randomUUID());
+			statement.setObject(4, UUID.randomUUID());
+			var rejected = assertThrows(SQLException.class, statement::executeUpdate);
+			assertTrue(rejected.getMessage().contains("ck_audit_outbox_delivery_state"));
+		} catch (SQLException exception) {
+			fail(exception);
+		}
+	}
+
+	@Test
+	void replayUniquenessUsesTheAuthoritativeActorId() {
+		try (var connection = connection(); var result = connection.createStatement().executeQuery("""
+				select string_agg(a.attname, ',' order by a.attname)
+				from pg_constraint c
+				join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
+				where c.conname = 'uq_audit_outbox_operation_action_actor'
+				""")) {
+			assertTrue(result.next());
+			assertEquals("action,actor_id,operation_id", result.getString(1));
 		} catch (SQLException exception) {
 			fail(exception);
 		}
@@ -98,6 +142,8 @@ class AccountSchemaIT {
 	}
 
 	private static java.sql.Connection connection() throws SQLException {
-		return DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+		String url = postgres.getJdbcUrl();
+		return DriverManager.getConnection(url + (url.contains("?") ? "&" : "?") + "currentSchema=" + SCHEMA,
+				postgres.getUsername(), postgres.getPassword());
 	}
 }

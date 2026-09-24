@@ -281,7 +281,7 @@ class AtomicOutboxPersistenceIT {
         return jdbc.queryForList("""
             SELECT column_name
             FROM information_schema.columns
-            WHERE table_schema = 'public' AND table_name = ?
+            WHERE table_schema = 'client_management' AND table_name = ?
             """, String.class, table);
     }
 }

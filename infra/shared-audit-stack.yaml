@@ -1,0 +1,235 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Scrooge CRM shared audit store for one legal entity, owned by User Management:
+  immutable canonical DynamoDB audit table, customer-managed KMS key, point-in-time
+  recovery, deletion safeguards, and the only data-plane access policy for the table.
+  Account Management and Client Management never receive DynamoDB access; they reach
+  this store only through User Management's internal audit APIs.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label:
+          default: "Deployment Scope"
+        Parameters:
+          - Environment
+          - LegalEntityId
+      - Label:
+          default: "Retention Safeguards"
+        Parameters:
+          - DeletionProtection
+
+Parameters:
+  Environment:
+    Type: String
+    Default: prod
+    AllowedValues:
+      - prod
+      - staging
+      - dev
+    Description: Environment tier (prod, staging, dev).
+
+  LegalEntityId:
+    Type: String
+    Default: sg
+    AllowedPattern: '^[a-z0-9\-]+$'
+    ConstraintDescription: Must contain only lowercase alphanumeric characters and hyphens.
+    Description: >
+      Legal entity / jurisdiction this audit store serves (e.g., sg, hk, ch). User
+      Management's LEGAL_ENTITY_ID must equal the CRM_LEGAL_ENTITY_ID sent by Client
+      Management and Account Management in the same deployment.
+
+  DeletionProtection:
+    Type: String
+    Default: 'true'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: >
+      Protect the audit table from deletion (default true). Set false only for a
+      documented clean development recreation.
+
+Resources:
+  # ----------------------------------------------------------------------------
+  # Customer Managed Key (KMS) for the Shared Audit Table
+  # ----------------------------------------------------------------------------
+  AuditKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub 'Customer managed KMS key for the Scrooge CRM shared audit table (${LegalEntityId}, ${Environment})'
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Id: crm-shared-audit-key-policy
+        Statement:
+          - Sid: EnableIAMUserPermissions
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
+            Action: 'kms:*'
+            Resource: '*'
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-shared-audit-key'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  AuditKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub 'alias/crm-${LegalEntityId}-${Environment}-shared-audit-key'
+      TargetKeyId: !Ref AuditKey
+
+  # ----------------------------------------------------------------------------
+  # Canonical Shared Audit Table
+  # ----------------------------------------------------------------------------
+  # Key and index names must match DynamoDbAuditAdapter; SharedAuditStackContractTest
+  # in User Management holds them together. No TTL: audit history is retained for the
+  # project lifetime.
+  SharedAuditTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub 'crm-shared-audit-events-${LegalEntityId}-${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: !Ref DeletionProtection
+      AttributeDefinitions:
+        - AttributeName: event_id
+          AttributeType: S
+        - AttributeName: audit_list_partition
+          AttributeType: S
+        - AttributeName: audit_list_sort
+          AttributeType: S
+        - AttributeName: source_resource_partition
+          AttributeType: S
+        - AttributeName: source_resource_sort
+          AttributeType: S
+      KeySchema:
+        - AttributeName: event_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: audit-list-by-occurred-at
+          KeySchema:
+            - AttributeName: audit_list_partition
+              KeyType: HASH
+            - AttributeName: audit_list_sort
+              KeyType: RANGE
+          Projection:
+            ProjectionType: INCLUDE
+            NonKeyAttributes:
+              - source_service
+              - legal_entity_id
+              - actor_id
+              - user_id
+              - client_id
+              - account_id
+              - action
+              - outcome
+              - reason_code
+              - occurred_at
+              - correlation_id
+        - IndexName: audit-by-source-resource
+          KeySchema:
+            - AttributeName: source_resource_partition
+              KeyType: HASH
+            - AttributeName: source_resource_sort
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+        KMSMasterKeyId: !GetAtt AuditKey.Arn
+      ResourcePolicy:
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+            # Events are create-only. No principal, including administrators, may
+            # rewrite or remove an item; retirement requires changing this policy.
+            - Sid: DenyAuditMutation
+              Effect: Deny
+              Principal: '*'
+              Action:
+                - 'dynamodb:DeleteItem'
+                - 'dynamodb:UpdateItem'
+                - 'dynamodb:BatchWriteItem'
+                - 'dynamodb:PartiQLDelete'
+                - 'dynamodb:PartiQLUpdate'
+                - 'dynamodb:DeleteTable'
+              Resource: '*'
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-shared-audit-events'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: DataOwner
+          Value: user-management
+
+  # ----------------------------------------------------------------------------
+  # IAM Least-Privilege Policy for the User Management ECS Task Role Only
+  # ----------------------------------------------------------------------------
+  UserManagementSharedAuditAccessPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub 'crm-${LegalEntityId}-${Environment}-user-management-shared-audit-access'
+      Description: 'Create-only write and read access to the shared audit table; attach only to the User Management ECS task role'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: SharedAuditCreateAndRead
+            Effect: Allow
+            Action:
+              - 'dynamodb:PutItem'
+              - 'dynamodb:GetItem'
+              - 'dynamodb:Query'
+            Resource:
+              - !GetAtt SharedAuditTable.Arn
+              - !Sub '${SharedAuditTable.Arn}/index/*'
+          - Sid: SharedAuditKeyViaDynamoDb
+            Effect: Allow
+            Action:
+              - 'kms:Encrypt'
+              - 'kms:Decrypt'
+              - 'kms:ReEncrypt*'
+              - 'kms:GenerateDataKey*'
+              - 'kms:DescribeKey'
+              - 'kms:CreateGrant'
+            Resource: !GetAtt AuditKey.Arn
+            Condition:
+              StringEquals:
+                'kms:ViaService': !Sub 'dynamodb.${AWS::Region}.amazonaws.com'
+                'kms:CallerAccount': !Ref AWS::AccountId
+
+Outputs:
+  SharedAuditTableName:
+    Description: Value for User Management's AUDIT_TABLE_NAME
+    Value: !Ref SharedAuditTable
+    Export:
+      Name: !Sub '${AWS::StackName}-SharedAuditTableName'
+
+  SharedAuditTableArn:
+    Description: ARN of the shared audit table
+    Value: !GetAtt SharedAuditTable.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-SharedAuditTableArn'
+
+  SharedAuditKeyArn:
+    Description: ARN of the customer managed key encrypting the shared audit table
+    Value: !GetAtt AuditKey.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-SharedAuditKeyArn'
+
+  UserManagementSharedAuditAccessPolicyArn:
+    Description: Managed policy to attach to the User Management ECS task role only
+    Value: !Ref UserManagementSharedAuditAccessPolicy
+    Export:
+      Name: !Sub '${AWS::StackName}-UserManagementSharedAuditAccessPolicyArn'

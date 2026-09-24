@@ -76,6 +76,16 @@ class ClientOperationAuthorizationServiceTest {
     }
 
     @Test
+    void rootAdminIsForbiddenNotReportedAsDependencyFailure() {
+        when(authorization.check(any())).thenReturn(granted(UserRole.ROOT_ADMIN, UserAccountStatus.ACTIVE));
+
+        assertThatThrownBy(() -> service.authorizeApiRequest(identity(), true, "correlation-root"))
+            .isInstanceOf(ClientForbiddenException.class);
+
+        assertThat(capturedAudit().reason()).isEqualTo("ROLE_NOT_AGENT");
+    }
+
+    @Test
     void sessionDenialRequiresReauthentication() {
         when(authorization.check(any())).thenReturn(denied(AuthorizationDenialReason.SESSION_TERMINATED));
 

@@ -11,7 +11,9 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice
@@ -24,6 +26,7 @@ public class GlobalExceptionHandler {
 
 		var status = switch (exception.code()) {
 			case "dependent-transactions", "idempotency-conflict" -> HttpStatus.CONFLICT;
+			case "user-unauthorized" -> HttpStatus.FORBIDDEN;
 			default -> HttpStatus.NOT_FOUND;
 		};
 		return problem(status, exception.code(), exception.getMessage(), request);
@@ -55,6 +58,12 @@ public class GlobalExceptionHandler {
 	ProblemDetail unavailable(Exception exception, HttpServletRequest request) {
 		return problem(HttpStatus.SERVICE_UNAVAILABLE, "dependency-unavailable",
 				"A required service is unavailable; retry later", request);
+	}
+
+	@ExceptionHandler({HttpClientErrorException.class, HttpServerErrorException.class,
+			OAuth2AuthorizationException.class})
+	ProblemDetail dependencyFailure(Exception exception, HttpServletRequest request) {
+		return unavailable(exception, request);
 	}
 
 	private boolean isUnavailableResource(String code) {

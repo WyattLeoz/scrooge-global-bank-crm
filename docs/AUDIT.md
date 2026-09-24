@@ -16,7 +16,8 @@ The service is a Java 25 / Spring Boot 4.1 Maven application in
 status, names, login-email reservation and CRM-session validity), not credentials.
 Amazon Cognito owns credentials, password challenges, TOTP challenges and JWT
 issuance. Aurora PostgreSQL stores service state; DynamoDB is the final immutable
-audit store. External effects are issued through durable transactional outboxes.
+audit store, shared with Account Management and Client Management, which deliver to it only
+through the internal audit API (see [`shared-audit-operations.md`](shared-audit-operations.md)). External effects are issued through durable transactional outboxes.
 
 ## Boundaries other teams must respect
 
@@ -153,7 +154,11 @@ as the domain change. The event contains stable IDs, action, outcome, server tim
 correlation ID; it never contains passwords, reset codes, TOTP material, JWTs or
 client/business data. A durable audit outbox dispatches to DynamoDB with claim-based
 concurrency, three automatic attempts, 30-second backoff and no duplicate final
-records. The DynamoDB audit-list GSI is newest-first; page-number traversal uses
+records. Account and Client events arrive through `POST /internal/v1/audit-events` and are
+stored in the same canonical, digest-checked, create-only schema. An identical replay returns
+`200`; different content under an existing event ID returns `409` and never overwrites. The
+source service is derived from the machine identity, never from the body, and
+`crm.audit.ingestion{source,outcome}` counts every attempt. The DynamoDB audit-list GSI is newest-first; page-number traversal uses
 `LastEvaluatedKey` and is capped at 100 pages to prevent deep scans. Reads return
 sanitized projections only.
 
@@ -208,6 +213,8 @@ not returned by ordinary reads). `UserCommandResponse` is
 | `POST /api/v1/password-reset-completions` | Anonymous; `{email,code,newPassword}` | `204` on accepted provider-owned reset completion. |
 | `GET /api/v1/audit-events?page=0&size=20` | Admin/root | `200 AuditEventPage`; sanitized newest-first audit entries. |
 | `GET /api/v1/audit-events/{eventId}` | Admin/root | `200 AuditEventResponse` or `404`; only IDs/action/outcome/time/correlation fields are returned. |
+| `POST /internal/v1/audit-events` | Account/Client machine bearer with `user-management/audit-events.write` | `201` new, `200` identical replay, `400` invalid, `403` wrong caller/legal entity, `409` conflicting content, `503` store unavailable. |
+| `GET /internal/v1/clients/{clientId}/audit-events` | Client machine bearer with `user-management/audit-events.read` | `200 AuditEventPage`; Client-source events for that client in this legal entity only, with no payload. |
 | `POST /internal/v1/authorization-checks` | Machine bearer with required scope; `{subject,originJti,authTime,activityEligible,userInitiated}` | `200 AuthorizationCheckResponse`; an authoritative denial is also `200`, with `granted:false` and a stable reason. |
 
 Authorization response fields are `granted`, nullable `userId`, `role`,
@@ -528,8 +535,9 @@ properties and all response identifiers/timestamps are UUID/date-time strings.
   `DB_PASSWORD`) with a deliberately bounded pool. No production secret or static AWS
   credential is committed. ECS task roles access Cognito, DynamoDB, SES and Secrets
   Manager; SDK types remain in their corresponding infrastructure adapter packages.
-- Required environment configuration includes Cognito issuer/pool/client IDs, database
-  values, AWS region, audit table, verification/root-email secret IDs and notification
+- Required environment configuration includes Cognito issuer/pool/client IDs (including the
+  Account and Client machine client IDs), database values, AWS region, `LEGAL_ENTITY_ID`, the
+  audit table from `infra/shared-audit-stack.yaml`, verification/root-email secret IDs and notification
   sender. Human and machine client IDs are identifiers, not secrets.
 - Actuator exposes only `health` and `info`; unauthenticated health responses never
   expose dependency details. Graceful shutdown is enabled.

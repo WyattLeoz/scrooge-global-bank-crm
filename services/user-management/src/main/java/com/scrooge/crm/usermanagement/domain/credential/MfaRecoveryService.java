@@ -146,7 +146,7 @@ public class MfaRecoveryService {
         UUID transitionId = UUID.randomUUID();
         target.beginCredentialTransition(transitionId, CredentialTransitionType.MFA_RECOVERY,
                 clock.instant().truncatedTo(ChronoUnit.MICROS));
-        sessions.terminateAllForUser(userId, SessionTerminationReason.MFA_RECOVERED);
+        sessions.terminateAllForUser(target, SessionTerminationReason.MFA_RECOVERED);
         audit.append(AuditIdempotencyKey.forRequest(AuditAction.MFA_RECOVERY_STARTED, idempotencyKey),
                 AuditAction.MFA_RECOVERY_STARTED, AuditOutcome.SUCCEEDED, authorized.actor().id(), userId,
                 correlationId, AuditPayload.of(AuditChangeSet.of(

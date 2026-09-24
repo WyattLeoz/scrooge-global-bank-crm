@@ -425,8 +425,9 @@ public class ClientService {
         // Live reauthorization for mutation
         authorization.reauthorizeMutation(actor, actor.legalEntityId(), correlationId);
 
-        // Anti-enumeration: must exist, belong to caller's legal entity, owned by agent, and not already DELETED
-        Client client = clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+        // Anti-enumeration: must exist, belong to caller's legal entity, owned by agent, and not already DELETED.
+        // The row lock is held until commit, so a concurrent reservation waits and then sees DELETED.
+        Client client = clients.findWithLockByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
             actor.legalEntityId(),
             actor.userId().toString(),
             clientId,

@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -46,6 +47,10 @@ class InternalScopeContractTest {
      * read from either file, so that changing one file cannot quietly redefine "correct".
      */
     private static final String CONFIRMED_SCOPE = "user-management/authorization.check";
+    private static final Set<String> CONFIRMED_SCOPES = Set.of(
+            CONFIRMED_SCOPE,
+            "user-management/audit-events.write",
+            "user-management/audit-events.read");
 
     /** The security scheme the internal endpoints are guarded by. */
     private static final String MACHINE_SCHEME = "machineBearer";
@@ -102,18 +107,17 @@ class InternalScopeContractTest {
     }
 
     @Test
-    void everyOperationSecurityRequirementNamesTheConfirmedScope() throws IOException {
+    void everyOperationSecurityRequirementNamesAnApprovedScope() throws IOException {
         // Normative: this is what tells a consuming service which scope to request.
         List<String> required = captureAll(read(CONTRACT),
                 "\\{\\s*" + MACHINE_SCHEME + "\\s*:\\s*\\[([^\\]]*)]\\s*}",
                 "a " + MACHINE_SCHEME + " security requirement");
 
-        assertThat(required).isNotEmpty().allSatisfy(scopes ->
-                assertThat(scopes).isEqualTo(CONFIRMED_SCOPE));
+        assertThat(required).containsExactlyInAnyOrderElementsOf(CONFIRMED_SCOPES);
     }
 
     @Test
-    void theMachineSchemeDefinesExactlyTheConfirmedScope() throws IOException {
+    void theMachineSchemeDefinesExactlyTheApprovedScopes() throws IOException {
         // Normative: OpenAPI requires a scope named in a requirement to be defined here, so a
         // scheme that defines a different set makes the document invalid, not just inconsistent.
         String scopesBlock = captureOne(read(CONTRACT),
@@ -128,18 +132,15 @@ class InternalScopeContractTest {
             }
         }
 
-        // Exactly one: a second scope on this scheme would be a privilege the machine clients
-        // were never confirmed to hold.
-        assertThat(declared).containsExactly(CONFIRMED_SCOPE);
+        assertThat(declared).containsExactlyInAnyOrderElementsOf(CONFIRMED_SCOPES);
     }
 
     @Test
-    void everyRequiredScopeExtensionMatchesTheConfirmedScope() throws IOException {
+    void everyRequiredScopeExtensionMatchesAnApprovedScope() throws IOException {
         List<String> declared = captureAll(read(CONTRACT),
                 "x-required-scope:\\s*(\\S+)", "an x-required-scope extension");
 
-        assertThat(declared).isNotEmpty().allSatisfy(scope ->
-                assertThat(scope).isEqualTo(CONFIRMED_SCOPE));
+        assertThat(declared).containsExactlyInAnyOrderElementsOf(CONFIRMED_SCOPES);
     }
 
     @Test

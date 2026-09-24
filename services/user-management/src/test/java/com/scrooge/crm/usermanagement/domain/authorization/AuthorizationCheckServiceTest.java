@@ -296,6 +296,20 @@ class AuthorizationCheckServiceTest {
         }
 
         @Test
+        void aNeverUsedTokenFromBeforeDisableCannotEstablishAfterReenable() {
+            CrmUser user = activeUser();
+            user.disable(NOW.minusSeconds(30));
+            user.enable(NOW.minusSeconds(20));
+            owner(user);
+            when(sessions.findAuthorizationSnapshot(IDENTITY.originJti()))
+                    .thenReturn(Optional.empty(), Optional.of(valid()));
+
+            assertThat(check(SessionActivity.none()).denialReason()).isEqualTo(DenialReason.SESSION_TERMINATED);
+
+            verifyNoInteractions(lifecycle);
+        }
+
+        @Test
         void aUserWithAPendingCredentialTransitionGetsNoSession() {
             CrmUser user = activeUser();
             user.beginCredentialTransition(UUID.randomUUID(), CredentialTransitionType.PASSWORD_RESET,

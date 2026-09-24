@@ -20,6 +20,8 @@ spring:
       # and pool exhaustion should be caught by the pool-size alarm long before
       # this value matters.
       connection-timeout: 250
+      # User Management owns this schema and never reads another service's tables.
+      schema: user_management
 
   jpa:
     open-in-view: false
@@ -30,10 +32,14 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+        default_schema: user_management
 
   flyway:
     enabled: true
-    locations: classpath:db/migration
+    # Migration history is owned and released with User Management.
+    locations: classpath:db/migration/user-management
+    default-schema: user_management
+    schemas: user_management
     # Migrations must roll forward. A container rollback does not reverse one.
     clean-disabled: true
 
@@ -123,6 +129,10 @@ crm:
     # dispatcher task - a default of true is not an acceptable substitute,
     # because it would put a database poll on every latency-critical API task.
     dispatcher-enabled: ${AUDIT_DISPATCHER_ENABLED:false}
+
+  audit-owner:
+    legal-entity-id: ${LEGAL_ENTITY_ID}
+    max-encrypted-payload-bytes: ${AUDIT_MAX_ENCRYPTED_PAYLOAD_BYTES:262144}
 
   retention:
     # Final audit/business records never expire automatically during the project.

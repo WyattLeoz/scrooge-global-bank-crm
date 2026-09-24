@@ -15,11 +15,16 @@ import com.scrooge.crm.usermanagement.domain.audit.AuditEvent;
 import com.scrooge.crm.usermanagement.domain.audit.AuditField;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutcome;
 import com.scrooge.crm.usermanagement.domain.audit.AuditPayload;
+import com.scrooge.crm.usermanagement.domain.audit.CanonicalAuditEvent;
+import com.scrooge.crm.usermanagement.domain.audit.CanonicalAuditPayload;
+import com.scrooge.crm.usermanagement.domain.audit.AuditSourceService;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.infrastructure.config.AuditProperties;
+import com.scrooge.crm.usermanagement.infrastructure.config.SharedAuditOwnerProperties;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -37,6 +42,7 @@ import software.amazon.awssdk.services.dynamodb.model.GetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.PutItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.QueryRequest;
+import software.amazon.awssdk.services.dynamodb.model.QueryResponse;
 import software.amazon.awssdk.services.dynamodb.model.ResourceNotFoundException;
 import software.amazon.awssdk.services.dynamodb.model.ReturnValuesOnConditionCheckFailure;
 
@@ -51,14 +57,23 @@ import software.amazon.awssdk.services.dynamodb.model.ReturnValuesOnConditionChe
 class DynamoDbAuditAdapterTest {
 
     private static final String TABLE = "crm_audit_event";
+    private static final String LEGAL_ENTITY = "test-legal-entity";
     private static final Instant NOW = Instant.parse("2026-09-13T02:00:00Z");
 
     private final DynamoDbClient dynamoDb = mock(DynamoDbClient.class);
-    private final DynamoDbAuditAdapter adapter = new DynamoDbAuditAdapter(dynamoDb, properties());
+    private final DynamoDbAuditAdapter adapter = new DynamoDbAuditAdapter(dynamoDb, properties(), owner());
 
     private static AuditProperties properties() {
         return new AuditProperties(TABLE, "ap-southeast-1", null, 25, 3,
                 Duration.ofSeconds(30), Duration.ofMinutes(2), Duration.ofSeconds(5), false);
+    }
+
+    private static SharedAuditOwnerProperties owner() {
+        return new SharedAuditOwnerProperties(LEGAL_ENTITY, 262_144);
+    }
+
+    private static CanonicalAuditEvent canonical(AuditEvent event) {
+        return CanonicalAuditEvent.fromUser(event, LEGAL_ENTITY);
     }
 
     private static AuditEvent event(UUID eventId, AuditOutcome outcome, UUID actor, UUID target) {
@@ -115,29 +130,35 @@ class DynamoDbAuditAdapterTest {
 
             Map<String, AttributeValue> item = sentRequest().item();
             assertThat(item.get("event_id").s()).isEqualTo(event.eventId().toString());
+            assertThat(item.get("schema_version").n()).isEqualTo("1");
+            assertThat(item.get("source_service").s()).isEqualTo("USER_MANAGEMENT");
+            assertThat(item.get("legal_entity_id").s()).isEqualTo(LEGAL_ENTITY);
             assertThat(item.get("action").s()).isEqualTo("USER_PROFILE_UPDATED");
             assertThat(item.get("outcome").s()).isEqualTo("SUCCEEDED");
-            assertThat(item.get("actor_user_id").s()).isEqualTo(event.actorUserId().toString());
-            assertThat(item.get("target_user_id").s()).isEqualTo(event.targetUserId().toString());
+            assertThat(item.get("actor_id").s()).isEqualTo(event.actorUserId().toString());
+            assertThat(item.get("user_id").s()).isEqualTo(event.targetUserId().toString());
             assertThat(item.get("occurred_at").s()).isEqualTo("2026-09-13T02:00:00.000000000Z");
             assertThat(item.get("correlation_id").s()).isEqualTo("corr-1");
             assertThat(item.get("payload").s()).isEqualTo(event.payload().json());
-            assertThat(item.get("content_digest").s()).isEqualTo(event.contentDigest());
+            assertThat(item.get("payload_kind").s()).isEqualTo("SANITIZED");
+            assertThat(item.get("content_digest").s()).isEqualTo(canonical(event).contentDigest());
             assertThat(item.get("audit_list_partition").s()).isEqualTo("ALL");
             assertThat(item.get("audit_list_sort").s())
                     .isEqualTo("2026-09-13T02:00:00.000000000Z#" + event.eventId());
             // Retention is project-lifetime: nothing a TTL could key on.
-            assertThat(item).containsOnlyKeys("event_id", "action", "outcome", "actor_user_id",
-                    "target_user_id", "occurred_at", "correlation_id", "payload", "content_digest",
+            assertThat(item).containsOnlyKeys("schema_version", "event_id", "idempotency_key",
+                    "source_service", "legal_entity_id", "action", "outcome", "actor_id", "user_id",
+                    "occurred_at", "correlation_id", "payload_kind", "payload", "content_digest",
                     "audit_list_partition", "audit_list_sort");
         }
 
         @Test
-        void anAbsentActorAndTargetAreOmittedRatherThanStoredAsNull() {
-            Map<String, AttributeValue> item = DynamoDbAuditAdapter.itemOf(
-                    event(UUID.randomUUID(), AuditOutcome.SUCCEEDED, null, null));
+        void aSystemActorIsExplicitAndAnAbsentTargetIsOmitted() {
+            Map<String, AttributeValue> item = DynamoDbAuditAdapter.itemOf(canonical(
+                    event(UUID.randomUUID(), AuditOutcome.SUCCEEDED, null, null)));
 
-            assertThat(item).doesNotContainKeys("actor_user_id", "target_user_id");
+            assertThat(item.get("actor_id").s()).isEqualTo("SYSTEM");
+            assertThat(item).doesNotContainKey("user_id");
         }
 
         @Test
@@ -149,6 +170,27 @@ class DynamoDbAuditAdapterTest {
             assertThat(onTheSecond).hasSameSizeAs(halfASecondLater);
             assertThat(onTheSecond).isLessThan(halfASecondLater);
         }
+
+        @Test
+        void encryptedClientPayloadIsStoredAsExactBinaryAndNeverAsPlaintext() {
+            when(dynamoDb.putItem(any(PutItemRequest.class))).thenReturn(PutItemResponse.builder().build());
+            byte[] ciphertext = {1, 2, 3, 4};
+            UUID clientId = UUID.randomUUID();
+            CanonicalAuditEvent event = CanonicalAuditEvent.create(UUID.randomUUID(), "client-key",
+                    AuditSourceService.CLIENT_MANAGEMENT, LEGAL_ENTITY, "corr-client", "actor", null,
+                    clientId, null, "CLIENT_UPDATED", AuditOutcome.SUCCEEDED, null, NOW,
+                    new CanonicalAuditPayload.Encrypted("kms-key", ciphertext));
+
+            adapter.deliver(event);
+
+            Map<String, AttributeValue> item = sentRequest().item();
+            assertThat(item.get("payload_kind").s()).isEqualTo("ENCRYPTED");
+            assertThat(item.get("payload_key_id").s()).isEqualTo("kms-key");
+            assertThat(item.get("payload_ciphertext").b().asByteArray()).containsExactly(ciphertext);
+            assertThat(item).doesNotContainKey("payload");
+            assertThat(item.get("source_resource_partition").s())
+                    .isEqualTo(LEGAL_ENTITY + "#CLIENT_MANAGEMENT#" + clientId);
+        }
     }
 
     @Nested
@@ -157,7 +199,7 @@ class DynamoDbAuditAdapterTest {
         @Test
         void anIdenticalEventAlreadyStoredIsReportedAsAlreadyPresent() {
             AuditEvent event = anEvent();
-            putFailsWith(conditionFailedHolding(event.contentDigest()));
+            putFailsWith(conditionFailedHolding(canonical(event).contentDigest()));
 
             assertThat(adapter.deliver(event)).isEqualTo(AuditDeliveryOutcome.ALREADY_PRESENT);
         }
@@ -167,7 +209,7 @@ class DynamoDbAuditAdapterTest {
             UUID eventId = UUID.randomUUID();
             AuditEvent original = event(eventId, AuditOutcome.SUCCEEDED, null, null);
             AuditEvent impostor = event(eventId, AuditOutcome.DENIED, null, null);
-            putFailsWith(conditionFailedHolding(original.contentDigest()));
+            putFailsWith(conditionFailedHolding(canonical(original).contentDigest()));
 
             assertThat(adapter.deliver(impostor)).isEqualTo(AuditDeliveryOutcome.CONFLICTED);
             // The single conditional put is the only write attempted.
@@ -189,7 +231,8 @@ class DynamoDbAuditAdapterTest {
             AuditEvent event = anEvent();
             putFailsWith(ConditionalCheckFailedException.builder().statusCode(400).build());
             when(dynamoDb.getItem(any(GetItemRequest.class))).thenReturn(GetItemResponse.builder()
-                    .item(Map.of(DynamoDbAuditAdapter.CONTENT_DIGEST, AttributeValue.fromS(event.contentDigest())))
+                    .item(Map.of(DynamoDbAuditAdapter.CONTENT_DIGEST,
+                            AttributeValue.fromS(canonical(event).contentDigest())))
                     .build());
 
             assertThat(adapter.deliver(event)).isEqualTo(AuditDeliveryOutcome.ALREADY_PRESENT);
@@ -260,5 +303,21 @@ class DynamoDbAuditAdapterTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("audit page exceeds the supported depth");
         verify(dynamoDb, never()).query(any(QueryRequest.class));
+    }
+
+    @Test
+    void filteredClientReadUsesTheSourceLegalEntityAndClientIndex() {
+        when(dynamoDb.query(any(QueryRequest.class)))
+                .thenReturn(QueryResponse.builder().items(List.of()).build());
+        UUID clientId = UUID.randomUUID();
+
+        adapter.listClient(clientId, LEGAL_ENTITY, PageRequest.of(0, 20));
+
+        ArgumentCaptor<QueryRequest> request = ArgumentCaptor.forClass(QueryRequest.class);
+        verify(dynamoDb).query(request.capture());
+        assertThat(request.getValue().indexName()).isEqualTo("audit-by-source-resource");
+        assertThat(request.getValue().expressionAttributeValues().get(":p").s())
+                .isEqualTo(LEGAL_ENTITY + "#CLIENT_MANAGEMENT#" + clientId);
+        assertThat(request.getValue().scanIndexForward()).isFalse();
     }
 }

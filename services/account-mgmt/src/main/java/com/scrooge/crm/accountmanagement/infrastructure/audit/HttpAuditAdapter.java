@@ -1,24 +1,55 @@
 package com.scrooge.crm.accountmanagement.infrastructure.audit;
-import com.scrooge.crm.accountmanagement.domain.*;
-import com.scrooge.crm.accountmanagement.infrastructure.config.IntegrationProperties;
+
+import static org.springframework.security.oauth2.client.web.client.RequestAttributeClientRegistrationIdResolver.clientRegistrationId;
+import static org.springframework.security.oauth2.client.web.client.RequestAttributePrincipalResolver.principal;
+
+import com.scrooge.crm.accountmanagement.domain.AuditDeliveryOutcome;
+import com.scrooge.crm.accountmanagement.domain.AuditDeliveryPort;
+import com.scrooge.crm.accountmanagement.domain.AuditOutbox;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+
 @Component
 @Profile("!local")
 public class HttpAuditAdapter implements AuditDeliveryPort {
+	private static final String REGISTRATION_ID = "user-management-audit";
+	private static final String PRINCIPAL = "account-management-audit-producer";
 	private final RestClient client;
-	public HttpAuditAdapter(RestClient.Builder b, IntegrationProperties p) {
-		client = b.baseUrl(p.auditBaseUrl().toString()).build();
+	private final String legalEntityId;
+
+	public HttpAuditAdapter(@Qualifier("auditManagementRestClient") RestClient client,
+			@Value("${crm.security.legal-entity-id}") String legalEntityId) {
+		this.client = client;
+		this.legalEntityId = legalEntityId;
 	}
-	public void deliver(AuditOutbox e) {
-		client.post().uri("/internal/v1/audit-events").header("Idempotency-Key", e.eventId().toString())
-				.body(new Payload(e.eventId(), e.operationId(), e.correlationId(), e.actorSubject(), e.clientId(),
-						e.accountId(), e.action(), e.outcome(), e.occurredAt()))
-				.retrieve().toBodilessEntity();
+
+	@Override
+	public AuditDeliveryOutcome deliver(AuditOutbox event) {
+		return client.post().uri("/internal/v1/audit-events").attributes(clientRegistrationId(REGISTRATION_ID))
+				.attributes(principal(PRINCIPAL))
+				.body(new Payload(1, event.eventId(), event.operationId(), legalEntityId, event.correlationId(),
+						event.actorId(), event.clientId(), event.accountId(), event.action(), event.outcome(),
+						event.occurredAt()))
+				.exchange((request, response) -> classify(response.getStatusCode().value()));
 	}
-	record Payload(java.util.UUID eventId, String operationId, String correlationId, String actorSubject,
-			java.util.UUID clientId, java.util.UUID accountId, String action, String outcome,
-			java.time.Instant occurredAt) {
+
+	private static AuditDeliveryOutcome classify(int status) {
+		if (status == 201)
+			return AuditDeliveryOutcome.ACCEPTED;
+		if (status == 200)
+			return AuditDeliveryOutcome.ALREADY_PRESENT;
+		if (status == 409)
+			return AuditDeliveryOutcome.INTEGRITY_CONFLICT;
+		if (status == 429 || status >= 500)
+			return AuditDeliveryOutcome.RETRYABLE_FAILURE;
+		return AuditDeliveryOutcome.PERMANENT_FAILURE;
+	}
+
+	record Payload(int schemaVersion, java.util.UUID eventId, String idempotencyKey, String legalEntityId,
+			String correlationId, String actorId, java.util.UUID clientId, java.util.UUID accountId, String action,
+			String outcome, java.time.Instant occurredAt) {
 	}
 }

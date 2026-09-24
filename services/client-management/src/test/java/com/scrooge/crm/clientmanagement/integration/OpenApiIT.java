@@ -125,6 +125,10 @@ class OpenApiIT {
         assertThat(artifact.path("paths").path("/internal/v1/client-eligibility-checks").has("post")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("ClientEligibilityCheckRequest")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("ClientEligibilityCheckResponse")).isTrue();
+        assertThat(artifact.path("paths").has("/internal/v1/client-access-decisions")).isTrue();
+        assertThat(artifact.path("paths").path("/internal/v1/client-access-decisions").has("post")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ClientAccessDecisionRequest")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ClientAccessDecisionResponse")).isTrue();
         assertThat(artifact.path("paths").has("/internal/v1/client-lifecycle-reservations")).isTrue();
         assertThat(artifact.path("paths").path("/internal/v1/client-lifecycle-reservations").has("post")).isTrue();
         assertThat(artifact.path("paths").has("/internal/v1/client-lifecycle-reservations/{reservationId}/commit")).isTrue();

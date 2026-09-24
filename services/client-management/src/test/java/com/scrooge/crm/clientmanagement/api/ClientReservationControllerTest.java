@@ -230,9 +230,9 @@ class ClientReservationControllerTest {
     }
 
     @Test
-    void commitReservation_expiredConflict_returns409() {
+    void commitReservation_releasedConflict_returns409() {
         when(reservationService.commitReservation(RESERVATION_ID))
-            .thenThrow(new ClientConflictException("Reservation has expired and cannot be committed"));
+            .thenThrow(new ClientConflictException("Reservation already released"));
 
         var result = mvc.post().uri("/internal/v1/client-lifecycle-reservations/{id}/commit", RESERVATION_ID)
             .with(machineJwt())

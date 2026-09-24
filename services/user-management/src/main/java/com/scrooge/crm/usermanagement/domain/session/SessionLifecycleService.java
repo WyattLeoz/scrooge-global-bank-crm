@@ -158,7 +158,8 @@ public class SessionLifecycleService {
 
     /**
      * Ends every session the user holds, on every device, including the one that
-     * initiated the change.
+     * initiated the change. Advances the authentication cutoff in the same
+     * transaction, so an issued token with no session row cannot sign in later.
      *
      * <p>Required after a password change, a completed reset, an activated email
      * change, disabling, deletion and MFA recovery. The rows are locked for
@@ -168,13 +169,14 @@ public class SessionLifecycleService {
      * @return how many sessions were ended, for the audit record
      */
     @Transactional
-    public int terminateAllForUser(UUID userId, SessionTerminationReason reason) {
+    public int terminateAllForUser(CrmUser user, SessionTerminationReason reason) {
         if (!reason.isAccountWide()) {
             throw new IllegalArgumentException(
                     "single-session reason used for an account-wide termination: " + reason);
         }
         Instant now = clock.instant();
-        List<CrmSession> active = sessions.findActiveByUserIdForUpdate(userId);
+        Objects.requireNonNull(user, "user must not be null").revokeAuthenticationAt(now);
+        List<CrmSession> active = sessions.findActiveByUserIdForUpdate(user.id());
         active.forEach(session -> session.terminate(reason, now));
         return active.size();
     }

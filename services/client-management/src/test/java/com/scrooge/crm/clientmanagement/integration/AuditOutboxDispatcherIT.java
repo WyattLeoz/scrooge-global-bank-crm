@@ -11,7 +11,7 @@ import com.scrooge.crm.clientmanagement.domain.AuditEvent;
 import com.scrooge.crm.clientmanagement.domain.AuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.AuditOutboxPort;
 import com.scrooge.crm.clientmanagement.domain.AuditStoreException;
-import com.scrooge.crm.clientmanagement.infrastructure.dynamodb.DynamoDbAuditStoreAdapter;
+import com.scrooge.crm.clientmanagement.infrastructure.usermanagement.UserManagementAuditAdapter;
 import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditEvent;
 import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditOutboxPort;
@@ -72,7 +72,7 @@ class AuditOutboxDispatcherIT {
     private AuditOutboxDispatcher dispatcher;
 
     @MockitoBean
-    private DynamoDbAuditStoreAdapter auditStore;
+    private UserManagementAuditAdapter auditStore;
 
     @BeforeEach
     void setUp() {
@@ -235,7 +235,7 @@ class AuditOutboxDispatcherIT {
         auditOutboxPort.append(event);
 
         // External audit store fails
-        doThrow(new AuditStoreException("DynamoDB service outage"))
+        doThrow(new AuditStoreException("Shared audit owner outage"))
             .when(auditStore).store(any(AuditEvent.class));
 
         dispatcher.dispatchPendingAuditEvents();

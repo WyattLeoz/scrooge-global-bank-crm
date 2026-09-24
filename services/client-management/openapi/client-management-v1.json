@@ -12,6 +12,86 @@
     }
   ],
   "paths": {
+    "/internal/v1/client-access-decisions": {
+      "post": {
+        "tags": [
+          "Client Access Decisions"
+        ],
+        "summary": "Decide whether an actor may access accounts for a client",
+        "description": "Checks client ownership, legal entity and lifecycle without returning PII.",
+        "operationId": "decideClientAccess",
+        "security": [
+          {
+            "bearerAuth": [
+              "client-management/internal.access"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Correlation-ID",
+            "in": "header",
+            "description": "Caller correlation ID",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientAccessDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Access decision evaluated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientAccessDecisionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request payload",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired, or invalid machine bearer token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Token lacks client-management/internal.access scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/internal/v1/client-eligibility-checks": {
       "post": {
         "tags": [
@@ -392,7 +472,7 @@
           "Client Lifecycle Reservations"
         ],
         "summary": "Commit client lifecycle reservation",
-        "description": "Confirms successful account persistence in Account Management, committing the reservation and releasing the lease.",
+        "description": "Confirms successful account persistence in Account Management, including trusted confirmation after lease expiry, and commits the reservation.",
         "operationId": "commitLifecycleReservation",
         "security": [
           {
@@ -513,21 +593,21 @@
             }
           },
           "409": {
-            "description": "Reservation already released or expired",
+            "description": "Reservation was explicitly released after account creation failed",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 },
                 "examples": {
-                  "reservationExpiredOrReleased": {
-                    "summary": "Client ineligible for reservation acquisition",
+                  "reservationReleased": {
+                    "summary": "Reservation was explicitly released after Account persistence failed",
                     "value": {
                       "type": "https://api.scrooge.example/problems/resource-conflict",
                       "title": "Conflict",
                       "status": 409,
-                      "detail": "Client in ineligible lifecycle state, unverified, or undergoing deletion",
-                      "instance": "/internal/v1/client-lifecycle-reservations",
+                      "detail": "Reservation already released",
+                      "instance": "/internal/v1/client-lifecycle-reservations/11111111-2222-3333-4444-555555555555/commit",
                       "code": "resource-conflict",
                       "correlationId": "req-01J7EXAMPLE"
                     }
@@ -2834,6 +2914,73 @@
           "state",
           "country",
           "postalCode"
+        ]
+      },
+      "ClientAccessDecisionRequest": {
+        "type": "object",
+        "description": "Internal request for a client-scoped Account Management access decision",
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestingActorId": {
+            "type": "string"
+          },
+          "legalEntityId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "READ_ACCOUNTS",
+              "DELETE_ACCOUNT"
+            ]
+          }
+        },
+        "required": [
+          "clientId",
+          "requestingActorId",
+          "legalEntityId",
+          "action"
+        ]
+      },
+      "ClientAccessDecisionResponse": {
+        "type": "object",
+        "description": "Zero-PII client access decision",
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "legalEntityId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "READ_ACCOUNTS",
+              "DELETE_ACCOUNT"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "allowed",
+          "clientId",
+          "legalEntityId",
+          "action",
+          "checkedAt"
         ]
       },
       "ClientEligibilityCheckRequest": {

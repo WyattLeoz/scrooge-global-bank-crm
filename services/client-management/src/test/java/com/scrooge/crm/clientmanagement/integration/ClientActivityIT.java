@@ -7,7 +7,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 
 import com.scrooge.crm.clientmanagement.domain.AccessTokenIdentity;
-import com.scrooge.crm.clientmanagement.infrastructure.dynamodb.DynamoDbAuditStoreAdapter;
+import com.scrooge.crm.clientmanagement.infrastructure.usermanagement.UserManagementAuditAdapter;
 import com.scrooge.crm.clientmanagement.domain.AuditAction;
 import com.scrooge.crm.clientmanagement.domain.AuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.AuditStoreException;
@@ -70,7 +70,7 @@ class ClientActivityIT {
     private CurrentUserAuthorizationPort authorizationPort;
 
     @MockitoBean
-    private DynamoDbAuditStoreAdapter auditAccess;
+    private UserManagementAuditAdapter auditAccess;
 
     private final MockMvcTester mvc;
     private final ClientRepository clients;
@@ -231,7 +231,7 @@ class ClientActivityIT {
         persistClient(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID, ClientLifecycle.ACTIVE, VerificationStatus.APPROVED);
 
         when(auditAccess.findClientActivity(any(), any(), any()))
-            .thenThrow(new AuditStoreException("DynamoDB service is currently unavailable"));
+            .thenThrow(new AuditStoreException("Shared audit owner is currently unavailable"));
 
         var result = mvc.get().uri("/api/v1/clients/{clientId}/activity", clientId)
             .header("X-Correlation-ID", "req-activity-failure")

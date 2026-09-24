@@ -821,7 +821,7 @@ class ClientServiceTest {
         Client client = createSampleClient(clientId, LEGAL_ENTITY_ID, AGENT_USER_ID.toString());
         client.verify(AGENT_USER_ID.toString(), NOW);
 
-        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+        when(clients.findWithLockByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
             LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED
         )).thenReturn(Optional.of(client));
         when(reservationService.hasActiveReservations(clientId)).thenReturn(false);
@@ -854,7 +854,7 @@ class ClientServiceTest {
         UUID clientId = UUID.randomUUID();
         Client client = createSampleClient(clientId, LEGAL_ENTITY_ID, AGENT_USER_ID.toString());
 
-        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+        when(clients.findWithLockByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
             LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED
         )).thenReturn(Optional.of(client));
         when(reservationService.hasActiveReservations(clientId)).thenReturn(true);
@@ -873,7 +873,7 @@ class ClientServiceTest {
         UUID clientId = UUID.randomUUID();
         Client client = createSampleClient(clientId, LEGAL_ENTITY_ID, AGENT_USER_ID.toString());
 
-        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+        when(clients.findWithLockByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
             LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED
         )).thenReturn(Optional.of(client));
         when(reservationService.hasActiveReservations(clientId)).thenReturn(false);
@@ -894,7 +894,7 @@ class ClientServiceTest {
         UUID clientId = UUID.randomUUID();
         Client client = createSampleClient(clientId, LEGAL_ENTITY_ID, AGENT_USER_ID.toString());
 
-        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+        when(clients.findWithLockByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
             LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED
         )).thenReturn(Optional.of(client));
         when(reservationService.hasActiveReservations(clientId)).thenReturn(false);
@@ -912,7 +912,7 @@ class ClientServiceTest {
     @Test
     void deleteClient_notFoundOrAlreadyDeleted_throwsNotFound() {
         UUID clientId = UUID.randomUUID();
-        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+        when(clients.findWithLockByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
             LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED
         )).thenReturn(Optional.empty());
 
@@ -979,7 +979,7 @@ class ClientServiceTest {
 
         org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 20);
         when(auditAccess.findClientActivity(LEGAL_ENTITY_ID, clientId, pageable))
-            .thenThrow(new AuditStoreException("DynamoDB service outage"));
+            .thenThrow(new AuditStoreException("Shared audit owner outage"));
 
         assertThatThrownBy(() -> service.getClientActivity(clientId, actor(), pageable, "req-activity-3"))
             .isInstanceOf(DependencyUnavailableException.class)

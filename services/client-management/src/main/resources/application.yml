@@ -8,12 +8,21 @@ spring:
       connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:3000}
       max-lifetime: ${DB_POOL_MAX_LIFETIME_MS:900000}
       idle-timeout: ${DB_POOL_IDLE_TIMEOUT_MS:300000}
+      # Client Management owns this schema and never reads another service's tables.
+      schema: client_management
   jpa:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+    properties:
+      hibernate:
+        default_schema: client_management
   flyway:
     enabled: true
+    default-schema: client_management
+    schemas: client_management
+    # Migration history is owned and released with Client Management.
+    locations: classpath:db/migration/client-management
 
 management:
   endpoints:
@@ -75,17 +84,13 @@ crm:
   account-management:
     base-url: ${CRM_ACCOUNT_MANAGEMENT_BASE_URL:http://127.0.0.1:8082}
     timeout: ${CRM_ACCOUNT_MANAGEMENT_TIMEOUT:250ms}
-  dynamodb:
-    region: ${CRM_DYNAMODB_REGION:us-east-1}
-    endpoint-url: ${CRM_DYNAMODB_ENDPOINT_URL:}
-    audit-table-name: ${CRM_DYNAMODB_AUDIT_TABLE_NAME:crm-audit-events}
-    max-delivery-attempts: ${CRM_DYNAMODB_MAX_DELIVERY_ATTEMPTS:3}
-    backoff-base-ms: ${CRM_DYNAMODB_BACKOFF_BASE_MS:1000}
-    batch-size: ${CRM_DYNAMODB_BATCH_SIZE:50}
-  audit:
+  client.audit:
     dispatcher:
       enabled: ${CRM_AUDIT_DISPATCHER_ENABLED:true}
       interval-ms: ${CRM_AUDIT_DISPATCHER_INTERVAL_MS:5000}
+      max-delivery-attempts: ${CRM_AUDIT_MAX_DELIVERY_ATTEMPTS:3}
+      backoff-base-ms: ${CRM_AUDIT_BACKOFF_BASE_MS:1000}
+      batch-size: ${CRM_AUDIT_BATCH_SIZE:50}
   ses:
     region: ${CRM_SES_REGION:us-east-1}
     endpoint-url: ${CRM_SES_ENDPOINT_URL:}

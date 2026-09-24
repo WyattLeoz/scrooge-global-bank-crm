@@ -57,8 +57,8 @@ public class ClientReservationService {
 
         Instant now = clock.instant();
 
-        // 2. Client existence and validation
-        Client client = clients.findByClientId(clientId)
+        // 2. Client existence and validation, under the client row lock shared with deletion
+        Client client = clients.findWithLockByClientId(clientId)
             .orElseThrow(() -> {
                 conflictCounter.increment();
                 return new ClientConflictException("Client not found");

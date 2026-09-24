@@ -31,6 +31,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
@@ -153,31 +155,36 @@ class MutationAuthorizationIT {
         CountDownLatch actorLocked = new CountDownLatch(1);
         CountDownLatch commitDisable = new CountDownLatch(1);
 
-        // Root's disable of the admin, holding the admin's user row lock until released. Staged
-        // directly on the entity: the point is the lock, taken exactly as every lifecycle change takes it.
-        CompletableFuture<Void> disableTheActor = CompletableFuture.runAsync(() -> transactions.executeWithoutResult(status -> {
-            users.findAllByIdForUpdate(List.of(adminUser.id())).getFirst().disable(clock.instant());
-            actorLocked.countDown();
-            await(commitDisable);
-        }));
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            // Root's disable of the admin, holding the admin's user row lock until released. Staged
+            // directly on the entity: the point is the lock, taken exactly as every lifecycle change takes it.
+            CompletableFuture<Void> disableTheActor = CompletableFuture.runAsync(() ->
+                    transactions.executeWithoutResult(status -> {
+                        users.findAllByIdForUpdate(List.of(adminUser.id())).getFirst().disable(clock.instant());
+                        actorLocked.countDown();
+                        await(commitDisable);
+                    }), executor);
 
-        try {
-            await(actorLocked);
-            CompletableFuture<Void> actorsChange = CompletableFuture.runAsync(() -> disable(admin, agent.id()));
+            try {
+                await(actorLocked);
+                CompletableFuture<Void> actorsChange =
+                        CompletableFuture.runAsync(() -> disable(admin, agent.id()), executor);
 
-            // The recheck waits on the actor's row rather than reading it before the disable commits.
-            assertThatThrownBy(() -> actorsChange.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                // The recheck waits on the actor's row rather than reading it before the disable commits.
+                assertThatThrownBy(() -> actorsChange.get(500, TimeUnit.MILLISECONDS))
+                        .isInstanceOf(TimeoutException.class);
 
-            commitDisable.countDown();
-            disableTheActor.get(10, TimeUnit.SECONDS);
+                commitDisable.countDown();
+                disableTheActor.get(10, TimeUnit.SECONDS);
 
-            assertThatThrownBy(() -> actorsChange.get(10, TimeUnit.SECONDS))
-                    .isInstanceOf(ExecutionException.class)
-                    .cause()
-                    .isInstanceOfSatisfying(ActorAuthorizationException.class,
-                            denied -> assertThat(denied.reason()).isEqualTo(DenialReason.ACCOUNT_NOT_ACTIVE));
-        } finally {
-            commitDisable.countDown();
+                assertThatThrownBy(() -> actorsChange.get(10, TimeUnit.SECONDS))
+                        .isInstanceOf(ExecutionException.class)
+                        .cause()
+                        .isInstanceOfSatisfying(ActorAuthorizationException.class,
+                                denied -> assertThat(denied.reason()).isEqualTo(DenialReason.ACCOUNT_NOT_ACTIVE));
+            } finally {
+                commitDisable.countDown();
+            }
         }
 
         assertThat(statusOf(adminUser)).isEqualTo(AccountStatus.DISABLED);

@@ -102,7 +102,7 @@ public class ClientReservationController {
     @Operation(
         operationId = "commitLifecycleReservation",
         summary = "Commit client lifecycle reservation",
-        description = "Confirms successful account persistence in Account Management, committing the reservation and releasing the lease.",
+        description = "Confirms successful account persistence in Account Management. Trusted confirmation may arrive after lease expiry.",
         security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/internal.access"}),
         parameters = {
             @Parameter(name = "reservationId", in = ParameterIn.PATH, description = "Reservation identifier", required = true, schema = @Schema(type = "string", format = "uuid")),
@@ -132,7 +132,7 @@ public class ClientReservationController {
         ),
         @ApiResponse(
             responseCode = "409",
-            description = "Reservation already released or expired",
+            description = "Reservation was explicitly released after account creation failed",
             content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
         )
     })

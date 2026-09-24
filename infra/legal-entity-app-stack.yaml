@@ -296,7 +296,7 @@ Resources:
           ToPort: 5432
           DestinationSecurityGroupId: !ImportValue
             'Fn::Sub': '${DataStackName}-DatabaseSecurityGroupId'
-        - Description: 'Allow outbound HTTPS to AWS services (Secrets Manager, KMS, DynamoDB, SES, Cognito) and peer services'
+        - Description: 'Allow outbound HTTPS to AWS services (Secrets Manager, KMS, SES, Cognito) and peer services'
           IpProtocol: tcp
           FromPort: 443
           ToPort: 443
@@ -581,8 +581,6 @@ Resources:
               Value: !Ref UserManagementMachineClientId
             - Name: CRM_ACCOUNT_MANAGEMENT_CLIENT_ID
               Value: !Ref AccountManagementMachineClientId
-            - Name: CRM_DYNAMODB_AUDIT_TABLE_NAME
-              Value: !Sub 'crm-audit-events-${LegalEntityId}-${Environment}'
             - Name: CRM_SES_FROM_ADDRESS
               Value: !Ref SesFromAddress
             - Name: DB_POOL_MAX_SIZE

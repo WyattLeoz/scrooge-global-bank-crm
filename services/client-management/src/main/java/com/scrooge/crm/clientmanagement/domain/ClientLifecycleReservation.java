@@ -160,11 +160,6 @@ public class ClientLifecycleReservation {
         if (status == ReservationStatus.RELEASED) {
             throw new ClientConflictException("Reservation already released");
         }
-        if (isExpired(now)) {
-            this.status = ReservationStatus.EXPIRED;
-            this.updatedAt = now;
-            throw new ClientConflictException("Reservation lease has expired");
-        }
         this.status = ReservationStatus.COMMITTED;
         this.updatedAt = now;
     }

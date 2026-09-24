@@ -17,15 +17,12 @@ crm:
   account-management:
     base-url: http://127.0.0.1:1
     timeout: 250ms
-  dynamodb:
-    region: ap-southeast-1
-    audit-table-name: crm-audit-events-test
-    max-delivery-attempts: 3
-    backoff-base-ms: 50
-    batch-size: 50
-  audit:
+  client.audit:
     dispatcher:
       enabled: false
+      max-delivery-attempts: 3
+      backoff-base-ms: 50
+      batch-size: 50
   ses:
     region: ap-southeast-1
     from-address: no-reply@scrooge.example
@@ -50,6 +47,13 @@ spring:
             client-authentication-method: client_secret_basic
             authorization-grant-type: client_credentials
             scope: user-management/authorization.check
+          user-management-audit:
+            provider: user-management-cognito
+            client-id: client-service-machine
+            client-secret: synthetic-test-secret
+            client-authentication-method: client_secret_basic
+            authorization-grant-type: client_credentials
+            scope: user-management/audit-events.write,user-management/audit-events.read
           account-management:
             provider: user-management-cognito
             client-id: client-service-machine

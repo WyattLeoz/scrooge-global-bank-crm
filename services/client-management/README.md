@@ -71,7 +71,7 @@ $contract.Content | ConvertFrom-Json | ConvertTo-Json -Depth 100 | Set-Content -
 
 ## Local event outboxes
 
-Business transactions append encrypted/minimized audit intent and encrypted notification recipients to PostgreSQL through provider-neutral domain ports. Denied and dependency-failed current-state authorization checks append a separate minimal event containing no bearer token, refresh-family identifier, authentication time, role, or account-status snapshot. Immutable event history is separated from mutable delivery state. The DynamoDB and SES dispatchers, retries, redrive, and external-delivery evidence are delivered by T21 and T22; the local outboxes only guarantee durable local capture.
+Business transactions append encrypted/minimized audit intent and encrypted notification recipients to PostgreSQL through provider-neutral domain ports. Denied and dependency-failed current-state authorization checks append a separate minimal event containing no bearer token, refresh-family identifier, authentication time, role, or account-status snapshot. Immutable event history is separated from mutable delivery state. The audit dispatcher delivers to User Management's shared audit API (see `INTEGRATION.md` §6), and the SES dispatcher delivers email. Both provide retries and redrive; the local outboxes guarantee durable local capture.
 
 ## Container build and runtime operations
 
@@ -115,5 +115,5 @@ The service compute and networking tier is provisioned via the AWS CloudFormatio
 - **Application Autoscaling**: Managed via Application Auto Scaling with a baseline of 2 tasks (multi-AZ) up to 10 tasks, driven by target tracking scaling policies on average CPU utilization (70%) and average memory utilization (70%). Application autoscaling is explicitly decoupled from Aurora Serverless v2 database capacity scaling.
 - **Least-Privilege IAM Roles**:
   - `TaskExecutionRole`: Grants permissions for ECR image pull, CloudWatch logging (`awslogs`), and Secrets Manager secret resolution at container launch.
-  - `TaskRole`: Attaches the data stack access policy (`ClientManagementDataStackAccessPolicy`) for database secret and DynamoDB audit store access, plus scoped SES send permissions for the legal-entity sender address.
+  - `TaskRole`: Attaches the data stack access policy (`ClientManagementDataStackAccessPolicy`) for database secret access, plus scoped SES send permissions. Client Management has no DynamoDB permission; shared audit goes through User Management for the legal-entity sender address.
 - **Operational Logging**: CloudWatch Log Group `/ecs/crm-${LegalEntityId}-${Environment}-client-management` with 30-day retention matching the project operational log lifecycle (LCC08).

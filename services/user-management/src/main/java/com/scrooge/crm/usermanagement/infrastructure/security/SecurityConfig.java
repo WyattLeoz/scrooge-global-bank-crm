@@ -46,6 +46,9 @@ import org.springframework.http.HttpMethod;
 @EnableConfigurationProperties(ServiceAuthProperties.class)
 public class SecurityConfig {
 
+    public static final String AUDIT_WRITE_SCOPE = "user-management/audit-events.write";
+    public static final String AUDIT_READ_SCOPE = "user-management/audit-events.read";
+
     private final ServiceAuthProperties serviceAuth;
     private final AuthorizationCheckService authorizationChecks;
 
@@ -88,6 +91,17 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/password-reset-requests",
                                 "/api/v1/password-reset-completions")
                         .permitAll()
+
+                        .requestMatchers(HttpMethod.POST, "/internal/v1/audit-events")
+                        .hasAllAuthorities(
+                                CognitoAuthenticationConverter.SERVICE_CALLER,
+                                "SCOPE_" + AUDIT_WRITE_SCOPE)
+
+                        // The contract's only audit read route; it must not fall through to /internal/**.
+                        .requestMatchers(HttpMethod.GET, "/internal/v1/clients/*/audit-events")
+                        .hasAllAuthorities(
+                                CognitoAuthenticationConverter.SERVICE_CALLER,
+                                "SCOPE_" + AUDIT_READ_SCOPE)
 
                         // Service-to-service only. Both authorities are required: the
                         // scope alone is not enough, so even a human token that somehow

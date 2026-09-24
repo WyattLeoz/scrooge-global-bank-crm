@@ -15,7 +15,9 @@ import com.scrooge.crm.clientmanagement.domain.AuthorizationDecision;
 import com.scrooge.crm.clientmanagement.domain.Client;
 import com.scrooge.crm.clientmanagement.domain.ClientId;
 import com.scrooge.crm.clientmanagement.domain.ClientLifecycle;
+import com.scrooge.crm.clientmanagement.domain.ClientConflictException;
 import com.scrooge.crm.clientmanagement.domain.ClientProfile;
+import com.scrooge.crm.clientmanagement.domain.ClientReservationService;
 import com.scrooge.crm.clientmanagement.domain.ClientRepository;
 import com.scrooge.crm.clientmanagement.domain.CurrentUserAuthorizationPort;
 import com.scrooge.crm.clientmanagement.domain.DependencyUnavailableException;
@@ -31,6 +33,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -72,12 +78,15 @@ class ClientDeletionIT {
     private final MockMvcTester mvc;
     private final ClientRepository clients;
     private final JdbcTemplate jdbc;
+    private final ClientReservationService reservations;
 
     @Autowired
-    ClientDeletionIT(MockMvcTester mvc, ClientRepository clients, JdbcTemplate jdbc) {
+    ClientDeletionIT(MockMvcTester mvc, ClientRepository clients, JdbcTemplate jdbc,
+        ClientReservationService reservations) {
         this.mvc = mvc;
         this.clients = clients;
         this.jdbc = jdbc;
+        this.reservations = reservations;
     }
 
     @BeforeEach
@@ -312,6 +321,45 @@ class ClientDeletionIT {
             null,
             Set.of(new SimpleGrantedAuthority("SCOPE_" + scope))
         ));
+    }
+
+    /**
+     * The Account creation/Client deletion race (CPM08/CPM21/CPM25): a reservation attempted while
+     * a deletion is between its guards and its soft-delete must not leave a deleted client with an
+     * acquired reservation, or Account could commit an account for a client that no longer exists.
+     */
+    @Test
+    void reservationRacingAnInFlightDeletion_neverLeavesADeletedClientReserved() throws Exception {
+        UUID clientId = UUID.randomUUID();
+        persistClient(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID, ClientLifecycle.ACTIVE, VerificationStatus.APPROVED);
+        CountDownLatch deletionPastGuards = new CountDownLatch(1);
+        CountDownLatch releaseDeletion = new CountDownLatch(1);
+        when(accountManagementPort.getAccountSummary(clientId, LEGAL_ENTITY_ID)).thenAnswer(invocation -> {
+            deletionPastGuards.countDown();
+            releaseDeletion.await(10, TimeUnit.SECONDS);
+            return new AccountSummary(clientId, 0);
+        });
+
+        CompletableFuture<HttpStatus> deletion = CompletableFuture.supplyAsync(() -> HttpStatus.valueOf(
+            mvc.delete().uri("/api/v1/clients/{clientId}", clientId)
+                .header("X-CRM-User-Initiated", "true")
+                .with(agentAuth("agent-user", "client-management/clients.write"))
+                .exchange().getResponse().getStatus()));
+        assertThat(deletionPastGuards.await(10, TimeUnit.SECONDS)).isTrue();
+
+        CompletableFuture<Void> reservation = CompletableFuture.runAsync(() -> reservations.acquireReservation(
+            clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID, 30, "idem-race-" + clientId));
+        Thread.sleep(500);
+        releaseDeletion.countDown();
+
+        assertThat(deletion.get(10, TimeUnit.SECONDS)).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(reservation).failsWithin(10, TimeUnit.SECONDS)
+            .withThrowableOfType(java.util.concurrent.ExecutionException.class)
+            .withCauseInstanceOf(ClientConflictException.class);
+        Integer acquired = jdbc.queryForObject(
+            "SELECT COUNT(*) FROM client_lifecycle_reservation WHERE client_id = ? AND status = 'ACQUIRED'",
+            Integer.class, clientId);
+        assertThat(acquired).isZero();
     }
 
     private void truncateAppendOnlyTables() {
