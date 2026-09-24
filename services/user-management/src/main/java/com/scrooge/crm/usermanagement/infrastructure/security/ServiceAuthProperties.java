@@ -40,13 +40,8 @@ public record ServiceAuthProperties(
         if (issuerUri == null) {
             throw new IllegalArgumentException("crm.service-auth.issuer-uri must be set");
         }
-        boolean localIssuer = java.util.Arrays.asList(System.getProperty("spring.profiles.active", "").split(","))
-                .contains("local-test")
-                && "true".equals(System.getProperty("crm.local-test"))
-                && "http".equalsIgnoreCase(issuerUri.getScheme())
-                && "localhost".equalsIgnoreCase(issuerUri.getHost());
-        if ((!"https".equalsIgnoreCase(issuerUri.getScheme()) && !localIssuer) || issuerUri.getHost() == null) {
-            throw new IllegalArgumentException("crm.service-auth.issuer-uri must be an https URL, except for the explicit loopback local-test profile");
+        if (!"https".equalsIgnoreCase(issuerUri.getScheme()) || issuerUri.getHost() == null) {
+            throw new IllegalArgumentException("crm.service-auth.issuer-uri must be an https URL");
         }
         // Cognito's iss has no trailing slash, and the issuer check is an exact string match.
         issuerUri = URI.create(stripTrailingSlash(issuerUri.toString()));

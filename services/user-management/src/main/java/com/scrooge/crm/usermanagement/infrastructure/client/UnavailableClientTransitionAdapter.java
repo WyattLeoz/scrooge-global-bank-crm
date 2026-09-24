@@ -5,11 +5,9 @@ import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionSt
 import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionUnavailableException;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
-import org.springframework.context.annotation.Profile;
 
 /** Fails closed until deployment supplies the authenticated Client Service HTTP adapter. */
 @Component
-@Profile("!local-test")
 public class UnavailableClientTransitionAdapter implements ClientTransitionPort {
 
     @Override

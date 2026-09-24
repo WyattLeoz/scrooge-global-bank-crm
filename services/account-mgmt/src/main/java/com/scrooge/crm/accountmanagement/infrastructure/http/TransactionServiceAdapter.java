@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 @Component
-@Profile("!local & !local-test")
+@Profile("!local")
 public class TransactionServiceAdapter implements TransactionReferencePort {
 	private final RestClient client;
 

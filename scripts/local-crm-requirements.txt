@@ -1,2 +1,0 @@
-cryptography>=46,<48
-PyYAML>=6,<7

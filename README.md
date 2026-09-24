@@ -12,6 +12,4 @@ Build and test everything from the repository root (Java 25 and Docker required)
 mvn verify
 ```
 
-For an integrated AWS-free browser and API environment, see [LOCAL_TESTING.md](LOCAL_TESTING.md).
-
 Each service builds, tests, versions and deploys independently from its own directory; Account uses `./mvnw`. The root Maven POM is an optional repository-wide build orchestrator and does not produce a combined application. See [CONTRIBUTING.md](CONTRIBUTING.md) for the trunk-based workflow and CI.

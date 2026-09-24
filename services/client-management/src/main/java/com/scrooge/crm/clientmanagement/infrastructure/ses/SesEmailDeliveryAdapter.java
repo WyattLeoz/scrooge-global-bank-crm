@@ -8,7 +8,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.context.annotation.Profile;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.sesv2.SesV2Client;
 import software.amazon.awssdk.services.sesv2.model.Body;
@@ -19,7 +18,6 @@ import software.amazon.awssdk.services.sesv2.model.Message;
 import software.amazon.awssdk.services.sesv2.model.SendEmailRequest;
 
 @Component
-@Profile("!local-test")
 public class SesEmailDeliveryAdapter implements EmailDeliveryPort {
 
     private static final Logger log = LoggerFactory.getLogger(SesEmailDeliveryAdapter.class);

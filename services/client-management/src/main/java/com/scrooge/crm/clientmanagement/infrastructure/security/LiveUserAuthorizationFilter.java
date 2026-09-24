@@ -34,10 +34,6 @@ final class LiveUserAuthorizationFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        if ("true".equals(System.getProperty("crm.local-test"))
-            && path.equals("/api/v1/local-test/mailbox")) {
-            return true;
-        }
         return !(path.equals("/api") || path.startsWith("/api/"));
     }
 
