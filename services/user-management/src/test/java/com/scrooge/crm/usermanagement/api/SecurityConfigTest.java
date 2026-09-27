@@ -17,7 +17,6 @@ import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision
 import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
-import java.util.UUID;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -28,6 +27,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
@@ -75,6 +75,10 @@ class SecurityConfigTest {
     private static final String HUMAN_CLIENT = "test-human-client";
     private static final String CLIENT_SERVICE_CLIENT = "test-client-service";
     private static final String INTERNAL_SCOPE = "user-management/authorization.check";
+    private static final String AUDIT_WRITE_SCOPE = "user-management/audit-events.write";
+    private static final String AUDIT_READ_SCOPE = "user-management/audit-events.read";
+    /** The read route Client Management actually calls, as declared in the contract. */
+    private static final String CLIENT_AUDIT_READ = "/internal/v1/clients/" + UUID.randomUUID() + "/audit-events";
     private static final UUID USER_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
 
     @TestConfiguration
@@ -96,6 +100,16 @@ class SecurityConfigTest {
 
         @PostMapping("/internal/v1/security-probe")
         String serviceProbe(@AuthenticationPrincipal CallingService caller, @RequestBody String ignoredBody) {
+            return caller.name();
+        }
+
+        @PostMapping("/internal/v1/audit-events")
+        String auditWriteProbe(@AuthenticationPrincipal CallingService caller, @RequestBody String ignoredBody) {
+            return caller.name();
+        }
+
+        @GetMapping("/internal/v1/clients/{clientId}/audit-events")
+        String auditReadProbe(@AuthenticationPrincipal CallingService caller) {
             return caller.name();
         }
 
@@ -179,6 +193,9 @@ class SecurityConfigTest {
         when(jwtDecoder.decode("human-token")).thenReturn(humanToken("openid email"));
         when(jwtDecoder.decode("human-token-claiming-internal-scope")).thenReturn(humanToken("openid " + INTERNAL_SCOPE));
         when(jwtDecoder.decode("service-token")).thenReturn(serviceToken(INTERNAL_SCOPE));
+        when(jwtDecoder.decode("audit-writer-token")).thenReturn(serviceToken(AUDIT_WRITE_SCOPE));
+        when(jwtDecoder.decode("audit-reader-token")).thenReturn(serviceToken(AUDIT_READ_SCOPE));
+        when(jwtDecoder.decode("human-audit-writer-token")).thenReturn(humanToken(AUDIT_WRITE_SCOPE));
         when(jwtDecoder.decode("unscoped-service-token")).thenReturn(serviceToken("some-other/scope"));
         when(jwtDecoder.decode("rejected-token")).thenThrow(new BadJwtException("Jwt expired at 2026-09-13T08:00:00Z"));
     }
@@ -351,6 +368,29 @@ class SecurityConfigTest {
                 .hasStatus(403);
 
         verify(authorizationChecks, never()).check(any(), any(), any());
+    }
+
+    @Test
+    void auditRoutesRequireTheirSpecificMachineScopes() {
+        assertThat(mvc.post().uri("/internal/v1/audit-events")
+                        .header(HttpHeaders.AUTHORIZATION, bearer("audit-writer-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .hasStatusOk().bodyText().isEqualTo("CLIENT_SERVICE");
+        assertThat(mvc.get().uri(CLIENT_AUDIT_READ)
+                        .header(HttpHeaders.AUTHORIZATION, bearer("audit-reader-token")))
+                .hasStatusOk().bodyText().isEqualTo("CLIENT_SERVICE");
+
+        assertThat(mvc.post().uri("/internal/v1/audit-events")
+                        .header(HttpHeaders.AUTHORIZATION, bearer("service-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .hasStatus(403);
+        assertThat(mvc.get().uri(CLIENT_AUDIT_READ)
+                        .header(HttpHeaders.AUTHORIZATION, bearer("audit-writer-token")))
+                .hasStatus(403);
+        assertThat(mvc.post().uri("/internal/v1/audit-events")
+                        .header(HttpHeaders.AUTHORIZATION, bearer("human-audit-writer-token"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .hasStatus(403);
     }
 
     @Test

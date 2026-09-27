@@ -1,0 +1,221 @@
+package com.scrooge.crm.clientmanagement.infrastructure.usermanagement;
+
+import static org.springframework.security.oauth2.client.web.client.RequestAttributeClientRegistrationIdResolver.clientRegistrationId;
+import static org.springframework.security.oauth2.client.web.client.RequestAttributePrincipalResolver.principal;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.scrooge.crm.clientmanagement.domain.AuditAccessPort;
+import com.scrooge.crm.clientmanagement.domain.AuditAction;
+import com.scrooge.crm.clientmanagement.domain.AuditEvent;
+import com.scrooge.crm.clientmanagement.domain.AuditOutcome;
+import com.scrooge.crm.clientmanagement.domain.AuditStoreException;
+import com.scrooge.crm.clientmanagement.domain.AuditStorePort;
+import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditEvent;
+import com.scrooge.crm.clientmanagement.domain.ClientActivitySummary;
+import com.scrooge.crm.clientmanagement.domain.PermanentAuditDeliveryException;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+/**
+ * Delivers Client audit events to, and reads Client activity from, the User
+ * Management-owned shared audit store. Ciphertext is forwarded byte-for-byte and
+ * never decrypted here.
+ */
+@Component
+public class UserManagementAuditAdapter implements AuditStorePort, AuditAccessPort {
+
+    static final String CLIENT_REGISTRATION_ID = "user-management-audit";
+    static final String MACHINE_PRINCIPAL = "client-management-audit";
+    static final String SOURCE_SERVICE = "CLIENT_MANAGEMENT";
+    static final String AUTHORIZATION_ACTION = "CLIENT_AUTHORIZATION_CHECKED";
+    private static final int SCHEMA_VERSION = 1;
+    private static final Map<AuditAction, String> CANONICAL_ACTIONS = Map.of(
+        AuditAction.CREATE, "CLIENT_CREATED",
+        AuditAction.READ, "CLIENT_READ",
+        AuditAction.UPDATE, "CLIENT_UPDATED",
+        AuditAction.DELETE, "CLIENT_DELETED",
+        AuditAction.VERIFY, "CLIENT_VERIFIED"
+    );
+    private static final Map<String, AuditAction> CLIENT_ACTIONS = Map.of(
+        "CLIENT_CREATED", AuditAction.CREATE,
+        "CLIENT_READ", AuditAction.READ,
+        "CLIENT_UPDATED", AuditAction.UPDATE,
+        "CLIENT_DELETED", AuditAction.DELETE,
+        "CLIENT_VERIFIED", AuditAction.VERIFY
+    );
+
+    private final RestClient restClient;
+
+    public UserManagementAuditAdapter(@Qualifier("userManagementRestClient") RestClient restClient) {
+        this.restClient = restClient;
+    }
+
+    @Override
+    public void store(AuditEvent event) {
+        deliver(new IngestRequest(
+            SCHEMA_VERSION,
+            event.eventId(),
+            event.deduplicationKey(),
+            event.legalEntityId(),
+            event.correlationId(),
+            event.actorId(),
+            event.clientId(),
+            CANONICAL_ACTIONS.get(event.action()),
+            canonicalOutcome(event.outcome()),
+            null,
+            event.occurredAt(),
+            new EncryptedPayload(
+                event.changeData().keyId(),
+                Base64.getEncoder().encodeToString(event.changeData().ciphertext())
+            )
+        ));
+    }
+
+    @Override
+    public void store(AuthorizationAuditEvent event) {
+        deliver(new IngestRequest(
+            SCHEMA_VERSION,
+            event.eventId(),
+            event.deduplicationKey(),
+            event.legalEntityId(),
+            event.correlationId(),
+            event.actorReference(),
+            null,
+            AUTHORIZATION_ACTION,
+            event.outcome().name(),
+            event.reason(),
+            event.occurredAt(),
+            null
+        ));
+    }
+
+    @Override
+    public Page<ClientActivitySummary> findClientActivity(String legalEntityId, UUID clientId, Pageable pageable) {
+        ActivityPage response;
+        try {
+            response = restClient.get()
+                .uri(uri -> uri.path("/internal/v1/clients/{clientId}/audit-events")
+                    .queryParam("page", pageable.getPageNumber())
+                    .queryParam("size", pageable.getPageSize())
+                    .build(clientId))
+                .attributes(clientRegistrationId(CLIENT_REGISTRATION_ID))
+                .attributes(principal(MACHINE_PRINCIPAL))
+                .retrieve()
+                .body(ActivityPage.class);
+        } catch (RestClientException | OAuth2AuthorizationException exception) {
+            throw new AuditStoreException("Shared audit activity read failed", exception);
+        }
+        if (response == null || response.items() == null) {
+            throw new AuditStoreException("Shared audit activity response is empty");
+        }
+        List<ClientActivitySummary> items = response.items().stream()
+            .map(item -> toSummary(item, legalEntityId, clientId))
+            .toList();
+        return new PageImpl<>(items, pageable, response.totalItems());
+    }
+
+    private void deliver(IngestRequest request) {
+        HttpStatusCode status;
+        try {
+            status = restClient.post()
+                .uri("/internal/v1/audit-events")
+                .attributes(clientRegistrationId(CLIENT_REGISTRATION_ID))
+                .attributes(principal(MACHINE_PRINCIPAL))
+                .body(request)
+                .exchange((httpRequest, httpResponse) -> httpResponse.getStatusCode());
+        } catch (RestClientException | OAuth2AuthorizationException exception) {
+            throw new AuditStoreException("Shared audit delivery failed", exception);
+        }
+        classify(status.value());
+    }
+
+    private static void classify(int status) {
+        if (status == 200 || status == 201) {
+            return;
+        }
+        if (status == 409) {
+            throw new PermanentAuditDeliveryException("INTEGRITY_CONFLICT",
+                "Shared audit owner holds different content for this event ID");
+        }
+        if (status == 429 || status >= 500) {
+            throw new AuditStoreException("Shared audit owner is temporarily unavailable (HTTP " + status + ")");
+        }
+        throw new PermanentAuditDeliveryException("PERMANENT_REJECTION",
+            "Shared audit owner rejected the event (HTTP " + status + ")");
+    }
+
+    private static String canonicalOutcome(AuditOutcome outcome) {
+        return outcome == AuditOutcome.SUCCESS ? "SUCCEEDED" : outcome.name();
+    }
+
+    private static ClientActivitySummary toSummary(ActivityItem item, String legalEntityId, UUID clientId) {
+        if (item == null || !SOURCE_SERVICE.equals(item.sourceService())
+            || !legalEntityId.equals(item.legalEntityId()) || !clientId.equals(item.clientId())) {
+            throw new AuditStoreException("Shared audit returned an event outside the requested client scope");
+        }
+        AuditAction action = CLIENT_ACTIONS.get(item.action());
+        AuditOutcome outcome = switch (item.outcome() == null ? "" : item.outcome()) {
+            case "SUCCEEDED" -> AuditOutcome.SUCCESS;
+            case "DENIED" -> AuditOutcome.DENIED;
+            case "FAILED" -> AuditOutcome.FAILED;
+            default -> null;
+        };
+        if (action == null || outcome == null) {
+            throw new AuditStoreException("Shared audit returned an unsupported Client activity event");
+        }
+        try {
+            return new ClientActivitySummary(item.eventId(), item.clientId(), item.actorId(), action, outcome,
+                item.occurredAt(), item.correlationId());
+        } catch (IllegalArgumentException invalid) {
+            throw new AuditStoreException("Shared audit returned an incomplete Client activity event", invalid);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record IngestRequest(
+        int schemaVersion,
+        UUID eventId,
+        String idempotencyKey,
+        String legalEntityId,
+        String correlationId,
+        String actorId,
+        UUID clientId,
+        String action,
+        String outcome,
+        String reasonCode,
+        Instant occurredAt,
+        EncryptedPayload encryptedPayload
+    ) {
+    }
+
+    record EncryptedPayload(String keyId, String ciphertext) {
+    }
+
+    record ActivityPage(List<ActivityItem> items, int page, int size, long totalItems) {
+    }
+
+    record ActivityItem(
+        UUID eventId,
+        String sourceService,
+        String legalEntityId,
+        String actorId,
+        UUID clientId,
+        String action,
+        String outcome,
+        Instant occurredAt,
+        String correlationId
+    ) {
+    }
+}

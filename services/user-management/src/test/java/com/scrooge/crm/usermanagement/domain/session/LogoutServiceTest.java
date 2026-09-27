@@ -27,6 +27,9 @@ import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationSnapshot;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizedTarget;
 import com.scrooge.crm.usermanagement.domain.authorization.MutationAuthorizationService;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
+import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
 import com.scrooge.crm.usermanagement.domain.authorization.UserPermissionPolicy;
@@ -74,9 +77,10 @@ import org.junit.jupiter.api.Test;
 class LogoutServiceTest {
 
     private final MutationAuthorizationService authorization = mock(MutationAuthorizationService.class);
+    private final AuthorizationCheckService checks = mock(AuthorizationCheckService.class);
     private final SessionLifecycleService sessions = mock(SessionLifecycleService.class);
     private final AuditAppendService audit = mock(AuditAppendService.class);
-    private final LogoutService service = new LogoutService(authorization, sessions, audit);
+    private final LogoutService service = new LogoutService(authorization, checks, sessions, audit);
 
     @Test
     void terminatesOnlyTheAuthorisedSessionAndAppendsItsSessionKeyedAudit() {
@@ -84,6 +88,8 @@ class LogoutServiceTest {
         UUID userId = UUID.randomUUID();
         CrmSession session = CrmSession.open(UUID.randomUUID(), userId, identity, identity.authenticatedAt());
         when(authorization.authorizeOwnLogout(identity)).thenReturn(session);
+        when(checks.check(eq(identity), eq(SessionActivity.none()), any(CorrelationId.class)))
+                .thenReturn(AuthorizationDecision.granted(userId, Role.AGENT, AccountStatus.ACTIVE));
 
         service.logout(identity, new CorrelationId("logout-1"));
 
@@ -105,6 +111,8 @@ class LogoutServiceTest {
         CrmSession terminated = CrmSession.open(UUID.randomUUID(), userId, identity, identity.authenticatedAt());
         terminated.terminate(SessionTerminationReason.LOGOUT, Instant.parse("2026-09-15T00:01:00Z"));
         when(authorization.authorizeOwnLogout(identity)).thenReturn(terminated);
+        when(checks.check(eq(identity), eq(SessionActivity.none()), any(CorrelationId.class)))
+                .thenReturn(AuthorizationDecision.denied(AuthorizationDecision.DenialReason.SESSION_TERMINATED));
 
         service.logout(identity, new CorrelationId("logout-1"));
         service.logout(identity, new CorrelationId("logout-2"));

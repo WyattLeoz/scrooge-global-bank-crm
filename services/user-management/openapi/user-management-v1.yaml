@@ -293,16 +293,48 @@ paths:
         '200': { description: Authoritative allow or deny decision, content: { application/json: { schema: { $ref: '#/components/schemas/AuthorizationCheckResponse' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /internal/v1/audit-events:
+    post:
+      operationId: ingestAuditEvent
+      summary: Append one immutable Account or Client audit event
+      description: The source service is derived from the authenticated machine client and is never accepted in the request body. An identical replay returns 200; different content under the same eventId returns 409.
+      security: [ { machineBearer: [ user-management/audit-events.write ] } ]
+      x-required-scope: user-management/audit-events.write
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/IngestAuditEventRequest' } } } }
+      responses:
+        '201': { description: New event durably accepted, content: { application/json: { schema: { $ref: '#/components/schemas/IngestAuditEventResponse' } } } }
+        '200': { description: Identical event was already present, content: { application/json: { schema: { $ref: '#/components/schemas/IngestAuditEventResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/AuditConflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/AuditServiceUnavailable' }
+  /internal/v1/clients/{clientId}/audit-events:
+    get:
+      operationId: listClientAuditEvents
+      summary: Read the safe Client audit activity for one client in this legal entity
+      security: [ { machineBearer: [ user-management/audit-events.read ] } ]
+      x-required-scope: user-management/audit-events.read
+      parameters: [ { $ref: '#/components/parameters/ClientId' }, { $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/Size' } ]
+      responses:
+        '200': { description: Newest-first safe Client activity page, content: { application/json: { schema: { $ref: '#/components/schemas/AuditEventPage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/AuditServiceUnavailable' }
 components:
   securitySchemes:
     humanBearer: { type: http, scheme: bearer, bearerFormat: JWT, description: Cognito human access token only. }
-    machineBearer: { type: oauth2, flows: { clientCredentials: { tokenUrl: https://cognito.example/oauth2/token, scopes: { user-management/authorization.check: Perform authorization checks. } } } }
+    machineBearer: { type: oauth2, flows: { clientCredentials: { tokenUrl: https://cognito.example/oauth2/token, scopes: { user-management/authorization.check: Perform authorization checks., user-management/audit-events.write: Append canonical audit events., user-management/audit-events.read: Read filtered safe audit activity. } } } }
   parameters:
     UserInitiated: { name: X-CRM-User-Initiated, in: header, required: false, schema: { type: string }, description: 'Send the value true only for a request the user initiated. Any other value is accepted but, like an absent header, means the request does not count as user activity. Never send it for polling, prefetching or token refresh.' }
     UserId: { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
     TransitionId: { name: transitionId, in: path, required: true, schema: { type: string, format: uuid } }
     RequestId: { name: requestId, in: path, required: true, schema: { type: string, format: uuid } }
     EventId: { name: eventId, in: path, required: true, schema: { type: string, format: uuid } }
+    ClientId: { name: clientId, in: path, required: true, schema: { type: string, format: uuid } }
     IdempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 128 }, description: Stable caller-generated key. Replays return the original accepted result and never duplicate local or provider effects. }
     Page: { name: page, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 }, description: Zero-based page number. }
     Size: { name: size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 }, description: 'Page size. Results are ordered by lastName, firstName, id.' }
@@ -319,6 +351,9 @@ components:
     LifecycleConflict: { description: 'Target is deleted (code USER_DELETED; a deleted user is never disabled, enabled or deleted again, though the original deletion''s replay still returns 202); disable needs an active user and enable a disabled one (code USER_STATUS_CONFLICT); or this Idempotency-Key already recorded this action for another actor or target', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     OnboardingConflict: { description: 'Password setup and TOTP enrolment are not both verified at the identity provider (code ONBOARDING_INCOMPLETE); the user stays PENDING', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     ServiceUnavailable: { description: 'The identity provider could not be read (code IDENTITY_PROVIDER_UNAVAILABLE); nothing changed', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    AuditConflict: { description: 'Different immutable content already owns the eventId (code AUDIT_EVENT_CONFLICT); the stored event is not replaced', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    TooManyRequests: { description: Request rate was limited; the producer may retry the same event and idempotency key, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    AuditServiceUnavailable: { description: 'The event could not be durably accepted (code AUDIT_STORE_UNAVAILABLE); the producer must retain and retry it', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   schemas:
     PasswordChangeRequest:
       type: object
@@ -363,6 +398,55 @@ components:
         activityEligible: { type: boolean }
         userInitiated: { type: boolean }
     AuthorizationCheckResponse: { type: object, required: [ granted, checkedAt ], properties: { granted: { type: boolean }, userId: { type: [ string, 'null' ], format: uuid }, role: { anyOf: [ { $ref: '#/components/schemas/UserRole' }, { type: 'null' } ] }, accountStatus: { anyOf: [ { $ref: '#/components/schemas/AccountStatus' }, { type: 'null' } ] }, denialReason: { type: [ string, 'null' ], description: 'One of SESSION_UNKNOWN, SESSION_TERMINATED, SESSION_EXPIRED_INACTIVITY, SESSION_EXPIRED_ABSOLUTE, SESSION_IDENTITY_MISMATCH, ACCOUNT_UNKNOWN, ACCOUNT_NOT_ACTIVE or CREDENTIAL_TRANSITION_ACTIVE. The first check for an origin_jti establishes its session; a refused establishment creates neither a session nor a login record.' }, checkedAt: { type: string, format: date-time } } }
-    AuditEventResponse: { type: object, required: [ eventId, action, outcome, occurredAt ], properties: { eventId: { type: string, format: uuid }, actorUserId: { type: [ string, 'null' ], format: uuid }, targetUserId: { type: [ string, 'null' ], format: uuid }, action: { type: string }, outcome: { type: string }, occurredAt: { type: string, format: date-time }, correlationId: { type: string } } }
+    EncryptedAuditPayloadRequest:
+      type: object
+      additionalProperties: false
+      required: [ keyId, ciphertext ]
+      properties:
+        keyId: { type: string, minLength: 1, maxLength: 512 }
+        ciphertext: { type: string, format: byte, minLength: 1, description: Base64-encoded ciphertext; plaintext payload fields are not accepted. }
+    IngestAuditEventRequest:
+      type: object
+      additionalProperties: false
+      required: [ schemaVersion, eventId, idempotencyKey, legalEntityId, correlationId, actorId, action, outcome, occurredAt ]
+      properties:
+        schemaVersion: { type: integer, const: 1 }
+        eventId: { type: string, format: uuid }
+        idempotencyKey: { type: string, minLength: 1, maxLength: 128 }
+        legalEntityId: { type: string, minLength: 1, maxLength: 64 }
+        correlationId: { type: string, minLength: 1, maxLength: 128 }
+        actorId: { type: string, minLength: 1, maxLength: 128 }
+        userId: { type: [ string, 'null' ], format: uuid }
+        clientId: { type: [ string, 'null' ], format: uuid }
+        accountId: { type: [ string, 'null' ], format: uuid }
+        action: { type: string, pattern: '^[A-Z][A-Z0-9_]{2,79}$' }
+        outcome: { type: string, enum: [ SUCCEEDED, DENIED, FAILED ] }
+        reasonCode: { type: [ string, 'null' ], pattern: '^[A-Z][A-Z0-9_]{1,79}$' }
+        occurredAt: { type: string, format: date-time }
+        encryptedPayload: { anyOf: [ { $ref: '#/components/schemas/EncryptedAuditPayloadRequest' }, { type: 'null' } ] }
+    IngestAuditEventResponse:
+      type: object
+      additionalProperties: false
+      required: [ eventId, status ]
+      properties:
+        eventId: { type: string, format: uuid }
+        status: { type: string, enum: [ ACCEPTED, ALREADY_PRESENT ] }
+    AuditEventResponse:
+      type: object
+      additionalProperties: false
+      required: [ eventId, sourceService, legalEntityId, actorId, action, outcome, occurredAt, correlationId ]
+      properties:
+        eventId: { type: string, format: uuid }
+        sourceService: { type: string, enum: [ USER_MANAGEMENT, CLIENT_MANAGEMENT, ACCOUNT_MANAGEMENT ] }
+        legalEntityId: { type: string }
+        actorId: { type: string }
+        userId: { type: [ string, 'null' ], format: uuid }
+        clientId: { type: [ string, 'null' ], format: uuid }
+        accountId: { type: [ string, 'null' ], format: uuid }
+        action: { type: string }
+        outcome: { type: string, enum: [ SUCCEEDED, DENIED, FAILED ] }
+        reasonCode: { type: [ string, 'null' ] }
+        occurredAt: { type: string, format: date-time }
+        correlationId: { type: string }
     AuditEventPage: { type: object, required: [ items, page, size, totalItems ], properties: { items: { type: array, items: { $ref: '#/components/schemas/AuditEventResponse' } }, page: { type: integer, minimum: 0 }, size: { type: integer, minimum: 1 }, totalItems: { type: integer, minimum: 0 } } }
     Problem: { type: object, required: [ type, title, status ], properties: { type: { type: string, format: uri-reference }, title: { type: string }, status: { type: integer }, detail: { type: string }, instance: { type: string, format: uri-reference }, code: { type: string } } }

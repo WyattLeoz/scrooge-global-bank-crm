@@ -145,7 +145,7 @@ public class MfaRecoveryCompletionService {
                 .filter(found -> identity.subject().equals(found.subject()) && found.totpActive())
                 .orElseThrow(() -> new IdentityProviderUnavailableException("MFA_NOT_VERIFIED"));
         UUID transitionId = user.credentialTransitionId();
-        sessions.terminateAllForUser(user.id(), SessionTerminationReason.MFA_RECOVERED);
+        sessions.terminateAllForUser(user, SessionTerminationReason.MFA_RECOVERED);
         user.clearCredentialTransition(transitionId, clock.instant().truncatedTo(ChronoUnit.MICROS));
         audit.append(AuditIdempotencyKey.forRequest(AuditAction.MFA_RECOVERY_COMPLETED, transitionId.toString()),
                 AuditAction.MFA_RECOVERY_COMPLETED, AuditOutcome.SUCCEEDED, user.id(), user.id(), correlationId,

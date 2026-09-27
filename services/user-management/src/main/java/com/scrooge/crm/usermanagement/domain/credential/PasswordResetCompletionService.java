@@ -158,7 +158,7 @@ public class PasswordResetCompletionService {
         public UUID complete(UUID transitionId, CorrelationId correlationId) {
             CrmUser user = users.findByCredentialTransitionIdForUpdate(transitionId)
                     .orElseThrow(ResetCodeInvalidException::new);
-            sessions.terminateAllForUser(user.id(), SessionTerminationReason.PASSWORD_RESET_COMPLETED);
+            sessions.terminateAllForUser(user, SessionTerminationReason.PASSWORD_RESET_COMPLETED);
             user.clearCredentialTransition(transitionId, clock.instant().truncatedTo(ChronoUnit.MICROS));
             audit.append(AuditIdempotencyKey.forRequest(AuditAction.PASSWORD_RESET_COMPLETED, transitionId.toString()),
                     AuditAction.PASSWORD_RESET_COMPLETED, AuditOutcome.SUCCEEDED, user.id(), user.id(), correlationId,

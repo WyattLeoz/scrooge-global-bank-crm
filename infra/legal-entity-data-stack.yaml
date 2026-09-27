@@ -1,0 +1,444 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  AWS CloudFormation template for Scrooge CRM legal-entity data tier:
+  Aurora Serverless v2 PostgreSQL, customer-managed KMS encryption, private networking,
+  multi-AZ failover, 30-day continuous PITR backups, deletion protection, Secrets Manager credentials,
+  and least-privilege IAM policies.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label:
+          default: "Deployment and Legal Entity Scope"
+        Parameters:
+          - Environment
+          - LegalEntityId
+      - Label:
+          default: "Networking and Network Isolation"
+        Parameters:
+          - VpcId
+          - PrivateSubnetIds
+      - Label:
+          default: "Aurora PostgreSQL Engine and Capacity Configuration"
+        Parameters:
+          - DatabaseName
+          - PostgresEngineVersion
+          - DBClusterParameterGroupFamily
+          - MinCapacity
+          - MaxCapacity
+      - Label:
+          default: "Backup, Retention, and Durability Governance"
+        Parameters:
+          - BackupRetentionPeriodDays
+          - DeletionProtection
+
+Parameters:
+  Environment:
+    Type: String
+    Default: prod
+    AllowedValues:
+      - prod
+      - staging
+      - dev
+    Description: Environment tier (prod, staging, dev).
+
+  LegalEntityId:
+    Type: String
+    Default: sg
+    AllowedPattern: '^[a-z0-9\-]+$'
+    ConstraintDescription: Must contain only lowercase alphanumeric characters and hyphens.
+    Description: Unique identifier for the legal entity / jurisdiction (e.g., sg, hk, ch).
+
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Target VPC identifier hosting the legal entity's private network.
+
+  PrivateSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: List of private isolated subnet IDs spanning at least 2 distinct Availability Zones.
+
+  DatabaseName:
+    Type: String
+    Default: crm_client_management
+    AllowedPattern: '^[a-zA-Z0-9_]+$'
+    ConstraintDescription: Must contain only alphanumeric characters and underscores.
+    Description: Name of the relational database for Client Management.
+
+  PostgresEngineVersion:
+    Type: String
+    Default: '16.4'
+    Description: Aurora PostgreSQL engine version (PostgreSQL 16.4 supported on Aurora Serverless v2).
+
+  DBClusterParameterGroupFamily:
+    Type: String
+    Default: aurora-postgresql16
+    Description: DB cluster parameter group family.
+
+  MinCapacity:
+    Type: Number
+    Default: 0.5
+    MinValue: 0.5
+    MaxValue: 128.0
+    Description: Minimum Aurora Serverless v2 Capacity Units (ACUs). 0.5 ACU provides ~1 GB RAM.
+
+  MaxCapacity:
+    Type: Number
+    Default: 16.0
+    MinValue: 0.5
+    MaxValue: 128.0
+    Description: Maximum Aurora Serverless v2 Capacity Units (ACUs). 16.0 ACUs provide ~32 GB RAM.
+
+  BackupRetentionPeriodDays:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    MaxValue: 35
+    Description: Automated daily backup and Point-In-Time Recovery (PITR) retention period in days (default 30 days).
+
+  DeletionProtection:
+    Type: String
+    Default: 'true'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: Protect database cluster from accidental deletion (default true).
+
+Conditions:
+  IsDeletionProtectionEnabled: !Equals [!Ref DeletionProtection, 'true']
+
+Resources:
+  # ----------------------------------------------------------------------------
+  # Customer Managed Key (KMS) for Legal-Entity Data Encryption
+  # ----------------------------------------------------------------------------
+  DataKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub 'Customer managed KMS key for Scrooge CRM legal-entity ${LegalEntityId} (${Environment}) data storage, backup, and secrets encryption'
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Id: crm-legal-entity-data-key-policy
+        Statement:
+          - Sid: EnableIAMUserPermissions
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
+            Action: 'kms:*'
+            Resource: '*'
+          - Sid: AllowRDSEncryption
+            Effect: Allow
+            Principal:
+              Service: rds.amazonaws.com
+            Action:
+              - 'kms:Encrypt'
+              - 'kms:Decrypt'
+              - 'kms:ReEncrypt*'
+              - 'kms:GenerateDataKey*'
+              - 'kms:CreateGrant'
+              - 'kms:ListGrants'
+              - 'kms:DescribeKey'
+            Resource: '*'
+          - Sid: AllowSecretsManagerEncryption
+            Effect: Allow
+            Principal:
+              Service: secretsmanager.amazonaws.com
+            Action:
+              - 'kms:Encrypt'
+              - 'kms:Decrypt'
+              - 'kms:ReEncrypt*'
+              - 'kms:GenerateDataKey*'
+              - 'kms:CreateGrant'
+              - 'kms:DescribeKey'
+            Resource: '*'
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-data-key'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  DataKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub 'alias/crm-${LegalEntityId}-${Environment}-data-key'
+      TargetKeyId: !Ref DataKey
+
+  # ----------------------------------------------------------------------------
+  # Private Networking & Security Boundaries
+  # ----------------------------------------------------------------------------
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub 'Security group for Scrooge CRM legal-entity ${LegalEntityId} Aurora PostgreSQL cluster'
+      VpcId: !Ref VpcId
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-db-sg'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  DBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: !Sub 'Private database subnet group for Scrooge CRM legal-entity ${LegalEntityId} spanning 2+ AZs'
+      SubnetIds: !Ref PrivateSubnetIds
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-db-subnet-group'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  # ----------------------------------------------------------------------------
+  # Database Parameter Group (SSL and Connection Logging Enforcement)
+  # ----------------------------------------------------------------------------
+  DBClusterParameterGroup:
+    Type: AWS::RDS::DBClusterParameterGroup
+    Properties:
+      Description: !Sub 'Cluster parameter group enforcing SSL/TLS and connection logging for legal-entity ${LegalEntityId}'
+      Family: !Ref DBClusterParameterGroupFamily
+      Parameters:
+        rds.force_ssl: '1'
+        log_connections: '1'
+        log_disconnections: '1'
+        log_min_duration_statement: '1000'
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-cluster-params'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  # ----------------------------------------------------------------------------
+  # Aurora Serverless v2 PostgreSQL DB Cluster
+  # ----------------------------------------------------------------------------
+  DBCluster:
+    Type: AWS::RDS::DBCluster
+    Properties:
+      DBClusterIdentifier: !Sub 'crm-${LegalEntityId}-${Environment}-aurora-cluster'
+      Engine: aurora-postgresql
+      EngineVersion: !Ref PostgresEngineVersion
+      DatabaseName: !Ref DatabaseName
+      MasterUsername: crm_admin
+      ManageMasterUserPassword: true
+      MasterUserSecret:
+        KmsKeyId: !Ref DataKey
+      DBSubnetGroupName: !Ref DBSubnetGroup
+      VpcSecurityGroupIds:
+        - !Ref DatabaseSecurityGroup
+      DBClusterParameterGroupName: !Ref DBClusterParameterGroup
+      StorageEncrypted: true
+      KmsKeyId: !Ref DataKey
+      BackupRetentionPeriod: !Ref BackupRetentionPeriodDays
+      PreferredBackupWindow: '18:00-19:00'
+      PreferredMaintenanceWindow: 'sun:19:30-sun:20:30'
+      DeletionProtection: !If [IsDeletionProtectionEnabled, true, false]
+      CopyTagsToSnapshot: true
+      ServerlessV2ScalingConfiguration:
+        MinCapacity: !Ref MinCapacity
+        MaxCapacity: !Ref MaxCapacity
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-aurora-cluster'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  # ----------------------------------------------------------------------------
+  # Multi-AZ Aurora Serverless v2 Instances (Explicit Scaling vs Failover)
+  # ----------------------------------------------------------------------------
+  AuroraPrimaryInstance:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBClusterIdentifier: !Ref DBCluster
+      DBInstanceIdentifier: !Sub 'crm-${LegalEntityId}-${Environment}-aurora-primary'
+      DBInstanceClass: db.serverless
+      Engine: aurora-postgresql
+      PubliclyAccessible: false
+      PromotionTier: 1
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-aurora-primary'
+        - Key: Role
+          Value: PrimaryWriter
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  AuroraStandbyInstance:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBClusterIdentifier: !Ref DBCluster
+      DBInstanceIdentifier: !Sub 'crm-${LegalEntityId}-${Environment}-aurora-standby'
+      DBInstanceClass: db.serverless
+      Engine: aurora-postgresql
+      PubliclyAccessible: false
+      PromotionTier: 1
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-aurora-standby'
+        - Key: Role
+          Value: StandbyFailoverReader
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  # ----------------------------------------------------------------------------
+  # Application User Secret (Secrets Manager) & Pool Refresh Design
+  # ----------------------------------------------------------------------------
+  AppUserSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub '/crm/${LegalEntityId}/${Environment}/aurora/client-management-app-credentials'
+      Description: !Sub 'Dedicated least-privilege application user database credentials for client-management service in legal-entity ${LegalEntityId}'
+      KmsKeyId: !Ref DataKey
+      GenerateSecretString:
+        SecretStringTemplate: !Sub |
+          {
+            "engine": "postgres",
+            "host": "${DBCluster.Endpoint.Address}",
+            "port": 5432,
+            "dbname": "${DatabaseName}",
+            "username": "crm_client_app"
+          }
+        GenerateStringKey: password
+        PasswordLength: 32
+        ExcludeCharacters: '"@/\\'''
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-app-secret'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  MigrationUserSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub '/crm/${LegalEntityId}/${Environment}/aurora/client-management-migration-credentials'
+      Description: !Sub 'Dedicated schema-migration credentials for client-management in legal-entity ${LegalEntityId}'
+      KmsKeyId: !Ref DataKey
+      GenerateSecretString:
+        SecretStringTemplate: !Sub |
+          {
+            "engine": "postgres",
+            "host": "${DBCluster.Endpoint.Address}",
+            "port": 5432,
+            "dbname": "${DatabaseName}",
+            "username": "crm_client_migrator"
+          }
+        GenerateStringKey: password
+        PasswordLength: 32
+        ExcludeCharacters: '"@/\\'''
+      Tags:
+        - Key: Name
+          Value: !Sub 'crm-${LegalEntityId}-${Environment}-migration-secret'
+        - Key: LegalEntityId
+          Value: !Ref LegalEntityId
+        - Key: Environment
+          Value: !Ref Environment
+
+  # ----------------------------------------------------------------------------
+  # IAM Least-Privilege Policy for ECS Task Role
+  # ----------------------------------------------------------------------------
+  ClientManagementTaskRolePolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub 'crm-${LegalEntityId}-${Environment}-client-management-data-access'
+      Description: 'Least-privilege IAM policy allowing client-management ECS task role to read its database secret; shared audit access goes through User Management, never DynamoDB'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: ReadAppDatabaseSecret
+            Effect: Allow
+            Action:
+              - 'secretsmanager:GetSecretValue'
+              - 'secretsmanager:DescribeSecret'
+            Resource: !Ref AppUserSecret
+          - Sid: DecryptWithKmsDataKey
+            Effect: Allow
+            Action:
+              - 'kms:Decrypt'
+              - 'kms:DescribeKey'
+            Resource: !GetAtt DataKey.Arn
+
+Outputs:
+  DBClusterIdentifier:
+    Description: Identifier of the Aurora Serverless v2 DB cluster
+    Value: !Ref DBCluster
+    Export:
+      Name: !Sub '${AWS::StackName}-DBClusterIdentifier'
+
+  DBClusterEndpoint:
+    Description: Primary writer endpoint for the Aurora cluster
+    Value: !GetAtt DBCluster.Endpoint.Address
+    Export:
+      Name: !Sub '${AWS::StackName}-DBClusterEndpoint'
+
+  DBClusterReadEndpoint:
+    Description: Reader endpoint for the Aurora cluster
+    Value: !GetAtt DBCluster.ReadEndpoint.Address
+    Export:
+      Name: !Sub '${AWS::StackName}-DBClusterReadEndpoint'
+
+  DBClusterPort:
+    Description: Port number for database connections
+    Value: !GetAtt DBCluster.Endpoint.Port
+    Export:
+      Name: !Sub '${AWS::StackName}-DBClusterPort'
+
+  DatabaseName:
+    Description: PostgreSQL database name
+    Value: !Ref DatabaseName
+    Export:
+      Name: !Sub '${AWS::StackName}-DatabaseName'
+
+  DatabaseSecurityGroupId:
+    Description: Security Group ID for the Aurora database cluster
+    Value: !Ref DatabaseSecurityGroup
+    Export:
+      Name: !Sub '${AWS::StackName}-DatabaseSecurityGroupId'
+
+  KmsKeyArn:
+    Description: ARN of the customer managed KMS key for data encryption
+    Value: !GetAtt DataKey.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-KmsKeyArn'
+
+  KmsKeyAlias:
+    Description: Alias name of the KMS key
+    Value: !Ref DataKeyAlias
+    Export:
+      Name: !Sub '${AWS::StackName}-KmsKeyAlias'
+
+  AppUserSecretArn:
+    Description: ARN of the Secrets Manager secret for client-management application database credentials
+    Value: !Ref AppUserSecret
+    Export:
+      Name: !Sub '${AWS::StackName}-AppUserSecretArn'
+
+  MigrationUserSecretArn:
+    Description: ARN of the Secrets Manager secret for schema-migration credentials
+    Value: !Ref MigrationUserSecret
+    Export:
+      Name: !Sub '${AWS::StackName}-MigrationUserSecretArn'
+
+  MasterUserSecretArn:
+    Description: ARN of the RDS-managed master credential secret used only by database bootstrap
+    Value: !GetAtt DBCluster.MasterUserSecret.SecretArn
+    Export:
+      Name: !Sub '${AWS::StackName}-MasterUserSecretArn'
+
+  TaskRoleManagedPolicyArn:
+    Description: ARN of the IAM Managed Policy for ECS task role data access
+    Value: !Ref ClientManagementTaskRolePolicy
+    Export:
+      Name: !Sub '${AWS::StackName}-TaskRoleManagedPolicyArn'

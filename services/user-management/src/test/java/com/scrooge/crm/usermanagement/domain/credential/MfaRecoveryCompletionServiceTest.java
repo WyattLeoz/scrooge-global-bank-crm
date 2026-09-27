@@ -137,7 +137,7 @@ class MfaRecoveryCompletionServiceTest {
         service.complete(identity, new CorrelationId("completion-correlation"));
 
         assertThat(user.credentialTransitionId()).isNull();
-        verify(sessions).terminateAllForUser(user.id(), SessionTerminationReason.MFA_RECOVERED);
+        verify(sessions).terminateAllForUser(user, SessionTerminationReason.MFA_RECOVERED);
         verify(audit).append(AuditIdempotencyKey.forRequest(AuditAction.MFA_RECOVERY_COMPLETED, transitionId.toString()),
                 AuditAction.MFA_RECOVERY_COMPLETED, AuditOutcome.SUCCEEDED, user.id(), user.id(),
                 new CorrelationId("completion-correlation"), AuditPayload.empty());

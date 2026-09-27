@@ -2,6 +2,7 @@ package com.scrooge.crm.usermanagement.api.error;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.scrooge.crm.usermanagement.domain.audit.AuditEventNotFoundException;
 import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision.DenialReason;
 import com.scrooge.crm.usermanagement.domain.user.EmailUnavailableException;
@@ -55,6 +56,15 @@ class GlobalExceptionHandlerTest {
 
         assertThat(problem.getStatus()).isEqualTo(404);
         assertThat(problem.getProperties()).containsEntry("code", "USER_NOT_FOUND");
+        assertThat(problem.getDetail()).doesNotContain(USER_ID.toString());
+    }
+
+    @Test
+    void anUnknownAuditEventIsNotFound() {
+        ProblemDetail problem = handler.handleAuditEventNotFound(new AuditEventNotFoundException(USER_ID));
+
+        assertThat(problem.getStatus()).isEqualTo(404);
+        assertThat(problem.getProperties()).containsEntry("code", "AUDIT_EVENT_NOT_FOUND");
         assertThat(problem.getDetail()).doesNotContain(USER_ID.toString());
     }
 

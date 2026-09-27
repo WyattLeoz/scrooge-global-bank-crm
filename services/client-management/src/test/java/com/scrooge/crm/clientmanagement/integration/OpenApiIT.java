@@ -1,0 +1,147 @@
+package com.scrooge.crm.clientmanagement.integration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Set;
+import java.util.Locale;
+import java.util.stream.Collectors;
+import com.scrooge.crm.clientmanagement.infrastructure.config.ApplicationRouteCoverage;
+import io.swagger.v3.parser.OpenAPIV3Parser;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpStatus;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Testcontainers(disabledWithoutDocker = true)
+class OpenApiIT {
+
+    @Container
+    @ServiceConnection
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6-alpine");
+
+    private final MockMvcTester mvc;
+    private final RequestMappingHandlerMapping mappings;
+    private final ObjectMapper objectMapper;
+
+    @Autowired
+    OpenApiIT(
+        MockMvcTester mvc,
+        @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping mappings,
+        ObjectMapper objectMapper
+    ) {
+        this.mvc = mvc;
+        this.mappings = mappings;
+        this.objectMapper = objectMapper;
+    }
+
+    @Test
+    void swaggerUiAndMachineReadableContractsAreAvailableInTest() throws Exception {
+        var jsonResult = mvc.get().uri("/v3/api-docs").exchange();
+        var yamlResult = mvc.get().uri("/v3/api-docs.yaml").exchange();
+        var publicResult = mvc.get().uri("/v3/api-docs/public").exchange();
+        var internalResult = mvc.get().uri("/v3/api-docs/internal").exchange();
+        var swaggerResult = mvc.get().uri("/swagger-ui.html").exchange();
+
+        assertThat(jsonResult).hasStatusOk();
+        assertThat(jsonResult).bodyJson().extractingPath("$.openapi").asString().startsWith("3.1.");
+        assertThat(jsonResult).bodyJson().extractingPath("$.components.securitySchemes.bearerAuth.scheme")
+            .asString().isEqualTo("bearer");
+        assertThat(jsonResult).bodyJson().extractingPath("$.components.schemas.Problem").isNotNull();
+        assertThat(yamlResult).hasStatusOk();
+        assertThat(yamlResult.getResponse().getContentAsString()).contains("openapi: 3.1.");
+        assertThat(publicResult).hasStatusOk();
+        assertThat(internalResult).hasStatusOk();
+        assertThat(swaggerResult).hasStatus(HttpStatus.FOUND);
+        assertThat(swaggerResult).hasRedirectedUrl("/swagger-ui/index.html");
+    }
+
+    @Test
+    void runningContractCoversEveryApplicationMapping() throws Exception {
+        JsonNode contract = objectMapper.readTree(mvc.get().uri("/v3/api-docs").exchange()
+            .getResponse().getContentAsString());
+        Set<String> documented = contract.path("paths").properties().stream()
+            .flatMap(path -> path.getValue().properties().stream()
+                .filter(operation -> Set.of("get", "post", "put", "patch", "delete").contains(operation.getKey()))
+                .map(operation -> operation.getKey().toUpperCase(Locale.ROOT) + " " + path.getKey()))
+            .collect(Collectors.toUnmodifiableSet());
+        Set<String> application = mappings.getHandlerMethods().keySet().stream()
+            .flatMap(mapping -> mapping.getPatternValues().stream()
+                .filter(path -> path.startsWith("/api/") || path.startsWith("/internal/"))
+                .flatMap(path -> mapping.getMethodsCondition().getMethods().stream()
+                    .map(method -> method.name() + " " + path)))
+            .collect(Collectors.toUnmodifiableSet());
+
+        assertThat(ApplicationRouteCoverage.undocumented(application, documented)).isEmpty();
+    }
+
+    @Test
+    void versionControlledConsumerArtifactContainsClientCreationRoute() throws Exception {
+        Path artifactPath = Path.of("openapi/client-management-v1.json");
+        JsonNode artifact = objectMapper.readTree(Files.readString(artifactPath));
+        var parsed = new OpenAPIV3Parser().readLocation(artifactPath.toString(), null, null);
+
+        assertThat(parsed.getMessages()).isEmpty();
+        assertThat(parsed.getOpenAPI()).isNotNull();
+        assertThat(artifact.path("openapi").asString()).isEqualTo("3.1.1");
+        assertThat(artifact.path("paths").has("/api/v1/clients")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients").has("post")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients").has("get")).isTrue();
+        assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}").has("get")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}").has("put")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}").has("delete")).isTrue();
+        assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}/verify")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}/verify").has("post")).isTrue();
+        assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}/activity")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}/activity").has("get")).isTrue();
+        assertThat(artifact.path("components").path("securitySchemes").has("bearerAuth")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("Problem")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("CreateClientRequest")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("UpdateClientRequest")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("VerifyClientRequest")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ClientResponse")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ClientPageResponse")).isTrue();
+        assertThat(artifact.path("components").path("schemas").path("ClientPageResponse").path("required")).isNotEmpty();
+        assertThat(artifact.path("components").path("schemas").has("ClientActivityPageResponse")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ClientActivityResponse")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("PageMetadata")).isTrue();
+        assertThat(artifact.path("paths").has("/internal/v1/client-eligibility-checks")).isTrue();
+        assertThat(artifact.path("paths").path("/internal/v1/client-eligibility-checks").has("post")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ClientEligibilityCheckRequest")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ClientEligibilityCheckResponse")).isTrue();
+        assertThat(artifact.path("paths").has("/internal/v1/client-access-decisions")).isTrue();
+        assertThat(artifact.path("paths").path("/internal/v1/client-access-decisions").has("post")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ClientAccessDecisionRequest")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ClientAccessDecisionResponse")).isTrue();
+        assertThat(artifact.path("paths").has("/internal/v1/client-lifecycle-reservations")).isTrue();
+        assertThat(artifact.path("paths").path("/internal/v1/client-lifecycle-reservations").has("post")).isTrue();
+        assertThat(artifact.path("paths").has("/internal/v1/client-lifecycle-reservations/{reservationId}/commit")).isTrue();
+        assertThat(artifact.path("paths").path("/internal/v1/client-lifecycle-reservations/{reservationId}/commit").has("post")).isTrue();
+        assertThat(artifact.path("paths").has("/internal/v1/client-lifecycle-reservations/{reservationId}/release")).isTrue();
+        assertThat(artifact.path("paths").path("/internal/v1/client-lifecycle-reservations/{reservationId}/release").has("post")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("AcquireReservationRequest")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ReservationResponse")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("ReleaseReservationRequest")).isTrue();
+        assertThat(artifact.path("components").has("examples")).isTrue();
+        assertThat(artifact.path("components").path("examples").has("ValidationErrorProblem")).isTrue();
+        assertThat(artifact.path("components").path("examples").has("UniquenessConflictProblem")).isTrue();
+        assertThat(artifact.path("components").path("examples").has("StaleVersionConflictProblem")).isTrue();
+        assertThat(artifact.path("components").path("examples").has("DependencyUnavailableProblem")).isTrue();
+    }
+}

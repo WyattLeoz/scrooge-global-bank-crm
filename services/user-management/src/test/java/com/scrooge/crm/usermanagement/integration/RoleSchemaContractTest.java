@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 /** Protects the role-column invariants in the checked-in Flyway baseline. */
 class RoleSchemaContractTest {
 
-    private static final Path BASELINE = Path.of("src/main/resources/db/migration/V1__baseline.sql");
+    private static final Path BASELINE = Path.of("src/main/resources/db/migration/user-management/V1__baseline.sql");
 
     @Test
     void roleColumnIsRequiredAndLimitedToTheCanonicalRoles() throws IOException {

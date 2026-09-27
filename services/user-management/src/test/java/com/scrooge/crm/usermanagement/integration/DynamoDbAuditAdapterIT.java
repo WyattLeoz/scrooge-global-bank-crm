@@ -13,8 +13,10 @@ import com.scrooge.crm.usermanagement.domain.audit.AuditPayload;
 import com.scrooge.crm.usermanagement.domain.audit.AuditPort;
 import com.scrooge.crm.usermanagement.domain.audit.AuditReadPort;
 import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
+import com.scrooge.crm.usermanagement.domain.audit.CanonicalAuditEvent;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.infrastructure.config.AuditProperties;
+import com.scrooge.crm.usermanagement.infrastructure.config.SharedAuditOwnerProperties;
 import com.scrooge.crm.usermanagement.infrastructure.dynamodb.DynamoDbAuditAdapter;
 import java.time.Instant;
 import java.util.Arrays;
@@ -83,6 +85,8 @@ class DynamoDbAuditAdapterIT {
             new LocalStackContainer(DockerImageName.parse("localstack/localstack:4.9.2")).withServices("dynamodb");
 
     private static final String TABLE = "crm-audit-event-it";
+    private static final SharedAuditOwnerProperties OWNER =
+            new SharedAuditOwnerProperties("test-legal-entity", 262_144);
     private static final Instant NOW = Instant.parse("2026-09-13T02:00:00.123456Z");
 
     private final AuditPort auditPort;
@@ -137,7 +141,11 @@ class DynamoDbAuditAdapterIT {
                             AttributeDefinition.builder()
                                     .attributeName("audit_list_partition").attributeType(ScalarAttributeType.S).build(),
                             AttributeDefinition.builder()
-                                    .attributeName("audit_list_sort").attributeType(ScalarAttributeType.S).build())
+                                    .attributeName("audit_list_sort").attributeType(ScalarAttributeType.S).build(),
+                            AttributeDefinition.builder()
+                                    .attributeName("source_resource_partition").attributeType(ScalarAttributeType.S).build(),
+                            AttributeDefinition.builder()
+                                    .attributeName("source_resource_sort").attributeType(ScalarAttributeType.S).build())
                     .globalSecondaryIndexes(GlobalSecondaryIndex.builder()
                             .indexName("audit-list-by-occurred-at")
                             .keySchema(
@@ -148,10 +156,20 @@ class DynamoDbAuditAdapterIT {
                             .projection(Projection.builder()
                                     .projectionType(ProjectionType.INCLUDE)
                                     .nonKeyAttributes(
-                                            "action", "outcome", "actor_user_id", "target_user_id",
+                                            "source_service", "legal_entity_id", "actor_id", "user_id",
+                                            "client_id", "account_id", "action", "outcome", "reason_code",
                                             "occurred_at", "correlation_id")
                                     .build())
-                            .build())
+                            .build(),
+                            GlobalSecondaryIndex.builder()
+                                    .indexName("audit-by-source-resource")
+                                    .keySchema(
+                                            KeySchemaElement.builder().attributeName("source_resource_partition")
+                                                    .keyType(KeyType.HASH).build(),
+                                            KeySchemaElement.builder().attributeName("source_resource_sort")
+                                                    .keyType(KeyType.RANGE).build())
+                                    .projection(Projection.builder().projectionType(ProjectionType.ALL).build())
+                                    .build())
                     .billingMode(BillingMode.PAY_PER_REQUEST));
             client.waiter().waitUntilTableExists(table -> table.tableName(TABLE));
             return client;
@@ -196,12 +214,13 @@ class DynamoDbAuditAdapterIT {
         Map<String, AttributeValue> item = storedItem(event.eventId());
         assertThat(item.get("action").s()).isEqualTo("USER_PROFILE_UPDATED");
         assertThat(item.get("outcome").s()).isEqualTo("SUCCEEDED");
-        assertThat(item.get("actor_user_id").s()).isEqualTo(event.actorUserId().toString());
-        assertThat(item.get("target_user_id").s()).isEqualTo(event.targetUserId().toString());
+        assertThat(item.get("actor_id").s()).isEqualTo(event.actorUserId().toString());
+        assertThat(item.get("user_id").s()).isEqualTo(event.targetUserId().toString());
         assertThat(item.get("occurred_at").s()).isEqualTo("2026-09-13T02:00:00.123456000Z");
         assertThat(item.get("correlation_id").s()).isEqualTo(event.correlationId().value());
         assertThat(item.get("payload").s()).isEqualTo(event.payload().json());
-        assertThat(item.get("content_digest").s()).isEqualTo(event.contentDigest());
+        assertThat(item.get("content_digest").s())
+                .isEqualTo(CanonicalAuditEvent.fromUser(event, "test-legal-entity").contentDigest());
     }
 
     @Test
@@ -224,7 +243,8 @@ class DynamoDbAuditAdapterIT {
 
         Map<String, AttributeValue> item = storedItem(eventId);
         assertThat(item.get("outcome").s()).isEqualTo("SUCCEEDED");
-        assertThat(item.get("content_digest").s()).isEqualTo(original.contentDigest());
+        assertThat(item.get("content_digest").s())
+                .isEqualTo(CanonicalAuditEvent.fromUser(original, "test-legal-entity").contentDigest());
     }
 
     @Test
@@ -233,7 +253,8 @@ class DynamoDbAuditAdapterIT {
 
         assertThat(auditPort.deliver(event)).isEqualTo(AuditDeliveryOutcome.ACCEPTED);
 
-        assertThat(storedItem(event.eventId())).doesNotContainKeys("actor_user_id", "target_user_id");
+        assertThat(storedItem(event.eventId()).get("actor_id").s()).isEqualTo("SYSTEM");
+        assertThat(storedItem(event.eventId())).doesNotContainKey("user_id");
     }
 
     @Test
@@ -241,7 +262,7 @@ class DynamoDbAuditAdapterIT {
         AuditProperties absentTable = new AuditProperties("crm-audit-event-absent", audit.region(),
                 audit.endpointOverride(), audit.batchSize(), audit.maxAttempts(), audit.retryBackoff(),
                 audit.claimTimeout(), audit.pollInterval(), audit.dispatcherEnabled());
-        AuditPort misconfigured = new DynamoDbAuditAdapter(dynamoDb, absentTable);
+        AuditPort misconfigured = new DynamoDbAuditAdapter(dynamoDb, absentTable, OWNER);
 
         assertThat(misconfigured.deliver(event(UUID.randomUUID(), AuditOutcome.SUCCEEDED, null, null)))
                 .isEqualTo(AuditDeliveryOutcome.UNAVAILABLE);
@@ -255,10 +276,10 @@ class DynamoDbAuditAdapterIT {
         AuditReadRecord record = auditReadPort.findById(event.eventId()).orElseThrow();
 
         assertThat(record.eventId()).isEqualTo(event.eventId());
-        assertThat(record.action()).isEqualTo(event.action());
+        assertThat(record.action()).isEqualTo(event.action().name());
         assertThat(record.outcome()).isEqualTo(event.outcome());
-        assertThat(record.actorUserId()).isEqualTo(event.actorUserId());
-        assertThat(record.targetUserId()).isEqualTo(event.targetUserId());
+        assertThat(record.actorId()).isEqualTo(event.actorUserId().toString());
+        assertThat(record.userId()).isEqualTo(event.targetUserId());
         assertThat(Arrays.stream(AuditReadRecord.class.getRecordComponents()).map(component -> component.getName()))
                 .doesNotContain("payload", "contentDigest", "deliveryStatus", "retryCount");
         assertThat(storedItem(event.eventId())).containsKeys("payload", "content_digest");
@@ -293,7 +314,7 @@ class DynamoDbAuditAdapterIT {
         AuditProperties absentTable = new AuditProperties("crm-audit-event-absent", audit.region(),
                 audit.endpointOverride(), audit.batchSize(), audit.maxAttempts(), audit.retryBackoff(),
                 audit.claimTimeout(), audit.pollInterval(), audit.dispatcherEnabled());
-        AuditReadPort misconfigured = new DynamoDbAuditAdapter(dynamoDb, absentTable);
+        AuditReadPort misconfigured = new DynamoDbAuditAdapter(dynamoDb, absentTable, OWNER);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> misconfigured.list(PageRequest.of(0, 20)))
                 .isInstanceOf(IllegalStateException.class)

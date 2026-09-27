@@ -1,0 +1,76 @@
+spring:
+  application.name: account-management
+  security:
+    oauth2:
+      resourceserver.jwt.issuer-uri: ${COGNITO_ISSUER:https://cognito-idp.ap-southeast-1.amazonaws.com/ap-southeast-1_example}
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/account_management}
+    username: ${DATABASE_USERNAME:account_service}
+    password: ${DATABASE_PASSWORD:local-only}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:10}
+      minimum-idle: ${DB_POOL_MIN:2}
+      connection-timeout: 2000
+      # Account Management owns this schema and never reads another service's tables.
+      schema: account_management
+  jpa:
+    open-in-view: false
+    hibernate.ddl-auto: validate
+    properties.hibernate.default_schema: account_management
+  flyway:
+    default-schema: account_management
+    schemas: account_management
+    # Migration history is owned and released with Account Management.
+    locations: classpath:db/migration/account-management
+server:
+  shutdown: graceful
+  forward-headers-strategy: framework
+spring.lifecycle.timeout-per-shutdown-phase: 25s
+management:
+  endpoints.web.exposure.include: health,info,prometheus
+  endpoint.health.probes.enabled: true
+crm:
+  account.audit:
+    delivery-delay: PT5S
+    max-attempts: 3
+    retry-backoff: 5s
+    max-backoff: 1m
+  security.client-id: ${COGNITO_CLIENT_ID:local-client}
+  integration:
+    user-base-url: ${USER_SERVICE_URL:http://localhost:8080}
+    client-base-url: ${CLIENT_SERVICE_URL:http://localhost:8081}
+    transaction-base-url: ${TRANSACTION_SERVICE_URL:http://localhost:8082}
+    connect-timeout: 500ms
+    read-timeout: 1500ms
+---
+spring:
+  config.activate.on-profile: "!local"
+  security.oauth2.client:
+    registration:
+      user-management:
+        provider: cognito-machine
+        client-id: ${USER_MANAGEMENT_CLIENT_ID}
+        client-secret: ${USER_MANAGEMENT_CLIENT_SECRET}
+        client-authentication-method: client_secret_basic
+        authorization-grant-type: client_credentials
+        scope: user-management/authorization.check
+      user-management-audit:
+        provider: cognito-machine
+        client-id: ${USER_MANAGEMENT_CLIENT_ID}
+        client-secret: ${USER_MANAGEMENT_CLIENT_SECRET}
+        client-authentication-method: client_secret_basic
+        authorization-grant-type: client_credentials
+        scope: user-management/audit-events.write
+      client-management:
+        provider: cognito-machine
+        client-id: ${CLIENT_MANAGEMENT_CLIENT_ID}
+        client-secret: ${CLIENT_MANAGEMENT_CLIENT_SECRET}
+        client-authentication-method: client_secret_basic
+        authorization-grant-type: client_credentials
+        scope: client-management/internal.access
+    provider:
+      cognito-machine:
+        token-uri: ${COGNITO_TOKEN_URI}
+crm.security:
+  client-management-client-id: ${CLIENT_MANAGEMENT_CALLER_CLIENT_ID}
+  legal-entity-id: ${CRM_LEGAL_ENTITY_ID}

@@ -1,0 +1,18 @@
+package com.scrooge.crm.usermanagement.domain.audit;
+
+import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
+
+/** The service that originally committed the audited business event. */
+public enum AuditSourceService {
+    USER_MANAGEMENT,
+    CLIENT_MANAGEMENT,
+    ACCOUNT_MANAGEMENT;
+
+    public static AuditSourceService from(CallingService caller) {
+        return switch (caller) {
+            case CLIENT_SERVICE -> CLIENT_MANAGEMENT;
+            case ACCOUNT_SERVICE -> ACCOUNT_MANAGEMENT;
+            case TRANSACTION_SERVICE -> throw new AuditCallerForbiddenException();
+        };
+    }
+}

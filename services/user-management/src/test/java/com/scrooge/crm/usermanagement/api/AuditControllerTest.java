@@ -39,6 +39,9 @@ class AuditControllerTest {
         verify(service).list(actor, 0, 20);
     }
 
-    private static AuditReadRecord event() { return new AuditReadRecord(UUID.randomUUID(), AuditAction.LOGIN_SUCCEEDED, AuditOutcome.SUCCEEDED, null, null, Instant.parse("2026-09-17T00:00:00Z"), new CorrelationId("audit-read")); }
+    private static AuditReadRecord event() { return new AuditReadRecord(UUID.randomUUID(),
+            com.scrooge.crm.usermanagement.domain.audit.AuditSourceService.USER_MANAGEMENT,
+            "test-legal-entity", "SYSTEM", null, null, null, AuditAction.LOGIN_SUCCEEDED.name(),
+            AuditOutcome.SUCCEEDED, null, Instant.parse("2026-09-17T00:00:00Z"), "audit-read"); }
     private static Actor actor() { UUID id = UUID.randomUUID(); return new Actor(id, Role.ADMIN, new SessionIdentity("sub-" + id, "family-" + id, Instant.parse("2026-09-17T00:00:00Z"))); }
 }

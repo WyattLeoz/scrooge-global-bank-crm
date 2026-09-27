@@ -26,6 +26,7 @@ import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
 import com.scrooge.crm.usermanagement.domain.audit.AuditReadService;
 import com.scrooge.crm.usermanagement.domain.audit.AuditRedriveService;
 import com.scrooge.crm.usermanagement.domain.audit.AuditSettlement;
+import com.scrooge.crm.usermanagement.domain.audit.AuditSourceService;
 
 import java.util.Map;
 import java.util.Optional;
@@ -105,11 +106,23 @@ public class InMemoryAuditPort implements AuditPort, AuditReadPort {
                 .toList();
         int start = (int) Math.min(pageable.getOffset(), ordered.size());
         int end = Math.min(start + pageable.getPageSize(), ordered.size());
-        return new PageImpl<>(ordered.subList(start, end).stream().map(event -> new AuditReadRecord(event.eventId(), event.action(), event.outcome(), event.actorUserId(), event.targetUserId(), event.occurredAt(), event.correlationId())).toList(), pageable, ordered.size());
+        return new PageImpl<>(ordered.subList(start, end).stream().map(this::readRecord).toList(), pageable, ordered.size());
     }
 
     @Override
     public Optional<AuditReadRecord> findById(UUID eventId) {
-        return storedEvent(eventId).map(event -> new AuditReadRecord(event.eventId(), event.action(), event.outcome(), event.actorUserId(), event.targetUserId(), event.occurredAt(), event.correlationId()));
+        return storedEvent(eventId).map(this::readRecord);
+    }
+
+    @Override
+    public Page<AuditReadRecord> listClient(UUID clientId, String legalEntityId, Pageable pageable) {
+        return new PageImpl<>(List.of(), pageable, 0);
+    }
+
+    private AuditReadRecord readRecord(AuditEvent event) {
+        return new AuditReadRecord(event.eventId(), AuditSourceService.USER_MANAGEMENT, "test-legal-entity",
+                event.actorUserId() == null ? "SYSTEM" : event.actorUserId().toString(), event.targetUserId(),
+                null, null, event.action().name(), event.outcome(), null, event.occurredAt(),
+                event.correlationId().value());
     }
 }

@@ -11,7 +11,17 @@ spring:
     url: jdbc:postgresql://localhost:5432/placeholder
     username: placeholder
     password: placeholder
+    hikari:
+      schema: user_management
   # Mirrors main/application.yml, which this file shadows on the test classpath.
+  jpa:
+    properties:
+      hibernate:
+        default_schema: user_management
+  flyway:
+    default-schema: user_management
+    schemas: user_management
+    locations: classpath:db/migration/user-management
   jackson:
     deserialization:
       fail-on-unknown-properties: true
@@ -47,6 +57,9 @@ crm:
     # No scheduler in tests. Integration tests drive one dispatch pass by hand so
     # that "after the claim timeout" is a clock advance rather than a real wait.
     dispatcher-enabled: false
+  audit-owner:
+    legal-entity-id: test-legal-entity
+    max-encrypted-payload-bytes: 262144
   identity:
     # Inert: no Cognito endpoint is ever contacted. The client is built but never
     # called, because integration tests replace IdentityProviderPort with an

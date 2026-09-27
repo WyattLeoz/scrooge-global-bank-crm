@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration scan="false">
+    <include resource="org/springframework/boot/logging/logback/defaults.xml" />
+
+    <!-- Structured safe log pattern: Timestamp, Level, Thread, Correlation ID, Logger, Message with token masking.
+         Only the keyword is captured; the secret value itself is replaced (LogMaskingPatternTest). -->
+    <property name="CONSOLE_LOG_PATTERN"
+              value="%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %5p [%t] [%X{correlationId:-}] %logger{36} : %replace(%replace(%msg){'(?i)\b(bearer)\s+[A-Za-z0-9\-_.~+/]+=*','$1 [MASKED]'}){'(?i)\b(password)\s*[:=]\s*[^,; \t]+','$1=[MASKED]'}%n" />
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder class="ch.qos.logback.classic.encoder.PatternLayoutEncoder">
+            <pattern>${CONSOLE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <!-- PostgreSQL constraint details can contain normalized email or phone values -->
+    <logger name="org.hibernate.orm.jdbc.error" level="OFF" />
+    <logger name="com.scrooge.crm" level="INFO" />
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE" />
+    </root>
+</configuration>

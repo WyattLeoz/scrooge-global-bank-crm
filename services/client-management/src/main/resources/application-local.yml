@@ -1,0 +1,41 @@
+spring:
+  config:
+    import: optional:file:.env[.properties]
+  security:
+    oauth2:
+      client:
+        registration:
+          user-management:
+            provider: user-management-cognito
+            client-id: ${CRM_USER_MANAGEMENT_CLIENT_ID}
+            client-secret: ${CRM_USER_MANAGEMENT_CLIENT_SECRET}
+            client-authentication-method: client_secret_basic
+            authorization-grant-type: client_credentials
+            scope: user-management/authorization.check
+          user-management-audit:
+            provider: user-management-cognito
+            client-id: ${CRM_USER_MANAGEMENT_CLIENT_ID}
+            client-secret: ${CRM_USER_MANAGEMENT_CLIENT_SECRET}
+            client-authentication-method: client_secret_basic
+            authorization-grant-type: client_credentials
+            scope: user-management/audit-events.write,user-management/audit-events.read
+          account-management:
+            provider: user-management-cognito
+            client-id: ${CRM_ACCOUNT_MANAGEMENT_CLIENT_ID}
+            client-secret: ${CRM_ACCOUNT_MANAGEMENT_CLIENT_SECRET}
+            client-authentication-method: client_secret_basic
+            authorization-grant-type: client_credentials
+            scope: account-management/internal.access
+        provider:
+          user-management-cognito:
+            token-uri: ${CRM_USER_MANAGEMENT_TOKEN_URI}
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
