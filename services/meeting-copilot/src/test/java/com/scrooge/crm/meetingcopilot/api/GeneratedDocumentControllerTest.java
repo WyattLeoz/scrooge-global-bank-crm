@@ -11,6 +11,8 @@ import com.scrooge.crm.meetingcopilot.domain.access.AccessDeniedException;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentKind;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentStatus;
 import com.scrooge.crm.meetingcopilot.domain.generation.GeneratedDocument;
+import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExport;
+import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExportFailedException;
 import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExportNotConfiguredException;
 import com.scrooge.crm.meetingcopilot.domain.review.DocumentReviewService;
 import com.scrooge.crm.meetingcopilot.domain.review.IllegalDocumentTransitionException;
@@ -196,12 +198,34 @@ class GeneratedDocumentControllerTest {
     // --- POST /documents/{documentId}/export/google-docs ---
 
     @Test
-    void exportToGoogleDocsIsNotImplemented() {
+    void exportToGoogleDocsReturnsTheDocLinkWhenAuthorized() {
+        UUID documentId = UUID.randomUUID();
+        when(reviews.exportToGoogleDocs(AGENT_ID, documentId))
+                .thenReturn(new GoogleDocsExport("https://docs.google.com/document/d/abc/edit"));
+
+        assertThat(mvc.post().uri("/api/v1/documents/" + documentId + "/export/google-docs").with(user(AGENT_ID.toString())))
+                .hasStatusOk()
+                .bodyJson()
+                .extractingPath("$.url").isEqualTo("https://docs.google.com/document/d/abc/edit");
+    }
+
+    @Test
+    void exportToGoogleDocsIsNotImplementedWhenTheConnectorIsOff() {
         UUID documentId = UUID.randomUUID();
         doThrow(new GoogleDocsExportNotConfiguredException()).when(reviews).exportToGoogleDocs(AGENT_ID, documentId);
 
         assertThat(mvc.post().uri("/api/v1/documents/" + documentId + "/export/google-docs").with(user(AGENT_ID.toString())))
                 .hasStatus(501);
+    }
+
+    @Test
+    void exportToGoogleDocsIsBadGatewayWhenGoogleFails() {
+        UUID documentId = UUID.randomUUID();
+        doThrow(new GoogleDocsExportFailedException(documentId, new IllegalStateException("upstream down")))
+                .when(reviews).exportToGoogleDocs(AGENT_ID, documentId);
+
+        assertThat(mvc.post().uri("/api/v1/documents/" + documentId + "/export/google-docs").with(user(AGENT_ID.toString())))
+                .hasStatus(502);
     }
 
     @Test

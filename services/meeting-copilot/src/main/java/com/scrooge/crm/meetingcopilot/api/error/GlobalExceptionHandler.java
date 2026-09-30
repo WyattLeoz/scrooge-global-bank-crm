@@ -3,6 +3,7 @@ package com.scrooge.crm.meetingcopilot.api.error;
 import com.scrooge.crm.meetingcopilot.domain.access.AccessDeniedException;
 import com.scrooge.crm.meetingcopilot.domain.conversation.ConversationMessageNotFoundException;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentNotFoundException;
+import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExportFailedException;
 import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExportNotConfiguredException;
 import com.scrooge.crm.meetingcopilot.domain.generation.PdfExportFailedException;
 import com.scrooge.crm.meetingcopilot.domain.meeting.MeetingNotFoundException;
@@ -32,6 +33,7 @@ public class GlobalExceptionHandler {
     private static final URI CONFLICT = URI.create("urn:crm:problem:conflicting-state");
     private static final URI INTERNAL = URI.create("urn:crm:problem:internal-error");
     private static final URI NOT_IMPLEMENTED = URI.create("urn:crm:problem:not-implemented");
+    private static final URI BAD_GATEWAY = URI.create("urn:crm:problem:upstream-failed");
 
     /** Request body failed validation. Names which fields, since the caller supplied them. */
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -68,7 +70,21 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
-    /** Google Docs export has no real integration yet (spec point 8) - never a fake success. */
+    /**
+     * Google rejected or failed the Docs upload (spec point 8) - surfaced, never a fake success.
+     * Logs the document ID and the cause's type only: the cause's message can carry a response body.
+     */
+    @ExceptionHandler(GoogleDocsExportFailedException.class)
+    public ProblemDetail handleGoogleDocsFailed(GoogleDocsExportFailedException ex) {
+        log.error("Google Docs export failed for document {} ({})", ex.documentId(), ex.getCause().getClass().getSimpleName());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_GATEWAY, "Google Docs could not be reached or rejected the export - try again, or export the PDF.");
+        problem.setType(BAD_GATEWAY);
+        problem.setTitle("Google Docs export failed");
+        return problem;
+    }
+
+    /** The Google Docs connector is switched off (spec point 8) - never a fake success. */
     @ExceptionHandler(GoogleDocsExportNotConfiguredException.class)
     public ProblemDetail handleGoogleDocsNotConfigured(GoogleDocsExportNotConfiguredException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_IMPLEMENTED, ex.getMessage());

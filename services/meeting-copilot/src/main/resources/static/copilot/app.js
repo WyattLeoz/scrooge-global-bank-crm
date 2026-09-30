@@ -478,10 +478,17 @@ async function renderBrief(documentId) {
   const docsBtn = el("button", "btn btn-secondary btn-sm", "Save to Google Docs");
   docsBtn.addEventListener("click", async () => {
     try {
-      await api(`/api/v1/documents/${documentId}/export/google-docs`, "POST");
-      toast("Saved to Google Docs.");
+      const exported = await api(`/api/v1/documents/${documentId}/export/google-docs`, "POST");
+      // A link rather than window.open: popups opened after an await are often blocked.
+      const link = el("a", "btn btn-secondary btn-sm", "Open Google Doc");
+      link.href = exported.url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      docsBtn.replaceWith(link);
+      toast("Copied to a Google Doc. Nothing has been sent to the client.");
     } catch (e) {
-      toast("Google Docs isn't connected yet.", true);
+      // The server's message says whether the connector is off (501) or Google failed (502).
+      toast(e.message, true);
     }
   });
 

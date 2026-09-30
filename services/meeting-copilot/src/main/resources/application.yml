@@ -63,6 +63,16 @@ crm:
       client-secret: ${CRM_COPILOT_GMAIL_CLIENT_SECRET:}
       refresh-token: ${CRM_COPILOT_GMAIL_REFRESH_TOKEN:}
 
+    google-docs:
+      # "Save to Google Docs" export. Disabled by default: the endpoint then
+      # answers 501 rather than faking a success. The refresh token needs the
+      # drive.file scope. Client id/secret fall back to the Calendar
+      # connector's, so one Google OAuth client can serve both.
+      enabled: ${CRM_COPILOT_GOOGLE_DOCS_ENABLED:false}
+      client-id: ${CRM_COPILOT_GOOGLE_DOCS_CLIENT_ID:${CRM_COPILOT_CALENDAR_CLIENT_ID:}}
+      client-secret: ${CRM_COPILOT_GOOGLE_DOCS_CLIENT_SECRET:${CRM_COPILOT_CALENDAR_CLIENT_SECRET:}}
+      refresh-token: ${CRM_COPILOT_GOOGLE_DOCS_REFRESH_TOKEN:}
+
     ai:
       # Which ChatCompletionPort adapter is active: "stub" (default, no
       # network call, used by every test and CI run) or "anthropic" (live

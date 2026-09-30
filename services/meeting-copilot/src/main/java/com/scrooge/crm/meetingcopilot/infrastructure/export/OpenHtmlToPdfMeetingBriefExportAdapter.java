@@ -2,7 +2,6 @@ package com.scrooge.crm.meetingcopilot.infrastructure.export;
 
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
 import com.scrooge.crm.meetingcopilot.domain.generation.GeneratedDocument;
-import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExportNotConfiguredException;
 import com.scrooge.crm.meetingcopilot.domain.generation.MeetingBriefExportPort;
 import com.scrooge.crm.meetingcopilot.domain.generation.PdfExportFailedException;
 import java.io.ByteArrayOutputStream;
@@ -11,9 +10,7 @@ import org.springframework.stereotype.Component;
 /**
  * Real PDF export via openhtmltopdf/PDFBox - pure Java, no native
  * dependencies, Apache 2.0 licensed (AGENTS.md #4: justified in the pom.xml
- * comment next to the dependency). {@link #exportToGoogleDocs} always throws
- * - see {@link GoogleDocsExportNotConfiguredException}'s Javadoc for exactly
- * what is missing - rather than fake a successful integration.
+ * comment next to the dependency).
  */
 @Component
 public class OpenHtmlToPdfMeetingBriefExportAdapter implements MeetingBriefExportPort {
@@ -33,10 +30,5 @@ public class OpenHtmlToPdfMeetingBriefExportAdapter implements MeetingBriefExpor
             // than an unhandled exception - never a silent or partial PDF.
             throw new PdfExportFailedException(document.id(), e);
         }
-    }
-
-    @Override
-    public void exportToGoogleDocs(GeneratedDocument document) {
-        throw new GoogleDocsExportNotConfiguredException();
     }
 }

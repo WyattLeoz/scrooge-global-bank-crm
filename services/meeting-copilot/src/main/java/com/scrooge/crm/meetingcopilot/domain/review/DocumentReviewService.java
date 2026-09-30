@@ -12,7 +12,10 @@ import com.scrooge.crm.meetingcopilot.domain.generation.DocumentNotFoundExceptio
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentStatus;
 import com.scrooge.crm.meetingcopilot.domain.generation.GeneratedDocument;
 import com.scrooge.crm.meetingcopilot.domain.generation.GeneratedDocumentRepository;
+import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExport;
+import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExportFailedException;
 import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExportNotConfiguredException;
+import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExportPort;
 import com.scrooge.crm.meetingcopilot.domain.generation.MeetingBriefExportPort;
 import com.scrooge.crm.meetingcopilot.domain.generation.MeetingBriefHtmlRenderer;
 import com.scrooge.crm.meetingcopilot.domain.meeting.Meeting;
@@ -48,13 +51,14 @@ public class DocumentReviewService {
     private final ContextItemRepository contextItems;
     private final ChatCompletionPort generator;
     private final MeetingBriefExportPort exportPort;
+    private final GoogleDocsExportPort googleDocsPort;
     private final CopilotEventService auditEvents;
 
     public DocumentReviewService(
             Clock clock, AgentClientAccessService accessControl, MeetingRepository meetings,
             GeneratedDocumentRepository documents, SourceReferenceRepository sourceReferences,
             ContextItemRepository contextItems, ChatCompletionPort generator, MeetingBriefExportPort exportPort,
-            CopilotEventService auditEvents) {
+            GoogleDocsExportPort googleDocsPort, CopilotEventService auditEvents) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.policy = new DocumentReviewPolicy();
         this.accessControl = Objects.requireNonNull(accessControl, "accessControl");
@@ -64,6 +68,7 @@ public class DocumentReviewService {
         this.contextItems = Objects.requireNonNull(contextItems, "contextItems");
         this.generator = Objects.requireNonNull(generator, "generator");
         this.exportPort = Objects.requireNonNull(exportPort, "exportPort");
+        this.googleDocsPort = Objects.requireNonNull(googleDocsPort, "googleDocsPort");
         this.auditEvents = Objects.requireNonNull(auditEvents, "auditEvents");
     }
 
@@ -96,18 +101,26 @@ public class DocumentReviewService {
      */
     public byte[] exportToPdf(UUID agentId, UUID documentId) {
         GeneratedDocument document = authorize(agentId, documentId).document();
-        String title = document.kind().name().replace('_', ' ');
-        String html = MeetingBriefHtmlRenderer.toHtml(title, document.body());
-        return exportPort.exportToPdf(document, html);
+        return exportPort.exportToPdf(document, htmlFor(document));
     }
 
     /**
+     * Copies {@code documentId}'s current body into a Google Doc (spec point 8).
+     * This is the one place client-derived content leaves the service, and only
+     * on the agent's explicit request.
+     *
      * @throws com.scrooge.crm.meetingcopilot.domain.access.AccessDeniedException if the agent is not assigned this document's client
-     * @throws GoogleDocsExportNotConfiguredException always, until Drive/Docs OAuth scopes and a client are configured (spec point 8)
+     * @throws GoogleDocsExportNotConfiguredException if the Google Docs connector is switched off
+     * @throws GoogleDocsExportFailedException if Google rejects or fails the upload
      */
-    public void exportToGoogleDocs(UUID agentId, UUID documentId) {
+    public GoogleDocsExport exportToGoogleDocs(UUID agentId, UUID documentId) {
         GeneratedDocument document = authorize(agentId, documentId).document();
-        exportPort.exportToGoogleDocs(document);
+        return googleDocsPort.exportToGoogleDocs(document, htmlFor(document));
+    }
+
+    private static String htmlFor(GeneratedDocument document) {
+        String title = document.kind().name().replace('_', ' ');
+        return MeetingBriefHtmlRenderer.toHtml(title, document.body());
     }
 
     /**

@@ -2,6 +2,7 @@ package com.scrooge.crm.meetingcopilot.api;
 
 import com.scrooge.crm.meetingcopilot.api.dto.EditDocumentRequest;
 import com.scrooge.crm.meetingcopilot.api.dto.GeneratedDocumentResponse;
+import com.scrooge.crm.meetingcopilot.api.dto.GoogleDocsExportResponse;
 import com.scrooge.crm.meetingcopilot.api.dto.SourceReferencePage;
 import com.scrooge.crm.meetingcopilot.domain.review.DocumentReviewService;
 import jakarta.validation.Valid;
@@ -77,13 +78,13 @@ public class GeneratedDocumentController {
     }
 
     /**
-     * Always fails with a documented 501 today (spec point 8) - no Drive/Docs
-     * OAuth scope or client credential is configured, and this never fakes a
-     * successful integration.
+     * Copies the document into a Google Doc and returns its link. 501 when the
+     * Google Docs connector is switched off, 502 when Google fails the upload
+     * (spec point 8) - never a fake success.
      */
     @PostMapping("/export/google-docs")
-    public void exportToGoogleDocs(Authentication authentication, @PathVariable UUID documentId) {
+    public GoogleDocsExportResponse exportToGoogleDocs(Authentication authentication, @PathVariable UUID documentId) {
         UUID agentId = CallingAgent.from(authentication).agentId();
-        reviews.exportToGoogleDocs(agentId, documentId);
+        return GoogleDocsExportResponse.from(reviews.exportToGoogleDocs(agentId, documentId));
     }
 }
