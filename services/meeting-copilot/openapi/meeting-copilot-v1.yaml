@@ -238,6 +238,59 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /documents/{documentId}/export.pdf:
+    get:
+      summary: Render the document's current saved version as a PDF
+      operationId: exportDocumentPdf
+      parameters:
+        - $ref: "#/components/parameters/DocumentId"
+      responses:
+        "200":
+          description: A real PDF (never a placeholder)
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          description: PDF rendering failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /documents/{documentId}/export/google-docs:
+    post:
+      summary: Copy the document into a Google Doc (agent-initiated; nothing is sent to the client)
+      operationId: exportDocumentToGoogleDocs
+      parameters:
+        - $ref: "#/components/parameters/DocumentId"
+      responses:
+        "200":
+          description: The Google Doc was created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoogleDocsExportResponse"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "501":
+          description: The Google Docs connector is switched off (crm.copilot.google-docs.enabled=false)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "502":
+          description: Google could not be reached or rejected the upload
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
 components:
   parameters:
     MeetingId:
@@ -433,3 +486,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SourceReferenceResponse"
+    GoogleDocsExportResponse:
+      type: object
+      properties:
+        url: { type: string, format: uri }
