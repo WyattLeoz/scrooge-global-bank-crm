@@ -1,0 +1,103 @@
+spring:
+  application:
+    name: meeting-copilot
+
+  datasource:
+    # Every value comes from the environment. Nothing sensitive is committed.
+    url: ${CRM_DB_URL}
+    username: ${CRM_DB_USERNAME}
+    password: ${CRM_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${CRM_DB_POOL_MAX:20}
+      minimum-idle: ${CRM_DB_POOL_MIN:5}
+      connection-timeout: 250
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema. Hibernate must never alter it.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    # Migrations must roll forward. A container rollback does not reverse one.
+    clean-disabled: true
+
+  jackson:
+    deserialization:
+      # Request bodies are additionalProperties: false in the contract. Refusing
+      # unknown fields stops a partial edit from silently carrying fields that
+      # were never meant to change.
+      fail-on-unknown-properties: true
+
+crm:
+  copilot:
+    # ContextSelectionPolicy's relevance window and size budget (invariant 4).
+    # Duration values use Spring's simple format (90d, 2d, ...).
+    relevance-lookback: ${CRM_COPILOT_RELEVANCE_LOOKBACK:90d}
+    relevance-lookahead: ${CRM_COPILOT_RELEVANCE_LOOKAHEAD:2d}
+    max-items: ${CRM_COPILOT_MAX_ITEMS:12}
+    max-characters: ${CRM_COPILOT_MAX_CHARACTERS:6000}
+
+    calendar:
+      # Live Google Calendar connector (Phase 9). Disabled by default so
+      # every test and CI run is unaffected unless explicitly turned on.
+      enabled: ${CRM_COPILOT_CALENDAR_ENABLED:false}
+      client-id: ${CRM_COPILOT_CALENDAR_CLIENT_ID:}
+      client-secret: ${CRM_COPILOT_CALENDAR_CLIENT_SECRET:}
+      refresh-token: ${CRM_COPILOT_CALENDAR_REFRESH_TOKEN:}
+      calendar-id: ${CRM_COPILOT_CALENDAR_ID:primary}
+
+    gmail:
+      # Live Gmail connector. Disabled by default so every test and CI run
+      # is unaffected unless explicitly turned on; the stub adapter takes
+      # over automatically whenever this is false (see
+      # GmailStubExternalContextAdapter's @ConditionalOnBooleanProperty).
+      enabled: ${CRM_COPILOT_GMAIL_ENABLED:false}
+      client-id: ${CRM_COPILOT_GMAIL_CLIENT_ID:}
+      client-secret: ${CRM_COPILOT_GMAIL_CLIENT_SECRET:}
+      refresh-token: ${CRM_COPILOT_GMAIL_REFRESH_TOKEN:}
+
+    google-docs:
+      # "Save to Google Docs" export. Disabled by default: the endpoint then
+      # answers 501 rather than faking a success. The refresh token needs the
+      # drive.file scope. Client id/secret fall back to the Calendar
+      # connector's, so one Google OAuth client can serve both.
+      enabled: ${CRM_COPILOT_GOOGLE_DOCS_ENABLED:false}
+      client-id: ${CRM_COPILOT_GOOGLE_DOCS_CLIENT_ID:${CRM_COPILOT_CALENDAR_CLIENT_ID:}}
+      client-secret: ${CRM_COPILOT_GOOGLE_DOCS_CLIENT_SECRET:${CRM_COPILOT_CALENDAR_CLIENT_SECRET:}}
+      refresh-token: ${CRM_COPILOT_GOOGLE_DOCS_REFRESH_TOKEN:}
+
+    ai:
+      # Which ChatCompletionPort adapter is active: "stub" (default, no
+      # network call, used by every test and CI run) or "anthropic" (live
+      # Claude API call - see AnthropicChatCompletionAdapter).
+      provider: ${CRM_COPILOT_AI_PROVIDER:stub}
+      api-key: ${CRM_COPILOT_AI_API_KEY:}
+      model: ${CRM_COPILOT_AI_MODEL:claude-sonnet-5}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      # Health is a restricted exception to authentication, so it must not leak
+      # dependency detail to an unauthenticated caller.
+      show-details: never
+
+server:
+  shutdown: graceful
+
+logging:
+  level:
+    root: INFO
+    com.scrooge.crm.meetingcopilot: INFO

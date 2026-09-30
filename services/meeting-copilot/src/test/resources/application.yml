@@ -1,0 +1,32 @@
+# Test defaults.
+#
+# Supplies the values that main/application.yml pulls from the environment, so a
+# test context can start without one. The datasource is overridden by
+# Testcontainers wherever a real database is needed.
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/placeholder
+    username: placeholder
+    password: placeholder
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+
+crm:
+  copilot:
+    relevance-lookback: 90d
+    relevance-lookahead: 2d
+    max-items: 12
+    max-characters: 6000
+    calendar:
+      enabled: false
+      client-id: test-client-id
+      client-secret: test-client-secret
+      refresh-token: test-refresh-token
+      calendar-id: primary
+    gmail:
+      enabled: false
+      client-id: test-client-id
+      client-secret: test-client-secret
+      refresh-token: test-refresh-token
