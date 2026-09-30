@@ -30,10 +30,10 @@ docker compose -f (Join-Path $PSScriptRoot "docker-compose.yml") up -d
 Write-Host "Waiting for Postgres to accept connections..."
 Start-Sleep -Seconds 3
 
-Write-Host "Starting meeting-copilot (mvn spring-boot:run)..."
+Write-Host "Starting meeting-copilot (mvn spring-boot:run, local profile - seeds demo data)..."
 Push-Location $PSScriptRoot
 try {
-    mvn spring-boot:run
+    mvn spring-boot:run "-Dspring-boot.run.profiles=local"
 } finally {
     Pop-Location
 }

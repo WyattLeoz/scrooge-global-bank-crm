@@ -230,27 +230,26 @@
       Context snapshot
       <span class="actions">
         <button class="secondary small" id="latestSnapshotBtn">Load latest</button>
-        <button class="small" id="buildSnapshotBtn">Build / refresh</button>
       </span>
     </h2>
     <div id="snapshotMeta" class="empty-note">No snapshot loaded yet.</div>
     <ul class="item-list" id="snapshotItems" style="margin-top:10px;"></ul>
   </section>
 
-  <section class="card" id="packCard" hidden>
-    <h2>
-      Smart Meeting Pack
-      <span class="actions"><button class="small" id="generatePackBtn">Generate pack</button></span>
-    </h2>
-    <div id="packEmpty" class="empty-note">No pack generated yet for this meeting.</div>
-    <div id="packDocs"></div>
+  <section class="card" id="chatCard" hidden>
+    <h2>Chat with the meeting copilot</h2>
+    <div id="chatEmpty" class="empty-note">Build a context snapshot above, then ask the copilot anything about this meeting.</div>
+    <div id="chatMessages" style="display:flex;flex-direction:column;gap:8px;"></div>
+    <div style="display:flex;gap:8px;margin-top:10px;">
+      <input id="chatInput" placeholder="What should I know before this meeting?" style="flex:1;background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:8px 10px;font-size:0.85rem;">
+      <button class="small" id="chatSendBtn">Send</button>
+    </div>
   </section>
 
-  <section class="card" id="followUpCard" hidden>
-    <h2>Follow-up email</h2>
-    <textarea id="followUpNotes" placeholder="Post-meeting notes for the agent's follow-up email..."></textarea>
-    <button class="small" id="followUpBtn">Generate follow-up</button>
-    <div id="followUpResult" style="margin-top:10px;"></div>
+  <section class="card" id="documentsCard" hidden>
+    <h2>Saved drafts</h2>
+    <div id="documentsEmpty" class="empty-note">Nothing saved yet - use "Save as..." on a reply above.</div>
+    <div id="documentsList"></div>
   </section>
 
   <footer class="hint">Every action here is a real request to your local backend - nothing on this page is simulated.</footer>
@@ -359,12 +358,15 @@
     document.querySelectorAll(".meeting-row").forEach(function (row) { row.classList.remove("selected"); });
     rowEl.classList.add("selected");
     show("snapshotCard");
-    show("packCard");
-    show("followUpCard");
+    show("chatCard");
+    show("documentsCard");
     el("snapshotMeta").textContent = "No snapshot loaded yet.";
     el("snapshotItems").innerHTML = "";
-    el("packDocs").innerHTML = "";
-    el("packEmpty").hidden = false;
+    el("chatMessages").innerHTML = "";
+    el("chatEmpty").hidden = false;
+    el("documentsList").innerHTML = "";
+    el("documentsEmpty").hidden = false;
+    loadChatHistory();
   }
 
   // --- Snapshot ---
@@ -398,13 +400,6 @@
     });
   }
 
-  el("buildSnapshotBtn").addEventListener("click", function () {
-    if (!state.meetingId) return;
-    api("/api/v1/meetings/" + state.meetingId + "/context-snapshots", "POST")
-      .then(renderSnapshot)
-      .catch(function (err) { banner("Build snapshot failed: " + err.message); });
-  });
-
   el("latestSnapshotBtn").addEventListener("click", function () {
     if (!state.meetingId) return;
     api("/api/v1/meetings/" + state.meetingId + "/context-snapshots/latest")
@@ -412,13 +407,11 @@
       .catch(function (err) { banner("No snapshot yet: " + err.message); });
   });
 
-  // --- Meeting pack ---
+  // --- Saved drafts (promoted from chat) ---
 
-  function renderPack(pack) {
-    el("packEmpty").hidden = true;
-    var container = el("packDocs");
-    container.innerHTML = "";
-    (pack.documents || []).forEach(function (doc) { container.appendChild(renderDocCard(doc)); });
+  function appendDocument(doc) {
+    el("documentsEmpty").hidden = true;
+    el("documentsList").appendChild(renderDocCard(doc));
   }
 
   function renderDocCard(doc) {
@@ -518,26 +511,70 @@
       .catch(function (err) { banner("Sources failed: " + err.message); });
   }
 
-  el("generatePackBtn").addEventListener("click", function () {
-    if (!state.meetingId) return;
-    api("/api/v1/meetings/" + state.meetingId + "/meeting-packs", "POST")
-      .then(renderPack)
-      .catch(function (err) { banner("Generate pack failed: " + err.message); });
-  });
+  // --- Chat ---
 
-  // --- Follow-up ---
+  function renderChatMessage(message) {
+    el("chatEmpty").hidden = true;
+    var row = document.createElement("div");
+    row.className = "item-row";
+    row.style.background = message.role === "AGENT" ? "var(--paper)" : "var(--accent-soft)";
+    var head = document.createElement("div");
+    head.className = "head";
+    var who = document.createElement("span");
+    who.className = "kind";
+    who.textContent = message.role === "AGENT" ? "You" : "Copilot";
+    head.appendChild(who);
+    var content = document.createElement("div");
+    content.className = "content";
+    content.style.whiteSpace = "pre-wrap";
+    content.textContent = message.content;
+    row.appendChild(head);
+    row.appendChild(content);
 
-  el("followUpBtn").addEventListener("click", function () {
+    if (message.role === "ASSISTANT") {
+      var actions = document.createElement("div");
+      actions.className = "row-actions";
+      actions.style.marginTop = "8px";
+      var select = document.createElement("select");
+      ["MEETING_BRIEF", "TALKING_POINTS", "FOLLOW_UP_EMAIL", "CLIENT_RECAP", "ACTION_ITEM_SUMMARY", "PROPOSAL_OUTLINE"]
+        .forEach(function (kind) {
+          var option = document.createElement("option");
+          option.value = kind;
+          option.textContent = kind.replace(/_/g, " ");
+          select.appendChild(option);
+        });
+      var saveBtn = button("Save as...", "secondary small", function () {
+        if (!state.meetingId) return;
+        api("/api/v1/meetings/" + state.meetingId + "/conversation/messages/" + message.id + "/save-as-document", "POST",
+            { kind: select.value })
+          .then(appendDocument)
+          .catch(function (err) { banner("Save as document failed: " + err.message); });
+      });
+      actions.appendChild(select);
+      actions.appendChild(saveBtn);
+      row.appendChild(actions);
+    }
+
+    el("chatMessages").appendChild(row);
+  }
+
+  function loadChatHistory() {
     if (!state.meetingId) return;
-    var notes = el("followUpNotes").value.trim();
-    if (!notes) { banner("Add some post-meeting notes first."); return; }
-    api("/api/v1/meetings/" + state.meetingId + "/follow-ups", "POST", { notes: notes })
-      .then(function (doc) {
-        var result = el("followUpResult");
-        result.innerHTML = "";
-        result.appendChild(renderDocCard(doc));
-      })
-      .catch(function (err) { banner("Follow-up failed: " + err.message); });
+    api("/api/v1/meetings/" + state.meetingId + "/conversation/messages")
+      .then(function (page) { (page.items || []).forEach(renderChatMessage); })
+      .catch(function () { /* no conversation yet - nothing to show */ });
+  }
+
+  el("chatSendBtn").addEventListener("click", function () {
+    if (!state.meetingId) return;
+    var input = el("chatInput");
+    var content = input.value.trim();
+    if (!content) { banner("Type a message first."); return; }
+    renderChatMessage({ role: "AGENT", content: content });
+    input.value = "";
+    api("/api/v1/meetings/" + state.meetingId + "/conversation/messages", "POST", { content: content })
+      .then(renderChatMessage)
+      .catch(function (err) { banner("Chat failed: " + err.message); });
   });
 })();
 </script>
