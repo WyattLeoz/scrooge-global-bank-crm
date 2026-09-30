@@ -10,6 +10,11 @@ import com.scrooge.crm.meetingcopilot.domain.context.ContextItemRepository;
 import com.scrooge.crm.meetingcopilot.domain.context.MeetingContextSnapshot;
 import com.scrooge.crm.meetingcopilot.domain.context.MeetingContextSnapshotRepository;
 import com.scrooge.crm.meetingcopilot.domain.context.SourceKind;
+import com.scrooge.crm.meetingcopilot.domain.conversation.ConversationMessage;
+import com.scrooge.crm.meetingcopilot.domain.conversation.ConversationMessageRepository;
+import com.scrooge.crm.meetingcopilot.domain.conversation.MeetingConversation;
+import com.scrooge.crm.meetingcopilot.domain.conversation.MeetingConversationRepository;
+import com.scrooge.crm.meetingcopilot.domain.conversation.MessageRole;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentKind;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentStatus;
 import com.scrooge.crm.meetingcopilot.domain.generation.GeneratedDocument;
@@ -71,6 +76,12 @@ class RepositoryRoundTripIT {
     @Autowired
     private CopilotEventRepository events;
 
+    @Autowired
+    private MeetingConversationRepository conversations;
+
+    @Autowired
+    private ConversationMessageRepository messages;
+
     @Test
     void aMeetingRoundTripsWithItsSnapshotDocumentAndSourceReference() {
         Instant now = Instant.now();
@@ -87,7 +98,7 @@ class RepositoryRoundTripIT {
 
         ContextItem item = contextItems.save(ContextItem.select(
                 UUID.randomUUID(), snapshot.id(), SourceKind.CRM_NOTE, "note-1",
-                now, "Client asked about their portfolio.", "hash-1", 0));
+                now, "Client asked about their portfolio.", "CRM note", null, "hash-1", 0));
 
         GeneratedDocument document = documents.save(GeneratedDocument.generate(
                 UUID.randomUUID(), meeting.id(), UUID.randomUUID(), DocumentKind.MEETING_BRIEF,
@@ -95,7 +106,7 @@ class RepositoryRoundTripIT {
 
         SourceReference reference = sourceReferences.save(SourceReference.trace(
                 UUID.randomUUID(), document.id(), item.id(), item.sourceKind(), item.sourceRef(),
-                item.occurredAt(), now));
+                item.occurredAt(), item.title(), item.sourceUrl(), now));
 
         CopilotEvent event = events.save(CopilotEvent.record(
                 UUID.randomUUID(), agentId, meeting.id(), clientId, "PACK_GENERATED",
@@ -132,5 +143,34 @@ class RepositoryRoundTripIT {
         assertThat(events.findByMeetingIdOrderByOccurredAtAsc(meeting.id()))
                 .extracting(CopilotEvent::id)
                 .containsExactly(event.id());
+    }
+
+    @Test
+    void aMeetingsConversationRoundTripsWithItsMessages() {
+        Instant now = Instant.now();
+        UUID agentId = UUID.randomUUID();
+        UUID clientId = UUID.randomUUID();
+
+        Meeting meeting = meetings.save(Meeting.schedule(
+                UUID.randomUUID(), agentId, clientId, "Quarterly review",
+                now.plus(1, ChronoUnit.DAYS), now.plus(1, ChronoUnit.DAYS).plusSeconds(3600),
+                MeetingOrigin.CRM, null, now));
+
+        MeetingConversation conversation = conversations.save(MeetingConversation.start(UUID.randomUUID(), meeting.id(), now));
+
+        ConversationMessage agentTurn = messages.save(ConversationMessage.write(
+                UUID.randomUUID(), conversation.id(), MessageRole.AGENT, "What should I know?", 0, now));
+        ConversationMessage assistantTurn = messages.save(ConversationMessage.write(
+                UUID.randomUUID(), conversation.id(), MessageRole.ASSISTANT, "Here is a summary.", 1, now));
+
+        assertThat(conversations.findByMeetingId(meeting.id()))
+                .isPresent()
+                .get()
+                .extracting(MeetingConversation::id)
+                .isEqualTo(conversation.id());
+
+        assertThat(messages.findByConversationIdOrderByOrdinalAsc(conversation.id()))
+                .extracting(ConversationMessage::id)
+                .containsExactly(agentTurn.id(), assistantTurn.id());
     }
 }

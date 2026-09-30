@@ -6,7 +6,9 @@ import com.scrooge.crm.meetingcopilot.api.dto.SourceReferencePage;
 import com.scrooge.crm.meetingcopilot.domain.review.DocumentReviewService;
 import jakarta.validation.Valid;
 import java.util.UUID;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -62,5 +64,26 @@ public class GeneratedDocumentController {
     public SourceReferencePage sources(Authentication authentication, @PathVariable UUID documentId) {
         UUID agentId = CallingAgent.from(authentication).agentId();
         return SourceReferencePage.from(reviews.sources(agentId, documentId));
+    }
+
+    /** A real, working PDF export (spec point 9) - never a fake success. */
+    @GetMapping(path = "/export.pdf", produces = "application/pdf")
+    public ResponseEntity<byte[]> exportPdf(Authentication authentication, @PathVariable UUID documentId) {
+        UUID agentId = CallingAgent.from(authentication).agentId();
+        byte[] pdf = reviews.exportToPdf(agentId, documentId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"meeting-brief.pdf\"")
+                .body(pdf);
+    }
+
+    /**
+     * Always fails with a documented 501 today (spec point 8) - no Drive/Docs
+     * OAuth scope or client credential is configured, and this never fakes a
+     * successful integration.
+     */
+    @PostMapping("/export/google-docs")
+    public void exportToGoogleDocs(Authentication authentication, @PathVariable UUID documentId) {
+        UUID agentId = CallingAgent.from(authentication).agentId();
+        reviews.exportToGoogleDocs(agentId, documentId);
     }
 }

@@ -7,11 +7,12 @@ import java.util.Objects;
  * One {@link ContextCandidate} that survived {@link ContextSelectionPolicy}:
  * within the relevance window, not a duplicate, and inside budget.
  * {@link #contentHash} and {@link #ordinal} are what get persisted onto
- * {@link ContextItem}.
+ * {@link ContextItem}, along with the candidate's {@link #title} and
+ * {@link #sourceUrl} (both nullable, carried through unchanged).
  */
 public record SelectedContextItem(
         SourceKind sourceKind, String sourceRef, Instant occurredAt,
-        String content, String contentHash, int ordinal) {
+        String content, String title, String sourceUrl, String contentHash, int ordinal) {
 
     public SelectedContextItem {
         Objects.requireNonNull(sourceKind, "sourceKind");

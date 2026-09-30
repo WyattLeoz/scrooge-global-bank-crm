@@ -3,7 +3,7 @@ package com.scrooge.crm.meetingcopilot.api;
 import com.scrooge.crm.meetingcopilot.api.dto.MeetingDetailResponse;
 import com.scrooge.crm.meetingcopilot.api.dto.MeetingPage;
 import com.scrooge.crm.meetingcopilot.api.dto.MeetingResponse;
-import com.scrooge.crm.meetingcopilot.domain.generation.MeetingPackService;
+import com.scrooge.crm.meetingcopilot.domain.generation.DocumentPromotionService;
 import com.scrooge.crm.meetingcopilot.domain.meeting.Meeting;
 import com.scrooge.crm.meetingcopilot.domain.meeting.MeetingAccessService;
 import java.time.Clock;
@@ -29,12 +29,12 @@ public class MeetingController {
 
     private final Clock clock;
     private final MeetingAccessService meetingAccess;
-    private final MeetingPackService meetingPacks;
+    private final DocumentPromotionService documentPromotion;
 
-    public MeetingController(Clock clock, MeetingAccessService meetingAccess, MeetingPackService meetingPacks) {
+    public MeetingController(Clock clock, MeetingAccessService meetingAccess, DocumentPromotionService documentPromotion) {
         this.clock = clock;
         this.meetingAccess = meetingAccess;
-        this.meetingPacks = meetingPacks;
+        this.documentPromotion = documentPromotion;
     }
 
     @GetMapping
@@ -47,6 +47,6 @@ public class MeetingController {
     public MeetingDetailResponse detail(Authentication authentication, @PathVariable UUID meetingId) {
         UUID agentId = CallingAgent.from(authentication).agentId();
         Meeting meeting = meetingAccess.authorize(agentId, meetingId).meeting();
-        return MeetingDetailResponse.from(meeting, meetingPacks.documentsOf(meetingId));
+        return MeetingDetailResponse.from(meeting, documentPromotion.documentsOf(meetingId));
     }
 }

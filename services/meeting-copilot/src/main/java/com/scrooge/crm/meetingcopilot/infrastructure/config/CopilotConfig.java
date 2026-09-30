@@ -13,7 +13,7 @@ import org.springframework.web.client.RestClient;
  * imports a config type (ArchUnit-enforced layering).
  */
 @Configuration
-@EnableConfigurationProperties({CopilotProperties.class, CalendarProperties.class})
+@EnableConfigurationProperties({CopilotProperties.class, CalendarProperties.class, GmailProperties.class, AiProperties.class})
 public class CopilotConfig {
 
     @Bean

@@ -70,50 +70,10 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-  /meetings/{meetingId}/meeting-packs:
+  /meetings/{meetingId}/conversation/messages:
     post:
-      summary: Generate the Smart Meeting Pack from the latest snapshot
-      operationId: generateMeetingPack
-      parameters:
-        - $ref: "#/components/parameters/MeetingId"
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MeetingPackResponse"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-  /meetings/{meetingId}/meeting-packs/{packId}:
-    get:
-      summary: Read a pack and its documents' statuses
-      operationId: getMeetingPack
-      parameters:
-        - $ref: "#/components/parameters/MeetingId"
-        - name: packId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MeetingPackResponse"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-  /meetings/{meetingId}/follow-ups:
-    post:
-      summary: Generate a follow-up email draft from post-meeting notes
-      operationId: generateFollowUp
+      summary: Send a chat message and receive the assistant's reply, grounded in the latest snapshot (invariants 2, 4)
+      operationId: sendConversationMessage
       parameters:
         - $ref: "#/components/parameters/MeetingId"
       requestBody:
@@ -121,7 +81,52 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/GenerateFollowUpRequest"
+              $ref: "#/components/schemas/SendMessageRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMessageResponse"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      summary: Read the meeting's conversation history
+      operationId: getConversationHistory
+      parameters:
+        - $ref: "#/components/parameters/MeetingId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMessagePage"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /meetings/{meetingId}/conversation/messages/{messageId}/save-as-document:
+    post:
+      summary: Promote an assistant reply to a reviewable draft document (invariants 2, 3)
+      operationId: saveMessageAsDocument
+      parameters:
+        - $ref: "#/components/parameters/MeetingId"
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveAsDocumentRequest"
       responses:
         "200":
           description: OK
@@ -373,29 +378,44 @@ components:
         body: { type: string }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
-    MeetingPackResponse:
+    MessageRole:
+      type: string
+      enum: [AGENT, ASSISTANT]
+    ConversationMessageResponse:
       type: object
       properties:
-        packId: { type: string, format: uuid }
-        meetingId: { type: string, format: uuid }
-        documents:
+        id: { type: string, format: uuid }
+        role: { $ref: "#/components/schemas/MessageRole" }
+        content: { type: string }
+        createdAt: { type: string, format: date-time }
+    ConversationMessagePage:
+      type: object
+      properties:
+        items:
           type: array
           items:
-            $ref: "#/components/schemas/GeneratedDocumentResponse"
+            $ref: "#/components/schemas/ConversationMessageResponse"
+    SendMessageRequest:
+      type: object
+      additionalProperties: false
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+    SaveAsDocumentRequest:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/DocumentKind"
     EditDocumentRequest:
       type: object
       additionalProperties: false
       required: [body]
       properties:
         body:
-          type: string
-          minLength: 1
-    GenerateFollowUpRequest:
-      type: object
-      additionalProperties: false
-      required: [notes]
-      properties:
-        notes:
           type: string
           minLength: 1
     SourceReferenceResponse:

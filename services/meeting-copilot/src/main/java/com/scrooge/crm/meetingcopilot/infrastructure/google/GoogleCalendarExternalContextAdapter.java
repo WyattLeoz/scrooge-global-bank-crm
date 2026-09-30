@@ -13,10 +13,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
-import org.springframework.util.LinkedMultiValueMap;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -36,7 +33,6 @@ import org.springframework.web.client.RestClient;
 @Component
 public class GoogleCalendarExternalContextAdapter implements ExternalContextPort {
 
-    private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";
     private static final String EVENTS_URL_TEMPLATE =
             "https://www.googleapis.com/calendar/v3/calendars/{calendarId}/events?timeMin={timeMin}&timeMax={timeMax}&singleEvents=true&orderBy=startTime";
     private static final Duration WINDOW_BEFORE = Duration.ofDays(7);
@@ -56,7 +52,8 @@ public class GoogleCalendarExternalContextAdapter implements ExternalContextPort
             return List.of();
         }
 
-        String accessToken = fetchAccessToken();
+        String accessToken = GoogleOAuth.fetchAccessToken(
+                restClient, properties.clientId(), properties.clientSecret(), properties.refreshToken());
         CalendarEventsResponse response = restClient.get()
                 .uri(EVENTS_URL_TEMPLATE, properties.calendarId(), meetingStart.minus(WINDOW_BEFORE), meetingStart.plus(WINDOW_AFTER))
                 .header("Authorization", "Bearer " + accessToken)
@@ -73,24 +70,9 @@ public class GoogleCalendarExternalContextAdapter implements ExternalContextPort
                 .toList();
     }
 
-    private String fetchAccessToken() {
-        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
-        form.add("client_id", properties.clientId());
-        form.add("client_secret", properties.clientSecret());
-        form.add("refresh_token", properties.refreshToken());
-        form.add("grant_type", "refresh_token");
-
-        TokenResponse response = restClient.post()
-                .uri(TOKEN_URL)
-                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .body(form)
-                .retrieve()
-                .body(TokenResponse.class);
-
-        if (response == null || response.accessToken() == null) {
-            throw new IllegalStateException("Google token exchange returned no access token");
-        }
-        return response.accessToken();
+    @Override
+    public String toolName() {
+        return "search_calendar";
     }
 
     private static ContextCandidate toCandidate(CalendarEvent event) {
@@ -102,7 +84,9 @@ public class GoogleCalendarExternalContextAdapter implements ExternalContextPort
         String content = event.description() != null && !event.description().isBlank()
                 ? summary + ": " + event.description()
                 : summary;
-        return new ContextCandidate(SourceKind.CALENDAR_EVENT, event.id(), occurredAt, content);
+        // htmlLink is Google Calendar's own permalink for the event - a real
+        // deep link, never fabricated (Kz's explicit instruction).
+        return new ContextCandidate(SourceKind.CALENDAR_EVENT, event.id(), occurredAt, content, summary, event.htmlLink());
     }
 
     private static Instant eventInstant(EventDateTime eventDateTime) {
@@ -118,13 +102,10 @@ public class GoogleCalendarExternalContextAdapter implements ExternalContextPort
         return null;
     }
 
-    private record TokenResponse(@JsonProperty("access_token") String accessToken) {
-    }
-
     private record CalendarEventsResponse(List<CalendarEvent> items) {
     }
 
-    private record CalendarEvent(String id, String summary, String description, EventDateTime start) {
+    private record CalendarEvent(String id, String summary, String description, String htmlLink, EventDateTime start) {
     }
 
     private record EventDateTime(@JsonProperty("dateTime") String dateTime, String date) {

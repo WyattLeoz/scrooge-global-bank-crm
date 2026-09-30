@@ -50,6 +50,10 @@ public class SecurityConfig {
     SecurityFilterChain filterChain(HttpSecurity http, CorsConfigurationSource corsConfigurationSource) throws Exception {
         http.authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        // The Precision Ledger frontend shell (Part B) - a public static page,
+                        // same as account-mgmt's own accounts.html/account-ui pattern. It carries
+                        // no client data itself; every API call it makes still authenticates.
+                        .requestMatchers("/", "/index.html", "/copilot/**").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().denyAll())
                 .httpBasic(withDefaults())

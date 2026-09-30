@@ -8,11 +8,13 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 
 import com.scrooge.crm.meetingcopilot.domain.access.ClientAccessGrant;
 import com.scrooge.crm.meetingcopilot.domain.context.ContextAssemblyService;
-import com.scrooge.crm.meetingcopilot.domain.context.MeetingContextSnapshot;
+import com.scrooge.crm.meetingcopilot.domain.conversation.ChatService;
+import com.scrooge.crm.meetingcopilot.domain.conversation.ConversationMessage;
+import com.scrooge.crm.meetingcopilot.domain.conversation.MessageRole;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentKind;
+import com.scrooge.crm.meetingcopilot.domain.generation.DocumentPromotionService;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentStatus;
 import com.scrooge.crm.meetingcopilot.domain.generation.GeneratedDocument;
-import com.scrooge.crm.meetingcopilot.domain.generation.MeetingPackService;
 import com.scrooge.crm.meetingcopilot.domain.meeting.Meeting;
 import com.scrooge.crm.meetingcopilot.domain.meeting.MeetingAccessService;
 import com.scrooge.crm.meetingcopilot.domain.meeting.MeetingAccessService.AuthorizedMeeting;
@@ -32,16 +34,16 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 /**
  * Invariant 2, named explicitly rather than left implicit in the per-endpoint
- * tests: every generation response is a draft, and no route in the API
- * surface exists to send anything to a client. There is no
- * {@code /send} or {@code /share} path in {@link MeetingPackController} or
+ * tests: a chat reply is never itself an APPROVED document, and promoting a
+ * reply always lands READY_FOR_REVIEW. There is no {@code /send} or
+ * {@code /share} path in {@link MeetingConversationController} or
  * {@link GeneratedDocumentController} - {@code approve} is the only status a
  * caller can reach that means "ready", and even that never leaves this
  * service.
  */
-@WebMvcTest(MeetingPackController.class)
+@WebMvcTest(MeetingConversationController.class)
 @Import(SecurityConfig.class)
-@MockitoBean(types = {MeetingAccessService.class, ContextAssemblyService.class, MeetingPackService.class})
+@MockitoBean(types = {MeetingAccessService.class, ContextAssemblyService.class, ChatService.class, DocumentPromotionService.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class AiBoundarySliceTest {
 
@@ -51,14 +53,16 @@ class AiBoundarySliceTest {
     private final MockMvcTester mvc;
     private final MeetingAccessService meetingAccess;
     private final ContextAssemblyService contextAssembly;
-    private final MeetingPackService meetingPacks;
+    private final ChatService chat;
+    private final DocumentPromotionService documentPromotion;
 
-    AiBoundarySliceTest(MockMvcTester mvc, MeetingAccessService meetingAccess,
-            ContextAssemblyService contextAssembly, MeetingPackService meetingPacks) {
+    AiBoundarySliceTest(MockMvcTester mvc, MeetingAccessService meetingAccess, ContextAssemblyService contextAssembly,
+            ChatService chat, DocumentPromotionService documentPromotion) {
         this.mvc = mvc;
         this.meetingAccess = meetingAccess;
         this.contextAssembly = contextAssembly;
-        this.meetingPacks = meetingPacks;
+        this.chat = chat;
+        this.documentPromotion = documentPromotion;
     }
 
     private static Meeting meeting(UUID clientId) {
@@ -72,39 +76,37 @@ class AiBoundarySliceTest {
     }
 
     @Test
-    void generatingAMeetingPackNeverReturnsAnApprovedDocument() {
+    void sendingAChatMessageNeverReturnsADocumentStatus() {
         UUID clientId = UUID.randomUUID();
         Meeting meeting = meeting(clientId);
-        MeetingContextSnapshot snap = MeetingContextSnapshot.build(UUID.randomUUID(), meeting.id(), NOW, 0, 0, NOW);
-        UUID packId = UUID.randomUUID();
-        List<GeneratedDocument> pack = List.of(
-                GeneratedDocument.generate(UUID.randomUUID(), meeting.id(), packId, DocumentKind.MEETING_BRIEF,
-                        DocumentStatus.READY_FOR_REVIEW, "brief", NOW),
-                GeneratedDocument.generate(UUID.randomUUID(), meeting.id(), packId, DocumentKind.TALKING_POINTS,
-                        DocumentStatus.READY_FOR_REVIEW, "points", NOW));
+        ConversationMessage reply = ConversationMessage.write(UUID.randomUUID(), UUID.randomUUID(), MessageRole.ASSISTANT, "reply", 1, NOW);
         allow(meeting, clientId);
-        when(contextAssembly.requireLatestSnapshot(meeting.id())).thenReturn(snap);
-        when(contextAssembly.itemsOf(snap.id())).thenReturn(List.of());
-        when(meetingPacks.generatePack(any(), eq(meeting), any())).thenReturn(pack);
+        when(chat.sendMessage(any(), eq(meeting), any())).thenReturn(reply);
+        when(chat.citationsOf(reply.id())).thenReturn(List.of());
 
-        assertThat(mvc.post().uri("/api/v1/meetings/" + meeting.id() + "/meeting-packs").with(user(AGENT_ID.toString())))
+        assertThat(mvc.post().uri("/api/v1/meetings/" + meeting.id() + "/conversation/messages")
+                        .with(user(AGENT_ID.toString()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"notes\"}"))
                 .hasStatusOk()
-                .bodyJson().extractingPath("$.documents[*].status").asList().containsOnly("READY_FOR_REVIEW");
+                .bodyJson().extractingPath("$.role").isEqualTo("ASSISTANT");
     }
 
     @Test
-    void generatingAFollowUpNeverReturnsAnApprovedDocument() {
+    void promotingAReplyNeverReturnsAnApprovedDocument() {
         UUID clientId = UUID.randomUUID();
         Meeting meeting = meeting(clientId);
+        UUID messageId = UUID.randomUUID();
         allow(meeting, clientId);
-        when(meetingPacks.generateFollowUp(any(), eq(meeting), any())).thenReturn(GeneratedDocument.generate(
-                UUID.randomUUID(), meeting.id(), UUID.randomUUID(), DocumentKind.FOLLOW_UP_EMAIL,
-                DocumentStatus.READY_FOR_REVIEW, "draft", NOW));
+        when(documentPromotion.promote(any(), eq(meeting), eq(messageId), eq(DocumentKind.MEETING_BRIEF)))
+                .thenReturn(GeneratedDocument.generate(
+                        UUID.randomUUID(), meeting.id(), UUID.randomUUID(), DocumentKind.MEETING_BRIEF,
+                        DocumentStatus.READY_FOR_REVIEW, "brief", NOW));
 
-        assertThat(mvc.post().uri("/api/v1/meetings/" + meeting.id() + "/follow-ups")
+        assertThat(mvc.post().uri("/api/v1/meetings/" + meeting.id() + "/conversation/messages/" + messageId + "/save-as-document")
                         .with(user(AGENT_ID.toString()))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"notes\":\"notes\"}"))
+                        .content("{\"kind\":\"MEETING_BRIEF\"}"))
                 .hasStatusOk()
                 .bodyJson().extractingPath("$.status").isEqualTo("READY_FOR_REVIEW");
     }

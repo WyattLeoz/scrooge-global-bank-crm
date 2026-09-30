@@ -27,13 +27,13 @@ public class MeetingContextSnapshot {
     @Column(name = "meeting_id", nullable = false, updatable = false)
     private UUID meetingId;
 
-    @Column(name = "built_at", nullable = false, updatable = false)
+    @Column(name = "built_at", nullable = false)
     private Instant builtAt;
 
-    @Column(name = "item_count", nullable = false, updatable = false)
+    @Column(name = "item_count", nullable = false)
     private int itemCount;
 
-    @Column(name = "budget_used", nullable = false, updatable = false)
+    @Column(name = "budget_used", nullable = false)
     private int budgetUsed;
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -63,6 +63,23 @@ public class MeetingContextSnapshot {
     public static MeetingContextSnapshot build(
             UUID id, UUID meetingId, Instant builtAt, int itemCount, int budgetUsed, Instant now) {
         return new MeetingContextSnapshot(id, meetingId, builtAt, itemCount, budgetUsed, now);
+    }
+
+    /**
+     * Updates the running totals after a tool call appends more items to this
+     * meeting's one accumulating snapshot - the agentic redesign gathers on
+     * demand, per question, rather than building the whole snapshot once.
+     */
+    public void recordAppend(Instant builtAt, int itemCount, int budgetUsed) {
+        this.builtAt = Objects.requireNonNull(builtAt, "builtAt");
+        if (itemCount < 0) {
+            throw new IllegalArgumentException("itemCount must not be negative");
+        }
+        if (budgetUsed < 0) {
+            throw new IllegalArgumentException("budgetUsed must not be negative");
+        }
+        this.itemCount = itemCount;
+        this.budgetUsed = budgetUsed;
     }
 
     public UUID id() {

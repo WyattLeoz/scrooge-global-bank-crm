@@ -19,15 +19,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /**
- * Phase 9: two {@link ExternalContextPort} beans now run side by side
- * (Google Calendar live, Gmail stubbed). One failing must not lose the
- * other's candidates or stop the snapshot - each is wrapped in its own
- * {@code gatherSafely} call, reusing Phase 8's degradation path rather than
- * a second mechanism.
+ * A live adapter and its stub can share one tool name (Javadoc on
+ * {@link ContextAssemblyService}'s constructor) - so two
+ * {@link ExternalContextPort} beans can, in principle, both answer the same
+ * {@code toolName()}. One throwing must not lose the other's candidates -
+ * each is wrapped in its own {@code gatherSafely} call.
  */
 class ContextAssemblyMultiSourceIsolationTest {
 
@@ -40,7 +41,7 @@ class ContextAssemblyMultiSourceIsolationTest {
     private final CopilotEventService events = mock(CopilotEventService.class);
 
     @Test
-    void oneExternalSourceThrowingDoesNotLoseTheOthersCandidates() {
+    void oneExternalSourceThrowingDoesNotLoseAnotherPortSharingTheSameToolName() {
         UUID agentId = UUID.randomUUID();
         UUID clientId = UUID.randomUUID();
         Meeting meeting = Meeting.schedule(UUID.randomUUID(), agentId, clientId, "Quarterly review",
@@ -49,22 +50,42 @@ class ContextAssemblyMultiSourceIsolationTest {
         ContextCandidate gmailThread = new ContextCandidate(
                 SourceKind.GMAIL_THREAD, "gmail-1", meeting.scheduledStart().minus(Duration.ofDays(1)), "Client email thread.");
 
-        ExternalContextPort calendarPortThatFails = (clientId1, meetingStart) -> {
-            throw new RuntimeException("Google Calendar unreachable");
-        };
-        ExternalContextPort gmailPortThatSucceeds = (clientId1, meetingStart) -> List.of(gmailThread);
+        ExternalContextPort failingPort = new ExternalContextPort() {
+            @Override
+            public List<ContextCandidate> gather(UUID clientId, Instant meetingStart) {
+                throw new RuntimeException("Gmail connector unreachable");
+            }
 
+            @Override
+            public String toolName() {
+                return "search_gmail";
+            }
+        };
+        ExternalContextPort succeedingPort = new ExternalContextPort() {
+            @Override
+            public List<ContextCandidate> gather(UUID clientId, Instant meetingStart) {
+                return List.of(gmailThread);
+            }
+
+            @Override
+            public String toolName() {
+                return "search_gmail";
+            }
+        };
+
+        when(snapshots.findFirstByMeetingIdOrderByBuiltAtDesc(any())).thenReturn(Optional.empty());
         when(snapshots.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(items.findBySnapshotIdOrderByOrdinalAsc(any())).thenReturn(List.of());
+        when(items.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         ContextAssemblyService service = new ContextAssemblyService(
                 clock, budget, c -> List.of(), (c, since) -> List.of(),
-                List.of(calendarPortThatFails, gmailPortThatSucceeds), snapshots, items, events);
+                List.of(failingPort, succeedingPort), snapshots, items, events);
 
-        MeetingContextSnapshot snapshot = service.assemble(new ClientAccessGrant(agentId, clientId), meeting);
+        List<ContextItem> surfaced = service.gatherForTool(new ClientAccessGrant(agentId, clientId), meeting, "search_gmail");
 
-        assertThat(snapshot.itemCount()).isEqualTo(1);
+        assertThat(surfaced).hasSize(1);
         verify(events, times(1)).record(
                 eq(agentId), eq(meeting.id()), eq(clientId), eq("CONNECTOR_FAILED"), eq(CopilotEventOutcome.FAILED), any());
-        verify(events).record(eq(agentId), eq(meeting.id()), eq(clientId), eq("SNAPSHOT_BUILT"), eq(CopilotEventOutcome.SUCCEEDED), eq(null));
     }
 }

@@ -10,24 +10,31 @@ import com.scrooge.crm.meetingcopilot.domain.external.ExternalContextPort;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Orchestrates invariant 4: gathers CRM, transaction and external context,
- * runs {@link ContextSelectionPolicy}, and persists the result as one
- * {@link MeetingContextSnapshot}.
+ * Orchestrates invariant 4 for agentic retrieval: gathers from exactly one
+ * named source at a time (as the chat loop's tool calls request), re-runs
+ * {@link ContextSelectionPolicy} over the meeting's whole accumulated pool
+ * so far (not just what this call fetched, so the budget still bounds the
+ * conversation as a whole), and persists the result into the meeting's one
+ * running {@link MeetingContextSnapshot}.
  *
- * <p>Requires a {@link ClientAccessGrant} as a parameter rather than
- * performing the authorization check itself - the grant's Javadoc explains
- * why: fabricating one to call this method is a visible, deliberate act in
- * review, not a check a future caller could silently skip.
+ * <p>Replaces the earlier "gather every source once, up front" design - the
+ * policy itself is unchanged, it is simply invoked once per tool call
+ * instead of once per meeting.
  */
 @Service
 public class ContextAssemblyService {
@@ -39,16 +46,17 @@ public class ContextAssemblyService {
     private final ContextSelectionPolicy policy;
     private final ClientDirectoryPort clientDirectory;
     private final TransactionQueryPort transactions;
-    private final List<ExternalContextPort> externalContextPorts;
+    private final Map<String, List<ExternalContextPort>> externalPortsByToolName;
     private final MeetingContextSnapshotRepository snapshots;
     private final ContextItemRepository items;
     private final CopilotEventService auditEvents;
 
     /**
-     * @param externalContextPorts every approved external source (Phase 9: Google Calendar
-     *                             live plus the Gmail stub) - Spring collects every
-     *                             {@link ExternalContextPort} bean into this list automatically,
-     *                             so adding a source is a new adapter, not a wiring change here
+     * @param externalContextPorts every approved external source; grouped by
+     *                             {@link ExternalContextPort#toolName()} so a
+     *                             live adapter and its stub (e.g. Gmail)
+     *                             answer the same tool call without either
+     *                             needing to know about the other
      */
     public ContextAssemblyService(
             Clock clock, ContextBudget budget, ClientDirectoryPort clientDirectory,
@@ -59,60 +67,88 @@ public class ContextAssemblyService {
         this.policy = new ContextSelectionPolicy();
         this.clientDirectory = Objects.requireNonNull(clientDirectory, "clientDirectory");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
-        this.externalContextPorts = List.copyOf(Objects.requireNonNull(externalContextPorts, "externalContextPorts"));
+        this.externalPortsByToolName = Objects.requireNonNull(externalContextPorts, "externalContextPorts").stream()
+                .collect(Collectors.groupingBy(ExternalContextPort::toolName));
         this.snapshots = Objects.requireNonNull(snapshots, "snapshots");
         this.items = Objects.requireNonNull(items, "items");
         this.auditEvents = Objects.requireNonNull(auditEvents, "auditEvents");
     }
 
     /**
-     * Builds and persists a context snapshot for {@code meeting}: gathers
-     * every source, runs the selection policy, and writes the snapshot and
-     * its items in one transaction.
+     * Gathers from the one source {@code toolName} names, folds it into the
+     * meeting's accumulated pool, and returns the items relevant to this
+     * specific call (for the caller to record as citations). Invariant 5: a
+     * failing source degrades to an empty result and a recorded event rather
+     * than propagating.
      *
      * @throws IllegalArgumentException if {@code grant} was not issued for this meeting's client
      */
     @Transactional
-    public MeetingContextSnapshot assemble(ClientAccessGrant grant, Meeting meeting) {
+    public List<ContextItem> gatherForTool(ClientAccessGrant grant, Meeting meeting, String toolName) {
         Objects.requireNonNull(grant, "grant");
         Objects.requireNonNull(meeting, "meeting");
         if (!grant.clientId().equals(meeting.clientId())) {
             throw new IllegalArgumentException("grant is not for this meeting's client");
         }
 
-        Instant referenceTime = meeting.scheduledStart();
+        List<ContextCandidate> newCandidates = gatherByToolName(toolName, grant, meeting);
 
-        // Invariant 5: a failed connector must not fail the whole snapshot - the agent
-        // still gets what the surviving sources found, and the failure is recorded.
-        List<ContextCandidate> candidates = new ArrayList<>();
-        candidates.addAll(gatherSafely("crm", grant, meeting.id(), () -> clientDirectory.gather(grant.clientId())));
-        candidates.addAll(gatherSafely("transactions", grant, meeting.id(), () -> transactions
-                .summarize(grant.clientId(), referenceTime.minus(budget.lookback())).stream()
-                .map(TransactionSummary::toCandidate)
-                .toList()));
-        for (ExternalContextPort port : externalContextPorts) {
-            candidates.addAll(gatherSafely(port.getClass().getSimpleName(), grant, meeting.id(),
-                    () -> port.gather(grant.clientId(), meeting.scheduledStart())));
+        MeetingContextSnapshot snapshot = snapshots.findFirstByMeetingIdOrderByBuiltAtDesc(meeting.id())
+                .orElseGet(() -> snapshots.save(MeetingContextSnapshot.build(
+                        UUID.randomUUID(), meeting.id(), clock.instant(), 0, 0, clock.instant())));
+        List<ContextItem> existing = items.findBySnapshotIdOrderByOrdinalAsc(snapshot.id());
+
+        List<ContextCandidate> combined = new ArrayList<>(existing.size() + newCandidates.size());
+        existing.forEach(item -> combined.add(item.toCandidate()));
+        combined.addAll(newCandidates);
+
+        List<SelectedContextItem> reselected = policy.select(combined, meeting.scheduledStart(), budget);
+
+        Set<String> existingHashes = existing.stream().map(ContextItem::contentHash).collect(Collectors.toSet());
+        Instant now = clock.instant();
+        Map<String, ContextItem> byHash = new HashMap<>();
+        existing.forEach(item -> byHash.put(item.contentHash(), item));
+
+        int nextOrdinal = existing.size();
+        for (SelectedContextItem selected : reselected) {
+            if (existingHashes.contains(selected.contentHash())) {
+                continue;
+            }
+            ContextItem row = items.save(ContextItem.select(
+                    UUID.randomUUID(), snapshot.id(), selected.sourceKind(), selected.sourceRef(), selected.occurredAt(),
+                    selected.content(), selected.title(), selected.sourceUrl(), selected.contentHash(), nextOrdinal++));
+            byHash.put(row.contentHash(), row);
         }
 
-        List<SelectedContextItem> selected = policy.select(candidates, referenceTime, budget);
+        int totalCharacters = reselected.stream().mapToInt(selected -> selected.content().length()).sum();
+        snapshot.recordAppend(now, reselected.size(), totalCharacters);
+        snapshots.save(snapshot);
 
-        Instant now = clock.instant();
-        int totalCharacters = selected.stream().mapToInt(item -> item.content().length()).sum();
+        Set<String> newHashes = newCandidates.stream()
+                .map(candidate -> ContextSelectionPolicy.contentHash(candidate.content()))
+                .collect(Collectors.toSet());
+        return newHashes.stream().map(byHash::get).filter(Objects::nonNull).toList();
+    }
 
-        MeetingContextSnapshot snapshot = snapshots.save(MeetingContextSnapshot.build(
-                UUID.randomUUID(), meeting.id(), now, selected.size(), totalCharacters, now));
+    private List<ContextCandidate> gatherByToolName(String toolName, ClientAccessGrant grant, Meeting meeting) {
+        return switch (toolName) {
+            case "search_crm" -> gatherSafely("crm", grant, meeting.id(), () -> clientDirectory.gather(grant.clientId()));
+            case "search_transactions" -> gatherSafely("transactions", grant, meeting.id(), () -> transactions
+                    .summarize(grant.clientId(), meeting.scheduledStart().minus(budget.lookback())).stream()
+                    .map(TransactionSummary::toCandidate)
+                    .toList());
+            default -> gatherExternal(toolName, grant, meeting);
+        };
+    }
 
-        List<ContextItem> rows = selected.stream()
-                .map(item -> ContextItem.select(
-                        UUID.randomUUID(), snapshot.id(), item.sourceKind(), item.sourceRef(),
-                        item.occurredAt(), item.content(), item.contentHash(), item.ordinal()))
-                .toList();
-        items.saveAll(rows);
-
-        auditEvents.record(grant.agentId(), meeting.id(), grant.clientId(), "SNAPSHOT_BUILT", CopilotEventOutcome.SUCCEEDED, null);
-
-        return snapshot;
+    private List<ContextCandidate> gatherExternal(String toolName, ClientAccessGrant grant, Meeting meeting) {
+        List<ExternalContextPort> matching = externalPortsByToolName.getOrDefault(toolName, List.of());
+        List<ContextCandidate> merged = new ArrayList<>();
+        for (ExternalContextPort port : matching) {
+            merged.addAll(gatherSafely(port.getClass().getSimpleName(), grant, meeting.id(),
+                    () -> port.gather(grant.clientId(), meeting.scheduledStart())));
+        }
+        return merged;
     }
 
     /**
@@ -132,13 +168,12 @@ public class ContextAssemblyService {
         }
     }
 
-    /** The most recently built snapshot for a meeting - backs the API's "latest snapshot" reads. */
-    public MeetingContextSnapshot requireLatestSnapshot(UUID meetingId) {
-        return snapshots.findFirstByMeetingIdOrderByBuiltAtDesc(meetingId)
-                .orElseThrow(() -> new SnapshotNotFoundException(meetingId));
+    /** Everything gathered for this meeting so far, or empty if the conversation hasn't started. */
+    public Optional<MeetingContextSnapshot> latestSnapshot(UUID meetingId) {
+        return snapshots.findFirstByMeetingIdOrderByBuiltAtDesc(meetingId);
     }
 
-    /** The items selected into one snapshot, in selection order. */
+    /** The items in one snapshot, in selection order. */
     public List<ContextItem> itemsOf(UUID snapshotId) {
         return items.findBySnapshotIdOrderByOrdinalAsc(snapshotId);
     }

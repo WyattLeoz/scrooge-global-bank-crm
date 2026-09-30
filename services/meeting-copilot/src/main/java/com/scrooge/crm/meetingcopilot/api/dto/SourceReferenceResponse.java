@@ -6,10 +6,11 @@ import java.time.Instant;
 import java.util.UUID;
 
 /** One traced source behind a generated document (invariant 3). */
-public record SourceReferenceResponse(UUID id, UUID documentId, SourceKind sourceKind, String sourceRef, Instant occurredAt) {
+public record SourceReferenceResponse(
+        UUID id, UUID documentId, SourceKind sourceKind, String sourceRef, Instant occurredAt, String title, String sourceUrl) {
 
     public static SourceReferenceResponse from(SourceReference reference) {
-        return new SourceReferenceResponse(
-                reference.id(), reference.documentId(), reference.sourceKind(), reference.sourceRef(), reference.occurredAt());
+        return new SourceReferenceResponse(reference.id(), reference.documentId(), reference.sourceKind(),
+                reference.sourceRef(), reference.occurredAt(), reference.title(), reference.sourceUrl());
     }
 }

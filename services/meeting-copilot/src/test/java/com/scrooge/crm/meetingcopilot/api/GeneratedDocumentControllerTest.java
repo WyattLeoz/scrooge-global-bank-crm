@@ -3,6 +3,7 @@ package com.scrooge.crm.meetingcopilot.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 
@@ -10,6 +11,7 @@ import com.scrooge.crm.meetingcopilot.domain.access.AccessDeniedException;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentKind;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentStatus;
 import com.scrooge.crm.meetingcopilot.domain.generation.GeneratedDocument;
+import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExportNotConfiguredException;
 import com.scrooge.crm.meetingcopilot.domain.review.DocumentReviewService;
 import com.scrooge.crm.meetingcopilot.domain.review.IllegalDocumentTransitionException;
 import com.scrooge.crm.meetingcopilot.infrastructure.security.SecurityConfig;
@@ -168,6 +170,46 @@ class GeneratedDocumentControllerTest {
         when(reviews.sources(AGENT_ID, documentId)).thenThrow(new AccessDeniedException(AGENT_ID, UUID.randomUUID()));
 
         assertThat(mvc.get().uri("/api/v1/documents/" + documentId + "/sources").with(user(AGENT_ID.toString())))
+                .hasStatus(403);
+    }
+
+    // --- GET /documents/{documentId}/export.pdf ---
+
+    @Test
+    void exportPdfSucceedsWhenAuthorized() {
+        UUID documentId = UUID.randomUUID();
+        when(reviews.exportToPdf(AGENT_ID, documentId)).thenReturn(new byte[] {1, 2, 3});
+
+        assertThat(mvc.get().uri("/api/v1/documents/" + documentId + "/export.pdf").with(user(AGENT_ID.toString())))
+                .hasStatusOk();
+    }
+
+    @Test
+    void exportPdfIsForbiddenWhenDenied() {
+        UUID documentId = UUID.randomUUID();
+        when(reviews.exportToPdf(AGENT_ID, documentId)).thenThrow(new AccessDeniedException(AGENT_ID, UUID.randomUUID()));
+
+        assertThat(mvc.get().uri("/api/v1/documents/" + documentId + "/export.pdf").with(user(AGENT_ID.toString())))
+                .hasStatus(403);
+    }
+
+    // --- POST /documents/{documentId}/export/google-docs ---
+
+    @Test
+    void exportToGoogleDocsIsNotImplemented() {
+        UUID documentId = UUID.randomUUID();
+        doThrow(new GoogleDocsExportNotConfiguredException()).when(reviews).exportToGoogleDocs(AGENT_ID, documentId);
+
+        assertThat(mvc.post().uri("/api/v1/documents/" + documentId + "/export/google-docs").with(user(AGENT_ID.toString())))
+                .hasStatus(501);
+    }
+
+    @Test
+    void exportToGoogleDocsIsForbiddenWhenDenied() {
+        UUID documentId = UUID.randomUUID();
+        doThrow(new AccessDeniedException(AGENT_ID, UUID.randomUUID())).when(reviews).exportToGoogleDocs(AGENT_ID, documentId);
+
+        assertThat(mvc.post().uri("/api/v1/documents/" + documentId + "/export/google-docs").with(user(AGENT_ID.toString())))
                 .hasStatus(403);
     }
 }

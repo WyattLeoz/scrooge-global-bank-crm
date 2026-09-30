@@ -53,6 +53,24 @@ crm:
       refresh-token: ${CRM_COPILOT_CALENDAR_REFRESH_TOKEN:}
       calendar-id: ${CRM_COPILOT_CALENDAR_ID:primary}
 
+    gmail:
+      # Live Gmail connector. Disabled by default so every test and CI run
+      # is unaffected unless explicitly turned on; the stub adapter takes
+      # over automatically whenever this is false (see
+      # GmailStubExternalContextAdapter's @ConditionalOnBooleanProperty).
+      enabled: ${CRM_COPILOT_GMAIL_ENABLED:false}
+      client-id: ${CRM_COPILOT_GMAIL_CLIENT_ID:}
+      client-secret: ${CRM_COPILOT_GMAIL_CLIENT_SECRET:}
+      refresh-token: ${CRM_COPILOT_GMAIL_REFRESH_TOKEN:}
+
+    ai:
+      # Which ChatCompletionPort adapter is active: "stub" (default, no
+      # network call, used by every test and CI run) or "anthropic" (live
+      # Claude API call - see AnthropicChatCompletionAdapter).
+      provider: ${CRM_COPILOT_AI_PROVIDER:stub}
+      api-key: ${CRM_COPILOT_AI_API_KEY:}
+      model: ${CRM_COPILOT_AI_MODEL:claude-sonnet-5}
+
 management:
   endpoints:
     web:

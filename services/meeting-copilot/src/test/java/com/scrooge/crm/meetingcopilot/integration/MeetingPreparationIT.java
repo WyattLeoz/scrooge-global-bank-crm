@@ -30,16 +30,17 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * The source spec's worked example, end to end, over real HTTP routes
- * against the real schema: Upcoming Meeting -> Gather -> Snapshot ->
- * Generate -> Review -> Save. Only the three external boundaries are
+ * against the real schema: Upcoming Meeting -> Gather -> Snapshot -> Chat ->
+ * Save as document -> Review -> Save. Only the three external boundaries are
  * stubbed - {@link InMemoryClientDirectoryAdapter}, {@link InMemoryTransactionQueryAdapter}
  * and {@link GmailStubExternalContextAdapter}, named explicitly here so a
  * stubbed connector is never mistaken for evidence of real connector
  * behaviour - everything else is the real Spring context, the real
- * PostgreSQL schema, and the real service chain.
+ * PostgreSQL schema, and the real service chain, including the real
+ * (stub-provider) {@code ChatCompletionPort} bean.
  */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest
+@SpringBootTest(properties = "crm.copilot.gmail.enabled=false")
 @AutoConfigureMockMvc
 class MeetingPreparationIT {
 
@@ -97,25 +98,44 @@ class MeetingPreparationIT {
                 .hasStatusOk()
                 .bodyJson().extractingPath("$.items[0].id").isEqualTo(meeting.id().toString());
 
-        // Gather + Snapshot: bounded, excludes the stale note - 4 of 5 seeded records.
-        var snapshotResult = mvc.post().uri("/api/v1/meetings/" + meeting.id() + "/context-snapshots").with(user(agentId.toString()));
-        assertThat(snapshotResult).hasStatusOk().bodyJson().extractingPath("$.itemCount").isEqualTo(4);
+        // Chat: no manual snapshot step first - the copilot decides for itself which
+        // tools to call (the stub provider requests all of them on its first round),
+        // gathering happens as a side effect, and the reply is grounded in the
+        // worked example's two signals.
+        var chatResult = mvc.post().uri("/api/v1/meetings/" + meeting.id() + "/conversation/messages")
+                .with(user(agentId.toString()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"What should I know before this meeting?\"}")
+                .exchange();
+        assertThat(chatResult).hasStatusOk().bodyJson().extractingPath("$.role").isEqualTo("ASSISTANT");
+
+        String chatBody = chatResult.getResponse().getContentAsString();
+        assertThat(chatBody).contains("Large outbound transfer");
+        assertThat(chatBody).contains("Outstanding document");
+
+        // Gather + Snapshot: bounded, excludes the stale note - 4 of 5 seeded records,
+        // now everything the conversation has surfaced so far rather than a manually
+        // triggered build.
+        assertThat(mvc.get().uri("/api/v1/meetings/" + meeting.id() + "/context-snapshots/latest").with(user(agentId.toString())))
+                .hasStatusOk()
+                .bodyJson().extractingPath("$.itemCount").isEqualTo(4);
 
         assertThat(mvc.get().uri("/api/v1/meetings/" + meeting.id() + "/context-snapshots/latest").with(user(agentId.toString())))
                 .hasStatusOk()
                 .bodyJson().extractingPath("$.items[*].sourceRef").asList().doesNotContain("note-stale");
 
-        // Generate the Smart Meeting Pack: the brief surfaces both signals from the worked example.
-        var packResult = mvc.post().uri("/api/v1/meetings/" + meeting.id() + "/meeting-packs").with(user(agentId.toString())).exchange();
-        assertThat(packResult).hasStatusOk()
-                .bodyJson().extractingPath("$.documents[*].status").asList().containsOnly("READY_FOR_REVIEW");
+        String replyMessageId = com.jayway.jsonpath.JsonPath.read(chatBody, "$.id");
 
-        String packBody = packResult.getResponse().getContentAsString();
-        assertThat(packBody).contains("Large outbound transfer");
-        assertThat(packBody).contains("Outstanding document");
+        // Save the reply as a reviewable draft.
+        var saveResult = mvc.post().uri("/api/v1/meetings/" + meeting.id() + "/conversation/messages/" + replyMessageId + "/save-as-document")
+                .with(user(agentId.toString()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"kind\":\"MEETING_BRIEF\"}")
+                .exchange();
+        assertThat(saveResult).hasStatusOk().bodyJson().extractingPath("$.status").isEqualTo("READY_FOR_REVIEW");
 
-        String briefDocumentId = com.jayway.jsonpath.JsonPath.read(packBody, "$.documents[0].id");
-        UUID documentId = UUID.fromString(briefDocumentId);
+        String documentBody = saveResult.getResponse().getContentAsString();
+        UUID documentId = UUID.fromString(com.jayway.jsonpath.JsonPath.read(documentBody, "$.id"));
 
         // Agent reviews: edits the draft.
         assertThat(mvc.patch().uri("/api/v1/documents/" + documentId)
@@ -134,6 +154,11 @@ class MeetingPreparationIT {
         assertThat(mvc.get().uri("/api/v1/documents/" + documentId + "/sources").with(user(agentId.toString())))
                 .hasStatusOk()
                 .bodyJson().extractingPath("$.items[*].sourceRef").asList().contains("doc-1");
+
+        // Conversation history: both turns are visible.
+        assertThat(mvc.get().uri("/api/v1/meetings/" + meeting.id() + "/conversation/messages").with(user(agentId.toString())))
+                .hasStatusOk()
+                .bodyJson().extractingPath("$.items[*].role").asList().containsExactly("AGENT", "ASSISTANT");
 
         // A different agent, with no meeting linking them to this client, is denied.
         UUID otherAgentId = UUID.randomUUID();

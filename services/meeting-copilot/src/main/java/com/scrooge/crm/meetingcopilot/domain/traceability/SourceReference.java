@@ -15,11 +15,12 @@ import java.util.UUID;
  * One record of provenance: a generated document, tied to one item that fed
  * it (invariant 3).
  *
- * <p>{@link #sourceKind}, {@link #sourceRef} and {@link #occurredAt} are
- * denormalized from the originating {@code ContextItem} on purpose. A
- * snapshot can be superseded by a later regeneration, but a document's
- * provenance must survive that - traceability does not get to depend on the
- * source row still being the current one.
+ * <p>{@link #sourceKind}, {@link #sourceRef}, {@link #occurredAt},
+ * {@link #title} and {@link #sourceUrl} are denormalized from the
+ * originating {@code ContextItem} on purpose. A snapshot can be superseded
+ * by a later regeneration, but a document's provenance must survive that -
+ * traceability does not get to depend on the source row still being the
+ * current one.
  */
 @Entity
 @Table(name = "source_reference")
@@ -45,6 +46,14 @@ public class SourceReference {
     @Column(name = "occurred_at", nullable = false, updatable = false)
     private Instant occurredAt;
 
+    // Nullable - see ContextItem's Javadoc; denormalized alongside sourceKind/sourceRef.
+    @Column(name = "title", updatable = false)
+    private String title;
+
+    // Nullable - see ContextItem's Javadoc; denormalized alongside sourceKind/sourceRef.
+    @Column(name = "source_url", updatable = false)
+    private String sourceUrl;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -54,21 +63,23 @@ public class SourceReference {
 
     private SourceReference(
             UUID id, UUID documentId, UUID contextItemId, SourceKind sourceKind,
-            String sourceRef, Instant occurredAt, Instant createdAt) {
+            String sourceRef, Instant occurredAt, String title, String sourceUrl, Instant createdAt) {
         this.id = Objects.requireNonNull(id, "id");
         this.documentId = Objects.requireNonNull(documentId, "documentId");
         this.contextItemId = Objects.requireNonNull(contextItemId, "contextItemId");
         this.sourceKind = Objects.requireNonNull(sourceKind, "sourceKind");
         this.sourceRef = Objects.requireNonNull(sourceRef, "sourceRef");
         this.occurredAt = Objects.requireNonNull(occurredAt, "occurredAt");
+        this.title = title;
+        this.sourceUrl = sourceUrl;
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
     }
 
     /** Records that {@code contextItemId} fed {@code documentId}, carrying its provenance forward. */
     public static SourceReference trace(
             UUID id, UUID documentId, UUID contextItemId, SourceKind sourceKind,
-            String sourceRef, Instant occurredAt, Instant now) {
-        return new SourceReference(id, documentId, contextItemId, sourceKind, sourceRef, occurredAt, now);
+            String sourceRef, Instant occurredAt, String title, String sourceUrl, Instant now) {
+        return new SourceReference(id, documentId, contextItemId, sourceKind, sourceRef, occurredAt, title, sourceUrl, now);
     }
 
     public UUID id() {
@@ -93,6 +104,16 @@ public class SourceReference {
 
     public Instant occurredAt() {
         return occurredAt;
+    }
+
+    /** Null unless the originating context item had a genuine label. */
+    public String title() {
+        return title;
+    }
+
+    /** Null unless the originating context item had a genuine deep link. */
+    public String sourceUrl() {
+        return sourceUrl;
     }
 
     public Instant createdAt() {

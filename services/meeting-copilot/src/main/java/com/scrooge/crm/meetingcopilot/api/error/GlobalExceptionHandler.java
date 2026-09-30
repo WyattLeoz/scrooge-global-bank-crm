@@ -1,8 +1,10 @@
 package com.scrooge.crm.meetingcopilot.api.error;
 
 import com.scrooge.crm.meetingcopilot.domain.access.AccessDeniedException;
-import com.scrooge.crm.meetingcopilot.domain.context.SnapshotNotFoundException;
+import com.scrooge.crm.meetingcopilot.domain.conversation.ConversationMessageNotFoundException;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentNotFoundException;
+import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExportNotConfiguredException;
+import com.scrooge.crm.meetingcopilot.domain.generation.PdfExportFailedException;
 import com.scrooge.crm.meetingcopilot.domain.meeting.MeetingNotFoundException;
 import com.scrooge.crm.meetingcopilot.domain.review.IllegalDocumentTransitionException;
 import java.net.URI;
@@ -29,6 +31,7 @@ public class GlobalExceptionHandler {
     private static final URI NOT_FOUND = URI.create("urn:crm:problem:not-found");
     private static final URI CONFLICT = URI.create("urn:crm:problem:conflicting-state");
     private static final URI INTERNAL = URI.create("urn:crm:problem:internal-error");
+    private static final URI NOT_IMPLEMENTED = URI.create("urn:crm:problem:not-implemented");
 
     /** Request body failed validation. Names which fields, since the caller supplied them. */
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -56,12 +59,32 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
-    /** A meeting, document or snapshot ID does not resolve to anything. */
-    @ExceptionHandler({MeetingNotFoundException.class, DocumentNotFoundException.class, SnapshotNotFoundException.class})
+    /** A meeting, document or conversation message ID does not resolve to anything. */
+    @ExceptionHandler({MeetingNotFoundException.class, DocumentNotFoundException.class, ConversationMessageNotFoundException.class})
     public ProblemDetail handleNotFound(Exception ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "The requested resource was not found.");
         problem.setType(NOT_FOUND);
         problem.setTitle("Not found");
+        return problem;
+    }
+
+    /** Google Docs export has no real integration yet (spec point 8) - never a fake success. */
+    @ExceptionHandler(GoogleDocsExportNotConfiguredException.class)
+    public ProblemDetail handleGoogleDocsNotConfigured(GoogleDocsExportNotConfiguredException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_IMPLEMENTED, ex.getMessage());
+        problem.setType(NOT_IMPLEMENTED);
+        problem.setTitle("Not implemented");
+        return problem;
+    }
+
+    /** PDF rendering failed - surfaced explicitly, never a silent or fake success (spec point 9). */
+    @ExceptionHandler(PdfExportFailedException.class)
+    public ProblemDetail handlePdfExportFailed(PdfExportFailedException ex) {
+        log.error("PDF export failed for document {}", ex.documentId(), ex);
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.INTERNAL_SERVER_ERROR, "PDF export failed - edit the document and try again.");
+        problem.setType(INTERNAL);
+        problem.setTitle("PDF export failed");
         return problem;
     }
 

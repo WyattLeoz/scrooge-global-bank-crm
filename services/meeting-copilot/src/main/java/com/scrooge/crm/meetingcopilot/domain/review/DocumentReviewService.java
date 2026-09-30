@@ -5,12 +5,16 @@ import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventOutcome;
 import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventService;
 import com.scrooge.crm.meetingcopilot.domain.context.ContextItem;
 import com.scrooge.crm.meetingcopilot.domain.context.ContextItemRepository;
-import com.scrooge.crm.meetingcopilot.domain.generation.DocumentGenerationPort;
+import com.scrooge.crm.meetingcopilot.domain.conversation.ChatCompletionPort;
+import com.scrooge.crm.meetingcopilot.domain.conversation.ChatRequest;
+import com.scrooge.crm.meetingcopilot.domain.conversation.ChatTurnResult;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentNotFoundException;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentStatus;
 import com.scrooge.crm.meetingcopilot.domain.generation.GeneratedDocument;
 import com.scrooge.crm.meetingcopilot.domain.generation.GeneratedDocumentRepository;
-import com.scrooge.crm.meetingcopilot.domain.generation.GenerationRequest;
+import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExportNotConfiguredException;
+import com.scrooge.crm.meetingcopilot.domain.generation.MeetingBriefExportPort;
+import com.scrooge.crm.meetingcopilot.domain.generation.MeetingBriefHtmlRenderer;
 import com.scrooge.crm.meetingcopilot.domain.meeting.Meeting;
 import com.scrooge.crm.meetingcopilot.domain.meeting.MeetingNotFoundException;
 import com.scrooge.crm.meetingcopilot.domain.meeting.MeetingRepository;
@@ -42,13 +46,15 @@ public class DocumentReviewService {
     private final GeneratedDocumentRepository documents;
     private final SourceReferenceRepository sourceReferences;
     private final ContextItemRepository contextItems;
-    private final DocumentGenerationPort generator;
+    private final ChatCompletionPort generator;
+    private final MeetingBriefExportPort exportPort;
     private final CopilotEventService auditEvents;
 
     public DocumentReviewService(
             Clock clock, AgentClientAccessService accessControl, MeetingRepository meetings,
             GeneratedDocumentRepository documents, SourceReferenceRepository sourceReferences,
-            ContextItemRepository contextItems, DocumentGenerationPort generator, CopilotEventService auditEvents) {
+            ContextItemRepository contextItems, ChatCompletionPort generator, MeetingBriefExportPort exportPort,
+            CopilotEventService auditEvents) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.policy = new DocumentReviewPolicy();
         this.accessControl = Objects.requireNonNull(accessControl, "accessControl");
@@ -57,6 +63,7 @@ public class DocumentReviewService {
         this.sourceReferences = Objects.requireNonNull(sourceReferences, "sourceReferences");
         this.contextItems = Objects.requireNonNull(contextItems, "contextItems");
         this.generator = Objects.requireNonNull(generator, "generator");
+        this.exportPort = Objects.requireNonNull(exportPort, "exportPort");
         this.auditEvents = Objects.requireNonNull(auditEvents, "auditEvents");
     }
 
@@ -78,6 +85,29 @@ public class DocumentReviewService {
     public List<SourceReference> sources(UUID agentId, UUID documentId) {
         authorize(agentId, documentId);
         return sourceReferences.findByDocumentId(documentId);
+    }
+
+    /**
+     * Renders {@code documentId}'s current body to a real PDF (spec point 9 -
+     * never a fake success; a rendering failure surfaces as
+     * {@link com.scrooge.crm.meetingcopilot.domain.generation.PdfExportFailedException}).
+     *
+     * @throws com.scrooge.crm.meetingcopilot.domain.access.AccessDeniedException if the agent is not assigned this document's client
+     */
+    public byte[] exportToPdf(UUID agentId, UUID documentId) {
+        GeneratedDocument document = authorize(agentId, documentId).document();
+        String title = document.kind().name().replace('_', ' ');
+        String html = MeetingBriefHtmlRenderer.toHtml(title, document.body());
+        return exportPort.exportToPdf(document, html);
+    }
+
+    /**
+     * @throws com.scrooge.crm.meetingcopilot.domain.access.AccessDeniedException if the agent is not assigned this document's client
+     * @throws GoogleDocsExportNotConfiguredException always, until Drive/Docs OAuth scopes and a client are configured (spec point 8)
+     */
+    public void exportToGoogleDocs(UUID agentId, UUID documentId) {
+        GeneratedDocument document = authorize(agentId, documentId).document();
+        exportPort.exportToGoogleDocs(document);
     }
 
     /**
@@ -134,8 +164,11 @@ public class DocumentReviewService {
                 .map(SourceReference::contextItemId)
                 .map(id -> contextItems.findById(id).orElseThrow())
                 .toList();
-        String body = generator.generate(new GenerationRequest(
-                previous.kind(), authorized.meeting().title(), authorized.meeting().scheduledStart(), items));
+        String systemContext = ChatRequest.formatKnownContext(authorized.meeting(), items);
+        ChatTurnResult result = generator.reply(ChatRequest.withoutTools(systemContext, List.of(), previous.kind().regenerationInstruction()));
+        // No tools were offered, so the model has nothing to call - a ToolCallsRequested here
+        // would be a provider bug, not a case this needs to recover from gracefully.
+        String body = ((ChatTurnResult.FinalReply) result).content();
 
         GeneratedDocument next = GeneratedDocument.regenerate(UUID.randomUUID(), previous, newStatus, body, clock.instant());
         GeneratedDocument saved = documents.save(next);
@@ -143,7 +176,7 @@ public class DocumentReviewService {
         List<SourceReference> newReferences = items.stream()
                 .map(item -> SourceReference.trace(
                         UUID.randomUUID(), saved.id(), item.id(), item.sourceKind(),
-                        item.sourceRef(), item.occurredAt(), clock.instant()))
+                        item.sourceRef(), item.occurredAt(), item.title(), item.sourceUrl(), clock.instant()))
                 .toList();
         sourceReferences.saveAll(newReferences);
 

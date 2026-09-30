@@ -15,4 +15,9 @@ public record ContextSnapshotResponse(
                 snapshot.id(), snapshot.meetingId(), snapshot.builtAt(), snapshot.itemCount(), snapshot.budgetUsed(),
                 items.stream().map(ContextItemResponse::from).toList());
     }
+
+    /** No context gathered yet - the conversation hasn't started, not an error. */
+    public static ContextSnapshotResponse empty(UUID meetingId) {
+        return new ContextSnapshotResponse(null, meetingId, null, 0, 0, List.of());
+    }
 }

@@ -4,11 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.meetingcopilot.domain.access.ClientAccessGrant;
 import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventService;
+import com.scrooge.crm.meetingcopilot.domain.external.ExternalContextPort;
 import com.scrooge.crm.meetingcopilot.domain.meeting.Meeting;
 import com.scrooge.crm.meetingcopilot.domain.meeting.MeetingOrigin;
 import com.scrooge.crm.meetingcopilot.domain.transaction.TransactionDirection;
@@ -18,17 +18,19 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 
 /**
- * Uses a fixed {@link Clock} and inline lambda ports - the three gathering
- * ports are single-method interfaces, so a fake is one line each - and
- * Mockito for the two Spring Data repositories, matching
- * {@code LogoutServiceTest}'s {@code mock(X.class)} style in user-management.
+ * Uses a fixed {@link Clock}, inline lambda ports for the two single-method
+ * interfaces ({@link ClientDirectoryPort}, {@code TransactionQueryPort}), a
+ * tiny {@link FakeExternalPort} record for {@link ExternalContextPort} (two
+ * abstract methods, so no longer a lambda target once {@code toolName()} was
+ * added), and Mockito for the two Spring Data repositories.
  */
 class ContextAssemblyServiceTest {
 
@@ -40,6 +42,13 @@ class ContextAssemblyServiceTest {
     private final ContextItemRepository items = mock(ContextItemRepository.class);
     private final CopilotEventService events = mock(CopilotEventService.class);
 
+    private record FakeExternalPort(String toolName, List<ContextCandidate> result) implements ExternalContextPort {
+        @Override
+        public List<ContextCandidate> gather(UUID clientId, Instant meetingStart) {
+            return result;
+        }
+    }
+
     private static Meeting meeting(UUID agentId, UUID clientId) {
         return Meeting.schedule(
                 UUID.randomUUID(), agentId, clientId, "Quarterly review",
@@ -47,8 +56,20 @@ class ContextAssemblyServiceTest {
                 MeetingOrigin.CRM, null, NOW);
     }
 
+    /** Stubs an empty running snapshot and makes both repositories behave like in-memory storage. */
+    private void stubFreshSnapshot(List<ContextItem> persisted) {
+        when(snapshots.findFirstByMeetingIdOrderByBuiltAtDesc(any())).thenReturn(Optional.empty());
+        when(snapshots.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(items.findBySnapshotIdOrderByOrdinalAsc(any())).thenAnswer(invocation -> List.copyOf(persisted));
+        when(items.save(any())).thenAnswer(invocation -> {
+            ContextItem saved = invocation.getArgument(0);
+            persisted.add(saved);
+            return saved;
+        });
+    }
+
     @Test
-    void assembleNeverPersistsMoreItemsThanWereGathered() {
+    void gatherForToolNeverPersistsMoreItemsThanTheBudgetAllows() {
         UUID agentId = UUID.randomUUID();
         UUID clientId = UUID.randomUUID();
         Meeting meeting = meeting(agentId, clientId);
@@ -57,38 +78,33 @@ class ContextAssemblyServiceTest {
                 .mapToObj(i -> new ContextCandidate(
                         SourceKind.CRM_NOTE, "note-" + i, meeting.scheduledStart().minus(Duration.ofHours(i)), "Note " + i))
                 .toList();
-
-        when(snapshots.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        stubFreshSnapshot(new ArrayList<>());
 
         ContextAssemblyService service = new ContextAssemblyService(
-                clock, budget,
-                clientId1 -> manyCrmNotes,
-                (clientId2, since) -> List.of(),
-                List.of((clientId3, meetingStart) -> List.of()),
-                snapshots, items, events);
+                clock, budget, clientId1 -> manyCrmNotes, (clientId2, since) -> List.of(), List.of(), snapshots, items, events);
 
-        MeetingContextSnapshot snapshot = service.assemble(new ClientAccessGrant(agentId, clientId), meeting);
+        List<ContextItem> surfaced = service.gatherForTool(new ClientAccessGrant(agentId, clientId), meeting, "search_crm");
 
-        assertThat(snapshot.itemCount()).isEqualTo(budget.maxItems());
-        assertThat(snapshot.itemCount()).isLessThan(manyCrmNotes.size());
+        assertThat(surfaced).hasSize(budget.maxItems());
+        assertThat(surfaced.size()).isLessThan(manyCrmNotes.size());
     }
 
     @Test
-    void assembleRejectsAGrantIssuedForADifferentClient() {
+    void gatherForToolRejectsAGrantIssuedForADifferentClient() {
         UUID agentId = UUID.randomUUID();
         UUID clientId = UUID.randomUUID();
         UUID otherClientId = UUID.randomUUID();
         Meeting meeting = meeting(agentId, clientId);
 
         ContextAssemblyService service = new ContextAssemblyService(
-                clock, budget, c -> List.of(), (c, since) -> List.of(), List.of((c, start) -> List.of()), snapshots, items, events);
+                clock, budget, c -> List.of(), (c, since) -> List.of(), List.of(), snapshots, items, events);
 
-        assertThatThrownBy(() -> service.assemble(new ClientAccessGrant(agentId, otherClientId), meeting))
+        assertThatThrownBy(() -> service.gatherForTool(new ClientAccessGrant(agentId, otherClientId), meeting, "search_crm"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void assembleGathersTransactionsAndExternalContextAlongsideCrmContext() {
+    void gatherForToolAccumulatesAcrossCallsIntoOneRunningSnapshot() {
         UUID agentId = UUID.randomUUID();
         UUID clientId = UUID.randomUUID();
         Meeting meeting = meeting(agentId, clientId);
@@ -98,24 +114,18 @@ class ContextAssemblyServiceTest {
                 meeting.scheduledStart().minus(Duration.ofDays(1)), "Large outbound transfer");
         ContextCandidate calendarEvent = new ContextCandidate(
                 SourceKind.CALENDAR_EVENT, "evt-1", meeting.scheduledStart(), "Upcoming meeting confirmed");
+        ExternalContextPort calendarPort = new FakeExternalPort("search_calendar", List.of(calendarEvent));
 
-        when(snapshots.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        List<ContextItem> persisted = new ArrayList<>();
+        stubFreshSnapshot(persisted);
 
         ContextAssemblyService service = new ContextAssemblyService(
-                clock, budget,
-                c -> List.of(),
-                (c, since) -> List.of(transfer),
-                List.of((c, start) -> List.of(calendarEvent)),
-                snapshots, items, events);
+                clock, budget, c -> List.of(), (c, since) -> List.of(transfer), List.of(calendarPort), snapshots, items, events);
 
-        MeetingContextSnapshot snapshot = service.assemble(new ClientAccessGrant(agentId, clientId), meeting);
+        service.gatherForTool(new ClientAccessGrant(agentId, clientId), meeting, "search_transactions");
+        service.gatherForTool(new ClientAccessGrant(agentId, clientId), meeting, "search_calendar");
 
-        assertThat(snapshot.itemCount()).isEqualTo(2);
-
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<List<ContextItem>> captor = ArgumentCaptor.forClass(List.class);
-        verify(items).saveAll(captor.capture());
-        assertThat(captor.getValue()).extracting(ContextItem::sourceKind)
+        assertThat(persisted).extracting(ContextItem::sourceKind)
                 .containsExactlyInAnyOrder(SourceKind.BANK_TRANSACTION_SUMMARY, SourceKind.CALENDAR_EVENT);
     }
 }

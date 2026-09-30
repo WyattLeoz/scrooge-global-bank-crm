@@ -9,15 +9,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * Stub Gmail {@link ExternalContextPort}. Real Gmail integration stays
- * simulated even after Phase 9's Google Calendar adapter goes live - the
- * source spec permits "at least two working or simulated external sources",
- * and Google's {@code gmail.readonly} scope is restricted and needs app
- * verification for anyone but the developer, unlike Calendar's
- * non-restricted {@code calendar.readonly} (Phase 9 decided scope).
+ * Stub Gmail {@link ExternalContextPort}, active whenever the live
+ * connector ({@code GoogleGmailExternalContextAdapter}) is not - the two
+ * are mutually exclusive via {@code crm.copilot.gmail.enabled} so a
+ * snapshot never gets both real and fixture Gmail context at once.
  *
  * <p>{@link #seed} lets a test or the demo replace the default with
  * specific fixtures for one client. Unseeded, {@link #gather} still returns
@@ -26,6 +25,7 @@ import org.springframework.stereotype.Component;
  * has something plausible for "Gmail" to show without any setup step.
  */
 @Component
+@ConditionalOnBooleanProperty(name = "crm.copilot.gmail.enabled", havingValue = false, matchIfMissing = true)
 public class GmailStubExternalContextAdapter implements ExternalContextPort {
 
     private final Map<UUID, List<ContextCandidate>> byClient = new ConcurrentHashMap<>();
@@ -38,6 +38,11 @@ public class GmailStubExternalContextAdapter implements ExternalContextPort {
 
     public void seed(UUID clientId, List<ContextCandidate> candidates) {
         byClient.put(clientId, List.copyOf(candidates));
+    }
+
+    @Override
+    public String toolName() {
+        return "search_gmail";
     }
 
     private static List<ContextCandidate> defaultFixtures(Instant meetingStart) {

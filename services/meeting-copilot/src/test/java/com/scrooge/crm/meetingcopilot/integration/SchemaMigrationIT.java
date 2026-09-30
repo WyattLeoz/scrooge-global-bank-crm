@@ -47,14 +47,17 @@ class SchemaMigrationIT {
     }
 
     @Test
-    void migrationCreatesExactlySixServiceOwnedTables() throws SQLException {
+    void migrationCreatesExactlyNineServiceOwnedTables() throws SQLException {
         assertThat(tableExists("meeting")).isTrue();
         assertThat(tableExists("meeting_context_snapshot")).isTrue();
         assertThat(tableExists("context_item")).isTrue();
         assertThat(tableExists("generated_document")).isTrue();
         assertThat(tableExists("source_reference")).isTrue();
         assertThat(tableExists("copilot_event")).isTrue();
-        assertThat(serviceTableCount()).isEqualTo(6);
+        assertThat(tableExists("meeting_conversation")).isTrue();
+        assertThat(tableExists("conversation_message")).isTrue();
+        assertThat(tableExists("message_context_citation")).isTrue();
+        assertThat(serviceTableCount()).isEqualTo(9);
     }
 
     @Test
@@ -154,6 +157,41 @@ class SchemaMigrationIT {
                 + "', 'SOME_FUTURE_ACTION', 'SUCCEEDED', now(), 'corr-2')");
     }
 
+    @Test
+    void aMeetingCanHaveOnlyOneConversation() throws SQLException {
+        UUID meetingId = insertMeeting();
+        insertConversation(meetingId);
+
+        assertThatThrownBy(() -> insertConversation(meetingId))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("uq_meeting_conversation_meeting");
+    }
+
+    @Test
+    void aConversationMessagesRoleMustBeAKnownValue() throws SQLException {
+        UUID conversationId = insertConversation(insertMeeting());
+
+        assertThatThrownBy(() -> execute("insert into conversation_message "
+                + "(id, conversation_id, role, content, ordinal) values ('"
+                + UUID.randomUUID() + "', '" + conversationId + "', 'SYSTEM', 'content', 0)"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("ck_conversation_message_role");
+    }
+
+    @Test
+    void twoConversationMessagesCannotShareAnOrdinal() throws SQLException {
+        UUID conversationId = insertConversation(insertMeeting());
+        execute("insert into conversation_message "
+                + "(id, conversation_id, role, content, ordinal) values ('"
+                + UUID.randomUUID() + "', '" + conversationId + "', 'AGENT', 'hi', 0)");
+
+        assertThatThrownBy(() -> execute("insert into conversation_message "
+                + "(id, conversation_id, role, content, ordinal) values ('"
+                + UUID.randomUUID() + "', '" + conversationId + "', 'ASSISTANT', 'reply', 0)"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("uq_conversation_message_conversation_ordinal");
+    }
+
     private static boolean tableExists(String name) throws SQLException {
         try (Connection c = dataSource.getConnection();
                 Statement s = c.createStatement();
@@ -196,6 +234,13 @@ class SchemaMigrationIT {
                 + "(id, snapshot_id, source_kind, source_ref, occurred_at, content, content_hash, ordinal) values ('"
                 + UUID.randomUUID() + "', '" + snapshotId + "', 'CRM_NOTE', 'note-1', now(), 'content', '"
                 + contentHash + "', " + ordinal + ")");
+    }
+
+    private static UUID insertConversation(UUID meetingId) throws SQLException {
+        UUID id = UUID.randomUUID();
+        execute("insert into meeting_conversation (id, meeting_id, last_message_at) values ('"
+                + id + "', '" + meetingId + "', now())");
+        return id;
     }
 
     /** Inserts an otherwise valid generated_document with one column overridden, to probe a single constraint. */

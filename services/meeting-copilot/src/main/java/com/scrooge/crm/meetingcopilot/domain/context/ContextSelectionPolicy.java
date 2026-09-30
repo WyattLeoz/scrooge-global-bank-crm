@@ -67,14 +67,19 @@ public final class ContextSelectionPolicy {
             }
             selected.add(new SelectedContextItem(
                     candidate.sourceKind(), candidate.sourceRef(), candidate.occurredAt(),
-                    candidate.content(), hash, selected.size()));
+                    candidate.content(), candidate.title(), candidate.sourceUrl(), hash, selected.size()));
             charactersUsed += contentLength;
         }
 
         return List.copyOf(selected);
     }
 
-    private static String contentHash(String content) {
+    /**
+     * Package-visible so {@code ContextAssemblyService} can tell which of a
+     * freshly re-run selection's items correspond to candidates a specific
+     * tool call just gathered, without duplicating the normalization rule.
+     */
+    static String contentHash(String content) {
         String normalized = content.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").trim();
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");

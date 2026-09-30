@@ -25,3 +25,8 @@ crm:
       client-secret: test-client-secret
       refresh-token: test-refresh-token
       calendar-id: primary
+    gmail:
+      enabled: false
+      client-id: test-client-id
+      client-secret: test-client-secret
+      refresh-token: test-refresh-token
