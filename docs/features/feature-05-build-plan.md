@@ -283,3 +283,83 @@ decision Phase 0 already deferred. The source spec's MVP scope permits
 so Phase 10's end-to-end flow is complete and demoable on stubs. Phase 9
 becomes a swap behind the three unchanged ports (`ClientDirectoryPort`,
 `TransactionQueryPort`, `ExternalContextPort`) once those blockers clear.
+
+---
+
+## Phase 11 — Chatbot conversion: docs
+
+The source spec was revised to describe a conversational copilot instead of a
+fixed two-document "Smart Meeting Pack" - same underlying invariants, same
+context pipeline, different surface for producing draft content. This file,
+the engineering spec, the worktree plan, both copies of the
+`feature5-meeting-copilot` skill, the OpenAPI contract and `AGENTS.md`'s
+naming-table examples were updated to match.
+
+**Exit:** every Feature 5 doc describes the chat model consistently; no doc
+still says "Smart Meeting Pack" as the current behaviour.
+
+## Phase 12 — Conversation domain and migration
+
+`domain/conversation`: `MeetingConversation` (one per meeting, created lazily
+on first message), `ConversationMessage` (`AGENT` | `ASSISTANT`, ordered),
+their repositories. `V5__create_conversation_tables.sql` - the last slot in
+the spine's reserved `V1`–`V5` range, so no range renegotiation was needed.
+
+**Exit:** migration applies cleanly; a conversation and its messages
+round-trip in `RepositoryRoundTripIT`.
+
+## Phase 13 — Chat and promotion services
+
+`ChatService` (invariants 2, 4, 5): grounds each turn in the meeting's latest
+context snapshot via `ChatRequest.formatContext`, and a failed completion
+lands as a fixed "prepare manually" reply plus a `CHAT_REPLY_FAILED` event
+rather than an exception. `DocumentPromotionService` (invariants 2, 3)
+replaces `MeetingPackService`: it makes no model call itself, it only turns an
+already-generated assistant reply into a `READY_FOR_REVIEW`
+`GeneratedDocument` with one `SourceReference` per snapshot item.
+`DocumentGenerationPort`/`GenerationRequest`/`StubDocumentGenerationAdapter`
+are deleted; `ChatCompletionPort`/`StubChatCompletionAdapter` replace them,
+and `DocumentReviewService.regenerate` also calls `ChatCompletionPort`
+directly - one AI port in this service, not two.
+
+**Exit:** unit tests for both services, including the invariant-5 failure
+path; every produced document is `READY_FOR_REVIEW`, never `APPROVED`.
+
+## Phase 14 — API layer
+
+`MeetingConversationController` replaces `MeetingPackController`:
+`POST`/`GET /conversation/messages`, `POST /conversation/messages/{id}/save-as-document`.
+The dedicated `/follow-ups` endpoint is gone - a follow-up is now a chat
+request promoted with `kind=FOLLOW_UP_EMAIL`. `GeneratedDocumentController` is
+unchanged. `AiBoundarySliceTest` and `MeetingPreparationIT` updated for the
+new flow; OpenAPI contract updated.
+
+**Exit:** `@WebMvcTest` allow/deny coverage per endpoint; the worked example
+runs end to end over real HTTP against the real schema.
+
+## Phase 15 — Real Claude adapter
+
+`AnthropicChatCompletionAdapter` calls the Claude Messages API over
+`RestClient` - no Anthropic SDK dependency, the same "adapter, not an SDK"
+call Phase 9 made for Google Calendar. `crm.copilot.ai.provider` (already
+documented, previously unread) now actually switches between `stub` (default)
+and `anthropic`. Tested with `MockRestServiceServer`; the stub stays the
+default everywhere else so no test or CI run depends on the network.
+
+**Exit for Phases 11–15:** `mvn verify` from `services/meeting-copilot/`:
+87 unit/slice tests, 17 integration tests, 0 failures, ArchUnit clean.
+
+---
+
+## Phase 16 — Frontend (planned)
+
+A Meeting Prep chat page on the team's shared frontend
+(`origin/frontend/client-account-mgmt`), styled with its existing Precision
+Ledger tokens: an upcoming-meetings list, a chat view with a sources panel and
+a "save as…" action per assistant reply, and a documents panel reusing the
+existing edit/approve actions.
+
+## Phase 17 — Demo pass (planned)
+
+Update `demo/index.html`'s fetch calls to the new conversation endpoints so
+the zero-build fallback console still works without the frontend.

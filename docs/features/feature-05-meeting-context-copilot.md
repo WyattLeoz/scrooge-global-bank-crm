@@ -1,14 +1,16 @@
+
 # Feature 5 — Meeting Context AI Copilot
 
-Owner: **Kai Zhe (Kz)**. Status: design → implementation.
-Source of truth for scope: team spec in the CS301 project doc. This file is the
+Owner: **Kai Zhe (Kz)**. Status: implemented (chat conversion, Phases 11–15).
+Source of truth for scope: `feature-05-source-spec.md`. This file is the
 engineering-facing distillation that Claude/Codex sessions should load first.
 
 ## One-line scope
 
 For an upcoming client meeting, gather CRM + approved external context, select
-only what is relevant, generate a reviewable **Smart Meeting Pack**, and keep
-the agent in control of every AI output.
+only what is relevant, and let the agent converse with an AI meeting copilot
+grounded in that context - any reply can be saved as a reviewable draft
+document - keeping the agent in control of every AI output.
 
 Pipeline:
 
@@ -19,7 +21,8 @@ Upcoming Meeting
   → Gather external context (Gmail / Calendar / Zoom via MCP connectors)
   → Gather transaction context (Scrooge bank, read-only, summarized)
   → Select + dedupe + budget  → MeetingContextSnapshot
-  → Generate Smart Meeting Pack (draft documents + source references)
+  → Chat with the meeting copilot (grounded in the snapshot, invariant 4)
+  → Agent saves a reply as a draft document (source references, invariant 3)
   → Agent reviews / edits / regenerates / approves
   → Save outcome + sources back to the relationship record
 ```
@@ -30,22 +33,22 @@ These are the ones that get tested and the ones a reviewer will look for.
 
 1. **Authorization first.** No client data is read — not even to build a
    snapshot — before the agent→client access check passes.
-2. **AI output is always a draft.** No generated email, document or
-   recommendation may become a client-facing action without explicit agent
+2. **AI output is always a draft.** No chat reply, generated email, document
+   or recommendation may become a client-facing action without explicit agent
    approval. There is no code path that sends to a client.
 3. **Traceability.** Every generated document retains `SourceReference` rows
-   pointing at the CRM records and external items that fed it.
+   pointing at the CRM records and external items that fed the conversation
+   it was saved from.
 4. **Bounded context.** The model never receives the full client record set.
    Selection, dedupe and a size budget run before the prompt is built.
 5. **Graceful degradation.** Connector failure or AI failure must leave the
    agent able to prepare manually; failures are recorded as events.
 
-## Proposed module layout
+## Module layout
 
-> **Team decision needed** — module name not yet agreed. Proposal follows the
-> shape that `services/user-management/` actually has today: a standalone Maven
-> project, `domain/` grouped into cohesive sub-packages by workflow, and
-> `infrastructure/` grouped by technology.
+Standalone Maven project mirroring `services/user-management/`: `domain/`
+grouped into cohesive sub-packages by workflow, `infrastructure/` grouped by
+technology.
 
 ```
 services/meeting-copilot/
@@ -56,7 +59,7 @@ services/meeting-copilot/
     ├── MeetingCopilotApplication.java   ← ONLY file in the root package
     ├── api/
     │   ├── MeetingController.java
-    │   ├── MeetingPackController.java
+    │   ├── MeetingConversationController.java
     │   ├── GeneratedDocumentController.java
     │   ├── dto/
     │   └── error/GlobalExceptionHandler.java
@@ -66,21 +69,32 @@ services/meeting-copilot/
     │   ├── context/       MeetingContextSnapshot, ContextItem, SourceKind,
     │   │                  ContextSelectionPolicy, ContextAssemblyService,
     │   │                  MeetingContextSnapshotRepository
+    │   ├── conversation/  MeetingConversation, ConversationMessage, MessageRole,
+    │   │                  ChatService, ChatCompletionPort, ChatRequest/ChatReply
     │   ├── generation/    GeneratedDocument, DocumentKind, DocumentStatus,
-    │   │                  MeetingPackService, DocumentGenerationPort,
-    │   │                  GeneratedDocumentRepository
+    │   │                  DocumentPromotionService, GeneratedDocumentRepository
     │   ├── traceability/  SourceReference, SourceReferenceRepository
     │   ├── external/      ExternalContextPort (produces domain/context's ContextCandidate)
     │   ├── transaction/   TransactionQueryPort, TransactionSummary
     │   └── review/        DocumentReviewPolicy, DocumentReviewService
     └── infrastructure/
-        ├── crm/           CrmClientDirectoryAdapter
-        ├── bank/          ScroogeTransactionQueryAdapter
-        ├── mcp/           McpExternalContextAdapter (+ per-connector clients)
-        ├── ai/            <Tech>DocumentGenerationAdapter
+        ├── crm/           InMemoryClientDirectoryAdapter, InMemoryAgentClientAccessAdapter
+        ├── bank/          InMemoryTransactionQueryAdapter
+        ├── google/        GoogleCalendarExternalContextAdapter, GoogleGmailExternalContextAdapter
+        ├── mcp/           GmailStubExternalContextAdapter
+        ├── ai/            StubChatCompletionAdapter, AnthropicChatCompletionAdapter
         ├── security/
         └── config/
 ```
+
+`domain/generation`'s old `MeetingPackService` (fixed two-document generation,
+one LLM call per document) and its `DocumentGenerationPort` are gone.
+Generation now happens turn-by-turn in `ChatService`, behind the single
+`ChatCompletionPort`; `DocumentPromotionService` only packages an already-
+generated reply into a `GeneratedDocument` with its `SourceReference` rows -
+it makes no model call itself. `DocumentReviewService.regenerate` also calls
+`ChatCompletionPort` directly (a one-turn request with no history), so there
+is exactly one AI port in this service, not two.
 
 Layering is enforced by ArchUnit, not by review — see
 `services/user-management/src/test/java/.../architecture/ArchitectureTest.java`
@@ -113,20 +127,23 @@ maps to `APPROVED` here — a document is shareable only once an agent approved 
 
 All under `/api/v1`. Agent-facing only; nothing client-facing.
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET`   | `/meetings` | Upcoming meetings for the calling agent |
-| `GET`   | `/meetings/{meetingId}` | Meeting detail + readiness summary |
-| `POST`  | `/meetings/{meetingId}/context-snapshots` | Build/refresh the snapshot |
-| `GET`   | `/meetings/{meetingId}/context-snapshots/latest` | Inspect gathered context |
-| `POST`  | `/meetings/{meetingId}/meeting-packs` | Generate the Smart Meeting Pack |
-| `GET`   | `/meetings/{meetingId}/meeting-packs/{packId}` | Read pack + document statuses |
-| `GET`   | `/documents/{documentId}` | Read one generated document |
-| `PATCH` | `/documents/{documentId}` | Agent edits the draft |
-| `POST`  | `/documents/{documentId}/regenerate` | Regenerate that document |
-| `POST`  | `/documents/{documentId}/approve` | Agent approves the draft |
-| `GET`   | `/documents/{documentId}/sources` | Source references behind it |
-| `POST`  | `/meetings/{meetingId}/follow-ups` | Generate follow-up draft from notes |
+| Method    | Path                                                                         | Purpose                                        |
+| --------- | ---------------------------------------------------------------------------- | ---------------------------------------------- |
+| `GET`   | `/meetings`                                                                | Upcoming meetings for the calling agent        |
+| `GET`   | `/meetings/{meetingId}`                                                    | Meeting detail + readiness summary             |
+| `POST`  | `/meetings/{meetingId}/context-snapshots`                                  | Build/refresh the snapshot                     |
+| `GET`   | `/meetings/{meetingId}/context-snapshots/latest`                           | Inspect gathered context                       |
+| `POST`  | `/meetings/{meetingId}/conversation/messages`                              | Send a chat message, get the assistant's reply |
+| `GET`   | `/meetings/{meetingId}/conversation/messages`                              | Read the conversation history                  |
+| `POST`  | `/meetings/{meetingId}/conversation/messages/{messageId}/save-as-document` | Promote a reply to a reviewable document       |
+| `GET`   | `/documents/{documentId}`                                                  | Read one generated document                    |
+| `PATCH` | `/documents/{documentId}`                                                  | Agent edits the draft                          |
+| `POST`  | `/documents/{documentId}/regenerate`                                       | Regenerate that document                       |
+| `POST`  | `/documents/{documentId}/approve`                                          | Agent approves the draft                       |
+| `GET`   | `/documents/{documentId}/sources`                                          | Source references behind it                    |
+
+A follow-up email is now just a chat request the Agent promotes with
+`kind=FOLLOW_UP_EMAIL` - there is no separate `/follow-ups` endpoint.
 
 Conventions: plural resource paths, records in `api/dto/`, RFC 9457
 `ProblemDetail` errors from `api/error/`, never expose an entity over HTTP,
@@ -139,20 +156,24 @@ paginated list bodies, camelCase JSON.
 - `V1__create_meeting_tables.sql` — `meeting`, `meeting_context_snapshot`, `context_item`
 - `V2__create_generated_document_tables.sql` — `generated_document`, `source_reference`
 - `V3__create_copilot_event_table.sql` — event log for generation/review/export/failure
+- `V4__add_generated_document_review_columns.sql` — `edited_at`, pack/kind/version uniqueness
+- `V5__create_conversation_tables.sql` — `meeting_conversation`, `conversation_message` (last slot in the spine's `V1`–`V5` range)
 
 snake_case, singular table names, `pk_`/`uq_`/`fk_`/`ck_`/`ix_` constraint prefixes,
 `TIMESTAMPTZ` for every instant. Never edit an applied migration.
 
 ## Test matrix (MVP requires all of these)
 
-| Tier | Location | What |
-| --- | --- | --- |
-| Unit | `test/.../domain/` | `ContextSelectionPolicy` relevance, dedupe, budget cap |
-| Unit | `test/.../domain/` | `DocumentReviewPolicy` legal/illegal status transitions |
-| Slice | `test/.../api/` | Permission allow **and** deny per endpoint (`@WebMvcTest`) |
-| Slice | `test/.../api/` | AI-boundary: no endpoint emits a client-facing action |
-| Integration | `test/.../integration/` | Source traceability survives a real round trip |
-| Integration | `test/.../integration/` | One end-to-end flow, seeded CRM data, stubbed connectors |
+| Tier        | Location                  | What                                                                                                               |
+| ----------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Unit        | `test/.../domain/`      | `ContextSelectionPolicy` relevance, dedupe, budget cap                                                           |
+| Unit        | `test/.../domain/`      | `DocumentReviewPolicy` legal/illegal status transitions                                                          |
+| Unit        | `test/.../domain/`      | `ChatService` persists both turns, and a throwing port yields a fallback reply, never an exception (invariant 5) |
+| Unit        | `test/.../domain/`      | `DocumentPromotionService` writes `READY_FOR_REVIEW` with one `SourceReference` per contributing item        |
+| Slice       | `test/.../api/`         | Permission allow**and** deny per endpoint (`@WebMvcTest`)                                                  |
+| Slice       | `test/.../api/`         | AI-boundary: no endpoint emits a client-facing action                                                              |
+| Integration | `test/.../integration/` | Source traceability survives a real round trip                                                                     |
+| Integration | `test/.../integration/` | One end-to-end flow, seeded CRM data, stubbed connectors, real (stub-provider) chat                                |
 
 Testcontainers + PostgreSQL, never H2. `Clock` is injected everywhere so meeting
 windows and snapshot freshness are testable at exact boundaries.

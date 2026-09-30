@@ -10,7 +10,12 @@ Owner: Kai Zhe.
 
 This feature helps agents prepare for upcoming client interactions by gathering
 relevant client information from the CRM and approved external sources, then
-using AI to generate a reviewable Smart Meeting Pack.
+letting the agent converse with an AI meeting copilot grounded in that
+context. The copilot answers questions, drafts talking points, and drafts
+follow-up material in a chat; any reply the agent finds useful can be saved as
+a reviewable draft document, the same way the earlier Smart Meeting Pack
+worked - only produced conversationally, on request, instead of as a fixed
+two-document batch generated up front.
 
 The feature retrieves client profile data, relationship history, transactions,
 previous notes, upcoming meetings, and relevant external context such as emails,
@@ -49,21 +54,24 @@ The main user is an Agent preparing for an upcoming client meeting.
    system removes duplicate information, excludes unnecessary records, limits the
    amount of context passed to the model, and keeps references to the original
    sources. The system does **not** send every available client record to the AI.
-6. **Generate the Smart Meeting Pack.** The AI uses the prepared context and
-   predefined prompts or templates. The pack can contain: meeting objective;
-   important recent client changes; relevant transaction insights; previous
-   commitments or unresolved issues; suggested talking points; questions the
-   Agent may want to ask; missing-document reminders; recommended next steps;
-   proposal outline; follow-up email or client recap draft.
+6. **Chat with the meeting copilot.** The Agent asks the copilot questions in
+   natural language, grounded only in the prepared context snapshot. The
+   copilot can surface: the meeting objective; important recent client
+   changes; relevant transaction insights; previous commitments or unresolved
+   issues; suggested talking points; questions the Agent may want to ask;
+   missing-document reminders; recommended next steps; a proposal outline; a
+   follow-up email or client recap draft - whichever the Agent asks for, in
+   any order, over as many turns as needed.
 7. **Show supporting sources.** The Agent can see which CRM records and external
    sources contributed. Source information can include source type, source
    record, timestamp, meeting reference, and the generated document associated
    with the source.
-8. **Review the generated content.** All AI-generated content is created as a
-   draft. The Agent can review, edit, regenerate selected content, approve for
-   further use, or ignore the recommendation and handle the interaction manually.
-   **AI-generated emails, documents, or recommendations are never automatically
-   sent to the client.**
+8. **Review the generated content.** A chat reply is conversational scratch
+   space until the Agent chooses to save it as a document. Once saved, that
+   draft can be edited, regenerated, or approved for further use, the same as
+   before; the Agent can also keep chatting instead, or ignore a reply and
+   handle the interaction manually. **AI-generated emails, documents, or
+   recommendations are never automatically sent to the client.**
 9. **Check document readiness.** The Meeting Prep page shows which outputs are
    Not generated / Ready for review / Needs review / Ready to share.
 10. **Identify missing client information** such as payslips, CPF statements,
@@ -84,13 +92,14 @@ If AI generation or external-source retrieval fails, the Agent can continue
 preparing for the meeting manually.
 
 **Worked example.** An Agent has a meeting with a client tomorrow. The Agent
-opens the Meeting Prep page and generates a Smart Meeting Pack. The system
+opens the Meeting Prep page and builds a context snapshot. The system
 retrieves the client's profile, financial goals, previous CRM notes, recent
-transaction summary, upcoming Google Calendar event, and recent Gmail context. It
-notices that the client recently made a large transfer and still has an
-outstanding document from the previous interaction. The meeting pack highlights
-both items and suggests questions for the Agent to review. The Agent edits the
-generated talking points before using them during the meeting.
+transaction summary, upcoming Google Calendar event, and recent Gmail context.
+The Agent asks the copilot "what should I know before this meeting?" and the
+reply highlights that the client recently made a large transfer and still has
+an outstanding document from the previous interaction, with suggested
+questions to raise. The Agent then asks for talking points, saves that reply
+as a draft, and edits it before using it during the meeting.
 
 ## Responsibility breakdown
 
@@ -100,7 +109,7 @@ Four backend responsibilities, each implementable as a module in one application
 | --- | --- |
 | **1. Meeting and Context Management** | Identify the selected meeting; verify Agent-to-client access; retrieve client profiles, goals, CRM notes, document status, relationship history and meeting information; select relevant context; normalize and deduplicate; maintain meeting-specific context snapshots. |
 | **2. External Integration and Transaction Context** | Retrieve approved external information through MCP connectors or adapters (Gmail, Google Calendar, Zoom); retrieve transaction information from Scrooge Global Bank; convert raw transactions and external records into bounded context suitable for meeting preparation. |
-| **3. AI Generation and Recommendations** | Use approved context with predefined prompts or templates to generate meeting briefs, talking points, questions, missing-information reminders, proposal outlines, follow-up drafts and recommended next steps; preserve references to the information used. |
+| **3. AI Generation and Recommendations** | Hold a chat conversation with the Agent, grounded in approved context, that can produce meeting briefs, talking points, questions, missing-information reminders, proposal outlines, follow-up drafts and recommended next steps on request; preserve references to the information used when a reply is saved as a document. |
 | **4. Agent Review, Documents and Outcomes** | Store generated documents and their status; allow Agents to review, edit, regenerate, approve or ignore; prevent automatic client-facing actions; save reviewed outcomes back into the relationship record; record generation, review, export and failure events. |
 
 **Shared responsibility — access control and human review.** Every operation
@@ -126,9 +135,9 @@ Agent can understand where the information came from.
   plus approved client context.
 - **PostgreSQL** — meeting context snapshots, generated-document information,
   source references, review status, workflow records.
-- **Agent Interface** — view upcoming meetings, inspect gathered context, see
-  sources used, review generated documents, identify missing client information,
-  approve or edit AI-generated content.
+- **Agent Interface** — view upcoming meetings, inspect gathered context, chat
+  with the meeting copilot, see sources used, review generated documents,
+  identify missing client information, approve or edit AI-generated content.
 
 These support the feature rather than being separate innovation features.
 
@@ -146,13 +155,13 @@ The MVP demonstrates the complete meeting-preparation flow using:
 - MCP connectors or stubbed connector adapters for external-source retrieval.
 - Relevant-context selection instead of passing every available client record.
 - Context normalization and duplicate removal before model processing.
-- One complete Smart Meeting Pack generation flow.
-- A generated meeting brief containing: client summary; important recent changes;
-  talking points; suggested questions; missing information or documents;
-  recommended next steps.
+- One complete chat-based meeting-preparation flow, grounded in the snapshot.
+- A chat reply covering: client summary; important recent changes; talking
+  points; suggested questions; missing information or documents; recommended
+  next steps.
 - Source references showing which CRM and external records contributed.
 - Agent review and editing before any generated content can be used or shared.
-- Generation or regeneration of the meeting brief.
+- Saving a chat reply as a reviewable draft, and regenerating that draft.
 - Generated-document status such as READY_FOR_REVIEW or NEEDS_REVIEW.
 - Storage of generated documents linked to the client and meeting.
 - Generation of at least one follow-up output (email draft or client recap).
@@ -180,7 +189,7 @@ One complete and well-governed meeting-preparation workflow:
 
 ```
 Upcoming Meeting → Gather Context → Build Client Snapshot
-→ Generate Smart Meeting Pack → Agent Reviews → Save Outcome and Sources
+→ Chat With Meeting Copilot → Save Reply as Draft → Agent Reviews → Save Outcome and Sources
 ```
 
 This demonstrates the innovation more clearly than implementing many shallow AI

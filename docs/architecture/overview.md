@@ -41,7 +41,7 @@ Each service is a Spring Boot 4.1 application with the same internal shape
 | Service | Responsibility |
 | --- | --- |
 | `services/user-management/` | Identity, roles, sessions, agent→client authorization checks. OAuth2 **resource server** only — validates tokens, never issues them. Identity provider behind `IdentityProviderPort` (Cognito today, Keycloak permitted) — no AWS SDK type escapes `infrastructure/cognito/`. |
-| `services/meeting-copilot/` *(proposed)* | **Feature 5** — Meeting Context AI Copilot. See its spec doc. |
+| `services/meeting-copilot/` | **Feature 5** — Meeting Context AI Copilot, now a chat interface over the same context pipeline. See its spec doc. |
 
 Branches in flight: `microservice/account-mgmt`, `microservice/client-mgmt`,
 `microservice/transactions`. `microservice/user-mgmt` is merged to `main`.

@@ -36,8 +36,8 @@ renumbering afterwards. Ranges are allocated up front and **never** reused:
 
 | Track | Reserved versions |
 | --- | --- |
-| spine | `V1` – `V5` |
-| events | `V6` – `V7` |
+| spine | `V1` – `V5` (all five now used — `V5` added `meeting_conversation`/`conversation_message` for the chatbot conversion) |
+| events | `V6` – `V7` (`V6` used by `add_citation_metadata` for chat source citations; `V7` still free) |
 | connectors | `V8` – `V9` |
 | later / unallocated | `V10+`, ask before taking |
 
