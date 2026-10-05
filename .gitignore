@@ -53,3 +53,7 @@ Desktop.ini
 # Node (shared frontend)
 node_modules/
 dist/
+
+#skills
+.agents/skills/*
+skills-lock.json
