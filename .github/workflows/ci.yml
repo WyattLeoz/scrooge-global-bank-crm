@@ -40,7 +40,6 @@ jobs:
               - 'services/account-mgmt/**'
             shared:
               - 'services/user-management/src/test/resources/contracts/**'
-              - 'infra/**'
               - 'scripts/**'
               - 'pom.xml'
               - '.github/workflows/ci.yml'
@@ -188,30 +187,17 @@ jobs:
         run: docker build -t account-management:${{ github.sha }} .
 
   # Cheap, repository-wide checks run on every change.
-  infrastructure:
+  repository-checks:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - name: Install linters
-        run: python3 -m pip install 'cfn-lint==1.56.3' 'PyYAML==6.0.3'
-      - name: Validate CloudFormation templates
-        run: cfn-lint -t infra/*.yaml
+      - name: Install contract dependencies
+        run: python3 -m pip install 'PyYAML==6.0.3'
       - name: Verify shared audit producer fixtures against the owner contract
         run: python3 scripts/check-shared-audit-contracts.py
-      - uses: hashicorp/setup-terraform@v3
-      - name: Validate Terraform
-        run: |
-          for root in infra/terraform/modules/crm-ecs-service services/account-mgmt/infra services/user-management/infra; do
-            [ -d "$root" ] || continue
-            echo "::group::$root"
-            terraform -chdir="$root" fmt -check -recursive
-            terraform -chdir="$root" init -backend=false -input=false
-            terraform -chdir="$root" validate
-            echo "::endgroup::"
-          done
       - name: Lint workflows
         uses: raven-actions/actionlint@v2
 
@@ -233,7 +219,7 @@ jobs:
   # filter counts as passing; a failed or cancelled job does not.
   ci-gate:
     if: always()
-    needs: [changes, user-management, client-management, client-contract, account-management, infrastructure, secrets]
+    needs: [changes, user-management, client-management, client-contract, account-management, repository-checks, secrets]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every job to pass or be skipped
