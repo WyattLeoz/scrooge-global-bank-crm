@@ -4,7 +4,7 @@ All AWS infrastructure for this project belongs here.
 
 ```text
 terraform/
-├── bootstrap/          # Terraform state and other setup prerequisites
+├── bootstrap/          # Contains the S3 bucket with the tfstate files. Shouldn't have to touch it
 ├── environments/
 │   ├── dev/            # Development root configuration
 │   └── prod/           # Production root configuration
