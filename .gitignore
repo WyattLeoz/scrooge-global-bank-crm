@@ -1,13 +1,15 @@
 # Maven / Java build output
+target/
+build/
+*.class
 *.jar
 *.war
 *.ear
+!.mvn/wrapper/maven-wrapper.jar
 
-# Application and test logs
+# Application logs and test reports
 *.log
 logs/
-
-# Coverage and test reports
 coverage/
 .nyc_output/
 
@@ -15,19 +17,32 @@ coverage/
 docker-compose.override.yml
 docker-data/
 
-# docs
-docs/
-*.log
-.terraform/
-*.tfstate*
-.superpowers
+# Terraform local and generated files
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfplan.*
+.terraform.tfstate.lock.info
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+!*.tfvars.json.example
+.terraformrc
+terraform.rc
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
 
-# Build output
-target/
-build/
-*.class
-*.jar
-!.mvn/wrapper/maven-wrapper.jar
+# Python tooling
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
 
 # Local configuration and secrets. Nothing sensitive is ever committed.
 .env
@@ -43,7 +58,6 @@ application-local-*.yml
 .classpath
 .project
 .settings/
-/graphify-out/
 
 # OS
 .DS_Store
@@ -54,6 +68,7 @@ Desktop.ini
 node_modules/
 dist/
 
-#skills
+# Local agent tooling
+.superpowers
 .agents/skills/*
 skills-lock.json
