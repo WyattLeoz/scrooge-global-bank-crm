@@ -29,6 +29,8 @@ jobs:
         shell: bash
         working-directory: terraform/bootstrap
     steps:
+      - uses: actions/checkout@v5
+
       - name: Require main for apply
         if: inputs.operation == 'apply' && github.ref != 'refs/heads/main'
         run: |
@@ -43,8 +45,6 @@ jobs:
             echo "Set the AWS_TERRAFORM_ROLE repository variable before running this workflow."
             exit 1
           fi
-
-      - uses: actions/checkout@v5
 
       - uses: hashicorp/setup-terraform@v4
         with:
