@@ -1,0 +1,7 @@
+{
+  "apiBaseUrl": "/api",
+  "awsRegion": "ap-southeast-1",
+  "cognitoClientId": "",
+  "cognitoUserPoolId": "",
+  "environment": "local"
+}

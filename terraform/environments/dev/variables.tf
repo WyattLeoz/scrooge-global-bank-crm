@@ -1,9 +1,3 @@
-variable "aurora_engine_version" {
-  description = "Aurora PostgreSQL engine version available in ap-southeast-1."
-  type        = string
-  default     = "16.3"
-}
-
 variable "aurora_max_capacity" {
   description = "Maximum Aurora Serverless v2 capacity in ACUs."
   type        = number

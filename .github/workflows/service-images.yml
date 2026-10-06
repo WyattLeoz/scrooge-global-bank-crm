@@ -4,19 +4,81 @@ on:
   push:
     branches: [main]
     paths:
-      - 'services/**/Dockerfile'
-      - 'services/**/pom.xml'
-      - 'services/**/src/**'
+      - '.github/workflows/service-images.yml'
+      - 'services/**'
+      - 'terraform/foundation/**'
   workflow_dispatch:
+    inputs:
+      service:
+        description: Service image to publish
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - client-management
+          - client-request-case-management
+          - document-verification
+          - engagement-outreach
+          - meeting-copilot
+          - user-management
 
 permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: service-images-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  user-management:
-    name: Publish User Management image
+  select:
+    name: Select service images
     runs-on: ubuntu-24.04
+    outputs:
+      services: ${{ steps.services.outputs.services }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Select services
+        id: services
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+          SELECTED_SERVICE: ${{ inputs.service }}
+        run: |
+          all_services='["client-management","client-request-case-management","document-verification","engagement-outreach","meeting-copilot","user-management"]'
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$SELECTED_SERVICE" = "all" ]; then
+              services="$all_services"
+            else
+              services="$(jq -cn --arg service "$SELECTED_SERVICE" '[ $service ]')"
+            fi
+          elif [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            services="$all_services"
+          elif git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA" \
+            | grep -Eq '^(\.github/workflows/service-images\.yml|terraform/foundation/)'; then
+            services="$all_services"
+          else
+            services="$(git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA" -- services \
+              | awk -F/ 'NF >= 3 { print $2 }' \
+              | sort -u \
+              | jq -Rsc --argjson allowed "$all_services" 'split("\n") | map(select(length > 0)) | map(select(. as $service | $allowed | index($service)))')"
+          fi
+          echo "services=$services" >> "$GITHUB_OUTPUT"
+          echo "Publishing: $services" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish ${{ matrix.service }}
+    needs: select
+    if: needs.select.outputs.services != '[]'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.select.outputs.services) }}
     steps:
       - uses: actions/checkout@v5
 
@@ -26,39 +88,60 @@ jobs:
           role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE }}
           aws-region: ap-southeast-1
 
-      - name: Check whether the repository exists
-        id: repository
-        run: |
-          if aws ecr describe-repositories --repository-names scrooge-crm-dev/user-management >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "Run the Dev Environment start workflow once to provision ECR." >> "$GITHUB_STEP_SUMMARY"
-          fi
+      - name: Require foundation repository
+        run: aws ecr describe-repositories --repository-names "scrooge-crm/${{ matrix.service }}"
 
       - name: Sign in to ECR
-        if: steps.repository.outputs.exists == 'true'
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build image
-        if: steps.repository.outputs.exists == 'true'
-        working-directory: services/user-management
+      - name: Build service image
+        working-directory: services/${{ matrix.service }}
         env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
-        run: docker build --tag "$REGISTRY/scrooge-crm-dev/user-management:${GITHUB_SHA}" .
+          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}
+        run: docker build --tag "$IMAGE" .
 
-      - name: Scan image
-        if: steps.repository.outputs.exists == 'true'
+      - name: Scan service image
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: ${{ steps.ecr.outputs.registry }}/scrooge-crm-dev/user-management:${{ github.sha }}
+          image-ref: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}
           scanners: vuln
           severity: HIGH,CRITICAL
           exit-code: '1'
 
-      - name: Push image
-        if: steps.repository.outputs.exists == 'true'
+      - name: Push service image
         env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
-        run: docker push "$REGISTRY/scrooge-crm-dev/user-management:${GITHUB_SHA}"
+          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}
+        run: docker push "$IMAGE"
+
+      - name: Check for migration image
+        id: migration
+        working-directory: services/${{ matrix.service }}
+        run: |
+          if [ -f Dockerfile.migration ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build migration image
+        if: steps.migration.outputs.exists == 'true'
+        working-directory: services/${{ matrix.service }}
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:migration-${{ github.sha }}
+        run: docker build --file Dockerfile.migration --tag "$IMAGE" .
+
+      - name: Scan migration image
+        if: steps.migration.outputs.exists == 'true'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:migration-${{ github.sha }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      - name: Push migration image
+        if: steps.migration.outputs.exists == 'true'
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:migration-${{ github.sha }}
+        run: docker push "$IMAGE"

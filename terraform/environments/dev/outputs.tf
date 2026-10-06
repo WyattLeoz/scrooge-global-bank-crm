@@ -3,6 +3,11 @@ output "cognito_user_pool_id" {
   value       = aws_cognito_user_pool.main.id
 }
 
+output "aurora_engine_version" {
+  description = "Aurora PostgreSQL engine version selected from the regional catalogue."
+  value       = data.aws_rds_engine_version.aurora_postgresql.version_actual
+}
+
 output "cognito_token_endpoint" {
   description = "OAuth token endpoint for machine-to-machine clients."
   value       = "https://${aws_cognito_user_pool_domain.main.domain}.auth.${var.aws_region}.amazoncognito.com/oauth2/token"
@@ -10,7 +15,7 @@ output "cognito_token_endpoint" {
 
 output "ecr_repository_url" {
   description = "Repository URL for the User Management image."
-  value       = aws_ecr_repository.user_management.repository_url
+  value       = data.aws_ecr_repository.user_management.repository_url
 }
 
 output "ecs_cluster_name" {

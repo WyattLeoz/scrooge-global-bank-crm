@@ -16,6 +16,10 @@ on:
         description: Type destroy-dev when selecting destroy
         required: false
         type: string
+      user_management_image_tag:
+        description: Existing immutable User Management image tag (defaults to selected commit)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -32,6 +36,8 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      IMAGE_TAG: ${{ inputs.user_management_image_tag || github.sha }}
     steps:
       - uses: actions/checkout@v5
 
@@ -74,12 +80,19 @@ jobs:
         working-directory: terraform/environments/dev
         run: terraform init -input=false
 
+      - name: Require published User Management image
+        if: inputs.operation == 'start'
+        run: |
+          aws ecr describe-images \
+            --repository-name scrooge-crm/user-management \
+            --image-ids imageTag="$IMAGE_TAG" >/dev/null
+
       - name: Plan stopped foundation
         if: inputs.operation != 'destroy'
         working-directory: terraform/environments/dev
         env:
           TF_VAR_user_management_desired_count: '0'
-          TF_VAR_user_management_image_tag: ${{ github.sha }}
+          TF_VAR_user_management_image_tag: ${{ env.IMAGE_TAG }}
         run: terraform plan -input=false -out=dev-stopped.tfplan
 
       - name: Apply stopped foundation
@@ -87,41 +100,12 @@ jobs:
         working-directory: terraform/environments/dev
         run: terraform apply -input=false -auto-approve dev-stopped.tfplan
 
-      - name: Sign in to ECR
-        if: inputs.operation == 'start'
-        id: ecr
-        uses: aws-actions/amazon-ecr-login@v2
-
-      - name: Build User Management image
-        if: inputs.operation == 'start'
-        working-directory: services/user-management
-        env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
-          IMAGE_TAG: ${{ github.sha }}
-        run: docker build --tag "$REGISTRY/scrooge-crm-dev/user-management:$IMAGE_TAG" .
-
-      - name: Scan image
-        if: inputs.operation == 'start'
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: ${{ steps.ecr.outputs.registry }}/scrooge-crm-dev/user-management:${{ github.sha }}
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          exit-code: '1'
-
-      - name: Push User Management image
-        if: inputs.operation == 'start'
-        env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
-          IMAGE_TAG: ${{ github.sha }}
-        run: docker push "$REGISTRY/scrooge-crm-dev/user-management:$IMAGE_TAG"
-
       - name: Plan running workload
         if: inputs.operation == 'start'
         working-directory: terraform/environments/dev
         env:
           TF_VAR_user_management_desired_count: '1'
-          TF_VAR_user_management_image_tag: ${{ github.sha }}
+          TF_VAR_user_management_image_tag: ${{ env.IMAGE_TAG }}
         run: terraform plan -input=false -out=dev-running.tfplan
 
       - name: Start workload
@@ -144,7 +128,7 @@ jobs:
         working-directory: terraform/environments/dev
         env:
           TF_VAR_user_management_desired_count: '0'
-          TF_VAR_user_management_image_tag: ${{ github.sha }}
+          TF_VAR_user_management_image_tag: ${{ env.IMAGE_TAG }}
         run: terraform plan -destroy -input=false -out=dev-destroy.tfplan
 
       - name: Destroy dev environment

@@ -7,9 +7,9 @@
 - The existing bootstrap state bucket remains an independently managed foundation.
 - The VPC spans two Availability Zones but initially uses one NAT gateway to control cost.
 - The first deployed vertical slice is User Management.
-- Aurora PostgreSQL Serverless v2 starts with one writer and a `0.5` ACU minimum. Newer engines can support zero ACUs, but the selected regional engine/platform must be verified before enabling it.
+- Aurora PostgreSQL Serverless v2 starts with one writer and a `0.5` ACU minimum. Terraform selects the latest available regional engine during planning. Newer engines can support zero ACUs, but the selected regional platform must be verified before enabling it.
 - Cognito uses its default email delivery and TOTP MFA. A custom domain and Route 53 zone are not required.
-- Container images use immutable Git commit tags. Each service continues to own its Dockerfile.
+- Container images use immutable Git commit tags. Persistent ECR repositories are owned by `terraform/foundation`; this disposable root only consumes published images.
 
 ## Repository gaps
 

@@ -8,6 +8,15 @@ module "network" {
 
 data "aws_caller_identity" "current" {}
 
+data "aws_ecr_repository" "user_management" {
+  name = "${var.project_name}/user-management"
+}
+
+data "aws_rds_engine_version" "aurora_postgresql" {
+  engine = "aurora-postgresql"
+  latest = true
+}
+
 resource "aws_security_group" "ecs" {
   name        = "${local.name_prefix}-ecs"
   description = "Outbound access for private ECS tasks"
@@ -43,7 +52,7 @@ resource "aws_rds_cluster" "main" {
   cluster_identifier          = "${local.name_prefix}-aurora"
   engine                      = "aurora-postgresql"
   engine_mode                 = "provisioned"
-  engine_version              = var.aurora_engine_version
+  engine_version              = data.aws_rds_engine_version.aurora_postgresql.version_actual
   database_name               = "user_management"
   master_username             = "user_admin"
   manage_master_user_password = true
@@ -148,31 +157,6 @@ resource "aws_cognito_user_pool_client" "machine" {
   supported_identity_providers         = ["COGNITO"]
 
   depends_on = [aws_cognito_resource_server.user_management]
-}
-
-resource "aws_ecr_repository" "user_management" {
-  name                 = "${local.name_prefix}/user-management"
-  image_tag_mutability = "IMMUTABLE"
-  force_delete         = true
-
-  encryption_configuration { encryption_type = "AES256" }
-  image_scanning_configuration { scan_on_push = true }
-}
-
-resource "aws_ecr_lifecycle_policy" "user_management" {
-  repository = aws_ecr_repository.user_management.name
-  policy = jsonencode({
-    rules = [{
-      rulePriority = 1
-      description  = "Keep the 20 newest images"
-      selection = {
-        tagStatus   = "any"
-        countType   = "imageCountMoreThan"
-        countNumber = 20
-      }
-      action = { type = "expire" }
-    }]
-  })
 }
 
 resource "aws_cloudwatch_log_group" "user_management" {
@@ -332,7 +316,7 @@ resource "aws_ecs_task_definition" "user_management" {
 
   container_definitions = jsonencode([{
     name         = "user-management"
-    image        = "${aws_ecr_repository.user_management.repository_url}:${var.user_management_image_tag}"
+    image        = "${data.aws_ecr_repository.user_management.repository_url}:${var.user_management_image_tag}"
     essential    = true
     portMappings = [{ containerPort = 8080, hostPort = 8080, protocol = "tcp" }]
     environment = [

@@ -5,6 +5,7 @@ All AWS infrastructure for this project belongs here and is managed with Terrafo
 ```text
 terraform/
 ├── bootstrap/          # Independently applied remote-state foundation
+├── foundation/         # Persistent ECR and frontend artifacts
 ├── environments/
 │   └── dev/            # The single deployable environment
 └── modules/            # Reusable child modules
