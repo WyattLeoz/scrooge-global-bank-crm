@@ -1,0 +1,160 @@
+name: Dev Environment
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Start, stop, or destroy the dev environment
+        required: true
+        default: start
+        type: choice
+        options:
+          - start
+          - stop
+          - destroy
+      destroy_confirmation:
+        description: Type destroy-dev when selecting destroy
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: terraform-dev-environment
+  cancel-in-progress: false
+
+jobs:
+  environment:
+    name: ${{ inputs.operation }} dev environment
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "The dev environment can only be changed from main."
+          exit 1
+
+      - name: Check OIDC role configuration
+        env:
+          ROLE_ARN: ${{ vars.AWS_TERRAFORM_ROLE }}
+        run: |
+          if [ -z "$ROLE_ARN" ]; then
+            echo "Set the AWS_TERRAFORM_ROLE repository variable."
+            exit 1
+          fi
+
+      - name: Confirm destructive operation
+        if: inputs.operation == 'destroy'
+        env:
+          CONFIRMATION: ${{ inputs.destroy_confirmation }}
+        run: |
+          if [ "$CONFIRMATION" != "destroy-dev" ]; then
+            echo "Destroy requires destroy_confirmation to equal destroy-dev."
+            exit 1
+          fi
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: '1.14.0'
+
+      - name: Configure AWS credentials through OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE }}
+          aws-region: ap-southeast-1
+
+      - name: Initialize Terraform
+        working-directory: terraform/environments/dev
+        run: terraform init -input=false
+
+      - name: Plan stopped foundation
+        if: inputs.operation != 'destroy'
+        working-directory: terraform/environments/dev
+        env:
+          TF_VAR_user_management_desired_count: '0'
+          TF_VAR_user_management_image_tag: ${{ github.sha }}
+        run: terraform plan -input=false -out=dev-stopped.tfplan
+
+      - name: Apply stopped foundation
+        if: inputs.operation != 'destroy'
+        working-directory: terraform/environments/dev
+        run: terraform apply -input=false -auto-approve dev-stopped.tfplan
+
+      - name: Sign in to ECR
+        if: inputs.operation == 'start'
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build User Management image
+        if: inputs.operation == 'start'
+        working-directory: services/user-management
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: docker build --tag "$REGISTRY/scrooge-crm-dev/user-management:$IMAGE_TAG" .
+
+      - name: Scan image
+        if: inputs.operation == 'start'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.ecr.outputs.registry }}/scrooge-crm-dev/user-management:${{ github.sha }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      - name: Push User Management image
+        if: inputs.operation == 'start'
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: docker push "$REGISTRY/scrooge-crm-dev/user-management:$IMAGE_TAG"
+
+      - name: Plan running workload
+        if: inputs.operation == 'start'
+        working-directory: terraform/environments/dev
+        env:
+          TF_VAR_user_management_desired_count: '1'
+          TF_VAR_user_management_image_tag: ${{ github.sha }}
+        run: terraform plan -input=false -out=dev-running.tfplan
+
+      - name: Start workload
+        if: inputs.operation == 'start'
+        working-directory: terraform/environments/dev
+        run: terraform apply -input=false -auto-approve dev-running.tfplan
+
+      - name: Wait for User Management
+        if: inputs.operation == 'start'
+        run: aws ecs wait services-stable --cluster scrooge-crm-dev --services user-management
+
+      - name: Report stopped resources
+        if: inputs.operation == 'stop'
+        run: |
+          echo "User Management desired count is zero." >> "$GITHUB_STEP_SUMMARY"
+          echo "Aurora, NAT Gateway, and persistent storage remain allocated and billable." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Plan complete destruction
+        if: inputs.operation == 'destroy'
+        working-directory: terraform/environments/dev
+        env:
+          TF_VAR_user_management_desired_count: '0'
+          TF_VAR_user_management_image_tag: ${{ github.sha }}
+        run: terraform plan -destroy -input=false -out=dev-destroy.tfplan
+
+      - name: Destroy dev environment
+        if: inputs.operation == 'destroy'
+        working-directory: terraform/environments/dev
+        run: terraform apply -input=false -auto-approve dev-destroy.tfplan
+
+      - name: Report destroyed environment
+        if: inputs.operation == 'destroy'
+        run: |
+          echo "The dev environment was destroyed, including its application data." >> "$GITHUB_STEP_SUMMARY"
+          echo "The independently managed Terraform state bucket was retained." >> "$GITHUB_STEP_SUMMARY"
+

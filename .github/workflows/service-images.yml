@@ -1,0 +1,64 @@
+name: Service Images
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'services/**/Dockerfile'
+      - 'services/**/pom.xml'
+      - 'services/**/src/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  user-management:
+    name: Publish User Management image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure AWS credentials through OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE }}
+          aws-region: ap-southeast-1
+
+      - name: Check whether the repository exists
+        id: repository
+        run: |
+          if aws ecr describe-repositories --repository-names scrooge-crm-dev/user-management >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Run the Dev Environment start workflow once to provision ECR." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Sign in to ECR
+        if: steps.repository.outputs.exists == 'true'
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build image
+        if: steps.repository.outputs.exists == 'true'
+        working-directory: services/user-management
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: docker build --tag "$REGISTRY/scrooge-crm-dev/user-management:${GITHUB_SHA}" .
+
+      - name: Scan image
+        if: steps.repository.outputs.exists == 'true'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.ecr.outputs.registry }}/scrooge-crm-dev/user-management:${{ github.sha }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      - name: Push image
+        if: steps.repository.outputs.exists == 'true'
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: docker push "$REGISTRY/scrooge-crm-dev/user-management:${GITHUB_SHA}"
