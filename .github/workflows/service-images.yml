@@ -124,37 +124,3 @@ jobs:
         run: |
           docker push "$IMAGE"
           echo "Published \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Check for migration image
-        id: migration
-        working-directory: services/${{ matrix.service }}
-        run: |
-          if [ -f Dockerfile.migration ]; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Build migration image
-        if: steps.migration.outputs.exists == 'true'
-        working-directory: services/${{ matrix.service }}
-        env:
-          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:migration-${{ github.sha }}
-        run: docker build --file Dockerfile.migration --tag "$IMAGE" .
-
-      - name: Scan migration image
-        if: steps.migration.outputs.exists == 'true'
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:migration-${{ github.sha }}
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          exit-code: '1'
-
-      - name: Push migration image
-        if: steps.migration.outputs.exists == 'true'
-        env:
-          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:migration-${{ github.sha }}
-        run: |
-          docker push "$IMAGE"
-          echo "Published \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"

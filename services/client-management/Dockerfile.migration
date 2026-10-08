@@ -1,9 +1,0 @@
-FROM flyway/flyway:12.4.0-alpine
-
-COPY src/main/resources/db/migration/client-management/ /flyway/sql/
-
-# Must match spring.flyway.default-schema; bootstrap.sql creates the schema for the migrator.
-ENV FLYWAY_DEFAULT_SCHEMA=client_management \
-    FLYWAY_SCHEMAS=client_management
-
-CMD ["migrate"]

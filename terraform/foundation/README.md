@@ -1,6 +1,6 @@
 # Delivery foundation
 
-This independently applied root owns persistent delivery artifacts: one ECR repository for each of the six canonical services and the private frontend build bucket. It does not own runtime infrastructure and is not destroyed with the dev environment. Migration images share their service repository and use `migration-<commit-sha>` tags.
+This independently applied root owns persistent delivery artifacts: one ECR repository for each of the six canonical services and the private frontend build bucket. It does not own runtime infrastructure and is not destroyed with the dev environment.
 
 Its remote state is stored at `foundation/terraform.tfstate` in the bootstrap state bucket.
 
