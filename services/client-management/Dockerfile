@@ -1,16 +1,21 @@
 # syntax=docker/dockerfile:1
 
 # ==============================================================================
-# Stage 1: Extract layers from the Spring Boot fat jar
+# Stage 1: Build the application and extract the Spring Boot layers
 # ==============================================================================
-FROM eclipse-temurin:25-jdk AS builder
+FROM maven:3.9-eclipse-temurin-25 AS builder
 WORKDIR /workspace
 
-ARG JAR_FILE=target/client-management-*.jar
-COPY ${JAR_FILE} app.jar
+# Resolve dependencies in a separate layer so source-only changes can reuse them.
+COPY pom.xml .
+RUN mvn --batch-mode --quiet dependency:go-offline
+
+COPY src ./src
+# The CI test stage owns test execution, including Docker-backed integration tests.
+RUN mvn --batch-mode --quiet clean package -DskipTests
 
 # Extract Spring Boot 4 modular layers for optimal Docker layer caching
-RUN java -Djarmode=tools -jar app.jar extract --layers --destination /workspace/extracted
+RUN java -Djarmode=tools -jar target/client-management-*.jar extract --layers --destination /workspace/extracted
 
 # ==============================================================================
 # Stage 2: Minimal, secure production runtime for AWS ECS Fargate

@@ -1,5 +1,9 @@
 name: Service Images
 
+# Only the six agreed service boundaries are published. Some are temporary
+# placeholder images; every selected directory still follows the same build,
+# vulnerability-scan, and immutable-push sequence.
+
 on:
   push:
     branches: [main]
@@ -19,9 +23,9 @@ on:
           - client-management
           - client-request-case-management
           - document-verification
-          - engagement-outreach
           - meeting-copilot
           - user-management
+          - engagement-outreach
 
 permissions:
   contents: read
@@ -49,7 +53,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           SELECTED_SERVICE: ${{ inputs.service }}
         run: |
-          all_services='["client-management","client-request-case-management","document-verification","engagement-outreach","meeting-copilot","user-management"]'
+          all_services='["client-management","client-request-case-management","document-verification","meeting-copilot","user-management","engagement-outreach"]'
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             if [ "$SELECTED_SERVICE" = "all" ]; then
               services="$all_services"
@@ -75,12 +79,17 @@ jobs:
     needs: select
     if: needs.select.outputs.services != '[]'
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         service: ${{ fromJSON(needs.select.outputs.services) }}
     steps:
       - uses: actions/checkout@v5
+
+      - name: Require service Dockerfile
+        working-directory: services/${{ matrix.service }}
+        run: test -f Dockerfile
 
       - name: Configure AWS credentials through OIDC
         uses: aws-actions/configure-aws-credentials@v6.3.0
@@ -112,7 +121,9 @@ jobs:
       - name: Push service image
         env:
           IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}
-        run: docker push "$IMAGE"
+        run: |
+          docker push "$IMAGE"
+          echo "Published \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check for migration image
         id: migration
@@ -144,4 +155,6 @@ jobs:
         if: steps.migration.outputs.exists == 'true'
         env:
           IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:migration-${{ github.sha }}
-        run: docker push "$IMAGE"
+        run: |
+          docker push "$IMAGE"
+          echo "Published \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"

@@ -21,6 +21,9 @@
     <java.version>25</java.version>
     <testcontainers.version>2.0.5</testcontainers.version>
     <archunit.version>1.4.2</archunit.version>
+    <!-- Security patch overrides for versions managed by Spring Boot 4.1.1. -->
+    <jackson-bom.version>3.1.7</jackson-bom.version>
+    <tomcat.version>11.0.25</tomcat.version>
   </properties>
 
   <dependencyManagement>
