@@ -24,7 +24,10 @@ RUN mvn -B -q clean package -DskipTests
 RUN java -Djarmode=tools -jar target/meeting-copilot.jar extract --layers --destination extracted
 
 # ---- runtime ----
-FROM eclipse-temurin:25-jre-alpine AS runtime
+FROM eclipse-temurin:25.0.4_7-jre-alpine-3.24 AS runtime
+
+# Upgrade the vulnerable libexpat version bundled in the pinned base image.
+RUN apk add --no-cache 'libexpat>=2.8.5-r0'
 
 # Unprivileged. Nothing in this service needs root, and the container should not
 # be one exploit away from having it.

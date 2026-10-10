@@ -20,12 +20,15 @@ RUN java -Djarmode=tools -jar target/client-management-*.jar extract --layers --
 # ==============================================================================
 # Stage 2: Minimal, secure production runtime for AWS ECS Fargate
 # ==============================================================================
-FROM eclipse-temurin:25-jre AS runtime
+FROM eclipse-temurin:25.0.4_7-jre-alpine-3.24 AS runtime
 WORKDIR /app
 
+# Upgrade the vulnerable libexpat version bundled in the pinned base image.
+RUN apk add --no-cache 'libexpat>=2.8.5-r0'
+
 # Create unprivileged system group and user (UID/GID 10001)
-RUN groupadd -g 10001 appgroup && \
-    useradd -u 10001 -g appgroup -s /sbin/nologin -d /app appuser
+RUN addgroup -g 10001 -S appgroup && \
+    adduser -u 10001 -S -G appgroup -h /app appuser
 
 # Configure sane JVM ergonomics for containerized workloads in ECS Fargate
 ENV JAVA_TOOL_OPTIONS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom -Dfile.encoding=UTF-8" \
