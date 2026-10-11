@@ -1,0 +1,8 @@
+# Explicit local profile only. PostgreSQL must already exist.
+server:
+  address: 127.0.0.1
+spring:
+  datasource:
+    url: ${DOCUMENT_DB_URL:jdbc:postgresql://localhost:5432/document_verification}
+    username: ${DOCUMENT_DB_USER:document_verification}
+    password: ${DOCUMENT_DB_PASSWORD}

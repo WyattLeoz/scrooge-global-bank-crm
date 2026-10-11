@@ -1,0 +1,138 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Private Document Inference Container",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/ping": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Model loaded"
+          },
+          "503": {
+            "description": "Model not ready"
+          }
+        }
+      }
+    },
+    "/invocations": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Localization evidence; scores are not proof of authenticity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inference"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Input byte limit exceeded"
+          },
+          "415": {
+            "description": "Unsupported media type"
+          },
+          "422": {
+            "description": "Invalid image or model output"
+          },
+          "429": {
+            "description": "Inference busy"
+          },
+          "500": {
+            "description": "Inference failed"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Inference": {
+        "type": "object",
+        "required": [
+          "checkpointSha256",
+          "contractVersion",
+          "flaggedFraction",
+          "height",
+          "maskEncoding",
+          "maskPngBase64",
+          "maskWhiteMeans",
+          "maxTamperingScore",
+          "modelVersion",
+          "sourceRevision",
+          "threshold",
+          "width"
+        ],
+        "properties": {
+          "contractVersion": {
+            "const": "1"
+          },
+          "modelVersion": {
+            "type": "string"
+          },
+          "sourceRevision": {
+            "type": "string"
+          },
+          "checkpointSha256": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "threshold": {
+            "const": 0.5
+          },
+          "maxTamperingScore": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Uncalibrated maximum localization score"
+          },
+          "flaggedFraction": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "maskEncoding": {
+            "const": "png-base64"
+          },
+          "maskWhiteMeans": {
+            "const": "flagged"
+          },
+          "simulated": {
+            "type": "boolean"
+          },
+          "maskPngBase64": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "contentMediaType": "image/png"
+          }
+        }
+      }
+    }
+  }
+}

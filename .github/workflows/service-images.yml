@@ -87,9 +87,22 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - uses: actions/setup-java@v5
+        if: matrix.service == 'document-verification'
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: services/document-verification/pom.xml
+
       - name: Require service Dockerfile
         working-directory: services/${{ matrix.service }}
         run: test -f Dockerfile
+
+      - name: Package document verification application
+        if: matrix.service == 'document-verification'
+        working-directory: services/${{ matrix.service }}
+        run: mvn --batch-mode --no-transfer-progress -DskipTests package
 
       - name: Configure AWS credentials through OIDC
         uses: aws-actions/configure-aws-credentials@v6.3.0

@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: document-verification
+  datasource:
+    url: ${DOCUMENT_DB_URL}
+    username: ${DOCUMENT_DB_USER}
+    password: ${DOCUMENT_DB_PASSWORD}
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+  flyway:
+    enabled: true
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: never
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      group:
+        readiness:
+          include: readinessState,db
+      probes:
+        enabled: true

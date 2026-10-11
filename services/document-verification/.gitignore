@@ -1,0 +1,11 @@
+target/
+.venv/
+__pycache__/
+*.pyc
+model.tar.gz
+*.pt
+artifacts/
+local-document-storage/
+upstream-cuenet/
+.env
+.env.*
