@@ -13,7 +13,10 @@ services:
       POSTGRES_USER: ${CRM_DB_USERNAME}
       POSTGRES_PASSWORD: ${CRM_DB_PASSWORD}
     ports:
-      - "5432:5432"
+      # Not 5432: every CRM service's own compose file publishes its Postgres
+      # there, so running the stack together would collide. Keep in step with
+      # CRM_DB_URL in .env (CRM_COPILOT_DB_HOST_PORT).
+      - "${CRM_COPILOT_DB_HOST_PORT:-5434}:5432"
     volumes:
       - meeting-copilot-postgres:/var/lib/postgresql/data
 

@@ -97,4 +97,43 @@ class DocumentPromotionServiceTest {
         verify(sourceReferences).saveAll(captor.capture());
         assertThat(captor.getValue()).hasSameSizeAs(items);
     }
+
+    @Test
+    void promoteRecordsWhichChatTheReplyCameFromSoTwoBriefsCanBeToldApart() {
+        UUID agentId = UUID.randomUUID();
+        UUID clientId = UUID.randomUUID();
+        Meeting meeting = meeting(agentId, clientId);
+        UUID chatId = UUID.randomUUID();
+        ConversationMessage reply = ConversationMessage.write(
+                UUID.randomUUID(), chatId, MessageRole.ASSISTANT, "Brief from the pension chat.", 1, NOW);
+        when(chatService.requireAssistantMessage(meeting.id(), reply.id())).thenReturn(reply);
+        when(chatService.citationsOf(reply.id())).thenReturn(List.of());
+        when(documents.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        GeneratedDocument document = new DocumentPromotionService(clock, chatService, documents, sourceReferences, events)
+                .promote(new ClientAccessGrant(agentId, clientId), meeting, reply.id(), DocumentKind.MEETING_BRIEF);
+
+        assertThat(document.sourceChatId()).contains(chatId);
+        assertThat(document.createdAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void aRegeneratedVersionStaysTiedToTheChatTheFirstVersionCameFrom() {
+        UUID chatId = UUID.randomUUID();
+        GeneratedDocument first = GeneratedDocument.generate(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                DocumentKind.MEETING_BRIEF, DocumentStatus.READY_FOR_REVIEW, "v1", chatId, NOW);
+
+        GeneratedDocument second = GeneratedDocument.regenerate(UUID.randomUUID(), first, DocumentStatus.READY_FOR_REVIEW, "v2", NOW);
+
+        assertThat(second.version()).isEqualTo(2);
+        assertThat(second.sourceChatId()).contains(chatId);
+    }
+
+    @Test
+    void aDocumentSavedBeforeChatsWereRecordedHasNoSourceChat() {
+        GeneratedDocument legacy = GeneratedDocument.generate(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                DocumentKind.MEETING_BRIEF, DocumentStatus.READY_FOR_REVIEW, "old", NOW);
+
+        assertThat(legacy.sourceChatId()).isEmpty();
+    }
 }

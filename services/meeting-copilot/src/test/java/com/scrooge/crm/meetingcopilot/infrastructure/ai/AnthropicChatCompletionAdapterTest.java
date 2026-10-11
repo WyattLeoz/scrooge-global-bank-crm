@@ -99,4 +99,127 @@ class AnthropicChatCompletionAdapterTest {
                         () -> adapter.reply(ChatRequest.withoutTools("ctx", List.of(), "hi"))))
                 .isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    void sendsRoomForThinkingAndNeitherAThinkingSettingNorAForcedToolChoice() {
+        AiProperties properties = new AiProperties("anthropic", "test-api-key", "claude-opus-5-5");
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        // The current models think by default and answer 400 to an explicit "disabled" or a forced tool.
+        server.expect(requestTo("https://api.anthropic.com/v1/messages"))
+                .andExpect(jsonPath("$.model").value("claude-opus-5-5"))
+                .andExpect(jsonPath("$.max_tokens").value(8000))
+                .andExpect(jsonPath("$.thinking").doesNotExist())
+                .andExpect(jsonPath("$.tool_choice").doesNotExist())
+                .andRespond(withSuccess("{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}", MediaType.APPLICATION_JSON));
+
+        new AnthropicChatCompletionAdapter(builder, properties, new ObjectMapper())
+                .reply(ChatRequest.withTools("ctx", List.of(), "hi", List.of("search_crm")));
+
+        server.verify();
+    }
+
+    @Test
+    void aToolUseResponseHandsTheModelsWholeTurnBackAsOpaqueProviderState() {
+        AiProperties properties = new AiProperties("anthropic", "test-api-key", "claude-opus-5-5");
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        server.expect(requestTo("https://api.anthropic.com/v1/messages"))
+                .andRespond(withSuccess("""
+                        {"stop_reason":"tool_use","content":[
+                          {"type":"thinking","thinking":"I should look at the CRM.","signature":"sig-123"},
+                          {"type":"tool_use","id":"call-1","name":"search_crm","input":{}}]}
+                        """, MediaType.APPLICATION_JSON));
+
+        ChatTurnResult result = new AnthropicChatCompletionAdapter(builder, properties, new ObjectMapper())
+                .reply(ChatRequest.withTools("ctx", List.of(), "What's new?", List.of("search_crm")));
+
+        ChatTurnResult.ToolCallsRequested requested = (ChatTurnResult.ToolCallsRequested) result;
+        assertThat(requested.calls()).containsExactly(new ToolCall("call-1", "search_crm"));
+        assertThat(requested.providerState()).contains("\"type\":\"thinking\"").contains("sig-123").contains("call-1");
+    }
+
+    @Test
+    void aToolRoundIsSentBackWithTheModelsOwnTurnReplayedVerbatim() {
+        AiProperties properties = new AiProperties("anthropic", "test-api-key", "claude-opus-5-5");
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        String modelsTurn = "[{\"type\":\"thinking\",\"thinking\":\"I should look at the CRM.\",\"signature\":\"sig-123\"},"
+                + "{\"type\":\"tool_use\",\"id\":\"call-1\",\"name\":\"search_crm\",\"input\":{}}]";
+        ChatRequest request = ChatRequest.withTools("ctx", List.of(), "What's new?", List.of("search_crm"))
+                .withRoundAppended(new com.scrooge.crm.meetingcopilot.domain.conversation.ToolRound(
+                        List.of(new com.scrooge.crm.meetingcopilot.domain.conversation.ToolInvocation(
+                                "call-1", "search_crm", "- [CRM_PROFILE client/1] Client Amelia Tan.")),
+                        modelsTurn));
+
+        // Without the thinking block coming back unchanged, the API rejects the follow-up request.
+        server.expect(requestTo("https://api.anthropic.com/v1/messages"))
+                .andExpect(jsonPath("$.messages[0].content").value("What's new?"))
+                .andExpect(jsonPath("$.messages[1].role").value("assistant"))
+                .andExpect(jsonPath("$.messages[1].content[0].type").value("thinking"))
+                .andExpect(jsonPath("$.messages[1].content[0].signature").value("sig-123"))
+                .andExpect(jsonPath("$.messages[1].content[1].id").value("call-1"))
+                .andExpect(jsonPath("$.messages[2].role").value("user"))
+                .andExpect(jsonPath("$.messages[2].content[0].type").value("tool_result"))
+                .andExpect(jsonPath("$.messages[2].content[0].tool_use_id").value("call-1"))
+                .andRespond(withSuccess("{\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}]}", MediaType.APPLICATION_JSON));
+
+        ChatTurnResult result = new AnthropicChatCompletionAdapter(builder, properties, new ObjectMapper()).reply(request);
+
+        assertThat(((ChatTurnResult.FinalReply) result).content()).isEqualTo("Done.");
+        server.verify();
+    }
+
+    @Test
+    void aRoundWithNoProviderStateIsRebuiltFromTheBareToolCalls() {
+        AiProperties properties = new AiProperties("anthropic", "test-api-key", "claude-opus-5-5");
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        ChatRequest request = ChatRequest.withTools("ctx", List.of(), "hi", List.of("search_crm"))
+                .withRoundAppended(new com.scrooge.crm.meetingcopilot.domain.conversation.ToolRound(
+                        List.of(new com.scrooge.crm.meetingcopilot.domain.conversation.ToolInvocation("call-1", "search_crm", "result"))));
+
+        server.expect(requestTo("https://api.anthropic.com/v1/messages"))
+                .andExpect(jsonPath("$.messages[1].content[0].type").value("tool_use"))
+                .andExpect(jsonPath("$.messages[1].content[0].id").value("call-1"))
+                .andRespond(withSuccess("{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}", MediaType.APPLICATION_JSON));
+
+        new AnthropicChatCompletionAdapter(builder, properties, new ObjectMapper()).reply(request);
+
+        server.verify();
+    }
+
+    @Test
+    void aRefusalIsAFailureNotAShortAnswer() {
+        AiProperties properties = new AiProperties("anthropic", "test-api-key", "claude-opus-5-5");
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("https://api.anthropic.com/v1/messages"))
+                .andRespond(withSuccess("{\"stop_reason\":\"refusal\",\"content\":[{\"type\":\"text\",\"text\":\"I can't help.\"}]}",
+                        MediaType.APPLICATION_JSON));
+
+        AnthropicChatCompletionAdapter adapter = new AnthropicChatCompletionAdapter(builder, properties, new ObjectMapper());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> adapter.reply(ChatRequest.withoutTools("ctx", List.of(), "hi")))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("refusal");
+    }
+
+    @Test
+    void aReplyCutOffByMaxTokensIsAFailureNotAShortAnswer() {
+        AiProperties properties = new AiProperties("anthropic", "test-api-key", "claude-opus-5-5");
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("https://api.anthropic.com/v1/messages"))
+                .andRespond(withSuccess("{\"stop_reason\":\"max_tokens\",\"content\":[{\"type\":\"text\",\"text\":\"Half a sen\"}]}",
+                        MediaType.APPLICATION_JSON));
+
+        AnthropicChatCompletionAdapter adapter = new AnthropicChatCompletionAdapter(builder, properties, new ObjectMapper());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> adapter.reply(ChatRequest.withoutTools("ctx", List.of(), "hi")))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("max_tokens");
+    }
 }

@@ -37,49 +37,75 @@ spring:
 
 crm:
   copilot:
-    # ContextSelectionPolicy's relevance window and size budget (invariant 4).
-    # Duration values use Spring's simple format (90d, 2d, ...).
+    # ContextSelectionPolicy's relevance window and size budget (invariant 4). The same window bounds what
+    # Gmail and Calendar are asked for, measured from the meeting's start - or from "now" for a prep workspace,
+    # which has no meeting time. Lookahead is 14 days so a meeting next week is found when prep is opened today.
+    # Duration values use Spring's simple format (90d, 14d, ...).
     relevance-lookback: ${CRM_COPILOT_RELEVANCE_LOOKBACK:90d}
-    relevance-lookahead: ${CRM_COPILOT_RELEVANCE_LOOKAHEAD:2d}
+    relevance-lookahead: ${CRM_COPILOT_RELEVANCE_LOOKAHEAD:14d}
     max-items: ${CRM_COPILOT_MAX_ITEMS:12}
-    max-characters: ${CRM_COPILOT_MAX_CHARACTERS:6000}
+    # 20000 so about eight emails (each capped at 2000 characters) fit beside the CRM, calendar and transaction records.
+    max-characters: ${CRM_COPILOT_MAX_CHARACTERS:20000}
 
-    calendar:
-      # Live Google Calendar connector (Phase 9). Disabled by default so
-      # every test and CI run is unaffected unless explicitly turned on.
-      enabled: ${CRM_COPILOT_CALENDAR_ENABLED:false}
-      client-id: ${CRM_COPILOT_CALENDAR_CLIENT_ID:}
-      client-secret: ${CRM_COPILOT_CALENDAR_CLIENT_SECRET:}
-      refresh-token: ${CRM_COPILOT_CALENDAR_REFRESH_TOKEN:}
-      calendar-id: ${CRM_COPILOT_CALENDAR_ID:primary}
-
-    gmail:
-      # Live Gmail connector. Disabled by default so every test and CI run
-      # is unaffected unless explicitly turned on; the stub adapter takes
-      # over automatically whenever this is false (see
-      # GmailStubExternalContextAdapter's @ConditionalOnBooleanProperty).
-      enabled: ${CRM_COPILOT_GMAIL_ENABLED:false}
-      client-id: ${CRM_COPILOT_GMAIL_CLIENT_ID:}
-      client-secret: ${CRM_COPILOT_GMAIL_CLIENT_SECRET:}
-      refresh-token: ${CRM_COPILOT_GMAIL_REFRESH_TOKEN:}
-
-    google-docs:
-      # "Save to Google Docs" export. Disabled by default: the endpoint then
-      # answers 501 rather than faking a success. The refresh token needs the
-      # drive.file scope. Client id/secret fall back to the Calendar
-      # connector's, so one Google OAuth client can serve both.
-      enabled: ${CRM_COPILOT_GOOGLE_DOCS_ENABLED:false}
-      client-id: ${CRM_COPILOT_GOOGLE_DOCS_CLIENT_ID:${CRM_COPILOT_CALENDAR_CLIENT_ID:}}
-      client-secret: ${CRM_COPILOT_GOOGLE_DOCS_CLIENT_SECRET:${CRM_COPILOT_CALENDAR_CLIENT_SECRET:}}
-      refresh-token: ${CRM_COPILOT_GOOGLE_DOCS_REFRESH_TOKEN:}
+    oauth:
+      # Per-user connectors (Gmail and Calendar). Each Agent connects their OWN accounts through
+      # an OAuth handshake; nothing is shared and no refresh token lives in the environment. If the client
+      # id/secret are blank nothing is connectable here: it is shown as "not configured" and, for the
+      # model, as not connected - nothing stands in for it.
+      #
+      # redirect-base-url is the public origin the PROVIDER sends the Agent's browser back to (the callback
+      # is {redirect-base-url}/api/v1/connectors/google/callback - register exactly that with Google).
+      # frontend-base-url is where the Agent lands afterwards. Both come from the environment,
+      # so a laptop and an AWS deployment differ by values only.
+      redirect-base-url: ${CRM_COPILOT_OAUTH_REDIRECT_BASE_URL:}
+      frontend-base-url: ${CRM_COPILOT_FRONTEND_BASE_URL:}
+      # Seals stored refresh tokens (AES-256-GCM). A base64 32-byte key; required, so the service cannot
+      # start in a state where it would store a token unprotected. In AWS this variable is fed from a
+      # secrets manager.
+      credential-encryption-key: ${CRM_COPILOT_CREDENTIAL_ENCRYPTION_KEY}
+      credential-key-id: ${CRM_COPILOT_CREDENTIAL_KEY_ID:k1}
+      google:
+        client-id: ${CRM_COPILOT_GOOGLE_CLIENT_ID:}
+        client-secret: ${CRM_COPILOT_GOOGLE_CLIENT_SECRET:}
+        authorization-uri: ${CRM_COPILOT_GOOGLE_AUTHORIZATION_URI:https://accounts.google.com/o/oauth2/v2/auth}
+        token-uri: ${CRM_COPILOT_GOOGLE_TOKEN_URI:https://oauth2.googleapis.com/token}
+        revocation-uri: ${CRM_COPILOT_GOOGLE_REVOCATION_URI:https://oauth2.googleapis.com/revoke}
 
     ai:
-      # Which ChatCompletionPort adapter is active: "stub" (default, no
-      # network call, used by every test and CI run) or "anthropic" (live
-      # Claude API call - see AnthropicChatCompletionAdapter).
-      provider: ${CRM_COPILOT_AI_PROVIDER:stub}
+      # The live Claude API (see AnthropicChatCompletionAdapter). The only
+      # provider in a running service: startup fails without an API key
+      # rather than answering with a placeholder. Tests use a fake in
+      # src/test and never read this file.
+      provider: ${CRM_COPILOT_AI_PROVIDER:anthropic}
       api-key: ${CRM_COPILOT_AI_API_KEY:}
-      model: ${CRM_COPILOT_AI_MODEL:claude-sonnet-5}
+      # Blank means AiProperties.DEFAULT_MODEL. Override per environment, e.g. a cheaper model.
+      model: ${CRM_COPILOT_AI_MODEL:}
+
+    cognito:
+      # The Cognito user pool whose access tokens are accepted - the same pool
+      # and app client the other CRM services trust. Identifiers only; no
+      # secret. Required: there is no unauthenticated mode.
+      issuer-uri: ${CRM_COPILOT_COGNITO_ISSUER_URI}
+      jwk-set-uri: ${CRM_COPILOT_COGNITO_JWK_SET_URI}
+      allowed-client-ids: ${CRM_COPILOT_COGNITO_ALLOWED_CLIENT_IDS}
+
+    crm:
+      # Where the CRM services this module reads from live. The Agent's own
+      # bearer token is forwarded to them; no credential is configured here.
+      # Required, with no default: a deployment that forgets them must fail at startup, not quietly
+      # call localhost. Local values live in the gitignored .env (see .env.example).
+      client-management-base-url: ${CRM_CLIENT_MANAGEMENT_BASE_URL}
+      account-management-base-url: ${CRM_ACCOUNT_MANAGEMENT_BASE_URL}
+
+    transactions:
+      # The transaction service accepts a service credential (OAuth client-credentials), not the
+      # Agent's token. Leave all five blank to switch the source off: it is then not offered to the model
+      # and is reported to the Agent as not connected. Setting only some refuses to start.
+      base-url: ${CRM_TRANSACTION_BASE_URL:}
+      token-uri: ${CRM_TRANSACTION_TOKEN_URI:}
+      client-id: ${CRM_COPILOT_MACHINE_CLIENT_ID:}
+      client-secret: ${CRM_COPILOT_MACHINE_CLIENT_SECRET:}
+      scope: ${CRM_COPILOT_MACHINE_SCOPE:}
 
 management:
   endpoints:
@@ -95,6 +121,11 @@ management:
       show-details: never
 
 server:
+  # 8080 is what the Dockerfile exposes and what the deployed service sits behind, so the
+  # default stays put. run-local.ps1 sets SERVER_PORT=8084 for local runs, which is where the
+  # frontend's dev proxy expects the copilot (MEETING_COPILOT_URL); user-management,
+  # client-management and account-mgmt take 8081-8083 locally.
+  port: ${SERVER_PORT:8080}
   shutdown: graceful
 
 logging:

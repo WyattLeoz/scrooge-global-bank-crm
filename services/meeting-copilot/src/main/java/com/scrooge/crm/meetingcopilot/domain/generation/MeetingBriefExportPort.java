@@ -5,8 +5,9 @@ package com.scrooge.crm.meetingcopilot.domain.generation;
  * layering rule ("api may import domain, never infrastructure") forces this
  * port to exist even though PDF rendering itself is a local library call, not
  * a network boundary - the controller still cannot reach
- * {@code infrastructure/export/} directly. Google Docs export is a separate
- * capability: see {@link GoogleDocsExportPort}.
+ * {@code infrastructure/export/} directly. PDF is the only export: the copilot
+ * reaches Gmail and Calendar and nothing else, so a brief never leaves the service
+ * except as a file the Agent downloads.
  */
 public interface MeetingBriefExportPort {
 

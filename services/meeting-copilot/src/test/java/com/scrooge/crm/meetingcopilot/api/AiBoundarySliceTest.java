@@ -8,8 +8,10 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 
 import com.scrooge.crm.meetingcopilot.domain.access.ClientAccessGrant;
 import com.scrooge.crm.meetingcopilot.domain.context.ContextAssemblyService;
+import com.scrooge.crm.meetingcopilot.domain.conversation.ChatLifecycleService;
 import com.scrooge.crm.meetingcopilot.domain.conversation.ChatService;
 import com.scrooge.crm.meetingcopilot.domain.conversation.ConversationMessage;
+import com.scrooge.crm.meetingcopilot.domain.conversation.MeetingConversation;
 import com.scrooge.crm.meetingcopilot.domain.conversation.MessageRole;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentKind;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentPromotionService;
@@ -43,7 +45,8 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
  */
 @WebMvcTest(MeetingConversationController.class)
 @Import(SecurityConfig.class)
-@MockitoBean(types = {MeetingAccessService.class, ContextAssemblyService.class, ChatService.class, DocumentPromotionService.class})
+@MockitoBean(types = {
+    MeetingAccessService.class, ContextAssemblyService.class, ChatService.class, ChatLifecycleService.class, DocumentPromotionService.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class AiBoundarySliceTest {
 
@@ -54,14 +57,16 @@ class AiBoundarySliceTest {
     private final MeetingAccessService meetingAccess;
     private final ContextAssemblyService contextAssembly;
     private final ChatService chat;
+    private final ChatLifecycleService chats;
     private final DocumentPromotionService documentPromotion;
 
     AiBoundarySliceTest(MockMvcTester mvc, MeetingAccessService meetingAccess, ContextAssemblyService contextAssembly,
-            ChatService chat, DocumentPromotionService documentPromotion) {
+            ChatService chat, ChatLifecycleService chats, DocumentPromotionService documentPromotion) {
         this.mvc = mvc;
         this.meetingAccess = meetingAccess;
         this.contextAssembly = contextAssembly;
         this.chat = chat;
+        this.chats = chats;
         this.documentPromotion = documentPromotion;
     }
 
@@ -81,7 +86,9 @@ class AiBoundarySliceTest {
         Meeting meeting = meeting(clientId);
         ConversationMessage reply = ConversationMessage.write(UUID.randomUUID(), UUID.randomUUID(), MessageRole.ASSISTANT, "reply", 1, NOW);
         allow(meeting, clientId);
-        when(chat.sendMessage(any(), eq(meeting), any())).thenReturn(reply);
+        MeetingConversation defaultChat = MeetingConversation.start(UUID.randomUUID(), meeting.id(), NOW);
+        when(chats.defaultChat(meeting)).thenReturn(defaultChat);
+        when(chat.sendMessage(any(), eq(meeting), eq(defaultChat), any())).thenReturn(reply);
         when(chat.citationsOf(reply.id())).thenReturn(List.of());
 
         assertThat(mvc.post().uri("/api/v1/meetings/" + meeting.id() + "/conversation/messages")

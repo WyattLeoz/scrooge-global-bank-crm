@@ -6,6 +6,7 @@ import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventService;
 import com.scrooge.crm.meetingcopilot.domain.context.ContextAssemblyService;
 import com.scrooge.crm.meetingcopilot.domain.context.ContextItem;
 import com.scrooge.crm.meetingcopilot.domain.context.ContextItemRepository;
+import com.scrooge.crm.meetingcopilot.domain.context.ToolGatherResult;
 import com.scrooge.crm.meetingcopilot.domain.meeting.Meeting;
 import java.time.Clock;
 import java.time.Instant;
@@ -36,9 +37,6 @@ public class ChatService {
     /** Invariant 5: a model that keeps asking for tools forever must not hang the request. */
     private static final int MAX_TOOL_ROUNDS = 6;
 
-    private static final List<String> AVAILABLE_TOOLS =
-            List.of("search_crm", "search_transactions", "search_calendar", "search_gmail");
-
     private final Clock clock;
     private final ChatCompletionPort generator;
     private final ContextAssemblyService contextAssembly;
@@ -64,7 +62,8 @@ public class ChatService {
 
     /**
      * Sends one Agent message and returns the assistant's reply. The model may
-     * call any of {@link #AVAILABLE_TOOLS} as many times as it needs (bounded
+     * call any tool {@link ContextAssemblyService#availableTools()} offers, as
+     * many times as it needs (bounded
      * by {@link #MAX_TOOL_ROUNDS}) before answering; every item it retrieves
      * is recorded as a citation on the resulting message. Invariant 5: a
      * failed completion or an exceeded round cap never propagates - it lands
@@ -73,43 +72,69 @@ public class ChatService {
      * @throws IllegalArgumentException if {@code grant} was not issued for this meeting's client
      */
     @Transactional
-    public ConversationMessage sendMessage(ClientAccessGrant grant, Meeting meeting, String content) {
+    public ConversationMessage sendMessage(ClientAccessGrant grant, Meeting meeting, MeetingConversation conversation, String content) {
         requireGrantMatches(grant, meeting);
+        if (!conversation.meetingId().equals(meeting.id()) || conversation.isDeleted()) {
+            throw new IllegalArgumentException("chat is not a live chat of this meeting");
+        }
 
-        MeetingConversation conversation = conversations.findByMeetingId(meeting.id())
-                .orElseGet(() -> conversations.save(MeetingConversation.start(UUID.randomUUID(), meeting.id(), clock.instant())));
+        // Only this chat's turns go to the model; what the copilot has looked up (the context snapshot) is the
+        // meeting's, shared by all of its chats.
         List<ConversationMessage> history = messages.findByConversationIdOrderByOrdinalAsc(conversation.id());
         int nextOrdinal = history.size();
+        if (history.isEmpty()) {
+            conversation.titleFromFirstMessage(content);
+        }
 
         messages.save(ConversationMessage.write(
                 UUID.randomUUID(), conversation.id(), MessageRole.AGENT, content, nextOrdinal, clock.instant()));
 
-        String systemContext = ChatRequest.formatContext(meeting);
-        List<ChatMessage> chatHistory = history.stream().map(m -> new ChatMessage(m.role(), m.content())).toList();
+        List<String> tools = contextAssembly.availableTools(grant.agentId());
+        String systemContext = ChatRequest.formatContext(meeting, tools, clock.instant());
+        List<ChatMessage> chatHistory = replayableHistory(history);
 
         String replyBody;
-        // Preserves insertion order and de-duplicates by item id across every tool
-        // round in this turn, so citing the same item twice (e.g. the model calls
-        // search_crm again after search_transactions) records it once.
-        Map<UUID, ContextItem> citedItems = new LinkedHashMap<>();
+        // Everything the tools returned this turn. Preserves insertion order and de-duplicates by item id across
+        // every tool round, so looking the same item up twice (e.g. search_crm again after search_transactions)
+        // records it once. Which of these the reply relied on is decided by CitationPolicy below.
+        Map<UUID, ContextItem> lookedUp = new LinkedHashMap<>();
+        List<ContextItem> cited = List.of();
+        boolean inferred = false;
         boolean failed = false;
         try {
-            replyBody = runToolLoop(grant, meeting, chatHistory, content, systemContext, citedItems);
+            CitationPolicy.Resolution resolution = CitationPolicy.resolve(
+                    runToolLoop(grant, meeting, chatHistory, content, systemContext, tools, lookedUp), lookedUp.values());
+            replyBody = resolution.text();
+            cited = resolution.cited();
+            inferred = resolution.inferred();
+            if (resolution.inventedTagsStripped() > 0) {
+                // The count only: a tag the model made up is a model fault worth noticing, and its text is not ours to log.
+                log.warn("reply carried {} invented source tag(s); stripped (meeting {})", resolution.inventedTagsStripped(), meeting.id());
+            }
             auditEvents.record(grant.agentId(), meeting.id(), grant.clientId(), "CHAT_MESSAGE_SENT", CopilotEventOutcome.SUCCEEDED, null);
         } catch (RuntimeException e) {
-            log.warn("chat completion failed", e);
+            // The failure's type only: a provider error's message carries the provider's whole response body,
+            // which belongs in neither the audit trail nor the log.
+            log.warn("chat completion failed ({})", e.getClass().getSimpleName());
             auditEvents.record(grant.agentId(), meeting.id(), grant.clientId(), "CHAT_REPLY_FAILED",
-                    CopilotEventOutcome.FAILED, e.getMessage());
+                    CopilotEventOutcome.FAILED, e.getClass().getSimpleName());
             replyBody = "Couldn't generate a reply - prepare this turn manually.";
             failed = true;
         }
 
         Instant now = clock.instant();
-        ConversationMessage assistantMessage = messages.save(
-                ConversationMessage.write(UUID.randomUUID(), conversation.id(), MessageRole.ASSISTANT, replyBody, nextOrdinal + 1, now));
-        if (!failed && !citedItems.isEmpty()) {
-            citations.saveAll(citedItems.keySet().stream()
-                    .map(itemId -> MessageContextCitation.cite(UUID.randomUUID(), assistantMessage.id(), itemId, now))
+        ConversationMessage reply;
+        if (failed) {
+            reply = ConversationMessage.writeFailedReply(UUID.randomUUID(), conversation.id(), replyBody, nextOrdinal + 1, now);
+        } else if (inferred) {
+            reply = ConversationMessage.writeReplyWithInferredSources(UUID.randomUUID(), conversation.id(), replyBody, nextOrdinal + 1, now);
+        } else {
+            reply = ConversationMessage.write(UUID.randomUUID(), conversation.id(), MessageRole.ASSISTANT, replyBody, nextOrdinal + 1, now);
+        }
+        ConversationMessage assistantMessage = messages.save(reply);
+        if (!cited.isEmpty()) {
+            citations.saveAll(cited.stream()
+                    .map(item -> MessageContextCitation.cite(UUID.randomUUID(), assistantMessage.id(), item.id(), now))
                     .toList());
         }
         conversation.recordActivity(now);
@@ -120,8 +145,8 @@ public class ChatService {
 
     private String runToolLoop(
             ClientAccessGrant grant, Meeting meeting, List<ChatMessage> chatHistory, String content,
-            String systemContext, Map<UUID, ContextItem> citedItems) {
-        ChatRequest request = ChatRequest.withTools(systemContext, chatHistory, content, AVAILABLE_TOOLS);
+            String systemContext, List<String> tools, Map<UUID, ContextItem> lookedUp) {
+        ChatRequest request = ChatRequest.withTools(systemContext, chatHistory, content, tools);
 
         for (int round = 0; round <= MAX_TOOL_ROUNDS; round++) {
             ChatTurnResult result = generator.reply(request);
@@ -134,34 +159,45 @@ public class ChatService {
             ChatTurnResult.ToolCallsRequested requested = (ChatTurnResult.ToolCallsRequested) result;
             List<ToolInvocation> invocations = new ArrayList<>();
             for (ToolCall call : requested.calls()) {
-                List<ContextItem> items = contextAssembly.gatherForTool(grant, meeting, call.name());
-                for (ContextItem item : items) {
-                    citedItems.putIfAbsent(item.id(), item);
+                ToolGatherResult gathered = contextAssembly.gatherForTool(grant, meeting, call.name());
+                for (ContextItem item : gathered.items()) {
+                    lookedUp.putIfAbsent(item.id(), item);
                 }
-                invocations.add(new ToolInvocation(call.id(), call.name(), renderToolResult(items)));
+                invocations.add(new ToolInvocation(call.id(), call.name(), renderToolResult(gathered)));
             }
-            request = request.withRoundAppended(new ToolRound(invocations));
+            request = request.withRoundAppended(new ToolRound(invocations, requested.providerState()));
         }
         throw new ToolLoopExceededException(MAX_TOOL_ROUNDS);
     }
 
-    private static String renderToolResult(List<ContextItem> items) {
+    private static String renderToolResult(ToolGatherResult gathered) {
+        if (gathered.isUnavailable()) {
+            // Distinct from "no records": the model must not read an unreadable source as an empty one.
+            return "SOURCE UNAVAILABLE: " + gathered.unavailableNote() + ". You could not look at it, so you have no "
+                    + "information from it. Tell the Agent plainly that it was unavailable; do not guess, infer or "
+                    + "reuse anything you remember about what it might contain.";
+        }
+        List<ContextItem> items = gathered.items();
         if (items.isEmpty()) {
-            return "No relevant records found for this source.";
+            // Said differently from "nothing found": a source cut by the size budget does have records, and "no
+            // relevant records" would have the model tell the Agent the client has no such data.
+            return gathered.isTruncatedByBudget()
+                    ? gathered.omittedNote() + ". Do not tell the Agent there is no data for this source."
+                    : "No relevant records found for this source.";
         }
         StringBuilder text = new StringBuilder();
         for (ContextItem item : items) {
-            text.append("- [").append(item.sourceKind()).append(' ').append(item.sourceRef()).append("] ")
-                    .append(item.content()).append('\n');
+            text.append("- ").append(CitationPolicy.tag(item)).append(' ').append(item.content()).append('\n');
+        }
+        if (gathered.isTruncatedByBudget()) {
+            text.append('(').append(gathered.omittedNote()).append(")\n");
         }
         return text.toString();
     }
 
-    /** A meeting's conversation history in turn order, or empty if no message has been sent yet. */
-    public List<ConversationMessage> history(UUID meetingId) {
-        return conversations.findByMeetingId(meetingId)
-                .map(conversation -> messages.findByConversationIdOrderByOrdinalAsc(conversation.id()))
-                .orElseGet(List::of);
+    /** One chat's history in turn order, or empty if no message has been sent in it yet. */
+    public List<ConversationMessage> history(UUID chatId) {
+        return messages.findByConversationIdOrderByOrdinalAsc(chatId);
     }
 
     /** The context items cited while producing one message, in no particular order. */
@@ -185,10 +221,30 @@ public class ChatService {
                 .orElseThrow(() -> new ConversationMessageNotFoundException(messageId));
         MeetingConversation conversation = conversations.findById(message.conversationId())
                 .orElseThrow(() -> new ConversationMessageNotFoundException(messageId));
-        if (!conversation.meetingId().equals(meetingId) || message.role() != MessageRole.ASSISTANT) {
+        // A failed turn's notice is not an answer, so it is not a reply anyone can turn into a draft. Neither is
+        // anything in a chat the Agent deleted: it is hidden from them, so it must not be reachable by id either.
+        if (!conversation.meetingId().equals(meetingId) || conversation.isDeleted()
+                || message.role() != MessageRole.ASSISTANT || message.failed()) {
             throw new ConversationMessageNotFoundException(messageId);
         }
         return message;
+    }
+
+    /**
+     * What the model is shown of the conversation so far. A failed turn gave it nothing to build on, so the
+     * notice is left out together with the question it never answered; replaying either would have the model
+     * read its own error as its previous answer.
+     */
+    private static List<ChatMessage> replayableHistory(List<ConversationMessage> history) {
+        List<ChatMessage> replay = new ArrayList<>();
+        for (ConversationMessage message : history) {
+            if (!message.failed()) {
+                replay.add(new ChatMessage(message.role(), message.content()));
+            } else if (!replay.isEmpty()) {
+                replay.remove(replay.size() - 1); // the Agent's unanswered question, always written just before the notice
+            }
+        }
+        return replay;
     }
 
     private static void requireGrantMatches(ClientAccessGrant grant, Meeting meeting) {

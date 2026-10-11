@@ -9,11 +9,20 @@ import java.util.Objects;
  * {@code tool_use} blocks answered by one user turn's worth of matching
  * {@code tool_result} blocks - so a round is the unit replayed, not a single
  * invocation.
+ *
+ * <p>{@link #providerState} is whatever the adapter returned in
+ * {@link ChatTurnResult.ToolCallsRequested#providerState()} for this round,
+ * handed back untouched; blank when the adapter returned none.
  */
-public record ToolRound(List<ToolInvocation> invocations) {
+public record ToolRound(List<ToolInvocation> invocations, String providerState) {
 
     public ToolRound {
         Objects.requireNonNull(invocations, "invocations");
         invocations = List.copyOf(invocations);
+        providerState = providerState == null ? "" : providerState;
+    }
+
+    public ToolRound(List<ToolInvocation> invocations) {
+        this(invocations, "");
     }
 }

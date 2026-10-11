@@ -10,6 +10,7 @@ import com.scrooge.crm.meetingcopilot.domain.context.ContextItemRepository;
 import com.scrooge.crm.meetingcopilot.domain.context.MeetingContextSnapshot;
 import com.scrooge.crm.meetingcopilot.domain.context.MeetingContextSnapshotRepository;
 import com.scrooge.crm.meetingcopilot.domain.context.SourceKind;
+import com.scrooge.crm.meetingcopilot.domain.conversation.ChatMessageCount;
 import com.scrooge.crm.meetingcopilot.domain.conversation.ConversationMessage;
 import com.scrooge.crm.meetingcopilot.domain.conversation.ConversationMessageRepository;
 import com.scrooge.crm.meetingcopilot.domain.conversation.MeetingConversation;
@@ -26,6 +27,7 @@ import com.scrooge.crm.meetingcopilot.domain.traceability.SourceReference;
 import com.scrooge.crm.meetingcopilot.domain.traceability.SourceReferenceRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -118,7 +120,7 @@ class RepositoryRoundTripIT {
                 .extracting(Meeting::title)
                 .isEqualTo("Quarterly review");
 
-        assertThat(meetings.findByAgentIdAndScheduledStartAfterOrderByScheduledStartAsc(agentId, now))
+        assertThat(meetings.findUpcomingOrPrepByAgentId(agentId, now))
                 .extracting(Meeting::id)
                 .containsExactly(meeting.id());
 
@@ -163,14 +165,87 @@ class RepositoryRoundTripIT {
         ConversationMessage assistantTurn = messages.save(ConversationMessage.write(
                 UUID.randomUUID(), conversation.id(), MessageRole.ASSISTANT, "Here is a summary.", 1, now));
 
-        assertThat(conversations.findByMeetingId(meeting.id()))
+        assertThat(conversations.findFirstByMeetingIdAndDefaultChatTrueAndDeletedAtIsNull(meeting.id()))
                 .isPresent()
                 .get()
                 .extracting(MeetingConversation::id)
                 .isEqualTo(conversation.id());
+        assertThat(conversations.findById(conversation.id())).get()
+                .extracting(MeetingConversation::title, MeetingConversation::isDefault, MeetingConversation::isDeleted)
+                .containsExactly("Conversation", true, false);
 
         assertThat(messages.findByConversationIdOrderByOrdinalAsc(conversation.id()))
                 .extracting(ConversationMessage::id)
                 .containsExactly(agentTurn.id(), assistantTurn.id());
+
+        // A failure notice must come back from the database still marked as one; ordinary turns must not.
+        ConversationMessage notice = messages.save(ConversationMessage.writeFailedReply(
+                UUID.randomUUID(), conversation.id(), "Couldn't generate a reply - prepare this turn manually.", 2, now));
+        assertThat(messages.findByConversationIdOrderByOrdinalAsc(conversation.id()))
+                .extracting(ConversationMessage::failed)
+                .containsExactly(false, false, true);
+        assertThat(messages.findById(notice.id())).get().extracting(ConversationMessage::role).isEqualTo(MessageRole.ASSISTANT);
+
+        // A reply whose sources are only "consulted" must come back marked as such; the others must not.
+        messages.save(ConversationMessage.writeReplyWithInferredSources(UUID.randomUUID(), conversation.id(), "Untagged answer.", 3, now));
+        assertThat(messages.findByConversationIdOrderByOrdinalAsc(conversation.id()))
+                .extracting(ConversationMessage::citationsInferred)
+                .containsExactly(false, false, false, true);
+    }
+
+    @Test
+    void aMeetingKeepsSeveralChatsAndADeletedOneStaysInTheDatabaseButOutOfTheListAndTheLookups() {
+        Instant now = Instant.now();
+        UUID agentId = UUID.randomUUID();
+        Meeting meeting = meetings.save(Meeting.schedule(
+                UUID.randomUUID(), agentId, UUID.randomUUID(), "Quarterly review",
+                now.plus(1, ChronoUnit.DAYS), now.plus(1, ChronoUnit.DAYS).plusSeconds(3600),
+                MeetingOrigin.CRM, null, now));
+
+        MeetingConversation defaultChat = conversations.save(MeetingConversation.start(UUID.randomUUID(), meeting.id(), now));
+        MeetingConversation second = MeetingConversation.create(UUID.randomUUID(), meeting.id(), now.plusSeconds(10));
+        second.rename("Pension review");
+        conversations.save(second);
+        MeetingConversation doomed = conversations.save(MeetingConversation.create(UUID.randomUUID(), meeting.id(), now.plusSeconds(20)));
+
+        assertThat(conversations.findByMeetingIdAndDeletedAtIsNullOrderByLastMessageAtDescCreatedAtDesc(meeting.id()))
+                .extracting(MeetingConversation::id).containsExactly(doomed.id(), second.id(), defaultChat.id());
+        assertThat(conversations.findById(second.id())).get().extracting(MeetingConversation::title).isEqualTo("Pension review");
+
+        doomed.delete(now.plusSeconds(30));
+        conversations.save(doomed);
+
+        assertThat(conversations.findByMeetingIdAndDeletedAtIsNullOrderByLastMessageAtDescCreatedAtDesc(meeting.id()))
+                .extracting(MeetingConversation::id).containsExactly(second.id(), defaultChat.id());
+        assertThat(conversations.findByIdAndMeetingIdAndDeletedAtIsNull(doomed.id(), meeting.id())).isEmpty();
+        assertThat(conversations.findById(doomed.id())).as("soft delete: the row is retained").isPresent();
+        assertThat(conversations.findByIdAndMeetingIdAndDeletedAtIsNull(second.id(), UUID.randomUUID()))
+                .as("a chat is only reachable through its own meeting").isEmpty();
+
+        // A document records the chat it came from, and that survives the chat's deletion.
+        GeneratedDocument fromDoomed = documents.save(GeneratedDocument.generate(
+                UUID.randomUUID(), meeting.id(), UUID.randomUUID(), DocumentKind.MEETING_BRIEF,
+                DocumentStatus.READY_FOR_REVIEW, "Brief.", doomed.id(), now));
+        assertThat(documents.findById(fromDoomed.id())).get()
+                .extracting(document -> document.sourceChatId().orElseThrow()).isEqualTo(doomed.id());
+    }
+
+    @Test
+    void messageCountsAndNewestMessagesComeBackPerChatInOneQueryEach() {
+        Instant now = Instant.now();
+        Meeting meeting = meetings.save(Meeting.schedule(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "Quarterly review",
+                now.plus(1, ChronoUnit.DAYS), now.plus(1, ChronoUnit.DAYS).plusSeconds(3600),
+                MeetingOrigin.CRM, null, now));
+        MeetingConversation busy = conversations.save(MeetingConversation.start(UUID.randomUUID(), meeting.id(), now));
+        MeetingConversation empty = conversations.save(MeetingConversation.create(UUID.randomUUID(), meeting.id(), now));
+        messages.save(ConversationMessage.write(UUID.randomUUID(), busy.id(), MessageRole.AGENT, "first", 0, now));
+        ConversationMessage newest = messages.save(ConversationMessage.write(UUID.randomUUID(), busy.id(), MessageRole.ASSISTANT, "second", 1, now));
+
+        assertThat(messages.countByConversationIds(List.of(busy.id(), empty.id())))
+                .extracting(ChatMessageCount::conversationId, ChatMessageCount::messages)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(busy.id(), 2L));
+        assertThat(messages.findLatestByConversationIds(List.of(busy.id(), empty.id())))
+                .extracting(ConversationMessage::id).containsExactly(newest.id());
     }
 }

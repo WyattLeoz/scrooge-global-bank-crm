@@ -13,6 +13,8 @@ import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventService;
 import com.scrooge.crm.meetingcopilot.domain.external.ExternalContextPort;
 import com.scrooge.crm.meetingcopilot.domain.meeting.Meeting;
 import com.scrooge.crm.meetingcopilot.domain.meeting.MeetingOrigin;
+import com.scrooge.crm.meetingcopilot.support.FakeClientDirectory;
+import com.scrooge.crm.meetingcopilot.support.FakeTransactionQuery;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -23,7 +25,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /**
- * Invariant 5, forced: a throwing connector must not fail the whole tool
+ * Invariant 5 (forced): a throwing connector must not fail the whole tool
  * call - {@link ContextAssemblyService#gatherForTool} degrades to an empty
  * result and a recorded event instead of propagating.
  */
@@ -51,7 +53,7 @@ class ContextAssemblyDegradationTest {
 
         ExternalContextPort throwingGmail = new ExternalContextPort() {
             @Override
-            public List<ContextCandidate> gather(UUID clientId, Instant meetingStart) {
+            public List<ContextCandidate> gather(UUID agentId, UUID clientId, String clientEmail, Instant meetingStart) {
                 throw new RuntimeException("Gmail connector unreachable");
             }
 
@@ -59,14 +61,26 @@ class ContextAssemblyDegradationTest {
             public String toolName() {
                 return "search_gmail";
             }
+
+            @Override
+            public boolean isAvailable(UUID agentId) {
+                return true;
+            }
         };
 
+        // The client needs a registered email, or the connector is (correctly) never reached.
+        FakeClientDirectory directory = new FakeClientDirectory()
+                .seed(clientId, new ClientContact("Amelia Tan", "amelia.tan@example.test"), List.of());
         ContextAssemblyService service = new ContextAssemblyService(
-                clock, budget, clientId1 -> List.of(), (clientId2, since) -> List.of(), List.of(throwingGmail), snapshots, items, events);
+                clock, budget, directory, FakeTransactionQuery.notConfigured(), List.of(throwingGmail), snapshots, items, events);
 
-        List<ContextItem> surfaced = service.gatherForTool(new ClientAccessGrant(agentId, clientId), meeting, "search_gmail");
+        ToolGatherResult result = service.gatherForTool(new ClientAccessGrant(agentId, clientId), meeting, "search_gmail");
 
-        assertThat(surfaced).isEmpty();
-        verify(events).record(eq(agentId), eq(meeting.id()), eq(clientId), eq("CONNECTOR_FAILED"), eq(CopilotEventOutcome.FAILED), any());
+        // A failing source reads as unavailable - not as "no emails" - so the model is told it could not look.
+        assertThat(result.items()).isEmpty();
+        assertThat(result.unavailableNote()).isEqualTo("Gmail could not be read right now");
+        // Only the failure's type is recorded: "Gmail connector unreachable" could just as well have been a URL with an address in it.
+        verify(events).record(eq(agentId), eq(meeting.id()), eq(clientId), eq("CONNECTOR_FAILED"),
+                eq(CopilotEventOutcome.FAILED), eq("search_gmail: RuntimeException"));
     }
 }

@@ -1,21 +1,19 @@
 package com.scrooge.crm.meetingcopilot.domain.review;
 
+import com.scrooge.crm.meetingcopilot.domain.access.AccessDeniedException;
 import com.scrooge.crm.meetingcopilot.domain.access.AgentClientAccessService;
 import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventOutcome;
 import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventService;
 import com.scrooge.crm.meetingcopilot.domain.context.ContextItem;
 import com.scrooge.crm.meetingcopilot.domain.context.ContextItemRepository;
 import com.scrooge.crm.meetingcopilot.domain.conversation.ChatCompletionPort;
+import com.scrooge.crm.meetingcopilot.domain.conversation.CitationPolicy;
 import com.scrooge.crm.meetingcopilot.domain.conversation.ChatRequest;
 import com.scrooge.crm.meetingcopilot.domain.conversation.ChatTurnResult;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentNotFoundException;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentStatus;
 import com.scrooge.crm.meetingcopilot.domain.generation.GeneratedDocument;
 import com.scrooge.crm.meetingcopilot.domain.generation.GeneratedDocumentRepository;
-import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExport;
-import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExportFailedException;
-import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExportNotConfiguredException;
-import com.scrooge.crm.meetingcopilot.domain.generation.GoogleDocsExportPort;
 import com.scrooge.crm.meetingcopilot.domain.generation.MeetingBriefExportPort;
 import com.scrooge.crm.meetingcopilot.domain.generation.MeetingBriefHtmlRenderer;
 import com.scrooge.crm.meetingcopilot.domain.meeting.Meeting;
@@ -27,6 +25,8 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,6 +42,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class DocumentReviewService {
 
+    private static final Logger log = LoggerFactory.getLogger(DocumentReviewService.class);
+
     private final Clock clock;
     private final DocumentReviewPolicy policy;
     private final AgentClientAccessService accessControl;
@@ -51,14 +53,13 @@ public class DocumentReviewService {
     private final ContextItemRepository contextItems;
     private final ChatCompletionPort generator;
     private final MeetingBriefExportPort exportPort;
-    private final GoogleDocsExportPort googleDocsPort;
     private final CopilotEventService auditEvents;
 
     public DocumentReviewService(
             Clock clock, AgentClientAccessService accessControl, MeetingRepository meetings,
             GeneratedDocumentRepository documents, SourceReferenceRepository sourceReferences,
             ContextItemRepository contextItems, ChatCompletionPort generator, MeetingBriefExportPort exportPort,
-            GoogleDocsExportPort googleDocsPort, CopilotEventService auditEvents) {
+            CopilotEventService auditEvents) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.policy = new DocumentReviewPolicy();
         this.accessControl = Objects.requireNonNull(accessControl, "accessControl");
@@ -68,7 +69,6 @@ public class DocumentReviewService {
         this.contextItems = Objects.requireNonNull(contextItems, "contextItems");
         this.generator = Objects.requireNonNull(generator, "generator");
         this.exportPort = Objects.requireNonNull(exportPort, "exportPort");
-        this.googleDocsPort = Objects.requireNonNull(googleDocsPort, "googleDocsPort");
         this.auditEvents = Objects.requireNonNull(auditEvents, "auditEvents");
     }
 
@@ -102,20 +102,6 @@ public class DocumentReviewService {
     public byte[] exportToPdf(UUID agentId, UUID documentId) {
         GeneratedDocument document = authorize(agentId, documentId).document();
         return exportPort.exportToPdf(document, htmlFor(document));
-    }
-
-    /**
-     * Copies {@code documentId}'s current body into a Google Doc (spec point 8).
-     * This is the one place client-derived content leaves the service, and only
-     * on the agent's explicit request.
-     *
-     * @throws com.scrooge.crm.meetingcopilot.domain.access.AccessDeniedException if the agent is not assigned this document's client
-     * @throws GoogleDocsExportNotConfiguredException if the Google Docs connector is switched off
-     * @throws GoogleDocsExportFailedException if Google rejects or fails the upload
-     */
-    public GoogleDocsExport exportToGoogleDocs(UUID agentId, UUID documentId) {
-        GeneratedDocument document = authorize(agentId, documentId).document();
-        return googleDocsPort.exportToGoogleDocs(document, htmlFor(document));
     }
 
     private static String htmlFor(GeneratedDocument document) {
@@ -177,11 +163,19 @@ public class DocumentReviewService {
                 .map(SourceReference::contextItemId)
                 .map(id -> contextItems.findById(id).orElseThrow())
                 .toList();
-        String systemContext = ChatRequest.formatKnownContext(authorized.meeting(), items);
+        String systemContext = ChatRequest.formatKnownContext(authorized.meeting(), items, clock.instant());
         ChatTurnResult result = generator.reply(ChatRequest.withoutTools(systemContext, List.of(), previous.kind().regenerationInstruction()));
         // No tools were offered, so the model has nothing to call - a ToolCallsRequested here
         // would be a provider bug, not a case this needs to recover from gracefully.
-        String body = ((ChatTurnResult.FinalReply) result).content();
+        // The context above is shown to the model with [KIND ref] tags, and a model can copy them into its answer.
+        // The same policy that cleans a chat reply cleans this one, so no raw tag reaches the saved body or its PDF.
+        CitationPolicy.Resolution resolution = CitationPolicy.resolve(((ChatTurnResult.FinalReply) result).content(), items);
+        String body = resolution.text();
+        if (resolution.inventedTagsStripped() > 0) {
+            // The count only: a tag the model made up is a model fault worth noticing, and its text is not ours to log.
+            log.warn("regenerated document carried {} invented source tag(s); stripped (document {})",
+                    resolution.inventedTagsStripped(), previous.id());
+        }
 
         GeneratedDocument next = GeneratedDocument.regenerate(UUID.randomUUID(), previous, newStatus, body, clock.instant());
         GeneratedDocument saved = documents.save(next);
@@ -201,6 +195,11 @@ public class DocumentReviewService {
     private Authorized authorize(UUID agentId, UUID documentId) {
         GeneratedDocument document = documents.findById(documentId).orElseThrow(() -> new DocumentNotFoundException(documentId));
         Meeting meeting = meetings.findById(document.meetingId()).orElseThrow(() -> new MeetingNotFoundException(document.meetingId()));
+        // The same rule MeetingAccessService applies: a meeting's documents are its own Agent's, not every Agent
+        // who happens to be assigned the client.
+        if (!meeting.agentId().equals(agentId)) {
+            throw new AccessDeniedException(agentId, meeting.clientId());
+        }
         accessControl.authorize(agentId, meeting.clientId());
         return new Authorized(document, meeting);
     }

@@ -4,13 +4,18 @@ info:
   version: "1.0"
   description: >
     Feature 5 of the Scrooge Global Bank CRM. Agent-facing only; nothing here
-    is client-facing (invariant 2: AI output is always a draft).
+    is client-facing (invariant 2: AI output is always a draft). Every call
+    carries the Agent's own Cognito access token; the calling Agent is its
+    subject, and the CRM services the copilot reads from are called with that
+    same token, so it can never see more than the Agent can.
 servers:
   - url: /api/v1
+security:
+  - bearerAuth: []
 paths:
   /meetings:
     get:
-      summary: Upcoming meetings for the calling agent
+      summary: The calling agent's upcoming meetings, then their prep workspaces
       operationId: listMeetings
       responses:
         "200":
@@ -19,6 +24,139 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MeetingPage"
+    post:
+      summary: Open a prep workspace for one of the calling agent's clients (no scheduled meeting needed)
+      description: >
+        Idempotent per agent and client: opening prep again returns the
+        workspace that already exists (200) rather than creating a second.
+        Ownership is checked before anything is stored.
+      operationId: startMeetingPrep
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartMeetingPrepRequest"
+      responses:
+        "200":
+          description: The existing prep workspace for this client
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingResponse"
+        "201":
+          description: A new prep workspace was created
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingResponse"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /connectors:
+    get:
+      summary: How each source (Gmail, Calendar) looks to the calling agent
+      description: >
+        Per agent, not per deployment: each agent connects their own accounts. Reports real state,
+        including NEEDS_REAUTH, never a fake "connected".
+      operationId: getConnectorStatus
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectorStatusResponse"
+  /connectors/{id}/connect:
+    post:
+      summary: Start connecting one source; returns the provider's consent URL
+      description: >
+        Creates a one-time, 10-minute handshake (random state and PKCE verifier, stored hashed or
+        encrypted) and sets an HttpOnly, SameSite=Lax binding cookie scoped to /api/v1/connectors.
+        The browser must then be sent to authorizationUrl.
+      operationId: connectConnector
+      parameters:
+        - $ref: "#/components/parameters/ConnectorId"
+      responses:
+        "200":
+          description: Send the browser to authorizationUrl
+          headers:
+            Set-Cookie:
+              description: copilot_oauth_binding, HttpOnly, SameSite=Lax, Path=/api/v1/connectors
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "501":
+          description: This deployment has no OAuth client for the provider
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /connectors/{family}/callback:
+    get:
+      summary: The provider's redirect back (the only route that takes no bearer token)
+      description: >
+        A browser navigation cannot carry a bearer token, so this route is open. It does nothing
+        unless the one-time state, the binding cookie and the PKCE verifier all match, and it
+        consumes the handshake atomically. It always answers 302 to the Connectors page and never
+        says which check failed. The redirect carries only the outcome - ?connected=ID or
+        ?connect_error=FAMILY (plus &reason=permission when the agent withheld a permission) -
+        never a code, state or token.
+      operationId: connectorCallback
+      security: []
+      parameters:
+        - name: family
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [google]
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirect to the Connectors page
+          headers:
+            Location:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /connectors/{id}/disconnect:
+    post:
+      summary: Disconnect one source; revokes at the provider best-effort and always deletes the stored credential
+      operationId: disconnectConnector
+      parameters:
+        - $ref: "#/components/parameters/ConnectorId"
+      responses:
+        "200":
+          description: The source after disconnecting; revocationConfirmed is false if the provider could not confirm revocation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectorStateResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /meetings/{meetingId}:
     get:
       summary: Meeting detail and document readiness
@@ -36,26 +174,9 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-  /meetings/{meetingId}/context-snapshots:
-    post:
-      summary: Build or refresh the meeting's context snapshot (invariant 4)
-      operationId: buildContextSnapshot
-      parameters:
-        - $ref: "#/components/parameters/MeetingId"
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ContextSnapshotResponse"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
   /meetings/{meetingId}/context-snapshots/latest:
     get:
-      summary: Inspect the most recently built context snapshot
+      summary: Inspect everything the conversation has gathered so far (built per tool call, never by a manual step)
       operationId: getLatestContextSnapshot
       parameters:
         - $ref: "#/components/parameters/MeetingId"
@@ -70,9 +191,140 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /meetings/{meetingId}/chats:
+    get:
+      summary: List the meeting's chats, most recently active first
+      description: >
+        A meeting can have many chats; each keeps its own history while the context the copilot has gathered stays
+        the meeting's, shared by all of them. Deleted chats are not listed. 403 unless the meeting is the calling
+        Agent's own.
+      operationId: listChats
+      parameters:
+        - $ref: "#/components/parameters/MeetingId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatPage"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      summary: Open a new, empty chat
+      description: >
+        The request body is ignored. When the newest chat is still empty it is handed back instead of a second blank
+        one (200 rather than 201). The chat is titled "New chat" until its first message names it.
+      operationId: openChat
+      parameters:
+        - $ref: "#/components/parameters/MeetingId"
+      responses:
+        "201":
+          description: A new chat was opened
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatResponse"
+        "200":
+          description: The newest chat was still empty, so it is returned as is
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatResponse"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /meetings/{meetingId}/chats/{chatId}:
+    patch:
+      summary: Rename a chat, or delete it
+      description: >
+        Deleting is `{"archived": true}` - there is no DELETE verb. It is soft (the chat and its messages are
+        kept, and documents saved from it keep naming it), hidden from the Agent, audited as `CHAT_DELETED`
+        (the chat's id only, never its title) and one-way: `archived: false` is refused. At least one of `title`
+        and `archived` must be present.
+      operationId: updateChat
+      parameters:
+        - $ref: "#/components/parameters/MeetingId"
+        - $ref: "#/components/parameters/ChatId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateChatRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatResponse"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ChatNotFound"
+  /meetings/{meetingId}/chats/{chatId}/messages:
+    post:
+      summary: Send a message into one chat and receive the assistant's reply (invariants 2, 4)
+      description: >
+        Only this chat's own history is sent to the model. The first message in a chat still called "New chat"
+        becomes its title (whitespace collapsed, at most 40 characters, cut at a word boundary).
+      operationId: sendChatMessage
+      parameters:
+        - $ref: "#/components/parameters/MeetingId"
+        - $ref: "#/components/parameters/ChatId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMessageResponse"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ChatNotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    get:
+      summary: Read one chat's history
+      operationId: getChatHistory
+      parameters:
+        - $ref: "#/components/parameters/MeetingId"
+        - $ref: "#/components/parameters/ChatId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMessagePage"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ChatNotFound"
   /meetings/{meetingId}/conversation/messages:
     post:
-      summary: Send a chat message and receive the assistant's reply, grounded in the latest snapshot (invariants 2, 4)
+      summary: Send a chat message and receive the assistant's reply, grounded in what its tools return (invariants 2, 4)
+      description: >
+        Kept for callers that predate multiple chats: it reads and writes the meeting's default chat, which is
+        started on first use. New callers use `/meetings/{meetingId}/chats/{chatId}/messages`.
       operationId: sendConversationMessage
       parameters:
         - $ref: "#/components/parameters/MeetingId"
@@ -95,6 +347,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
     get:
       summary: Read the meeting's conversation history
       operationId: getConversationHistory
@@ -262,39 +516,25 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
-  /documents/{documentId}/export/google-docs:
-    post:
-      summary: Copy the document into a Google Doc (agent-initiated; nothing is sent to the client)
-      operationId: exportDocumentToGoogleDocs
-      parameters:
-        - $ref: "#/components/parameters/DocumentId"
-      responses:
-        "200":
-          description: The Google Doc was created
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/GoogleDocsExportResponse"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "501":
-          description: The Google Docs connector is switched off (crm.copilot.google-docs.enabled=false)
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetail"
-        "502":
-          description: Google could not be reached or rejected the upload
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ProblemDetail"
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: >
+        A Cognito access token (not an ID token) issued for the CRM web app
+        client. The same token is forwarded to client-management and
+        account-management on the Agent's behalf.
   parameters:
     MeetingId:
       name: meetingId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ChatId:
+      name: chatId
       in: path
       required: true
       schema:
@@ -307,15 +547,32 @@ components:
       schema:
         type: string
         format: uuid
+    ConnectorId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [gmail, calendar]
   responses:
     Forbidden:
-      description: The caller is not authorized for this client (invariant 1)
+      description: >
+        The caller is not authorized for this client (invariant 1), or the meeting is not the calling Agent's own.
+        Two Agents assigned the same client do not share each other's meetings, chats or documents.
       content:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/ProblemDetail"
     NotFound:
       description: The requested resource was not found
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    ChatNotFound:
+      description: >
+        No live chat with this id exists in this meeting. An unknown id, another meeting's chat and a deleted chat
+        are deliberately indistinguishable, so ids cannot be probed.
       content:
         application/problem+json:
           schema:
@@ -328,6 +585,14 @@ components:
             $ref: "#/components/schemas/ProblemDetail"
     ValidationFailed:
       description: The request body failed validation
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    Unavailable:
+      description: >
+        A CRM service could not be reached, so ownership of the client could not
+        be verified. The request fails closed - nothing is read or stored.
       content:
         application/problem+json:
           schema:
@@ -350,6 +615,9 @@ components:
       enum: [CRM, CALENDAR]
     SourceKind:
       type: string
+      description: >
+        ZOOM_MEETING_NOTE is retired: Zoom was removed, so nothing produces it any more, but rows gathered before
+        that still carry it and stay readable. Clients should show an unrecognised kind as a plain source.
       enum:
         - CRM_PROFILE
         - CRM_GOAL
@@ -367,6 +635,50 @@ components:
       type: string
       description: READY_TO_SHARE in the source spec maps to APPROVED here.
       enum: [NOT_GENERATED, GENERATING, READY_FOR_REVIEW, NEEDS_REVIEW, APPROVED, GENERATION_FAILED]
+    StartMeetingPrepRequest:
+      type: object
+      additionalProperties: false
+      required: [clientId]
+      properties:
+        clientId: { type: string, format: uuid }
+    ConnectorStatusResponse:
+      type: object
+      properties:
+        gmailEnabled:
+          type: boolean
+          description: Kept for older callers; true when this agent has Gmail connected and usable.
+        calendarEnabled:
+          type: boolean
+          description: Kept for older callers; true when this agent has Calendar connected and usable.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConnectorStateResponse"
+    ConnectorStateResponse:
+      type: object
+      description: One source as the agent sees it. Nothing secret - no token, scope list or credential ever appears here.
+      properties:
+        id: { type: string, enum: [gmail, calendar] }
+        connected: { type: boolean }
+        account:
+          type: string
+          nullable: true
+          description: The "connected as" label from the provider, when it could be read.
+        lastSyncedAt: { type: string, format: date-time, nullable: true }
+        status:
+          type: string
+          enum: [CONNECTED, NOT_CONNECTED, NEEDS_REAUTH, NOT_CONFIGURED]
+          description: >
+            NEEDS_REAUTH means the provider no longer honours the saved permission: reconnect.
+            NOT_CONFIGURED means this deployment has no OAuth client for the provider.
+        revocationConfirmed:
+          type: boolean
+          nullable: true
+          description: Only set on a disconnect response; false when the provider could not confirm revoking access.
+    ConnectResponse:
+      type: object
+      properties:
+        authorizationUrl: { type: string, format: uri }
     MeetingResponse:
       type: object
       properties:
@@ -375,6 +687,12 @@ components:
         scheduledStart: { type: string, format: date-time }
         scheduledEnd: { type: string, format: date-time }
         origin: { $ref: "#/components/schemas/MeetingOrigin" }
+        clientId: { type: string, format: uuid }
+        prepOnly:
+          type: boolean
+          description: >
+            True for a prep workspace opened with no scheduled meeting. Its
+            start and end are placeholders and must not be shown as a meeting time.
     MeetingPage:
       type: object
       properties:
@@ -384,11 +702,52 @@ components:
             $ref: "#/components/schemas/MeetingResponse"
     DocumentReadinessResponse:
       type: object
+      description: Listed newest first. The saved time and the source chat are what tell two documents of one kind and version apart.
       properties:
         documentId: { type: string, format: uuid }
         kind: { $ref: "#/components/schemas/DocumentKind" }
         status: { $ref: "#/components/schemas/DocumentStatus" }
         version: { type: integer }
+        createdAt: { type: string, format: date-time }
+        sourceChatId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The chat the reply was saved from. Null for a document saved before chats were recorded.
+        sourceChatTitle:
+          type: string
+          nullable: true
+          description: The source chat's title - still given when that chat has since been deleted. Null when sourceChatId is.
+    ChatResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, maxLength: 80 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time, description: When the chat last had a message }
+        messageCount: { type: integer, format: int64 }
+        preview: { type: string, description: "One line (at most 80 characters) of the newest message; empty for a chat with none" }
+    ChatPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatResponse"
+    UpdateChatRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: The Agent's own title. Must not be blank.
+        archived:
+          type: boolean
+          enum: [true]
+          description: Deletes the chat (soft, audited, one-way). Only true is accepted.
     MeetingDetailResponse:
       allOf:
         - $ref: "#/components/schemas/MeetingResponse"
@@ -407,14 +766,21 @@ components:
         occurredAt: { type: string, format: date-time }
         content: { type: string }
         ordinal: { type: integer }
+        title: { type: string, nullable: true }
+        sourceUrl: { type: string, nullable: true, description: A real deep link, only when the source gave one }
+        superseded:
+          type: boolean
+          description: >
+            A newer fetch of the same source (same sourceKind and sourceRef) replaced this row. It stays readable
+            because an earlier answer may have cited it, but it is no longer part of the context.
     ContextSnapshotResponse:
       type: object
       properties:
         id: { type: string, format: uuid }
         meetingId: { type: string, format: uuid }
         builtAt: { type: string, format: date-time }
-        itemCount: { type: integer }
-        budgetUsed: { type: integer }
+        itemCount: { type: integer, description: Live rows only - a source fetched twice counts once }
+        budgetUsed: { type: integer, description: Characters in the live rows only }
         items:
           type: array
           items:
@@ -434,6 +800,20 @@ components:
     MessageRole:
       type: string
       enum: [AGENT, ASSISTANT]
+    SourceCitationResponse:
+      type: object
+      properties:
+        contextItemId:
+          type: string
+          format: uuid
+          description: >
+            The exact gathered row the reply relied on (ContextItemResponse.id). A source fetched twice has several
+            rows with the same sourceId, so a preview matches on this, not on the source.
+        sourceType: { $ref: "#/components/schemas/SourceKind" }
+        sourceId: { type: string }
+        title: { type: string, nullable: true }
+        timestamp: { type: string, format: date-time }
+        sourceUrl: { type: string, nullable: true, description: A real deep link, only when the source gave one }
     ConversationMessageResponse:
       type: object
       properties:
@@ -441,6 +821,21 @@ components:
         role: { $ref: "#/components/schemas/MessageRole" }
         content: { type: string }
         createdAt: { type: string, format: date-time }
+        sources:
+          type: array
+          description: Exactly what grounded this reply; empty for an Agent turn.
+          items:
+            $ref: "#/components/schemas/SourceCitationResponse"
+        failed:
+          type: boolean
+          description: >
+            True for the notice left by a reply the model could not give. It is shown to the agent but is not
+            an answer: it cannot be saved as a draft (save-as-document answers 404) and is not replayed to the model.
+        citationsInferred:
+          type: boolean
+          description: >
+            True when the reply tagged none of what it looked up, so `sources` is everything it looked up
+            ("sources consulted") rather than what the reply relied on ("supporting sources").
     ConversationMessagePage:
       type: object
       properties:
@@ -476,9 +871,15 @@ components:
       properties:
         id: { type: string, format: uuid }
         documentId: { type: string, format: uuid }
+        contextItemId:
+          type: string
+          format: uuid
+          description: The exact gathered row this source was traced to (ContextItemResponse.id).
         sourceKind: { $ref: "#/components/schemas/SourceKind" }
         sourceRef: { type: string }
         occurredAt: { type: string, format: date-time }
+        title: { type: string, nullable: true }
+        sourceUrl: { type: string, nullable: true, description: A real deep link, only when the source gave one }
     SourceReferencePage:
       type: object
       properties:
@@ -486,7 +887,3 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SourceReferenceResponse"
-    GoogleDocsExportResponse:
-      type: object
-      properties:
-        url: { type: string, format: uri }

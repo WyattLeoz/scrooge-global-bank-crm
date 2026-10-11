@@ -47,7 +47,7 @@ class SchemaMigrationIT {
     }
 
     @Test
-    void migrationCreatesExactlyNineServiceOwnedTables() throws SQLException {
+    void migrationCreatesExactlyElevenServiceOwnedTables() throws SQLException {
         assertThat(tableExists("meeting")).isTrue();
         assertThat(tableExists("meeting_context_snapshot")).isTrue();
         assertThat(tableExists("context_item")).isTrue();
@@ -57,7 +57,64 @@ class SchemaMigrationIT {
         assertThat(tableExists("meeting_conversation")).isTrue();
         assertThat(tableExists("conversation_message")).isTrue();
         assertThat(tableExists("message_context_citation")).isTrue();
-        assertThat(serviceTableCount()).isEqualTo(9);
+        assertThat(tableExists("connector_credential")).isTrue();
+        assertThat(tableExists("connector_oauth_state")).isTrue();
+        assertThat(serviceTableCount()).isEqualTo(11);
+    }
+
+    @Test
+    void anAgentCanHaveOnlyOneLiveCredentialPerProviderButADisconnectedOneDoesNotCount() throws SQLException {
+        UUID agent = UUID.randomUUID();
+        insertCredential(agent, "GMAIL", "null");
+
+        assertThatThrownBy(() -> insertCredential(agent, "GMAIL", "null"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("uq_connector_credential_live");
+        // Another provider, and another Agent, are separate slots...
+        insertCredential(agent, "GOOGLE_CALENDAR", "null");
+        insertCredential(UUID.randomUUID(), "GMAIL", "null");
+        // ...and a soft-deleted credential frees the slot (disconnect, then connect again).
+        UUID reconnecting = UUID.randomUUID();
+        insertCredential(reconnecting, "GMAIL", "now()");
+        insertCredential(reconnecting, "GMAIL", "null");
+    }
+
+    @Test
+    void aRemovedProviderCanNeverBeStoredAgain() {
+        // V12: Zoom and Google Drive left the service, so neither a credential nor an OAuth handshake may name them.
+        for (String removed : new String[] {"ZOOM", "GOOGLE_DRIVE"}) {
+            assertThatThrownBy(() -> insertCredential(UUID.randomUUID(), removed, "null"))
+                    .as(removed + " credential").isInstanceOf(SQLException.class).hasMessageContaining("ck_connector_credential_provider");
+            assertThatThrownBy(() -> insertState("d".repeat(63) + removed.charAt(0), "now() + interval '10 minutes'", removed))
+                    .as(removed + " handshake").isInstanceOf(SQLException.class).hasMessageContaining("ck_connector_oauth_state_provider");
+        }
+    }
+
+    @Test
+    void aConnectorCredentialsProviderAndStatusMustBeKnownValues() throws SQLException {
+        assertThatThrownBy(() -> execute("insert into connector_credential (id, agent_id, provider, refresh_token_enc, key_id, granted_scopes, status, connected_at) values ('"
+                + UUID.randomUUID() + "', '" + UUID.randomUUID() + "', 'DROPBOX', 'x', 'k1', 's', 'CONNECTED', now())"))
+                .isInstanceOf(SQLException.class).hasMessageContaining("ck_connector_credential_provider");
+        assertThatThrownBy(() -> execute("insert into connector_credential (id, agent_id, provider, refresh_token_enc, key_id, granted_scopes, status, connected_at) values ('"
+                + UUID.randomUUID() + "', '" + UUID.randomUUID() + "', 'GMAIL', 'x', 'k1', 's', 'MAYBE', now())"))
+                .isInstanceOf(SQLException.class).hasMessageContaining("ck_connector_credential_status");
+    }
+
+    @Test
+    void anOAuthStateCanExistOnceAndMustExpireAfterItIsCreated() throws SQLException {
+        String hash = "a".repeat(64);
+        insertState(hash, "now() + interval '10 minutes'");
+
+        assertThatThrownBy(() -> insertState(hash, "now() + interval '10 minutes'"))
+                .isInstanceOf(SQLException.class).hasMessageContaining("uq_connector_oauth_state_hash");
+        assertThatThrownBy(() -> insertState("b".repeat(64), "now() - interval '1 minute'"))
+                .isInstanceOf(SQLException.class).hasMessageContaining("ck_connector_oauth_state_window");
+    }
+
+    @Test
+    void anAccountLevelAuditEventNeedsNeitherAMeetingNorAClient() throws SQLException {
+        execute("insert into copilot_event (id, actor_id, action, outcome, occurred_at, correlation_id) values ('"
+                + UUID.randomUUID() + "', '" + UUID.randomUUID() + "', 'CONNECTOR_CONNECTED', 'SUCCEEDED', now(), 'corr-3')");
     }
 
     @Test
@@ -78,6 +135,24 @@ class SchemaMigrationIT {
                 + "', 'Bad origin', now(), now() + interval '1 hour', 'EMAIL')"))
                 .isInstanceOf(SQLException.class)
                 .hasMessageContaining("ck_meeting_origin");
+    }
+
+    @Test
+    void anAgentCanHaveOnlyOnePrepWorkspacePerClientButAnyNumberOfRealMeetings() throws SQLException {
+        UUID agentId = UUID.randomUUID();
+        UUID clientId = UUID.randomUUID();
+        String insert = "insert into meeting "
+                + "(id, agent_id, client_id, title, scheduled_start, scheduled_end, origin, prep_only) values ('%s', '"
+                + agentId + "', '" + clientId + "', 'Meeting prep', now(), now() + interval '1 hour', 'CRM', %s)";
+
+        execute(insert.formatted(UUID.randomUUID(), "true"));
+        // Real meetings with the same client are unaffected by the workspace index.
+        execute(insert.formatted(UUID.randomUUID(), "false"));
+        execute(insert.formatted(UUID.randomUUID(), "false"));
+
+        assertThatThrownBy(() -> execute(insert.formatted(UUID.randomUUID(), "true")))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("uq_meeting_prep_workspace");
     }
 
     @Test
@@ -158,13 +233,51 @@ class SchemaMigrationIT {
     }
 
     @Test
-    void aMeetingCanHaveOnlyOneConversation() throws SQLException {
+    void aMeetingCanHaveManyChatsButOnlyOneLiveDefaultOne() throws SQLException {
         UUID meetingId = insertMeeting();
-        insertConversation(meetingId);
+        insertConversation(meetingId, false);
+        insertConversation(meetingId, false);
+        insertConversation(meetingId, true);
 
-        assertThatThrownBy(() -> insertConversation(meetingId))
+        assertThatThrownBy(() -> insertConversation(meetingId, true))
                 .isInstanceOf(SQLException.class)
-                .hasMessageContaining("uq_meeting_conversation_meeting");
+                .hasMessageContaining("uq_meeting_conversation_default");
+        // Another meeting has its own default slot.
+        insertConversation(insertMeeting(), true);
+    }
+
+    @Test
+    void aDeletedDefaultChatFreesTheDefaultSlot() throws SQLException {
+        UUID meetingId = insertMeeting();
+        UUID defaultChat = insertConversation(meetingId, true);
+        execute("update meeting_conversation set deleted_at = now() where id = '" + defaultChat + "'");
+
+        insertConversation(meetingId, true);
+    }
+
+    @Test
+    void aNewChatIsCalledConversationNotDefaultAndNotDeletedUnlessSaidOtherwise() throws SQLException {
+        UUID chat = insertConversation(insertMeeting(), false);
+
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement();
+                ResultSet rs = s.executeQuery("select title, is_default, deleted_at from meeting_conversation where id = '" + chat + "'")) {
+            assertThat(rs.next()).isTrue();
+            assertThat(rs.getString("title")).isEqualTo("Conversation");
+            assertThat(rs.getBoolean("is_default")).isFalse();
+            assertThat(rs.getObject("deleted_at")).isNull();
+        }
+    }
+
+    @Test
+    void aDocumentCanNameItsSourceChatButOnlyARealOne() throws SQLException {
+        UUID meetingId = insertMeeting();
+        UUID chat = insertConversation(meetingId, false);
+
+        insertDocumentFromChat(meetingId, "'" + chat + "'");
+        insertDocumentFromChat(meetingId, "null"); // saved before chats were recorded
+        assertThatThrownBy(() -> insertDocumentFromChat(meetingId, "'" + UUID.randomUUID() + "'"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("fk_generated_document_source_chat");
     }
 
     @Test
@@ -190,6 +303,44 @@ class SchemaMigrationIT {
                 + UUID.randomUUID() + "', '" + conversationId + "', 'ASSISTANT', 'reply', 0)"))
                 .isInstanceOf(SQLException.class)
                 .hasMessageContaining("uq_conversation_message_conversation_ordinal");
+    }
+
+    @Test
+    void aConversationMessageIsNotAFailureNoticeUnlessMarkedAndCannotLeaveThatUnknown() throws SQLException {
+        UUID conversationId = insertConversation(insertMeeting());
+        execute("insert into conversation_message "
+                + "(id, conversation_id, role, content, ordinal) values ('"
+                + UUID.randomUUID() + "', '" + conversationId + "', 'ASSISTANT', 'reply', 0)");
+
+        assertThatThrownBy(() -> execute("insert into conversation_message "
+                + "(id, conversation_id, role, content, ordinal, failed) values ('"
+                + UUID.randomUUID() + "', '" + conversationId + "', 'ASSISTANT', 'notice', 1, null)"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("failed");
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement();
+                ResultSet rs = s.executeQuery("select failed from conversation_message where conversation_id = '" + conversationId + "'")) {
+            assertThat(rs.next()).isTrue();
+            assertThat(rs.getObject(1)).isEqualTo(false);
+        }
+    }
+
+    @Test
+    void aReplyDoesNotClaimInferredSourcesUnlessMarkedAndCannotLeaveThatUnknown() throws SQLException {
+        UUID conversationId = insertConversation(insertMeeting());
+        execute("insert into conversation_message "
+                + "(id, conversation_id, role, content, ordinal) values ('"
+                + UUID.randomUUID() + "', '" + conversationId + "', 'ASSISTANT', 'reply', 0)");
+
+        assertThatThrownBy(() -> execute("insert into conversation_message "
+                + "(id, conversation_id, role, content, ordinal, citations_inferred) values ('"
+                + UUID.randomUUID() + "', '" + conversationId + "', 'ASSISTANT', 'reply', 1, null)"))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("citations_inferred");
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement();
+                ResultSet rs = s.executeQuery("select citations_inferred from conversation_message where conversation_id = '" + conversationId + "'")) {
+            assertThat(rs.next()).isTrue();
+            assertThat(rs.getObject(1)).isEqualTo(false);
+        }
     }
 
     private static boolean tableExists(String name) throws SQLException {
@@ -236,11 +387,35 @@ class SchemaMigrationIT {
                 + contentHash + "', " + ordinal + ")");
     }
 
+    private static void insertCredential(UUID agent, String provider, String disconnectedAt) throws SQLException {
+        execute("insert into connector_credential (id, agent_id, provider, refresh_token_enc, key_id, granted_scopes, status, connected_at, disconnected_at) values ('"
+                + UUID.randomUUID() + "', '" + agent + "', '" + provider + "', 'sealed', 'k1', 'scope', 'CONNECTED', now(), " + disconnectedAt + ")");
+    }
+
+    private static void insertState(String stateHash, String expiresAt) throws SQLException {
+        insertState(stateHash, expiresAt, "GMAIL");
+    }
+
+    private static void insertState(String stateHash, String expiresAt, String provider) throws SQLException {
+        execute("insert into connector_oauth_state (id, state_hash, agent_id, provider, binding_hash, code_verifier_enc, key_id, created_at, expires_at) values ('"
+                + UUID.randomUUID() + "', '" + stateHash + "', '" + UUID.randomUUID() + "', '" + provider + "', '" + "c".repeat(64) + "', 'sealed', 'k1', now(), " + expiresAt + ")");
+    }
+
     private static UUID insertConversation(UUID meetingId) throws SQLException {
+        return insertConversation(meetingId, false);
+    }
+
+    private static UUID insertConversation(UUID meetingId, boolean isDefault) throws SQLException {
         UUID id = UUID.randomUUID();
-        execute("insert into meeting_conversation (id, meeting_id, last_message_at) values ('"
-                + id + "', '" + meetingId + "', now())");
+        execute("insert into meeting_conversation (id, meeting_id, last_message_at, is_default) values ('"
+                + id + "', '" + meetingId + "', now(), " + isDefault + ")");
         return id;
+    }
+
+    private static void insertDocumentFromChat(UUID meetingId, String sourceChatSql) throws SQLException {
+        execute("insert into generated_document (id, meeting_id, pack_id, kind, status, version, body, source_chat_id) values ('"
+                + UUID.randomUUID() + "', '" + meetingId + "', '" + UUID.randomUUID()
+                + "', 'MEETING_BRIEF', 'READY_FOR_REVIEW', 1, 'body', " + sourceChatSql + ")");
     }
 
     /** Inserts an otherwise valid generated_document with one column overridden, to probe a single constraint. */

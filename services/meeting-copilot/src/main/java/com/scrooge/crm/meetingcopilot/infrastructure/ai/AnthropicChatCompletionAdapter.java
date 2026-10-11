@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 /**
- * Live {@link ChatCompletionPort} calling the Claude Messages API directly
+ * The {@link ChatCompletionPort} calling the Claude Messages API directly
  * over {@link RestClient} - the same "adapter, not an SDK" reasoning Phase 9
  * used for Google Calendar: one HTTP endpoint does not justify a new SDK
  * dependency (AGENTS.md #4). Built on raw {@link JsonNode} rather than fixed
@@ -32,9 +32,23 @@ import org.springframework.web.client.RestClient;
  * shape per case, not one Java type for both.
  *
  * <p>The system block carries {@code cache_control: ephemeral} since it is
- * identical on every round of one turn. No retry logic beyond
- * {@code ChatService}'s existing failure path (a thrown exception here
- * becomes a "prepare manually" reply, invariant 5).
+ * identical on every round of one turn.
+ *
+ * <p><b>Tool rounds replay the model's own turn.</b> A current model thinks
+ * before it calls a tool, and the API requires that thinking block to come
+ * back unchanged alongside the tool results, or the follow-up request is
+ * rejected. So when the model asks for tools, the whole {@code content} array
+ * it produced is handed to the domain as opaque
+ * {@link ChatTurnResult.ToolCallsRequested#providerState()} and sent back
+ * verbatim on the next round; nothing here (or in the domain) reads inside it.
+ *
+ * <p>No {@code thinking} parameter and no forced {@code tool_choice} are sent:
+ * the current models think by default and reject both an explicit "disabled"
+ * and a forced tool. Depth is the model's own to choose.
+ *
+ * <p>A refusal, or a reply cut off by {@code max_tokens}, is a failure, not a
+ * short answer: it throws, and {@code ChatService} turns that into its
+ * "prepare manually" reply (invariant 5).
  *
  * <p># ponytail: no backoff/retry on 429/5xx - add if real usage shows
  * flakiness. No streaming - replies are short prose, not documents, and
@@ -46,13 +60,14 @@ public class AnthropicChatCompletionAdapter implements ChatCompletionPort {
 
     private static final String MESSAGES_URL = "https://api.anthropic.com/v1/messages";
     private static final String ANTHROPIC_VERSION = "2023-06-01";
-    private static final int MAX_TOKENS = 1024;
+    /** The model spends from this while thinking, before it writes anything. */
+    private static final int MAX_TOKENS = 8000;
 
     private static final Map<String, String> TOOL_DESCRIPTIONS = Map.of(
-            "search_crm", "Search the CRM for this client's profile, goals, notes, and outstanding document status.",
-            "search_transactions", "Look up a summary of this client's recent bank transactions.",
-            "search_calendar", "Look up this client's upcoming Google Calendar meeting details.",
-            "search_gmail", "Search recent Gmail messages related to this client.");
+            "search_crm", "Look up this client's CRM record: profile, identity verification status, accounts and recent record activity.",
+            "search_calendar", "Look up Google Calendar events this client is an attendee of.",
+            "search_gmail", "Search recent Gmail messages sent to or from this client.",
+            "search_transactions", "Look up this client's recent bank transactions: type, amount, status and time, plus a summary. No currency is given.");
 
     private final RestClient restClient;
     private final AiProperties properties;
@@ -81,7 +96,12 @@ public class AnthropicChatCompletionAdapter implements ChatCompletionPort {
             throw new IllegalStateException("Claude API returned no content");
         }
 
-        if ("tool_use".equals(response.path("stop_reason").asText())) {
+        String stopReason = response.path("stop_reason").asText();
+        if ("refusal".equals(stopReason) || "max_tokens".equals(stopReason)) {
+            throw new IllegalStateException("Claude API stopped without an answer: " + stopReason);
+        }
+
+        if ("tool_use".equals(stopReason)) {
             List<ToolCall> calls = new ArrayList<>();
             for (JsonNode block : response.get("content")) {
                 if ("tool_use".equals(block.path("type").asText())) {
@@ -91,7 +111,7 @@ public class AnthropicChatCompletionAdapter implements ChatCompletionPort {
             if (calls.isEmpty()) {
                 throw new IllegalStateException("Claude API reported tool_use but sent no tool_use blocks");
             }
-            return new ChatTurnResult.ToolCallsRequested(calls);
+            return new ChatTurnResult.ToolCallsRequested(calls, mapper.writeValueAsString(response.get("content")));
         }
 
         for (JsonNode block : response.get("content")) {
@@ -123,13 +143,20 @@ public class AnthropicChatCompletionAdapter implements ChatCompletionPort {
         newTurn.put("content", request.newMessage());
 
         for (ToolRound round : request.completedRounds()) {
-            ArrayNode toolUseBlocks = messages.addObject().put("role", "assistant").putArray("content");
-            for (ToolInvocation invocation : round.invocations()) {
-                ObjectNode block = toolUseBlocks.addObject();
-                block.put("type", "tool_use");
-                block.put("id", invocation.toolCallId());
-                block.put("name", invocation.toolName());
-                block.putObject("input");
+            ObjectNode assistantTurn = messages.addObject();
+            assistantTurn.put("role", "assistant");
+            if (round.providerState().isBlank()) {
+                // No state to replay (e.g. a round this adapter did not produce): rebuild the bare calls.
+                ArrayNode toolUseBlocks = assistantTurn.putArray("content");
+                for (ToolInvocation invocation : round.invocations()) {
+                    ObjectNode block = toolUseBlocks.addObject();
+                    block.put("type", "tool_use");
+                    block.put("id", invocation.toolCallId());
+                    block.put("name", invocation.toolName());
+                    block.putObject("input");
+                }
+            } else {
+                assistantTurn.set("content", mapper.readTree(round.providerState()));
             }
             ArrayNode toolResultBlocks = messages.addObject().put("role", "user").putArray("content");
             for (ToolInvocation invocation : round.invocations()) {

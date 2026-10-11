@@ -4,30 +4,39 @@ import com.scrooge.crm.meetingcopilot.domain.context.ContextCandidate;
 import com.scrooge.crm.meetingcopilot.domain.context.SourceKind;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.Objects;
 import java.util.UUID;
 
 /**
- * A read-only bank transaction, already summarised for meeting preparation -
- * never the raw ledger entry. Converting raw transactions into this shape is
- * this service's own concern (Phase 0 decision 5), not the bank's.
+ * One bank transaction exactly as far as the transaction service describes it: type, amount, status
+ * and time. There is no currency and no free-text description in that contract, so none is carried -
+ * inventing either would be fabricating evidence in a feature whose point is traceable context.
  */
 public record TransactionSummary(
-        UUID transactionId, TransactionDirection direction, BigDecimal amount,
-        String currency, Instant occurredAt, String description) {
+        UUID transactionId, TransactionType type, BigDecimal amount, TransactionStatus status, Instant occurredAt) {
+
+    private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC);
 
     public TransactionSummary {
         Objects.requireNonNull(transactionId, "transactionId");
-        Objects.requireNonNull(direction, "direction");
+        Objects.requireNonNull(type, "type");
         Objects.requireNonNull(amount, "amount");
-        Objects.requireNonNull(currency, "currency");
+        Objects.requireNonNull(status, "status");
         Objects.requireNonNull(occurredAt, "occurredAt");
-        Objects.requireNonNull(description, "description");
     }
 
-    /** Renders this summary as gatherable context, ready for {@code ContextSelectionPolicy}. */
+    /**
+     * Renders this transaction as gatherable context. The short reference keeps two otherwise identical
+     * transactions distinct (context is de-duplicated by content) and lets an Agent find the record.
+     */
     public ContextCandidate toCandidate() {
-        String content = "%s %s %s: %s".formatted(direction, amount, currency, description);
-        return new ContextCandidate(SourceKind.BANK_TRANSACTION_SUMMARY, transactionId.toString(), occurredAt, content);
+        String kind = type == TransactionType.DEPOSIT ? "Deposit" : "Withdrawal";
+        String content = "%s of %s on %s, status %s (ref %s)".formatted(
+                kind, amount.toPlainString(), WHEN.format(occurredAt), status.name().toLowerCase(java.util.Locale.ROOT),
+                transactionId.toString().substring(0, 8));
+        return new ContextCandidate(SourceKind.BANK_TRANSACTION_SUMMARY, transactionId.toString(), occurredAt, content,
+                "Transaction", null);
     }
 }

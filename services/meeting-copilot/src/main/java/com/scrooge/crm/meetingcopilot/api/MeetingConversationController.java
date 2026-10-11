@@ -7,12 +7,14 @@ import com.scrooge.crm.meetingcopilot.api.dto.GeneratedDocumentResponse;
 import com.scrooge.crm.meetingcopilot.api.dto.SaveAsDocumentRequest;
 import com.scrooge.crm.meetingcopilot.api.dto.SendMessageRequest;
 import com.scrooge.crm.meetingcopilot.domain.context.ContextAssemblyService;
+import com.scrooge.crm.meetingcopilot.domain.conversation.ChatLifecycleService;
 import com.scrooge.crm.meetingcopilot.domain.conversation.ChatService;
 import com.scrooge.crm.meetingcopilot.domain.conversation.ConversationMessage;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentPromotionService;
 import com.scrooge.crm.meetingcopilot.domain.meeting.MeetingAccessService;
 import com.scrooge.crm.meetingcopilot.domain.meeting.MeetingAccessService.AuthorizedMeeting;
 import jakarta.validation.Valid;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
@@ -38,14 +40,16 @@ public class MeetingConversationController {
     private final MeetingAccessService meetingAccess;
     private final ContextAssemblyService contextAssembly;
     private final ChatService chat;
+    private final ChatLifecycleService chats;
     private final DocumentPromotionService documentPromotion;
 
     public MeetingConversationController(
             MeetingAccessService meetingAccess, ContextAssemblyService contextAssembly,
-            ChatService chat, DocumentPromotionService documentPromotion) {
+            ChatService chat, ChatLifecycleService chats, DocumentPromotionService documentPromotion) {
         this.meetingAccess = meetingAccess;
         this.contextAssembly = contextAssembly;
         this.chat = chat;
+        this.chats = chats;
         this.documentPromotion = documentPromotion;
     }
 
@@ -63,18 +67,26 @@ public class MeetingConversationController {
                 .orElseGet(() -> ContextSnapshotResponse.empty(meetingId));
     }
 
+    /**
+     * The single-conversation endpoint that predates multiple chats: kept working by mapping it to the meeting's
+     * default chat. New callers use {@code /chats/{chatId}/messages}.
+     */
     @PostMapping("/conversation/messages")
     public ConversationMessageResponse sendMessage(
             Authentication authentication, @PathVariable UUID meetingId, @Valid @RequestBody SendMessageRequest request) {
         AuthorizedMeeting authorized = authorize(authentication, meetingId);
-        ConversationMessage reply = chat.sendMessage(authorized.grant(), authorized.meeting(), request.content());
+        ConversationMessage reply = chat.sendMessage(
+                authorized.grant(), authorized.meeting(), chats.defaultChat(authorized.meeting()), request.content());
         return ConversationMessageResponse.from(reply, chat.citationsOf(reply.id()));
     }
 
     @GetMapping("/conversation/messages")
     public ConversationMessagePage history(Authentication authentication, @PathVariable UUID meetingId) {
         authorize(authentication, meetingId);
-        return ConversationMessagePage.from(chat.history(meetingId), chat::citationsOf);
+        // Reading never starts a chat: no default chat yet means no history yet.
+        return ConversationMessagePage.from(
+                chats.findDefaultChat(meetingId).map(defaultChat -> chat.history(defaultChat.id())).orElseGet(List::of),
+                chat::citationsOf);
     }
 
     @PostMapping("/conversation/messages/{messageId}/save-as-document")

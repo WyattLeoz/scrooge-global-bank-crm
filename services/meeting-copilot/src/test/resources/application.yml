@@ -18,15 +18,24 @@ crm:
     relevance-lookback: 90d
     relevance-lookahead: 2d
     max-items: 12
-    max-characters: 6000
-    calendar:
-      enabled: false
-      client-id: test-client-id
-      client-secret: test-client-secret
-      refresh-token: test-refresh-token
-      calendar-id: primary
-    gmail:
-      enabled: false
-      client-id: test-client-id
-      client-secret: test-client-secret
-      refresh-token: test-refresh-token
+    max-characters: 20000
+    oauth:
+      # Obviously-fake test values: 32 zero bytes is not a secret, and no provider here is reachable.
+      credential-encryption-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      redirect-base-url: https://copilot.test.invalid
+      frontend-base-url: https://app.test.invalid
+      google:
+        client-id: test-google-client
+        client-secret: test-google-secret
+        authorization-uri: https://accounts.test.invalid/authorize
+        token-uri: https://oauth.test.invalid/token
+        revocation-uri: https://oauth.test.invalid/revoke
+    # No ai.provider here on purpose: the test-source fake ChatCompletionPort is
+    # active whenever the provider is unset, so no test can reach the live API.
+    cognito:
+      issuer-uri: https://cognito-idp.test.invalid/test-pool
+      jwk-set-uri: https://cognito-idp.test.invalid/test-pool/.well-known/jwks.json
+      allowed-client-ids: test-app-client
+    crm:
+      client-management-base-url: http://client-management.test.invalid
+      account-management-base-url: http://account-management.test.invalid

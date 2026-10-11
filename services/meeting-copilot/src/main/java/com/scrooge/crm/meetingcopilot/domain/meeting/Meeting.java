@@ -6,6 +6,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -51,6 +52,14 @@ public class Meeting {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    /**
+     * True for a workspace opened for a client with no scheduled meeting. Its
+     * start and end are placeholders (creation time, one hour on), not a real
+     * meeting time - see V7.
+     */
+    @Column(name = "prep_only", nullable = false, updatable = false)
+    private boolean prepOnly;
+
     /** For JPA only. */
     protected Meeting() {
     }
@@ -58,7 +67,7 @@ public class Meeting {
     private Meeting(
             UUID id, UUID agentId, UUID clientId, String title,
             Instant scheduledStart, Instant scheduledEnd,
-            MeetingOrigin origin, String externalRef, Instant createdAt) {
+            MeetingOrigin origin, String externalRef, Instant createdAt, boolean prepOnly) {
         this.id = Objects.requireNonNull(id, "id");
         this.agentId = Objects.requireNonNull(agentId, "agentId");
         this.clientId = Objects.requireNonNull(clientId, "clientId");
@@ -71,6 +80,7 @@ public class Meeting {
         this.origin = Objects.requireNonNull(origin, "origin");
         this.externalRef = externalRef;
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
+        this.prepOnly = prepOnly;
     }
 
     /**
@@ -84,7 +94,18 @@ public class Meeting {
             UUID id, UUID agentId, UUID clientId, String title,
             Instant scheduledStart, Instant scheduledEnd,
             MeetingOrigin origin, String externalRef, Instant now) {
-        return new Meeting(id, agentId, clientId, title, scheduledStart, scheduledEnd, origin, externalRef, now);
+        return new Meeting(id, agentId, clientId, title, scheduledStart, scheduledEnd, origin, externalRef, now, false);
+    }
+
+    /**
+     * Opens a prep workspace for a client with no scheduled meeting. The
+     * window is a placeholder (see {@link #prepOnly}), so it anchors nothing: a
+     * workspace stays open for days, and context is measured from the moment it
+     * is gathered ({@code ContextAssemblyService#referenceTime}), not from when
+     * the workspace was created.
+     */
+    public static Meeting openPrep(UUID id, UUID agentId, UUID clientId, String title, Instant now) {
+        return new Meeting(id, agentId, clientId, title, now, now.plus(Duration.ofHours(1)), MeetingOrigin.CRM, null, now, true);
     }
 
     public UUID id() {
@@ -121,5 +142,9 @@ public class Meeting {
 
     public Instant createdAt() {
         return createdAt;
+    }
+
+    public boolean isPrepOnly() {
+        return prepOnly;
     }
 }

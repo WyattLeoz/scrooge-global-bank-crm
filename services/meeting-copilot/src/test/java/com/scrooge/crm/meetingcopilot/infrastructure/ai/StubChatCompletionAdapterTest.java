@@ -61,13 +61,13 @@ class StubChatCompletionAdapterTest {
 
     @Test
     void withNothingGroundedItSaysSoRatherThanInventingAnAnswer() {
-        ChatRequest afterOneRound = ChatRequest.withTools("ctx", List.of(), "Any Zoom notes?", List.of("search_crm"))
+        ChatRequest afterOneRound = ChatRequest.withTools("ctx", List.of(), "Any new emails?", List.of("search_crm"))
                 .withRoundAppended(new ToolRound(List.of(new ToolInvocation("call-1", "search_crm", "No relevant records found for this source.\n"))));
 
         ChatTurnResult result = adapter.reply(afterOneRound);
 
         String content = ((ChatTurnResult.FinalReply) result).content();
-        assertThat(content).contains("Any Zoom notes?");
+        assertThat(content).contains("Any new emails?");
         assertThat(content).contains("No grounded context was found");
         assertThat(content).doesNotContain("##");
     }

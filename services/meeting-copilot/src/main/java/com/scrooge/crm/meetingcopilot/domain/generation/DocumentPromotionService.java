@@ -62,8 +62,10 @@ public class DocumentPromotionService {
         List<ContextItem> citedItems = chatService.citationsOf(messageId);
 
         Instant now = clock.instant();
+        // Remember which chat the reply came from, so two documents of the same kind can be told apart on screen.
         GeneratedDocument document = documents.save(GeneratedDocument.generate(
-                UUID.randomUUID(), meeting.id(), UUID.randomUUID(), kind, DocumentStatus.READY_FOR_REVIEW, message.content(), now));
+                UUID.randomUUID(), meeting.id(), UUID.randomUUID(), kind, DocumentStatus.READY_FOR_REVIEW, message.content(),
+                message.conversationId(), now));
 
         List<SourceReference> references = citedItems.stream()
                 .map(item -> SourceReference.trace(

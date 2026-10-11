@@ -56,12 +56,16 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-actuator</artifactId>
     </dependency>
-    <!-- Minimal resource-server-less security: authenticates /api/** with no
-         Cognito wiring yet. See infrastructure/security/SecurityConfig for
-         what the real token-validation swap replaces. -->
+    <!-- Authenticates /api/** as an OAuth2 resource server validating Cognito
+         access tokens (JWKS), the same starter client-management uses. It also
+         supplies the JWT types the CRM adapters read the caller's token with. -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-security</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
     </dependency>
 
     <dependency>

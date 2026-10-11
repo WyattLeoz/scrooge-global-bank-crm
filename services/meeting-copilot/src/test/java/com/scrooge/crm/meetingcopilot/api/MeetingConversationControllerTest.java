@@ -3,6 +3,8 @@ package com.scrooge.crm.meetingcopilot.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 
@@ -12,8 +14,10 @@ import com.scrooge.crm.meetingcopilot.domain.context.ContextAssemblyService;
 import com.scrooge.crm.meetingcopilot.domain.context.ContextItem;
 import com.scrooge.crm.meetingcopilot.domain.context.MeetingContextSnapshot;
 import com.scrooge.crm.meetingcopilot.domain.context.SourceKind;
+import com.scrooge.crm.meetingcopilot.domain.conversation.ChatLifecycleService;
 import com.scrooge.crm.meetingcopilot.domain.conversation.ChatService;
 import com.scrooge.crm.meetingcopilot.domain.conversation.ConversationMessage;
+import com.scrooge.crm.meetingcopilot.domain.conversation.MeetingConversation;
 import com.scrooge.crm.meetingcopilot.domain.conversation.MessageRole;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentKind;
 import com.scrooge.crm.meetingcopilot.domain.generation.DocumentPromotionService;
@@ -44,7 +48,8 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
  */
 @WebMvcTest(MeetingConversationController.class)
 @Import(SecurityConfig.class)
-@MockitoBean(types = {MeetingAccessService.class, ContextAssemblyService.class, ChatService.class, DocumentPromotionService.class})
+@MockitoBean(types = {
+    MeetingAccessService.class, ContextAssemblyService.class, ChatService.class, ChatLifecycleService.class, DocumentPromotionService.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class MeetingConversationControllerTest {
 
@@ -55,15 +60,25 @@ class MeetingConversationControllerTest {
     private final MeetingAccessService meetingAccess;
     private final ContextAssemblyService contextAssembly;
     private final ChatService chat;
+    private final ChatLifecycleService chats;
     private final DocumentPromotionService documentPromotion;
 
     MeetingConversationControllerTest(MockMvcTester mvc, MeetingAccessService meetingAccess, ContextAssemblyService contextAssembly,
-            ChatService chat, DocumentPromotionService documentPromotion) {
+            ChatService chat, ChatLifecycleService chats, DocumentPromotionService documentPromotion) {
         this.mvc = mvc;
         this.meetingAccess = meetingAccess;
         this.contextAssembly = contextAssembly;
         this.chat = chat;
+        this.chats = chats;
         this.documentPromotion = documentPromotion;
+    }
+
+    /** The legacy endpoints talk to the meeting's default chat; this stubs it into existence for {@code meeting}. */
+    private MeetingConversation defaultChatOf(Meeting meeting) {
+        MeetingConversation defaultChat = MeetingConversation.start(UUID.randomUUID(), meeting.id(), NOW);
+        when(chats.defaultChat(meeting)).thenReturn(defaultChat);
+        when(chats.findDefaultChat(meeting.id())).thenReturn(Optional.of(defaultChat));
+        return defaultChat;
     }
 
     private static Meeting meeting(UUID clientId) {
@@ -114,6 +129,28 @@ class MeetingConversationControllerTest {
     }
 
     @Test
+    void latestSnapshotFlagsAReFetchedSourcesOlderRowAsSupersededAndCountsTheSourceOnce() {
+        UUID clientId = UUID.randomUUID();
+        Meeting meeting = meeting(clientId);
+        MeetingContextSnapshot snap = snapshot(meeting.id());
+        ContextItem snippet = ContextItem.select(UUID.randomUUID(), snap.id(), SourceKind.GMAIL_THREAD, "msg-1", NOW, "old snippet", "Re: Review", null, "h1", 0);
+        ContextItem body = ContextItem.select(UUID.randomUUID(), snap.id(), SourceKind.GMAIL_THREAD, "msg-1", NOW, "the full body of the email", "Re: Review", null, "h2", 1);
+        allow(meeting, clientId);
+        when(contextAssembly.latestSnapshot(meeting.id())).thenReturn(Optional.of(snap));
+        when(contextAssembly.itemsOf(snap.id())).thenReturn(List.of(snippet, body));
+
+        var json = assertThat(mvc.get().uri("/api/v1/meetings/" + meeting.id() + "/context-snapshots/latest").with(user(AGENT_ID.toString())))
+                .hasStatusOk()
+                .bodyJson();
+
+        json.extractingPath("$.itemCount").isEqualTo(1);
+        json.extractingPath("$.budgetUsed").isEqualTo(body.content().length());
+        // Both rows are still listed, so an older answer can preview exactly what it cited.
+        json.extractingPath("$.items[0].superseded").isEqualTo(true);
+        json.extractingPath("$.items[1].superseded").isEqualTo(false);
+    }
+
+    @Test
     void latestSnapshotIsEmptyBeforeTheConversationHasStarted() {
         UUID clientId = UUID.randomUUID();
         Meeting meeting = meeting(clientId);
@@ -143,7 +180,8 @@ class MeetingConversationControllerTest {
         Meeting meeting = meeting(clientId);
         allow(meeting, clientId);
         ConversationMessage reply = assistantMessage();
-        when(chat.sendMessage(any(), eq(meeting), eq("What should I know?"))).thenReturn(reply);
+        MeetingConversation defaultChat = defaultChatOf(meeting);
+        when(chat.sendMessage(any(), eq(meeting), eq(defaultChat), eq("What should I know?"))).thenReturn(reply);
         when(chat.citationsOf(reply.id())).thenReturn(List.of());
 
         assertThat(mvc.post().uri("/api/v1/meetings/" + meeting.id() + "/conversation/messages")
@@ -152,6 +190,46 @@ class MeetingConversationControllerTest {
                         .content("{\"content\":\"What should I know?\"}"))
                 .hasStatusOk()
                 .bodyJson().extractingPath("$.role").isEqualTo("ASSISTANT");
+    }
+
+    @Test
+    void aFailureNoticeIsReportedAsFailedSoTheAppNeverOffersItAsADraft() {
+        UUID clientId = UUID.randomUUID();
+        Meeting meeting = meeting(clientId);
+        allow(meeting, clientId);
+        ConversationMessage real = assistantMessage();
+        ConversationMessage notice = ConversationMessage.writeFailedReply(UUID.randomUUID(), UUID.randomUUID(), "notice", 3, NOW);
+        MeetingConversation defaultChat = defaultChatOf(meeting);
+        when(chat.sendMessage(any(), eq(meeting), eq(defaultChat), eq("real"))).thenReturn(real);
+        when(chat.sendMessage(any(), eq(meeting), eq(defaultChat), eq("broken"))).thenReturn(notice);
+        when(chat.citationsOf(any())).thenReturn(List.of());
+
+        assertThat(mvc.post().uri("/api/v1/meetings/" + meeting.id() + "/conversation/messages")
+                        .with(user(AGENT_ID.toString())).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"real\"}"))
+                .hasStatusOk().bodyJson().extractingPath("$.failed").isEqualTo(false);
+        assertThat(mvc.post().uri("/api/v1/meetings/" + meeting.id() + "/conversation/messages")
+                        .with(user(AGENT_ID.toString())).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"broken\"}"))
+                .hasStatusOk().bodyJson().extractingPath("$.failed").isEqualTo(true);
+    }
+
+    @Test
+    void aReplyThatTaggedNothingIsReportedAsInferredSoTheAppCallsItsSourcesConsulted() {
+        UUID clientId = UUID.randomUUID();
+        Meeting meeting = meeting(clientId);
+        allow(meeting, clientId);
+        ConversationMessage tagged = assistantMessage();
+        ConversationMessage untagged = ConversationMessage.writeReplyWithInferredSources(UUID.randomUUID(), UUID.randomUUID(), "reply", 5, NOW);
+        MeetingConversation defaultChat = defaultChatOf(meeting);
+        when(chat.sendMessage(any(), eq(meeting), eq(defaultChat), eq("tagged"))).thenReturn(tagged);
+        when(chat.sendMessage(any(), eq(meeting), eq(defaultChat), eq("untagged"))).thenReturn(untagged);
+        when(chat.citationsOf(any())).thenReturn(List.of());
+
+        assertThat(mvc.post().uri("/api/v1/meetings/" + meeting.id() + "/conversation/messages")
+                        .with(user(AGENT_ID.toString())).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"tagged\"}"))
+                .hasStatusOk().bodyJson().extractingPath("$.citationsInferred").isEqualTo(false);
+        assertThat(mvc.post().uri("/api/v1/meetings/" + meeting.id() + "/conversation/messages")
+                        .with(user(AGENT_ID.toString())).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"untagged\"}"))
+                .hasStatusOk().bodyJson().extractingPath("$.citationsInferred").isEqualTo(true);
     }
 
     @Test
@@ -188,12 +266,26 @@ class MeetingConversationControllerTest {
         Meeting meeting = meeting(clientId);
         allow(meeting, clientId);
         ConversationMessage reply = assistantMessage();
-        when(chat.history(meeting.id())).thenReturn(List.of(reply));
+        MeetingConversation defaultChat = defaultChatOf(meeting);
+        when(chat.history(defaultChat.id())).thenReturn(List.of(reply));
         when(chat.citationsOf(reply.id())).thenReturn(List.of());
 
         assertThat(mvc.get().uri("/api/v1/meetings/" + meeting.id() + "/conversation/messages").with(user(AGENT_ID.toString())))
                 .hasStatusOk()
                 .bodyJson().extractingPath("$.items[0].role").isEqualTo("ASSISTANT");
+    }
+
+    @Test
+    void readingHistoryBeforeAnyChatExistsIsEmptyAndStartsNoChat() {
+        UUID clientId = UUID.randomUUID();
+        Meeting meeting = meeting(clientId);
+        allow(meeting, clientId);
+        when(chats.findDefaultChat(meeting.id())).thenReturn(Optional.empty());
+
+        assertThat(mvc.get().uri("/api/v1/meetings/" + meeting.id() + "/conversation/messages").with(user(AGENT_ID.toString())))
+                .hasStatusOk()
+                .bodyJson().extractingPath("$.items").asList().isEmpty();
+        verify(chats, never()).defaultChat(any());
     }
 
     @Test

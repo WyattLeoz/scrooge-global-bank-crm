@@ -14,6 +14,8 @@ import com.scrooge.crm.meetingcopilot.domain.audit.CopilotEventService;
 import com.scrooge.crm.meetingcopilot.domain.external.ExternalContextPort;
 import com.scrooge.crm.meetingcopilot.domain.meeting.Meeting;
 import com.scrooge.crm.meetingcopilot.domain.meeting.MeetingOrigin;
+import com.scrooge.crm.meetingcopilot.support.FakeClientDirectory;
+import com.scrooge.crm.meetingcopilot.support.FakeTransactionQuery;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -24,11 +26,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /**
- * A live adapter and its stub can share one tool name (Javadoc on
- * {@link ContextAssemblyService}'s constructor) - so two
- * {@link ExternalContextPort} beans can, in principle, both answer the same
- * {@code toolName()}. One throwing must not lose the other's candidates -
- * each is wrapped in its own {@code gatherSafely} call.
+ * Two {@link ExternalContextPort} beans can share one {@code toolName()}
+ * (the service groups ports by it). One throwing must not lose the other's
+ * candidates - each is wrapped in its own {@code gatherSafely} call.
  */
 class ContextAssemblyMultiSourceIsolationTest {
 
@@ -52,7 +52,7 @@ class ContextAssemblyMultiSourceIsolationTest {
 
         ExternalContextPort failingPort = new ExternalContextPort() {
             @Override
-            public List<ContextCandidate> gather(UUID clientId, Instant meetingStart) {
+            public List<ContextCandidate> gather(UUID agentId, UUID clientId, String clientEmail, Instant meetingStart) {
                 throw new RuntimeException("Gmail connector unreachable");
             }
 
@@ -60,16 +60,26 @@ class ContextAssemblyMultiSourceIsolationTest {
             public String toolName() {
                 return "search_gmail";
             }
+
+            @Override
+            public boolean isAvailable(UUID agentId) {
+                return true;
+            }
         };
         ExternalContextPort succeedingPort = new ExternalContextPort() {
             @Override
-            public List<ContextCandidate> gather(UUID clientId, Instant meetingStart) {
+            public List<ContextCandidate> gather(UUID agentId, UUID clientId, String clientEmail, Instant meetingStart) {
                 return List.of(gmailThread);
             }
 
             @Override
             public String toolName() {
                 return "search_gmail";
+            }
+
+            @Override
+            public boolean isAvailable(UUID agentId) {
+                return true;
             }
         };
 
@@ -78,13 +88,16 @@ class ContextAssemblyMultiSourceIsolationTest {
         when(items.findBySnapshotIdOrderByOrdinalAsc(any())).thenReturn(List.of());
         when(items.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
+        FakeClientDirectory directory = new FakeClientDirectory()
+                .seed(clientId, new ClientContact("Amelia Tan", "amelia.tan@example.test"), List.of());
         ContextAssemblyService service = new ContextAssemblyService(
-                clock, budget, c -> List.of(), (c, since) -> List.of(),
-                List.of(failingPort, succeedingPort), snapshots, items, events);
+                clock, budget, directory, FakeTransactionQuery.notConfigured(), List.of(failingPort, succeedingPort), snapshots, items, events);
 
-        List<ContextItem> surfaced = service.gatherForTool(new ClientAccessGrant(agentId, clientId), meeting, "search_gmail");
+        ToolGatherResult result = service.gatherForTool(new ClientAccessGrant(agentId, clientId), meeting, "search_gmail");
 
-        assertThat(surfaced).hasSize(1);
+        // Partial success is success: the surviving port's thread is returned and the source is not reported unavailable.
+        assertThat(result.isUnavailable()).isFalse();
+        assertThat(result.items()).hasSize(1);
         verify(events, times(1)).record(
                 eq(agentId), eq(meeting.id()), eq(clientId), eq("CONNECTOR_FAILED"), eq(CopilotEventOutcome.FAILED), any());
     }

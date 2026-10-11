@@ -12,6 +12,21 @@ public sealed interface ChatTurnResult {
     record FinalReply(String content) implements ChatTurnResult {
     }
 
-    record ToolCallsRequested(List<ToolCall> calls) implements ChatTurnResult {
+    /**
+     * @param providerState opaque continuation state the producing adapter wants handed back
+     *                      unchanged with this round's results (a thinking model's assistant
+     *                      turn must be replayed verbatim). Blank when the adapter needs none.
+     *                      Only the adapter that produced it may read it.
+     */
+    record ToolCallsRequested(List<ToolCall> calls, String providerState) implements ChatTurnResult {
+
+        public ToolCallsRequested {
+            calls = List.copyOf(calls);
+            providerState = providerState == null ? "" : providerState;
+        }
+
+        public ToolCallsRequested(List<ToolCall> calls) {
+            this(calls, "");
+        }
     }
 }

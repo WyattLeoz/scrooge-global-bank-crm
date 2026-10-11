@@ -33,10 +33,11 @@ public class CopilotEvent {
     @Column(name = "actor_id", updatable = false)
     private UUID actorId;
 
-    @Column(name = "meeting_id", nullable = false, updatable = false)
+    // Nullable: an account-level event (connecting or disconnecting a source) concerns neither.
+    @Column(name = "meeting_id", updatable = false)
     private UUID meetingId;
 
-    @Column(name = "client_id", nullable = false, updatable = false)
+    @Column(name = "client_id", updatable = false)
     private UUID clientId;
 
     @Column(name = "action", nullable = false, length = 40, updatable = false)
@@ -64,8 +65,8 @@ public class CopilotEvent {
             CopilotEventOutcome outcome, String detail, Instant occurredAt, String correlationId) {
         this.id = Objects.requireNonNull(id, "id");
         this.actorId = actorId;
-        this.meetingId = Objects.requireNonNull(meetingId, "meetingId");
-        this.clientId = Objects.requireNonNull(clientId, "clientId");
+        this.meetingId = meetingId;
+        this.clientId = clientId;
         this.action = Objects.requireNonNull(action, "action");
         this.outcome = Objects.requireNonNull(outcome, "outcome");
         this.detail = detail;

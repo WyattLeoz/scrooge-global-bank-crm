@@ -1,7 +1,9 @@
 
 # Feature 5 — Meeting Context AI Copilot
 
-Owner: **Kai Zhe (Kz)**. Status: implemented (chat conversion, Phases 11–15).
+Owner: **Kai Zhe (Kz)**. Status: implemented (chat conversion, Phases 11–15);
+Phase 18 then replaced every stand-in with a live adapter - see
+`feature-05-build-plan.md`.
 Source of truth for scope: `feature-05-source-spec.md`. This file is the
 engineering-facing distillation that Claude/Codex sessions should load first.
 
@@ -18,10 +20,11 @@ Pipeline:
 Upcoming Meeting
   → Authorize agent→client
   → Gather CRM context      (profile, goals, notes, docs, history)
-  → Gather external context (Gmail / Calendar / Zoom via MCP connectors)
-  → Gather transaction context (Scrooge bank, read-only, summarized)
-  → Select + dedupe + budget  → MeetingContextSnapshot
-  → Chat with the meeting copilot (grounded in the snapshot, invariant 4)
+  → Gather external context (Gmail / Google Calendar via connector adapters, filtered to the
+                             client's email; the only two external sources)
+  → Transaction context     (not connected - no transaction service on main yet)
+  → Select + dedupe + budget  → MeetingContextSnapshot (grown per tool call, not up front)
+  → Chat with the meeting copilot (grounded in what its tools return, invariant 4)
   → Agent saves a reply as a draft document (source references, invariant 3)
   → Agent reviews / edits / regenerates / approves
   → Save outcome + sources back to the relationship record
@@ -59,7 +62,8 @@ services/meeting-copilot/
     ├── MeetingCopilotApplication.java   ← ONLY file in the root package
     ├── api/
     │   ├── MeetingController.java
-    │   ├── MeetingConversationController.java
+    │   ├── MeetingConversationController.java   (legacy single-conversation routes → the default chat)
+    │   ├── MeetingChatController.java           (a meeting's chats: list, open, rename, delete, messages)
     │   ├── GeneratedDocumentController.java
     │   ├── dto/
     │   └── error/GlobalExceptionHandler.java
@@ -69,21 +73,21 @@ services/meeting-copilot/
     │   ├── context/       MeetingContextSnapshot, ContextItem, SourceKind,
     │   │                  ContextSelectionPolicy, ContextAssemblyService,
     │   │                  MeetingContextSnapshotRepository
-    │   ├── conversation/  MeetingConversation, ConversationMessage, MessageRole,
-    │   │                  ChatService, ChatCompletionPort, ChatRequest/ChatReply
+    │   ├── conversation/  MeetingConversation (= one chat), ConversationMessage, MessageRole,
+    │   │                  ChatService, ChatLifecycleService, ChatCompletionPort,
+    │   │                  ChatRequest/ChatReply, CitationPolicy
     │   ├── generation/    GeneratedDocument, DocumentKind, DocumentStatus,
     │   │                  DocumentPromotionService, GeneratedDocumentRepository
     │   ├── traceability/  SourceReference, SourceReferenceRepository
     │   ├── external/      ExternalContextPort (produces domain/context's ContextCandidate)
-    │   ├── transaction/   TransactionQueryPort, TransactionSummary
+    │   ├── meeting/       Meeting, MeetingAccessService, MeetingPreparationService
     │   └── review/        DocumentReviewPolicy, DocumentReviewService
     └── infrastructure/
-        ├── crm/           InMemoryClientDirectoryAdapter, InMemoryAgentClientAccessAdapter
-        ├── bank/          InMemoryTransactionQueryAdapter
+        ├── crm/           RestAgentClientAccessAdapter, RestClientDirectoryAdapter
+        │                  (call client-/account-management with the Agent's own token)
         ├── google/        GoogleCalendarExternalContextAdapter, GoogleGmailExternalContextAdapter
-        ├── mcp/           GmailStubExternalContextAdapter
-        ├── ai/            StubChatCompletionAdapter, AnthropicChatCompletionAdapter
-        ├── security/
+        ├── ai/            AnthropicChatCompletionAdapter
+        ├── security/      SecurityConfig (Cognito JWT resource server), CognitoAccessTokenValidator
         └── config/
 ```
 
@@ -117,8 +121,31 @@ enum DocumentStatus  { NOT_GENERATED, GENERATING, READY_FOR_REVIEW,
 
 enum SourceKind      { CRM_PROFILE, CRM_GOAL, CRM_NOTE, CRM_DOCUMENT_STATUS,
                        CRM_INTERACTION, BANK_TRANSACTION_SUMMARY,
-                       GMAIL_THREAD, CALENDAR_EVENT, ZOOM_MEETING_NOTE }
+                       GMAIL_THREAD, CALENDAR_EVENT,
+                       ZOOM_MEETING_NOTE }   // retired: never produced; kept so old rows still load
 ```
+
+### External sources
+
+Gmail and Google Calendar are the only external sources, each read with the calling Agent's
+own read-only connection. The only Google scopes ever requested are
+`https://www.googleapis.com/auth/gmail.readonly` and
+`https://www.googleapis.com/auth/calendar.readonly`. Zoom and Google Drive / Docs export were
+removed (build plan, Phase 21): there is no `search_zoom` tool, no Google Docs export route, and
+PDF is the only export. The model is only ever told about the CRM, transactions, Gmail and
+Calendar.
+
+**Relevance window.** Selection, the Gmail search and the Calendar query all use one window:
+`relevance-lookback` (default 90 days) before to `relevance-lookahead` (default 14 days) after an
+anchor. The anchor is a scheduled meeting's start, or *now* for a prep workspace (whose stored
+start is only when it was opened and must not pin the window). Calendar events say their date,
+start-end and time zone, and name the organizer and attendees.
+
+**Superseded rows.** Re-fetching a source (a Gmail snippet that becomes a full body) adds a row
+for the same kind + ref. Only the highest ordinal is live; older rows are *superseded* (derived,
+no schema): kept so an earlier answer can preview exactly what it cited, but not counted toward
+`max-items` / `max-characters` and not offered to the model again. Citations and traced sources
+carry `contextItemId`.
 
 `DocumentReviewPolicy` owns the legal transitions. `READY_TO_SHARE` in the spec
 maps to `APPROVED` here — a document is shareable only once an agent approved it.
@@ -129,13 +156,19 @@ All under `/api/v1`. Agent-facing only; nothing client-facing.
 
 | Method    | Path                                                                         | Purpose                                        |
 | --------- | ---------------------------------------------------------------------------- | ---------------------------------------------- |
-| `GET`   | `/meetings`                                                                | Upcoming meetings for the calling agent        |
+| `GET`   | `/meetings`                                                                | Upcoming meetings, then prep workspaces        |
+| `POST`  | `/meetings`                                                                | Open a prep workspace for one of the agent's clients |
 | `GET`   | `/meetings/{meetingId}`                                                    | Meeting detail + readiness summary             |
-| `POST`  | `/meetings/{meetingId}/context-snapshots`                                  | Build/refresh the snapshot                     |
-| `GET`   | `/meetings/{meetingId}/context-snapshots/latest`                           | Inspect gathered context                       |
+| `GET`   | `/meetings/{meetingId}/context-snapshots/latest`                           | Inspect what the conversation has gathered     |
+| `GET`   | `/connectors`                                                              | Which live connectors are configured           |
 | `POST`  | `/meetings/{meetingId}/conversation/messages`                              | Send a chat message, get the assistant's reply |
 | `GET`   | `/meetings/{meetingId}/conversation/messages`                              | Read the conversation history                  |
 | `POST`  | `/meetings/{meetingId}/conversation/messages/{messageId}/save-as-document` | Promote a reply to a reviewable document       |
+| `GET`   | `/meetings/{meetingId}/chats`                                              | List the meeting's chats, newest activity first |
+| `POST`  | `/meetings/{meetingId}/chats`                                              | Open a new chat (hands back the newest while it is still empty) |
+| `PATCH` | `/meetings/{meetingId}/chats/{chatId}`                                     | Rename a chat, or delete it (`archived: true`) |
+| `GET`   | `/meetings/{meetingId}/chats/{chatId}/messages`                            | Read one chat's history                        |
+| `POST`  | `/meetings/{meetingId}/chats/{chatId}/messages`                            | Send a message into one chat                   |
 | `GET`   | `/documents/{documentId}`                                                  | Read one generated document                    |
 | `PATCH` | `/documents/{documentId}`                                                  | Agent edits the draft                          |
 | `POST`  | `/documents/{documentId}/regenerate`                                       | Regenerate that document                       |
@@ -144,6 +177,20 @@ All under `/api/v1`. Agent-facing only; nothing client-facing.
 
 A follow-up email is now just a chat request the Agent promotes with
 `kind=FOLLOW_UP_EMAIL` - there is no separate `/follow-ups` endpoint.
+
+**Chats.** A meeting can have many chats; each keeps its own history and only
+that history is sent to the model, while the context the copilot has gathered
+(the snapshot) stays the meeting's. The first message names a chat (≤ 40
+characters, cut at a word boundary); the Agent can rename it. Deleting is
+`PATCH {"archived": true}` - soft, audited as `CHAT_DELETED` (the chat's id,
+never its title), one-way, and documents saved from the chat keep naming it
+(`sourceChatId` / `sourceChatTitle` on the readiness list). The legacy
+`/conversation/messages` routes read and write the meeting's *default* chat, which
+is where every pre-multi-chat conversation was migrated (V11).
+
+**Ownership.** Every meeting, chat and document route requires the calling Agent
+to be the meeting's own Agent *and* assigned the client (403 otherwise); a chat id
+that is unknown, another meeting's, or deleted is a 404, indistinguishable.
 
 Conventions: plural resource paths, records in `api/dto/`, RFC 9457
 `ProblemDetail` errors from `api/error/`, never expose an entity over HTTP,
@@ -158,6 +205,11 @@ paginated list bodies, camelCase JSON.
 - `V3__create_copilot_event_table.sql` — event log for generation/review/export/failure
 - `V4__add_generated_document_review_columns.sql` — `edited_at`, pack/kind/version uniqueness
 - `V5__create_conversation_tables.sql` — `meeting_conversation`, `conversation_message` (last slot in the spine's `V1`–`V5` range)
+- `V6__add_citation_metadata.sql` — citation title / source URL
+- `V7__add_meeting_prep_only.sql` — `meeting.prep_only` + one prep workspace per agent and client
+- `V8__create_connector_tables.sql` — per-agent connector credentials and one-time OAuth state
+- `V9__add_conversation_message_failed.sql` / `V10__add_conversation_message_citations_inferred.sql` — failure notices; "consulted" vs "relied on" sources
+- `V11__add_chats_and_document_source_chat.sql` — many chats per meeting (`title`, `is_default`, `deleted_at`; the one-per-meeting constraint is dropped, a partial unique index keeps one live default), `generated_document.source_chat_id`. Roll-forward only: an older build that reads "the" conversation of a meeting breaks once a meeting has two.
 
 snake_case, singular table names, `pk_`/`uq_`/`fk_`/`ck_`/`ix_` constraint prefixes,
 `TIMESTAMPTZ` for every instant. Never edit an applied migration.
@@ -173,7 +225,8 @@ snake_case, singular table names, `pk_`/`uq_`/`fk_`/`ck_`/`ix_` constraint prefi
 | Slice       | `test/.../api/`         | Permission allow**and** deny per endpoint (`@WebMvcTest`)                                                  |
 | Slice       | `test/.../api/`         | AI-boundary: no endpoint emits a client-facing action                                                              |
 | Integration | `test/.../integration/` | Source traceability survives a real round trip                                                                     |
-| Integration | `test/.../integration/` | One end-to-end flow, seeded CRM data, stubbed connectors, real (stub-provider) chat                                |
+| Unit        | `test/.../infrastructure/` | CRM, Gmail, Calendar and Claude adapters against *mocked HTTP*: allow/deny, client filtering, masking, fail-closed |
+| Integration | `test/.../integration/` | End-to-end flows over real PostgreSQL with *named fakes* for CRM, calendar and model (`test/.../support/`)         |
 
 Testcontainers + PostgreSQL, never H2. `Clock` is injected everywhere so meeting
 windows and snapshot freshness are testable at exact boundaries.

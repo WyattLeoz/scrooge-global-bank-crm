@@ -74,6 +74,26 @@ class ArchitectureTest {
     }
 
     @Test
+    void productionCodeHasNoEnvironmentSwitchSoLocalAndDeployedRunTheSameLogic() {
+        // Local development differs from a deployed environment only by configuration values (the
+        // stand-in under dev/ is reached through ordinary env vars). A @Profile or conditional bean in
+        // main code would be a second code path that only one environment exercises, and the one place a
+        // "dev authentication" bypass could hide.
+        // Deliberate exemption: AnthropicChatCompletionAdapter is gated on crm.copilot.ai.provider=anthropic.
+        // It is the ONLY ChatCompletionPort in main; the gate exists so tests can substitute a stub from
+        // src/test. With the property wrong the application fails to start (no bean) - it never falls back
+        // to a different behaviour - so this is not an environment switch.
+        noClasses()
+                .that().doNotHaveSimpleName("AnthropicChatCompletionAdapter")
+                .should().beAnnotatedWith(org.springframework.context.annotation.Profile.class)
+                .orShould().beAnnotatedWith(org.springframework.boot.autoconfigure.condition.ConditionalOnProperty.class)
+                .orShould().beAnnotatedWith(org.springframework.boot.autoconfigure.condition.ConditionalOnExpression.class)
+                .allowEmptyShould(true)
+                .because("environment differences belong in configuration values, never in a code path")
+                .check(CLASSES);
+    }
+
+    @Test
     void springSecurityTypesDoNotLeakIntoDomain() {
         noClasses().that().resideInAPackage("..domain..")
                 .should().dependOnClassesThat().resideInAPackage("org.springframework.security..")

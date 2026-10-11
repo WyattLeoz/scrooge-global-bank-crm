@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -65,13 +66,18 @@ public class GeneratedDocument {
     @Column(name = "edited_at")
     private Instant editedAt;
 
+    // Nullable: documents saved before multi-chat recorded no source chat and nothing can reconstruct it. The chat
+    // may since have been deleted - deletion is soft, so this still names a row.
+    @Column(name = "source_chat_id", updatable = false)
+    private UUID sourceChatId;
+
     /** For JPA only. */
     protected GeneratedDocument() {
     }
 
     private GeneratedDocument(
             UUID id, UUID meetingId, UUID packId, DocumentKind kind,
-            DocumentStatus status, String body, int version, Instant editedAt, Instant now) {
+            DocumentStatus status, String body, int version, Instant editedAt, UUID sourceChatId, Instant now) {
         this.id = Objects.requireNonNull(id, "id");
         this.meetingId = Objects.requireNonNull(meetingId, "meetingId");
         this.packId = Objects.requireNonNull(packId, "packId");
@@ -83,15 +89,24 @@ public class GeneratedDocument {
         this.version = version;
         this.body = Objects.requireNonNull(body, "body");
         this.editedAt = editedAt;
+        this.sourceChatId = sourceChatId;
         this.createdAt = Objects.requireNonNull(now, "now");
         this.updatedAt = now;
     }
 
-    /** Writes the first version of one generated draft. */
+    /** Writes the first version of one generated draft that is not tied to a chat. */
     public static GeneratedDocument generate(
             UUID id, UUID meetingId, UUID packId, DocumentKind kind,
             DocumentStatus status, String body, Instant now) {
-        return new GeneratedDocument(id, meetingId, packId, kind, status, body, 1, null, now);
+        return new GeneratedDocument(id, meetingId, packId, kind, status, body, 1, null, null, now);
+    }
+
+    /** Writes the first version of a draft promoted from a reply in {@code sourceChatId}. */
+    public static GeneratedDocument generate(
+            UUID id, UUID meetingId, UUID packId, DocumentKind kind,
+            DocumentStatus status, String body, UUID sourceChatId, Instant now) {
+        return new GeneratedDocument(id, meetingId, packId, kind, status, body, 1, null,
+                Objects.requireNonNull(sourceChatId, "sourceChatId"), now);
     }
 
     /**
@@ -103,8 +118,10 @@ public class GeneratedDocument {
      */
     public static GeneratedDocument regenerate(UUID id, GeneratedDocument previous, DocumentStatus newStatus, String body, Instant now) {
         Objects.requireNonNull(previous, "previous");
+        // A new version of a document still came from the chat the first version did.
         return new GeneratedDocument(
-                id, previous.meetingId, previous.packId, previous.kind, newStatus, body, previous.version + 1, null, now);
+                id, previous.meetingId, previous.packId, previous.kind, newStatus, body, previous.version + 1, null,
+                previous.sourceChatId, now);
     }
 
     /**
@@ -167,5 +184,10 @@ public class GeneratedDocument {
 
     public boolean wasEdited() {
         return editedAt != null;
+    }
+
+    /** The chat this document was promoted from; empty for documents saved before chats were recorded. */
+    public Optional<UUID> sourceChatId() {
+        return Optional.ofNullable(sourceChatId);
     }
 }

@@ -37,6 +37,19 @@ public final class ContextSelectionPolicy {
      * @return the selected items, in the order they were chosen (rank order, budget-capped)
      */
     public List<SelectedContextItem> select(List<ContextCandidate> candidates, Instant referenceTime, ContextBudget budget) {
+        return selectWithOmissions(candidates, referenceTime, budget).selected();
+    }
+
+    /**
+     * What {@link #select} chose, plus the content hashes of candidates that were in the window and not
+     * duplicates but were left out because a size cap was reached. Items outside the window and duplicates are
+     * deliberately not listed: they were excluded by relevance, not for lack of room, and the caller uses this
+     * to tell the model "some records were omitted" without implying relevant data is missing when it is not.
+     */
+    public record Selection(List<SelectedContextItem> selected, Set<String> omittedForBudget) {
+    }
+
+    public Selection selectWithOmissions(List<ContextCandidate> candidates, Instant referenceTime, ContextBudget budget) {
         Objects.requireNonNull(candidates, "candidates");
         Objects.requireNonNull(referenceTime, "referenceTime");
         Objects.requireNonNull(budget, "budget");
@@ -53,8 +66,10 @@ public final class ContextSelectionPolicy {
                 .toList();
 
         List<SelectedContextItem> selected = new ArrayList<>();
+        Set<String> omittedForBudget = new HashSet<>();
         Set<String> seenHashes = new HashSet<>();
         int charactersUsed = 0;
+        boolean budgetReached = false;
 
         for (ContextCandidate candidate : ranked) {
             String hash = contentHash(candidate.content());
@@ -62,8 +77,14 @@ public final class ContextSelectionPolicy {
                 continue;
             }
             int contentLength = candidate.content().length();
-            if (selected.size() >= budget.maxItems() || charactersUsed + contentLength > budget.maxCharacters()) {
-                break;
+            // Once a cap is hit nothing later is taken (the output stays a prefix of the ranked list), but the
+            // rest are still walked so the caller can be told they were left out.
+            if (budgetReached
+                    || selected.size() >= budget.maxItems()
+                    || charactersUsed + contentLength > budget.maxCharacters()) {
+                budgetReached = true;
+                omittedForBudget.add(hash);
+                continue;
             }
             selected.add(new SelectedContextItem(
                     candidate.sourceKind(), candidate.sourceRef(), candidate.occurredAt(),
@@ -71,7 +92,7 @@ public final class ContextSelectionPolicy {
             charactersUsed += contentLength;
         }
 
-        return List.copyOf(selected);
+        return new Selection(List.copyOf(selected), Set.copyOf(omittedForBudget));
     }
 
     /**
