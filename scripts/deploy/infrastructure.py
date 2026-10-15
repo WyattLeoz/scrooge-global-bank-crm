@@ -10,21 +10,19 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 OPERATIONS = {
-    "dev": {"plan", "start", "destroy-plan", "destroy"},
+    "dev": {"plan", "apply", "destroy-plan", "destroy"},
     "foundation": {"plan", "apply", "destroy-plan", "destroy"},
     "security": {"plan", "apply", "destroy-plan", "destroy"},
 }
 
 
-def validate_request(target, operation, revision, ref, reviewed_commit="", confirmation=""):
+def validate_request(target, operation, revision, ref, confirmation=""):
     if target not in OPERATIONS or operation not in OPERATIONS[target]:
-        raise ValueError("Invalid target/operation. Dev uses Start; foundation/security use Apply.")
+        raise ValueError("Invalid target/operation. Choose plan, apply, destroy-plan or destroy.")
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("A full checkout commit SHA is required")
-    if operation in {"apply", "start", "destroy"} and ref != "refs/heads/main":
+    if operation in {"apply", "destroy"} and ref != "refs/heads/main":
         raise ValueError("Mutations must run from main")
-    if operation in {"apply", "destroy"} and reviewed_commit != revision:
-        raise ValueError("Supply the full SHA reviewed in the preceding plan-only run; it must match this checkout")
     if operation == "destroy" and confirmation != f"destroy-{target}":
         raise ValueError(f"Destroy requires typed confirmation destroy-{target}")
 
@@ -68,18 +66,16 @@ def main():
     args = parser.parse_args()
     target, operation = os.environ.get("TARGET", "dev"), os.environ.get("OPERATION", "plan")
     validate_request(target, operation, os.environ.get("GITHUB_SHA", ""), os.environ.get("GITHUB_REF", ""),
-                     os.environ.get("REVIEWED_COMMIT", ""), os.environ.get("CONFIRMATION", ""))
+                     os.environ.get("CONFIRMATION", ""))
     if args.validate_only:
         return 0
     if target != "dev":
         persistent(target, operation)
         return 0
-    command = [sys.executable, str(ROOT / "scripts/deploy/environment.py"), operation,
+    command = [sys.executable, str(ROOT / "scripts/deploy/environment.py"), "start" if operation == "apply" else operation,
                "--confirm", os.environ.get("CONFIRMATION", ""),
                "--model-image", os.environ.get("MODEL_IMAGE", ""),
-               "--model-key", os.environ.get("MODEL_KEY", ""),
-               "--ses-sender-identity", os.environ.get("SES_SENDER", ""),
-               "--ses-test-recipient", os.environ.get("SES_RECIPIENT", "")]
+               "--model-key", os.environ.get("MODEL_KEY", "")]
     for variable, flag in (("COPILOT", "--enable-copilot"), ("MODEL", "--enable-model")):
         if os.environ.get(variable) == "true":
             command.append(flag)

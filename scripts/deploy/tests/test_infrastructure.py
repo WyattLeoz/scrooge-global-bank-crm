@@ -15,21 +15,31 @@ class LifecycleTests(unittest.TestCase):
         for target, operations in infrastructure.OPERATIONS.items():
             for operation in operations:
                 with self.subTest(target=target, operation=operation):
-                    infrastructure.validate_request(target, operation, SHA, "refs/heads/main", SHA, f"destroy-{target}")
+                    infrastructure.validate_request(target, operation, SHA, "refs/heads/main", f"destroy-{target}")
 
     def test_invalid_requests_never_invoke_terraform(self):
-        cases = [("dev", "apply", SHA, "refs/heads/main", SHA, ""),
-                 ("security", "start", SHA, "refs/heads/main", SHA, ""),
-                 ("tester", "destroy", SHA, "refs/heads/main", SHA, "destroy-tester"),
-                 ("dev", "start", SHA, "refs/heads/feature", "", ""),
-                 ("foundation", "apply", SHA, "refs/heads/main", "b" * 40, ""),
-                 ("dev", "destroy", SHA, "refs/heads/main", SHA, "destroy-security"),
-                 ("security", "destroy", SHA, "refs/heads/main", "", "destroy-security")]
+        cases = [("dev", "start", SHA, "refs/heads/main", ""),
+                 ("security", "start", SHA, "refs/heads/main", ""),
+                 ("tester", "destroy", SHA, "refs/heads/main", "destroy-tester"),
+                 ("dev", "apply", SHA, "refs/heads/feature", ""),
+                 ("foundation", "apply", SHA, "refs/heads/feature", ""),
+                 ("dev", "destroy", SHA, "refs/heads/main", "destroy-security"),
+                 ("security", "destroy", SHA, "refs/heads/main", "")]
         with patch.object(infrastructure.subprocess, "run") as run:
             for args in cases:
                 with self.subTest(args=args), self.assertRaises(ValueError):
                     infrastructure.validate_request(*args)
             run.assert_not_called()
+
+    @patch.object(infrastructure.subprocess, "run")
+    def test_dev_apply_runs_full_startup_without_reviewed_commit(self, run):
+        with patch.dict("os.environ", {"TARGET": "dev", "OPERATION": "apply", "GITHUB_SHA": SHA,
+                                      "GITHUB_REF": "refs/heads/main"}, clear=True), \
+                patch("sys.argv", ["infrastructure.py"]):
+            self.assertEqual(infrastructure.main(), 0)
+        command = run.call_args.args[0]
+        self.assertTrue(command[1].endswith("environment.py"))
+        self.assertEqual(command[2], "start")
 
     def test_branch_plans_are_read_only(self):
         for target in infrastructure.OPERATIONS:

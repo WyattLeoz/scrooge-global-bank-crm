@@ -32,14 +32,19 @@ class DeliverySafetyTests(unittest.TestCase):
             client.put_parameter.side_effect = lambda **kwargs: events.append(("parameter", kwargs))
             stack.enter_context(patch.object(environment, "read_parameter", side_effect=[None, None] if operation == "start" else ["running", json.dumps(release)]))
             stack.enter_context(patch.object(environment, "terraform", return_value=json.dumps(deployment)))
-            stack.enter_context(patch.object(environment, "require_email_delivery"))
             stack.enter_context(patch.object(environment, "require_images"))
             stack.enter_context(patch.object(environment, "apply", side_effect=lambda variables: events.append(("apply", variables["start_services"]))))
             stack.enter_context(patch.object(environment, "run_task", side_effect=lambda ecs, config, task: events.append(("task", task))))
             stack.enter_context(patch.object(environment, "wait_services", side_effect=lambda *args: events.append(("healthy", True))))
             stack.enter_context(patch.object(environment, "publish_frontend", side_effect=lambda *args: events.append(("frontend", True))))
-            stack.enter_context(patch("sys.argv", ["environment.py", operation, "--revision", "a" * 40, "--ses-sender-identity", "example.test"]))
+            stack.enter_context(patch("sys.argv", ["environment.py", operation, "--revision", "a" * 40]))
             self.assertEqual(environment.main(), 0)
+            clients = [call.args[0] for call in session.return_value.client.call_args_list]
+            self.assertNotIn("sesv2", clients)
+            self.assertNotIn("ses", clients)
+            client.get_account.assert_not_called()
+            client.get_email_identity.assert_not_called()
+            client.describe_secret.assert_not_called()
         return events
 
     def test_start_bootstraps_after_migrations_before_activation(self):
@@ -59,6 +64,14 @@ class DeliverySafetyTests(unittest.TestCase):
         for kind, value in events:
             if kind == "service":
                 self.assertNotIn("desiredCount", value)
+
+    def test_existing_release_email_fields_are_ignored(self):
+        release = dict(images={}, tools="old", frontend="old", copilot=False, model=False,
+                       model_image="", model_key="", ses_sender_identity="example.test",
+                       ses_test_recipient="root@example.test")
+        variables = environment.release_variables(release)
+        self.assertNotIn("ses_sender_identity", variables)
+        self.assertNotIn("ses_test_recipient", variables)
 
     def test_task_placement_failure_is_not_success(self):
         self.ecs.run_task.return_value = {"failures": [{"reason": "capacity"}]}
@@ -108,29 +121,6 @@ class DeliverySafetyTests(unittest.TestCase):
         environment.require_images(ecr, "a" * 40, names)
         repositories = [call.kwargs["repositoryName"] for call in ecr.describe_images.call_args_list]
         self.assertEqual(repositories, ["scrooge-crm/user-management", "scrooge-crm/client-management", "scrooge-crm/database-tools"])
-
-    def test_unverified_sender_blocks_start(self):
-        ses = MagicMock()
-        ses.get_account.return_value = {"SendingEnabled": True, "ProductionAccessEnabled": True}
-        ses.get_email_identity.return_value = {"VerifiedForSendingStatus": False}
-        with self.assertRaises(RuntimeError):
-            environment.require_email_delivery(ses, "example.test", "")
-
-    def test_sandbox_requires_verified_onboarding_recipient(self):
-        ses = MagicMock()
-        ses.get_account.return_value = {"SendingEnabled": True, "ProductionAccessEnabled": False}
-        ses.get_email_identity.return_value = {"VerifiedForSendingStatus": True}
-        with self.assertRaises(ValueError):
-            environment.require_email_delivery(ses, "example.test", "")
-        environment.require_email_delivery(ses, "example.test", "root@example.test")
-        ses.get_email_identity.assert_called_with(EmailIdentity="root@example.test")
-
-    def test_production_ses_does_not_require_recipient_verification(self):
-        ses = MagicMock()
-        ses.get_account.return_value = {"SendingEnabled": True, "ProductionAccessEnabled": True}
-        ses.get_email_identity.return_value = {"VerifiedForSendingStatus": True}
-        environment.require_email_delivery(ses, "example.test", "")
-        ses.get_email_identity.assert_called_once_with(EmailIdentity="example.test")
 
     @patch.object(environment, "terraform")
     @patch.object(environment, "read_parameter", return_value=None)

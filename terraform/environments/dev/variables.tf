@@ -98,18 +98,6 @@ variable "service_image_tags" {
   }
 }
 
-variable "ses_sender_identity" {
-  description = "Verified SES sender email or domain, matching operator/sender-address; checked by the runner."
-  type        = string
-  default     = ""
-}
-
-variable "ses_test_recipient" {
-  description = "Verified SES sandbox recipient matching operator/root-email; checked by the runner."
-  type        = string
-  default     = ""
-}
-
 variable "start_services" {
   description = "False during provisioning/migration; true only after successful migrations."
   type        = bool

@@ -40,9 +40,7 @@ def release_variables(release):
                 enable_document_service=release.get("document", False),
                 document_access_api_ready=release.get("document_access_ready", False),
                 document_model_version=release.get("document_model_version", ""),
-                document_checkpoint_sha256=release.get("document_checkpoint", ""),
-                ses_sender_identity=release.get("ses_sender_identity", ""),
-                ses_test_recipient=release.get("ses_test_recipient", ""))
+                document_checkpoint_sha256=release.get("document_checkpoint", ""))
 
 
 def apply(variables, destroy=False):
@@ -130,21 +128,6 @@ def require_images(ecr, revision, services):
     ecr.describe_images(repositoryName="scrooge-crm/database-tools", imageIds=[{"imageTag": revision}])
 
 
-def require_email_delivery(ses, sender, recipient):
-    if not sender:
-        raise ValueError("Supply --ses-sender-identity matching the configured sender address or its verified domain")
-    account = ses.get_account()
-    if not account.get("SendingEnabled", False):
-        raise RuntimeError("SES sending is disabled in Singapore")
-    if not ses.get_email_identity(EmailIdentity=sender).get("VerifiedForSendingStatus", False):
-        raise RuntimeError("Verify the SES sender identity before Start")
-    if not account.get("ProductionAccessEnabled", False):
-        if not recipient:
-            raise ValueError("SES sandbox requires --ses-test-recipient matching the root onboarding email")
-        if not ses.get_email_identity(EmailIdentity=recipient).get("VerifiedForSendingStatus", False):
-            raise RuntimeError("Verify the SES sandbox onboarding recipient before Start")
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("operation", choices=("start", "deploy", "destroy", "destroy-plan", "plan"))
@@ -153,8 +136,6 @@ def main():
     parser.add_argument("--enable-model", action="store_true")
     parser.add_argument("--model-image", default="")
     parser.add_argument("--model-key", default="")
-    parser.add_argument("--ses-sender-identity", default="")
-    parser.add_argument("--ses-test-recipient", default="")
     parser.add_argument("--confirm", default="")
     args = parser.parse_args()
     session = boto3.Session(region_name="ap-southeast-1")
@@ -185,15 +166,13 @@ def main():
             args.model_image = args.model_image or read_parameter(ssm, "/scrooge-crm/operator/model/image-digest") or ""
             args.model_key = args.model_key or read_parameter(ssm, "/scrooge-crm/operator/model/artifact-key") or ""
         variables = dict(enable_copilot=args.enable_copilot, enable_model_endpoint=args.enable_model,
-                         model_image_digest=args.model_image, model_artifact_key=args.model_key,
-                         ses_sender_identity=args.ses_sender_identity, ses_test_recipient=args.ses_test_recipient)
+                         model_image_digest=args.model_image, model_artifact_key=args.model_key)
     variables.update(service_image_tags={name: args.revision for name in IMPLEMENTED},
                      tools_image_tag=args.revision, frontend_revision=args.revision)
     variables["start_services"] = args.operation == "deploy" or status == "running"
     if args.operation == "plan":
         terraform("plan", "-input=false", "-no-color", variables=variables)
         return 0
-    require_email_delivery(session.client("sesv2"), variables["ses_sender_identity"], variables["ses_test_recipient"])
     require_images(session.client("ecr"), args.revision, enabled_services(variables))
     if variables["enable_model_endpoint"]:
         digest = variables["model_image_digest"]
@@ -209,7 +188,7 @@ def main():
         Key=f"builds/{args.revision}/index.html")
     # Verify mandatory operator metadata without retrieving secret values.
     store = session.client("secretsmanager")
-    for name in ["sender-address", "root-email"] + (["copilot"] if variables["enable_copilot"] else []):
+    for name in (["copilot"] if variables["enable_copilot"] else []):
         metadata = store.describe_secret(SecretId=f"scrooge-crm/operator/{name}")
         if not any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
             raise RuntimeError(f"Populate operator/{name} through Secrets Manager before Start")
