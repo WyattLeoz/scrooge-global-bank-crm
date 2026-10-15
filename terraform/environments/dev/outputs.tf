@@ -1,29 +1,27 @@
-output "cognito_user_pool_id" {
-  description = "ID of the dev Cognito user pool."
-  value       = aws_cognito_user_pool.main.id
-}
+output "deployment" {
+  description = "Non-secret contract consumed by the delivery runner."
+  value = {
+    cluster                    = aws_ecs_cluster.main.name
+    subnets                    = module.network.application_subnet_ids
+    security_group             = aws_security_group.application.id
+    provision_task             = aws_ecs_task_definition.provision.arn
+    bootstrap_root_task        = aws_ecs_task_definition.bootstrap_root.arn
+    previous_release_parameter = aws_ssm_parameter.previous_release.name
+    migration_tasks = {
+      for name, task in aws_ecs_task_definition.migration : name => task.arn
+    }
 
-output "aurora_engine_version" {
-  description = "Aurora PostgreSQL engine version selected from the regional catalogue."
-  value       = data.aws_rds_engine_version.aurora_postgresql.version_actual
-}
+    service_tasks          = { for name, service in module.service : name => service.task_definition_arn }
+    services               = keys(local.active)
+    service_minimum_counts = { for name in keys(local.active) : name => 2 }
+    website                = "https://${module.api_edge.domain_name}"
+    distribution           = module.api_edge.distribution_id
+    frontend_bucket        = aws_s3_bucket.private["frontend"].id
+    artifact_bucket        = "${var.project_name}-${data.aws_caller_identity.current.account_id}-frontend-artifacts"
+    runtime_config = {
+      apiBaseUrl = "/api", awsRegion = var.aws_region, cognitoClientId = module.cognito.human_client.id, cognitoUserPoolId = module.cognito.user_pool_id, environment = "dev"
+    }
 
-output "cognito_token_endpoint" {
-  description = "OAuth token endpoint for machine-to-machine clients."
-  value       = "https://${aws_cognito_user_pool_domain.main.domain}.auth.${var.aws_region}.amazoncognito.com/oauth2/token"
-}
+  }
 
-output "ecr_repository_url" {
-  description = "Repository URL for the User Management image."
-  value       = data.aws_ecr_repository.user_management.repository_url
-}
-
-output "ecs_cluster_name" {
-  description = "Name of the dev ECS cluster."
-  value       = aws_ecs_cluster.main.name
-}
-
-output "user_management_service_name" {
-  description = "Name of the User Management ECS service."
-  value       = aws_ecs_service.user_management.name
 }

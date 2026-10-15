@@ -1,0 +1,193 @@
+name: CD
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: read
+concurrency:
+  group: shared-dev-lifecycle
+  cancel-in-progress: false
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+  images:
+    name: Publish ${{ matrix.service }}
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [client-management, client-request-case-management, document-verification, meeting-copilot, user-management, engagement-outreach]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        if: matrix.service == 'document-verification'
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: services/document-verification/pom.xml
+
+      - name: Require service Dockerfile
+        working-directory: services/${{ matrix.service }}
+        run: test -f Dockerfile
+
+      - name: Package document verification application
+        if: matrix.service == 'document-verification'
+        working-directory: services/${{ matrix.service }}
+        run: mvn --batch-mode --no-transfer-progress -DskipTests package
+
+      - name: Configure AWS credentials through OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE }}
+          aws-region: ap-southeast-1
+
+      - run: python3 -m pip install boto3
+
+      - name: Require foundation repository
+        run: aws ecr describe-repositories --repository-names "scrooge-crm/${{ matrix.service }}"
+
+      - name: Sign in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build service image
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}
+        run: python3 scripts/deploy/image.py prepare --image "$IMAGE" --dockerfile services/${{ matrix.service }}/Dockerfile --context services/${{ matrix.service }}
+
+      - name: Scan service image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      - name: Push service image
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}
+        run: |
+          python3 scripts/deploy/image.py publish --image "$IMAGE"
+          echo "Published \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build migration image from the same revision
+        if: matrix.service != 'client-request-case-management' && matrix.service != 'engagement-outreach'
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}-migration
+        run: python3 scripts/deploy/image.py prepare --image "$IMAGE" --dockerfile scripts/db/migration.Dockerfile --service ${{ matrix.service }}
+
+      - name: Scan migration image
+        if: matrix.service != 'client-request-case-management' && matrix.service != 'engagement-outreach'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}-migration
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      - name: Push migration image
+        if: matrix.service != 'client-request-case-management' && matrix.service != 'engagement-outreach'
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}-migration
+        run: python3 scripts/deploy/image.py publish --image "$IMAGE"
+  frontend:
+    needs: checks
+    name: Build and publish frontend
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          VITE_API_MODE: gateway
+        run: npm run build
+
+      - name: Configure AWS credentials through OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE }}
+          aws-region: ap-southeast-1
+
+      - name: Resolve artifact bucket
+        id: bucket
+        run: |
+          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          bucket="scrooge-crm-${account_id}-frontend-artifacts"
+          aws s3api head-bucket --bucket "$bucket"
+          echo "name=$bucket" >> "$GITHUB_OUTPUT"
+
+      - name: Upload immutable build
+        env:
+          BUCKET: ${{ steps.bucket.outputs.name }}
+        run: |
+          aws s3 sync frontend/dist/ "s3://$BUCKET/builds/$GITHUB_SHA/" \
+            --exclude runtime-config.json \
+            --cache-control "public,max-age=31536000,immutable"
+          aws s3 cp frontend/dist/index.html "s3://$BUCKET/builds/$GITHUB_SHA/index.html" \
+            --cache-control "no-cache" \
+            --content-type "text/html"
+          echo "Published s3://$BUCKET/builds/$GITHUB_SHA/" >> "$GITHUB_STEP_SUMMARY"
+  tools:
+    needs: checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE }}
+          aws-region: ap-southeast-1
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: registry
+      - run: python3 -m pip install boto3
+      - name: Build provisioning image
+        env:
+          IMAGE: ${{ steps.registry.outputs.registry }}/scrooge-crm/database-tools:${{ github.sha }}
+        run: python3 scripts/deploy/image.py prepare --image "$IMAGE" --dockerfile scripts/db/Dockerfile
+      - name: Scan provisioning image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.registry.outputs.registry }}/scrooge-crm/database-tools:${{ github.sha }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Publish provisioning image
+        env:
+          IMAGE: ${{ steps.registry.outputs.registry }}/scrooge-crm/database-tools:${{ github.sha }}
+        run: python3 scripts/deploy/image.py publish --image "$IMAGE"
+  deploy:
+    needs: [images, frontend, tools]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: '1.14.0'
+      - uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE }}
+          aws-region: ap-southeast-1
+      - run: python3 -m pip install boto3
+      - name: Apply and deploy only when dev is running
+        run: python3 scripts/deploy/environment.py deploy

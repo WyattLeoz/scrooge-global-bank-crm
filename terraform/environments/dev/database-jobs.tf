@@ -1,0 +1,169 @@
+resource "aws_iam_role" "provision" {
+  name               = "${local.name}-database-tools"
+  assume_role_policy = data.aws_iam_policy_document.tasks.json
+}
+
+resource "aws_iam_role_policy" "provision" {
+  role = aws_iam_role.provision.id
+  policy = jsonencode({
+    Version = "2012-10-17", Statement = [
+      {
+        Effect = "Allow", Action = ["secretsmanager:PutSecretValue", "secretsmanager:DescribeSecret"], Resource = concat([for secret in aws_secretsmanager_secret.database : secret.arn], [for secret in aws_secretsmanager_secret.runtime : secret.arn])
+      },
+
+      {
+        Effect = "Allow", Action = ["cognito-idp:DescribeUserPoolClient"], Resource = [module.cognito.user_pool_arn]
+      }
+
+    ]
+    }
+  )
+}
+
+resource "aws_ecs_task_definition" "provision" {
+  family                   = "${local.name}-database-tools"
+  cpu                      = 256
+  memory                   = 512
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.provision.arn
+  container_definitions = jsonencode([{
+    name      = "database-tools"
+    image     = "${data.aws_ecr_repository.database_tools.repository_url}:${var.tools_image_tag}"
+    essential = true
+    environment = [
+      {
+        name = "AWS_REGION", value = var.aws_region
+      },
+
+      {
+        name = "DB_HOST", value = module.aurora.endpoint
+      },
+
+      {
+        name = "DATABASES", value = jsonencode({
+          for name in local.boundaries : name => {
+            database = replace(name, "-", "_"), schema = lookup(local.implemented, name, {
+              schema = replace(name, "-", "_"), database = replace(name, "-", "_")
+              }
+            ).schema, app_secret = aws_secretsmanager_secret.database["${name}/app"].arn, migrator_secret = aws_secretsmanager_secret.database["${name}/migrator"].arn
+          }
+          }
+        )
+      },
+
+      {
+        name = "RUNTIME_SECRETS", value = jsonencode({
+          for name, secret in aws_secretsmanager_secret.runtime : name => secret.arn
+          }
+        )
+      },
+
+      {
+        name = "USER_POOL_ID", value = module.cognito.user_pool_id
+      },
+
+      {
+        name = "MACHINE_CLIENTS", value = jsonencode({
+          client-machine = module.cognito.machine_client_ids["client-service"], copilot-machine = module.cognito.machine_client_ids["copilot-service"], document-machine = module.cognito.machine_client_ids["transaction-service"]
+          }
+        )
+      }
+
+    ]
+    secrets = [for field in ["username", "password"] : {
+      name = "ADMIN_${upper(field)}", valueFrom = "${module.aurora.master_secret_arn}:${field}::"
+      }
+    ]
+    logConfiguration = {
+      logDriver = "awslogs", options = {
+        awslogs-group = aws_cloudwatch_log_group.task["database-tools"].name, awslogs-region = var.aws_region, awslogs-stream-prefix = "setup"
+      }
+    }
+
+    }
+  ])
+  depends_on = [module.aurora, aws_iam_role_policy.provision]
+}
+
+resource "aws_ecs_task_definition" "migration" {
+  for_each                 = local.active
+  family                   = "${local.name}-${each.key}-migration"
+  cpu                      = 256
+  memory                   = 512
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  execution_role_arn       = aws_iam_role.execution.arn
+  container_definitions = jsonencode([{
+    name      = "migration"
+    image     = "${data.aws_ecr_repository.service[each.key].repository_url}:${lookup(var.service_image_tags, each.key, "unpublished")}-migration"
+    essential = true
+    command   = ["validate", "migrate"]
+    environment = [
+      {
+        name = "FLYWAY_URL", value = "jdbc:postgresql://${module.aurora.endpoint}:5432/${each.value.database}?sslmode=require"
+      },
+
+      {
+        name = "FLYWAY_DEFAULT_SCHEMA", value = each.value.schema
+      },
+
+      {
+        name = "FLYWAY_SCHEMAS", value = each.value.schema
+      },
+
+      {
+        name = "FLYWAY_LOCATIONS", value = "filesystem:/flyway/sql"
+      },
+
+      {
+        name = "FLYWAY_CLEAN_DISABLED", value = "true"
+      },
+
+      {
+        name = "FLYWAY_CONNECT_RETRIES", value = "30"
+      }
+
+    ]
+    secrets = [
+      {
+        name = "FLYWAY_USER", valueFrom = "${aws_secretsmanager_secret.database["${each.key}/migrator"].arn}:username::"
+      },
+
+      {
+        name = "FLYWAY_PASSWORD", valueFrom = "${aws_secretsmanager_secret.database["${each.key}/migrator"].arn}:password::"
+      }
+
+    ]
+    logConfiguration = {
+      logDriver = "awslogs", options = {
+        awslogs-group = aws_cloudwatch_log_group.task[each.key].name, awslogs-region = var.aws_region, awslogs-stream-prefix = "migration"
+      }
+    }
+
+    }
+  ])
+}
+
+resource "aws_ecs_task_definition" "bootstrap_root" {
+  family                   = "${local.name}-bootstrap-root"
+  cpu                      = 512
+  memory                   = 1024
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = module.service["user-management"].task_role_arn
+  container_definitions = jsonencode([merge(jsondecode(module.service["user-management"].container_definitions)[0], {
+    environment = concat(
+      [for item in jsondecode(module.service["user-management"].container_definitions)[0].environment : item if !contains(["IDENTITY_DISPATCHER_ENABLED", "AUDIT_DISPATCHER_ENABLED", "NOTIFICATION_DISPATCHER_ENABLED"], item.name)],
+      [
+        { name = "SPRING_MAIN_WEB_APPLICATION_TYPE", value = "none" },
+        { name = "CRM_MAINTENANCE_COMMAND", value = "bootstrap-root" },
+        { name = "IDENTITY_DISPATCHER_ENABLED", value = "false" },
+        { name = "AUDIT_DISPATCHER_ENABLED", value = "false" },
+        { name = "NOTIFICATION_DISPATCHER_ENABLED", value = "false" },
+      ]
+    )
+  })])
+}

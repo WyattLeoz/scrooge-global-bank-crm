@@ -1,0 +1,71 @@
+import importlib.util
+import json
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("infrastructure", Path(__file__).parents[1] / "infrastructure.py")
+infrastructure = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(infrastructure)
+SHA = "a" * 40
+
+
+class LifecycleTests(unittest.TestCase):
+    def test_supported_operations(self):
+        for target, operations in infrastructure.OPERATIONS.items():
+            for operation in operations:
+                with self.subTest(target=target, operation=operation):
+                    infrastructure.validate_request(target, operation, SHA, "refs/heads/main", SHA, f"destroy-{target}")
+
+    def test_invalid_requests_never_invoke_terraform(self):
+        cases = [("dev", "apply", SHA, "refs/heads/main", SHA, ""),
+                 ("security", "start", SHA, "refs/heads/main", SHA, ""),
+                 ("tester", "destroy", SHA, "refs/heads/main", SHA, "destroy-tester"),
+                 ("dev", "start", SHA, "refs/heads/feature", "", ""),
+                 ("foundation", "apply", SHA, "refs/heads/main", "b" * 40, ""),
+                 ("dev", "destroy", SHA, "refs/heads/main", SHA, "destroy-security"),
+                 ("security", "destroy", SHA, "refs/heads/main", "", "destroy-security")]
+        with patch.object(infrastructure.subprocess, "run") as run:
+            for args in cases:
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    infrastructure.validate_request(*args)
+            run.assert_not_called()
+
+    def test_branch_plans_are_read_only(self):
+        for target in infrastructure.OPERATIONS:
+            for operation in ("plan", "destroy-plan"):
+                infrastructure.validate_request(target, operation, SHA, "refs/heads/feature")
+
+    @patch.object(infrastructure.subprocess, "run")
+    def test_normal_persistent_apply_rejects_delete_and_replacement(self, run):
+        for actions in (["delete"], ["create", "delete"], ["delete", "create"]):
+            run.return_value.stdout = json.dumps({"resource_changes": [
+                {"address": "aws_s3_bucket.retained", "change": {"actions": actions}}]})
+            run.reset_mock()
+            with self.assertRaises(ValueError):
+                infrastructure.persistent("foundation", "apply")
+            self.assertFalse(any("apply" in call.args[0] for call in run.call_args_list))
+
+    @patch.object(infrastructure.subprocess, "run")
+    def test_apply_consumes_the_fresh_saved_plan(self, run):
+        run.return_value.stdout = json.dumps({"resource_changes": [
+            {"address": "aws_ecr_repository.service", "change": {"actions": ["create"]}}]})
+        infrastructure.persistent("foundation", "apply")
+        commands = [call.args[0] for call in run.call_args_list]
+        plan = next(command for command in commands if "plan" in command)
+        saved = next(arg.removeprefix("-out=") for arg in plan if arg.startswith("-out="))
+        self.assertEqual(commands[-1][-3:], ["apply", "-input=false", saved])
+        self.assertIn("terraform/foundation", commands[-1][1].replace("\\", "/"))
+
+    @patch.object(infrastructure.subprocess, "run")
+    def test_plan_and_destroy_plan_do_not_apply(self, run):
+        for operation in ("plan", "destroy-plan"):
+            run.reset_mock()
+            infrastructure.persistent("security", operation)
+            commands = [call.args[0] for call in run.call_args_list]
+            self.assertFalse(any("apply" in command for command in commands))
+            self.assertEqual("-destroy" in commands[-1], operation == "destroy-plan")
+
+
+if __name__ == "__main__":
+    unittest.main()

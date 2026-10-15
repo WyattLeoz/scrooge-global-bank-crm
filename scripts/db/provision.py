@@ -1,0 +1,79 @@
+"""ECS-only setup. Explicit Start stops workloads before rotating DB logins.
+
+Ordinary deployments do not invoke this task. ECS injects the admin credentials.
+"""
+import base64
+import json
+import os
+import secrets
+import sys
+
+import boto3
+import psycopg
+from psycopg import sql
+
+
+def connect(database):
+    return psycopg.connect(host=os.environ["DB_HOST"], port=os.environ.get("PGPORT", "5432"), dbname=database,
+        user=os.environ["ADMIN_USERNAME"], password=os.environ["ADMIN_PASSWORD"],
+        sslmode=os.environ.get("DB_SSLMODE", "require"), connect_timeout=15, autocommit=True)
+
+
+def provision_database(config, secret_store):
+    database, schema = config["database"], config["schema"]
+    credentials = {}
+    with connect("postgres") as connection:
+        for kind in ("migrator", "app"):
+            role, password = f"{database}_{kind}", secrets.token_urlsafe(48)
+            if not connection.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone():
+                connection.execute(sql.SQL("CREATE ROLE {} LOGIN").format(sql.Identifier(role)))
+            connection.execute(sql.SQL("ALTER ROLE {} PASSWORD {} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION").format(sql.Identifier(role), sql.Literal(password)))
+            credentials[kind] = {"username": role, "password": password}
+            # RDS administrators are not PostgreSQL superusers. Ownership changes
+            # require membership in the target role, including on repeat Start.
+            connection.execute(sql.SQL("GRANT {} TO {}").format(
+                sql.Identifier(role), sql.Identifier(os.environ["ADMIN_USERNAME"])))
+        if not connection.execute("SELECT 1 FROM pg_database WHERE datname = %s", (database,)).fetchone():
+            connection.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(database), sql.Identifier(credentials["migrator"]["username"])))
+        connection.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(sql.Identifier(database)))
+        for credential in credentials.values():
+            connection.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(database), sql.Identifier(credential["username"])))
+    migrator, app = credentials["migrator"]["username"], credentials["app"]["username"]
+    with connect(database) as connection:
+        connection.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
+        connection.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {} AUTHORIZATION {}").format(sql.Identifier(schema), sql.Identifier(migrator)))
+        connection.execute(sql.SQL("ALTER SCHEMA {} OWNER TO {}").format(sql.Identifier(schema), sql.Identifier(migrator)))
+        connection.execute(sql.SQL("REVOKE ALL ON SCHEMA {} FROM PUBLIC").format(sql.Identifier(schema)))
+        connection.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(sql.Identifier(schema), sql.Identifier(app)))
+        for role in (app, migrator):
+            connection.execute(sql.SQL("ALTER ROLE {} IN DATABASE {} SET search_path TO {}").format(sql.Identifier(role), sql.Identifier(database), sql.Identifier(schema)))
+        connection.execute(sql.SQL("ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA {} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {}").format(sql.Identifier(migrator), sql.Identifier(schema), sql.Identifier(app)))
+        connection.execute(sql.SQL("ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA {} GRANT USAGE, SELECT ON SEQUENCES TO {}").format(sql.Identifier(migrator), sql.Identifier(schema), sql.Identifier(app)))
+    for kind, credential in credentials.items():
+        secret_store.put_secret_value(SecretId=config[f"{kind}_secret"], SecretString=json.dumps(credential))
+    print(f"Provisioned {database}", flush=True)
+
+
+def main():
+    session = boto3.Session(region_name=os.environ["AWS_REGION"])
+    secret_store, cognito = session.client("secretsmanager"), session.client("cognito-idp")
+    try:
+        for config in json.loads(os.environ["DATABASES"]).values():
+            provision_database(config, secret_store)
+        runtime = json.loads(os.environ["RUNTIME_SECRETS"])
+        for name, client_id in json.loads(os.environ["MACHINE_CLIENTS"]).items():
+            client = cognito.describe_user_pool_client(UserPoolId=os.environ["USER_POOL_ID"], ClientId=client_id)["UserPoolClient"]
+            secret_store.put_secret_value(SecretId=runtime[name], SecretString=json.dumps({"client_secret": client["ClientSecret"]}))
+        for name in ("client-crypto", "copilot-crypto", "verification"):
+            metadata = secret_store.describe_secret(SecretId=runtime[name])
+            if not any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
+                secret_store.put_secret_value(SecretId=runtime[name], SecretString=base64.b64encode(secrets.token_bytes(32)).decode())
+        return 0
+    except Exception as error:
+        # SQL errors can include password literals. Never print their text.
+        print(f"Database setup failed ({type(error).__name__}); no credentials were logged.", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

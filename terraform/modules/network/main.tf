@@ -12,7 +12,7 @@ resource "aws_internet_gateway" "main" {
 }
 
 resource "aws_subnet" "public" {
-  for_each = { for index, zone in var.availability_zones : zone => index }
+  for_each = { for zone in var.availability_zones : zone => var.availability_zone_offsets[zone] }
 
   vpc_id                  = aws_vpc.main.id
   availability_zone       = each.key
@@ -23,7 +23,7 @@ resource "aws_subnet" "public" {
 }
 
 resource "aws_subnet" "application" {
-  for_each = { for index, zone in var.availability_zones : zone => index }
+  for_each = { for zone in var.availability_zones : zone => var.availability_zone_offsets[zone] }
 
   vpc_id            = aws_vpc.main.id
   availability_zone = each.key
@@ -33,7 +33,7 @@ resource "aws_subnet" "application" {
 }
 
 resource "aws_subnet" "data" {
-  for_each = { for index, zone in var.availability_zones : zone => index }
+  for_each = { for zone in var.availability_zones : zone => var.availability_zone_offsets[zone] }
 
   vpc_id            = aws_vpc.main.id
   availability_zone = each.key
@@ -43,16 +43,18 @@ resource "aws_subnet" "data" {
 }
 
 resource "aws_eip" "nat" {
-  domain = "vpc"
-  tags   = merge(var.tags, { Name = "${var.name_prefix}-nat" })
+  for_each = aws_subnet.public
+  domain   = "vpc"
+  tags     = merge(var.tags, { Name = "${var.name_prefix}-nat-${each.key}" })
 
   depends_on = [aws_internet_gateway.main]
 }
 
 resource "aws_nat_gateway" "main" {
-  allocation_id = aws_eip.nat.id
-  subnet_id     = values(aws_subnet.public)[0].id
-  tags          = merge(var.tags, { Name = "${var.name_prefix}-nat" })
+  for_each      = aws_subnet.public
+  allocation_id = aws_eip.nat[each.key].id
+  subnet_id     = each.value.id
+  tags          = merge(var.tags, { Name = "${var.name_prefix}-nat-${each.key}" })
 }
 
 resource "aws_route_table" "public" {
@@ -74,21 +76,23 @@ resource "aws_route_table_association" "public" {
 }
 
 resource "aws_route_table" "application" {
-  vpc_id = aws_vpc.main.id
-  tags   = merge(var.tags, { Name = "${var.name_prefix}-application" })
+  for_each = aws_subnet.application
+  vpc_id   = aws_vpc.main.id
+  tags     = merge(var.tags, { Name = "${var.name_prefix}-application-${each.key}" })
 }
 
 resource "aws_route" "nat" {
-  route_table_id         = aws_route_table.application.id
+  for_each               = aws_subnet.application
+  route_table_id         = aws_route_table.application[each.key].id
   destination_cidr_block = "0.0.0.0/0"
-  nat_gateway_id         = aws_nat_gateway.main.id
+  nat_gateway_id         = aws_nat_gateway.main[each.key].id
 }
 
 resource "aws_route_table_association" "application" {
   for_each = aws_subnet.application
 
   subnet_id      = each.value.id
-  route_table_id = aws_route_table.application.id
+  route_table_id = aws_route_table.application[each.key].id
 }
 
 resource "aws_route_table" "data" {
@@ -101,4 +105,31 @@ resource "aws_route_table_association" "data" {
 
   subnet_id      = each.value.id
   route_table_id = aws_route_table.data.id
+}
+
+data "aws_region" "current" {}
+
+resource "aws_vpc_endpoint" "s3" {
+  vpc_id            = aws_vpc.main.id
+  service_name      = "com.amazonaws.${data.aws_region.current.region}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [for table in aws_route_table.application : table.id]
+}
+
+# Preserve the original first-AZ resources when upgrading the Singapore dev VPC.
+moved {
+  from = aws_eip.nat
+  to   = aws_eip.nat["ap-southeast-1a"]
+}
+moved {
+  from = aws_nat_gateway.main
+  to   = aws_nat_gateway.main["ap-southeast-1a"]
+}
+moved {
+  from = aws_route_table.application
+  to   = aws_route_table.application["ap-southeast-1a"]
+}
+moved {
+  from = aws_route.nat
+  to   = aws_route.nat["ap-southeast-1a"]
 }

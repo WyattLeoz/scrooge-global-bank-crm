@@ -1,0 +1,7 @@
+# Database release tooling
+
+Migration SQL belongs to its service under `src/main/resources/db/migration/`. `migration.Dockerfile` packages that SQL and the shared history-permission callback into an immutable Flyway image.
+
+`Dockerfile` packages the private ECS provisioning task. It creates service databases, isolated application/migrator logins and schema privileges, then stores generated credentials in Secrets Manager. Only explicit Start runs provisioning. Regular updates run each service’s migration task before switching its application revision.
+
+`check_migrations.py` is for disposable local/CI PostgreSQL only. It tests fresh migrations, repeat validation and restricted application privileges for all four implemented services. CI starts PostgreSQL 17 on localhost with the fixed CI-only password. Install `requirements.txt`, then run `python scripts/db/check_migrations.py`. See `terraform/architecture-dev.md` for operator setup and lifecycle details.

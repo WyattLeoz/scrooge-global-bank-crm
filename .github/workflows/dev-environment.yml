@@ -1,0 +1,124 @@
+name: Dev Environment
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Disposable dev or persistent infrastructure
+        type: choice
+        options: [dev, foundation, security]
+        default: dev
+        required: true
+      operation:
+        description: Dev uses Start; foundation/security use Apply
+        type: choice
+        options: [plan, apply, start, destroy-plan, destroy]
+        default: plan
+        required: true
+      reviewed_commit:
+        description: Full SHA from a successful preceding plan-only run (Apply/Destroy)
+        type: string
+      confirmation:
+        description: For Destroy type destroy-dev, destroy-foundation or destroy-security
+        type: string
+      enable_copilot:
+        description: Start Meeting Copilot (requires operator/copilot secret)
+        type: boolean
+        default: false
+      enable_model:
+        description: Create GPU inference only; CRM Document Verification remains gated
+        type: boolean
+        default: false
+      model_image_digest:
+        description: Verified document-model ECR sha256 digest (required for GPU)
+        type: string
+      model_artifact_key:
+        description: Verified models/ artifact key in persistent artifact bucket
+        type: string
+      ses_sender_identity:
+        description: Verified SES sender email/domain matching operator sender-address
+        type: string
+      ses_test_recipient:
+        description: Verified SES sandbox email matching operator root-email
+        type: string
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+concurrency:
+  group: shared-dev-lifecycle
+  cancel-in-progress: false
+jobs:
+  environment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate selectors, commit and confirmation before AWS access
+        env:
+          TARGET: ${{ inputs.target }}
+          OPERATION: ${{ inputs.operation }}
+          REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: python3 scripts/deploy/infrastructure.py --validate-only
+      - name: Require a preceding successful review plan
+        if: inputs.operation == 'apply' || inputs.operation == 'destroy'
+        uses: actions/github-script@v8
+        env:
+          TARGET: ${{ inputs.target }}
+          OPERATION: ${{ inputs.operation }}
+        with:
+          script: |
+            const operation = process.env.OPERATION === 'destroy' ? 'destroy-plan' : 'plan';
+            const name = `review-${process.env.TARGET}-${operation}-${context.sha}`;
+            const artifacts = await github.paginate(github.rest.actions.listArtifactsForRepo, {
+              ...context.repo, name, per_page: 100
+            });
+            let reviewed = false;
+            for (const artifact of artifacts) {
+              if (artifact.expired || !artifact.workflow_run || artifact.workflow_run.id === context.runId) continue;
+              const {data: run} = await github.rest.actions.getWorkflowRun({
+                ...context.repo, run_id: artifact.workflow_run.id
+              });
+              if (run.path === '.github/workflows/dev-environment.yml' &&
+                  run.head_sha === context.sha && run.event === 'workflow_dispatch' &&
+                  run.status === 'completed' && run.conclusion === 'success') reviewed = true;
+            }
+            if (!reviewed) core.setFailed(`Run and review Dev Environment: ${process.env.TARGET} + ${operation} at ${context.sha} first.`);
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: '1.14.0'
+      - uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE }}
+          aws-region: ap-southeast-1
+      - run: python3 -m pip install boto3
+      - name: Run selected infrastructure operation
+        env:
+          TARGET: ${{ inputs.target }}
+          OPERATION: ${{ inputs.operation }}
+          REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          COPILOT: ${{ inputs.enable_copilot }}
+          MODEL: ${{ inputs.enable_model }}
+          MODEL_IMAGE: ${{ inputs.model_image_digest }}
+          MODEL_KEY: ${{ inputs.model_artifact_key }}
+          SES_SENDER: ${{ inputs.ses_sender_identity }}
+          SES_RECIPIENT: ${{ inputs.ses_test_recipient }}
+        run: python3 scripts/deploy/infrastructure.py
+      - name: Record successful plan review reference
+        if: inputs.operation == 'plan' || inputs.operation == 'destroy-plan'
+        env:
+          TARGET: ${{ inputs.target }}
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/review"
+          printf '%s\n' "$TARGET $OPERATION $GITHUB_SHA" > "$RUNNER_TEMP/review/reference.txt"
+          echo "Review $TARGET $OPERATION for full commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Apply/Destroy will generate a fresh saved plan at this commit. Never upload state or saved plans." >> "$GITHUB_STEP_SUMMARY"
+      - name: Save review reference (contains no Terraform plan or state)
+        if: inputs.operation == 'plan' || inputs.operation == 'destroy-plan'
+        uses: actions/upload-artifact@v4
+        with:
+          name: review-${{ inputs.target }}-${{ inputs.operation }}-${{ github.sha }}
+          path: ${{ runner.temp }}/review/reference.txt
+          retention-days: 7

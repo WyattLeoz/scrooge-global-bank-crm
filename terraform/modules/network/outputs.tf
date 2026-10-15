@@ -16,4 +16,6 @@ output "public_subnet_ids" {
 output "vpc_id" {
   description = "ID of the VPC."
   value       = aws_vpc.main.id
+  # CloudFront VPC origins require the gateway to be attached first.
+  depends_on = [aws_internet_gateway.main]
 }

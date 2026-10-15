@@ -1,21 +1,14 @@
 # Terraform
 
-All AWS infrastructure for this project belongs here and is managed with Terraform only.
+All AWS infrastructure belongs under this directory. Bootstrap and the independent document tester are unchanged.
 
-```text
-terraform/
-├── bootstrap/          # Independently applied remote-state foundation
-├── foundation/         # Persistent ECR and frontend artifacts
-├── environments/
-│   └── dev/            # The single deployable environment
-└── modules/            # Reusable child modules
-```
+| Root | Lifetime | Purpose |
+| --- | --- | --- |
+| `bootstrap/` | Persistent | Remote state foundation; independently administered |
+| `foundation/` | Persistent | ECR repositories, frontend artifacts, operator configuration |
+| `security/` | Persistent | GuardDuty and CloudTrail |
+| `environments/dev/` | Disposable | Shared application environment |
+| `environments/dev/document-tester/` | Independent | Existing document testing deployment |
+| `modules/` | Child modules | Reusable Terraform components |
 
-`main` is the source branch for the dev environment. Pull requests plan changes; merges build immutable container images. Applying and stopping the environment remain manual operations.
-
-See [dev architecture](architecture-dev.md) for the current decisions and known gaps.
-
-## GitHub configuration
-
-Set `AWS_TERRAFORM_ROLE` as a repository variable. Its GitHub OIDC trust policy must allow both the `main` branch subject used by manual start/stop runs and the repository `pull_request` subject used by Terraform plans. The role also needs permissions for the resources declared by the dev root; the bootstrap workflow does not change that role.
-
+See [architecture and operations](architecture-dev.md) for startup, deployment, destruction, prerequisites, and current application gaps. No Terraform apply or destroy is part of local validation.

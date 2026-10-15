@@ -1,0 +1,114 @@
+resource "aws_iam_role" "service" {
+  name               = "${var.name_prefix}-${var.service_name}"
+  assume_role_policy = var.trust_policy_json
+}
+
+resource "aws_iam_role_policy" "service" {
+  role   = aws_iam_role.service.id
+  policy = var.task_policy_json
+}
+
+resource "aws_service_discovery_service" "main" {
+  name = var.service_name
+  dns_config {
+    namespace_id = var.namespace_id
+    dns_records {
+      type = "A"
+      ttl  = 10
+    }
+
+    routing_policy = "MULTIVALUE"
+  }
+
+  health_check_custom_config {
+  }
+
+}
+
+resource "aws_ecs_task_definition" "service" {
+  family                   = "${var.name_prefix}-${var.service_name}"
+  cpu                      = 512
+  memory                   = 1024
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  execution_role_arn       = var.execution_role_arn
+  task_role_arn            = aws_iam_role.service.arn
+  container_definitions = jsonencode([{
+    name         = var.service_name
+    image        = var.image
+    essential    = true
+    portMappings = [{ containerPort = 8080, protocol = "tcp" }]
+    environment  = [for name, value in var.environment : { name = name, value = value }]
+    secrets      = var.secrets
+    logConfiguration = {
+      logDriver = "awslogs"
+      options   = { awslogs-group = var.log_group_name, awslogs-region = var.aws_region, awslogs-stream-prefix = "app" }
+    }
+  }])
+}
+
+resource "aws_ecs_service" "main" {
+  name                              = var.service_name
+  cluster                           = var.cluster.id
+  task_definition                   = aws_ecs_task_definition.service.arn
+  desired_count                     = var.start_services ? 2 : 0
+  availability_zone_rebalancing     = "ENABLED"
+  launch_type                       = "FARGATE"
+  platform_version                  = "1.4.0"
+  health_check_grace_period_seconds = 180
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+
+  network_configuration {
+    assign_public_ip = false
+    subnets          = var.subnet_ids
+    security_groups  = var.security_group_ids
+  }
+
+  load_balancer {
+    target_group_arn = var.target_group_arn
+    container_name   = var.service_name
+    container_port   = 8080
+  }
+
+  service_registries {
+    registry_arn = aws_service_discovery_service.main.arn
+  }
+
+  depends_on = [aws_iam_role_policy.service]
+  lifecycle {
+    # The runner owns staged activation; Application Auto Scaling owns live capacity.
+    ignore_changes = [task_definition, desired_count]
+  }
+}
+
+resource "aws_appautoscaling_target" "service" {
+  min_capacity       = var.start_services ? 2 : 0
+  max_capacity       = 10
+  resource_id        = "service/${var.cluster.name}/${aws_ecs_service.main.name}"
+  scalable_dimension = "ecs:service:DesiredCount"
+  service_namespace  = "ecs"
+  suspended_state {
+    dynamic_scaling_in_suspended  = !var.start_services
+    dynamic_scaling_out_suspended = !var.start_services
+    scheduled_scaling_suspended   = !var.start_services
+  }
+}
+
+resource "aws_appautoscaling_policy" "cpu" {
+  name               = "${var.name_prefix}-${var.service_name}-cpu"
+  policy_type        = "TargetTrackingScaling"
+  resource_id        = aws_appautoscaling_target.service.resource_id
+  scalable_dimension = aws_appautoscaling_target.service.scalable_dimension
+  service_namespace  = aws_appautoscaling_target.service.service_namespace
+  target_tracking_scaling_policy_configuration {
+    target_value       = 60
+    scale_in_cooldown  = 300
+    scale_out_cooldown = 60
+    predefined_metric_specification {
+      predefined_metric_type = "ECSServiceAverageCPUUtilization"
+    }
+  }
+}

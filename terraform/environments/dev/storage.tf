@@ -1,0 +1,160 @@
+# Shared encryption for retained task logs and dev data.
+
+data "aws_iam_policy_document" "kms" {
+  statement {
+    actions   = ["kms:*"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"]
+    }
+
+  }
+
+  statement {
+    actions   = ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey"]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["logs.${var.aws_region}.amazonaws.com"]
+    }
+
+    condition {
+      test     = "ArnLike"
+      variable = "kms:EncryptionContext:aws:logs:arn"
+      values   = ["arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/ecs/${local.name}/*"]
+    }
+
+  }
+
+}
+
+resource "aws_kms_key" "main" {
+  description             = "Disposable dev encryption key"
+  enable_key_rotation     = true
+  deletion_window_in_days = 7
+  policy                  = data.aws_iam_policy_document.kms.json
+}
+
+# Private object storage.
+
+resource "aws_s3_bucket" "private" {
+  for_each      = toset(["frontend", "documents", "engagement-models"])
+  bucket        = "${local.name}-${data.aws_caller_identity.current.account_id}-${each.key}"
+  force_destroy = true
+}
+
+resource "aws_s3_bucket_public_access_block" "private" {
+  for_each                = aws_s3_bucket.private
+  bucket                  = each.value.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_ownership_controls" "private" {
+  for_each = aws_s3_bucket.private
+  bucket   = each.value.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+
+}
+
+resource "aws_s3_bucket_versioning" "private" {
+  for_each = aws_s3_bucket.private
+  bucket   = each.value.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "private" {
+  for_each = aws_s3_bucket.private
+  bucket   = each.value.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm     = each.key == "frontend" ? "AES256" : "aws:kms"
+      kms_master_key_id = each.key == "frontend" ? null : aws_kms_key.main.arn
+    }
+
+    bucket_key_enabled = each.key != "frontend"
+  }
+
+}
+
+# Application audit storage.
+
+resource "aws_dynamodb_table" "audit" {
+  name         = "${local.name}-audit"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "event_id"
+  attribute {
+    name = "event_id"
+    type = "S"
+  }
+
+  dynamic "attribute" {
+    for_each = toset(["audit_list_partition", "audit_list_sort", "source_resource_partition", "source_resource_sort"])
+    content {
+      name = attribute.value
+      type = "S"
+    }
+
+  }
+
+  global_secondary_index {
+    name = "audit-list-by-occurred-at"
+    key_schema {
+      attribute_name = "audit_list_partition"
+      key_type       = "HASH"
+    }
+    key_schema {
+      attribute_name = "audit_list_sort"
+      key_type       = "RANGE"
+    }
+    projection_type = "ALL"
+  }
+
+  global_secondary_index {
+    name = "audit-by-source-resource"
+    key_schema {
+      attribute_name = "source_resource_partition"
+      key_type       = "HASH"
+    }
+    key_schema {
+      attribute_name = "source_resource_sort"
+      key_type       = "RANGE"
+    }
+    projection_type = "ALL"
+  }
+
+  server_side_encryption {
+    enabled     = true
+    kms_key_arn = aws_kms_key.main.arn
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
+
+}
+
+# Runtime secret metadata; values are populated outside Terraform.
+
+resource "aws_secretsmanager_secret" "database" {
+  for_each = {
+    for item in setproduct(local.boundaries, ["app", "migrator"]) : "${item[0]}/${item[1]}" => item
+  }
+
+  name                    = "${local.name}/database/${each.key}"
+  recovery_window_in_days = 0
+}
+
+resource "aws_secretsmanager_secret" "runtime" {
+  for_each                = toset(["client-machine", "copilot-machine", "document-machine", "client-crypto", "verification", "copilot-crypto"])
+  name                    = "${local.name}/runtime/${each.key}"
+  recovery_window_in_days = 0
+}

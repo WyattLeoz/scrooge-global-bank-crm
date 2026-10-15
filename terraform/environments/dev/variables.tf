@@ -1,57 +1,127 @@
-variable "aurora_max_capacity" {
-  description = "Maximum Aurora Serverless v2 capacity in ACUs."
-  type        = number
-  default     = 2
-}
-
-variable "aurora_min_capacity" {
-  description = "Minimum Aurora Serverless v2 capacity in ACUs. Use zero only after regional platform support is confirmed."
-  type        = number
-  default     = 0.5
-
-  validation {
-    condition     = contains([0, 0.5, 1], var.aurora_min_capacity)
-    error_message = "aurora_min_capacity must be 0, 0.5, or 1 ACU."
-  }
+variable "aurora_engine_version" {
+  description = "Explicit supported Aurora PostgreSQL version; upgrades require a reviewed change."
+  type        = string
+  default     = "17.7"
 }
 
 variable "availability_zones" {
-  description = "Availability Zones used by the dev environment."
+  description = "The two AZs for the shared environment."
   type        = list(string)
   default     = ["ap-southeast-1a", "ap-southeast-1b"]
+  validation {
+    condition     = length(var.availability_zones) == 2 && toset(var.availability_zones) == toset(["ap-southeast-1a", "ap-southeast-1b"])
+    error_message = "The reviewed dev architecture uses Singapore AZs a and b."
+  }
 }
 
 variable "aws_region" {
-  description = "AWS Region for the dev environment."
+  description = "Primary workload region."
   type        = string
   default     = "ap-southeast-1"
+  validation {
+    condition     = var.aws_region == "ap-southeast-1"
+    error_message = "The reviewed dev environment is Singapore only."
+  }
 }
 
-variable "environment" {
-  description = "Deployment environment name."
+variable "document_access_api_ready" {
+  description = "Operator attestation that the required Client Management document access API passes integration checks."
+  type        = bool
+  default     = false
+}
+
+variable "document_checkpoint_sha256" {
+  description = "Expected converted checkpoint hash from the verified inference manifest."
   type        = string
-  default     = "dev"
+  default     = ""
+}
+
+variable "document_model_version" {
+  description = "Expected model version from the verified inference manifest."
+  type        = string
+  default     = ""
+}
+
+variable "enable_copilot" {
+  description = "Start Copilot only after operator credentials are configured."
+  type        = bool
+  default     = false
+}
+
+variable "enable_document_service" {
+  description = "Enable Document Verification only after its CRM access API is implemented and verified."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_document_service || (var.enable_model_endpoint && var.document_access_api_ready && length(trimspace(var.document_model_version)) > 0 && can(regex("^[a-f0-9]{64}$", var.document_checkpoint_sha256)))
+    error_message = "Document Verification requires the model endpoint, verified CRM access API, model version and checkpoint SHA256."
+  }
+}
+
+variable "enable_model_endpoint" {
+  description = "Create the GPU endpoint independently of the gated Document Verification service."
+  type        = bool
+  default     = false
+}
+
+variable "frontend_revision" {
+  description = "Immutable frontend artifact revision."
+  type        = string
+  default     = "unpublished"
+}
+
+variable "model_artifact_key" {
+  description = "Verified model artifact key in the persistent artifact bucket."
+  type        = string
+  default     = ""
+}
+
+variable "model_image_digest" {
+  description = "Verified model image digest in the persistent model ECR repository."
+  type        = string
+  default     = ""
 }
 
 variable "project_name" {
-  description = "Project name used for resource naming and tags."
+  description = "Project resource prefix."
   type        = string
   default     = "scrooge-crm"
 }
 
-variable "user_management_desired_count" {
-  description = "Desired User Management ECS task count. Set to zero to stop the service."
-  type        = number
-  default     = 0
-
+variable "service_image_tags" {
+  description = "Immutable application and matching migration image revisions."
+  type        = map(string)
+  default     = {}
   validation {
-    condition     = contains([0, 1], var.user_management_desired_count)
-    error_message = "The dev service desired count must be zero or one."
+    condition     = !var.start_services || alltrue([for name in keys(local.active) : can(regex("^[a-f0-9]{40}$", lookup(var.service_image_tags, name, "")))])
+    error_message = "Starting services requires a full immutable Git SHA image tag for each enabled service."
   }
 }
 
-variable "user_management_image_tag" {
-  description = "Immutable ECR image tag for User Management."
+variable "ses_sender_identity" {
+  description = "Verified SES sender email or domain, matching operator/sender-address; checked by the runner."
   type        = string
-  default     = "bootstrap"
+  default     = ""
+}
+
+variable "ses_test_recipient" {
+  description = "Verified SES sandbox recipient matching operator/root-email; checked by the runner."
+  type        = string
+  default     = ""
+}
+
+variable "start_services" {
+  description = "False during provisioning/migration; true only after successful migrations."
+  type        = bool
+  default     = false
+}
+
+variable "tools_image_tag" {
+  description = "Immutable database provisioning image revision."
+  type        = string
+  default     = "unpublished"
+  validation {
+    condition     = !var.start_services || can(regex("^[a-f0-9]{40}$", var.tools_image_tag))
+    error_message = "Starting services requires a full immutable Git SHA database-tools tag."
+  }
 }

@@ -1,0 +1,16 @@
+variable "name" {
+  description = "Resource prefix."
+  type        = string
+}
+
+
+variable "account_id" {
+  description = "AWS account ID used in the pool domain."
+  type        = string
+}
+
+
+variable "machine_scopes" {
+  description = "Scopes assigned to each machine identity."
+  type        = map(list(string))
+}
