@@ -1,0 +1,100 @@
+import type { ReactNode } from 'react';
+import { useParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { ShieldCheck } from 'lucide-react';
+import { API_MODE } from '@/api/http';
+import { clientManagement } from '@/api/clientManagement';
+import { userManagement } from '@/api/userManagement';
+import { AuditRecordTable } from '@/components/audit/AuditRecord';
+import { TopBar } from '@/components/layout/TopBarSlot';
+import { OutcomePill } from '@/components/ui/Badge';
+import { Card, PageHeader } from '@/components/ui/Card';
+import { CopyId, ErrorPanel, Notice, PageSkeleton } from '@/components/ui/misc';
+import { formatDateTime } from '@/lib/format';
+import { Actor, ServiceChip, useActorDirectory } from './shared';
+
+export function AuditEventPage() {
+  const { eventId = '' } = useParams();
+  const lookup = useActorDirectory();
+  const event = useQuery({ queryKey: ['audit', 'event', eventId], queryFn: () => userManagement.getAuditEvent(eventId) });
+  const isClientEvent = event.data?.sourceService === 'CLIENT_MANAGEMENT' && event.data.clientId != null;
+  const record = useQuery({
+    queryKey: ['audit', 'record', eventId],
+    queryFn: () => clientManagement.auditRecord(eventId),
+    enabled: isClientEvent && API_MODE === 'mock',
+  });
+
+  if (event.isPending) return <PageSkeleton />;
+  if (event.isError) {
+    return (
+      <>
+        <TopBar crumbs={[{ label: 'Immutable Audit Log', to: '/app/audit' }, { label: 'Unavailable' }]} />
+        <ErrorPanel error={event.error} onRetry={() => void event.refetch()} />
+      </>
+    );
+  }
+  const e = event.data;
+  const id = (value: string | null) => (value ? <CopyId id={value} /> : <span className="text-ink-muted">—</span>);
+
+  const rows: Array<[string, ReactNode]> = [
+    ['Event ID', id(e.eventId)],
+    ['Occurred at (SGT)', <span className="font-mono text-xs tnum">{formatDateTime(e.occurredAt)}</span>],
+    ['Source service', <ServiceChip service={e.sourceService} />],
+    ['Legal entity', <span className="font-mono text-xs">{e.legalEntityId}</span>],
+    ['Action', <span className="font-mono text-xs font-semibold">{e.action}</span>],
+    ['Outcome', <OutcomePill outcome={e.outcome} />],
+    ['Reason code', e.reasonCode ? <span className="font-mono text-xs">{e.reasonCode}</span> : <span className="text-ink-muted">—</span>],
+    [
+      'Actor',
+      <span className="flex items-center justify-end gap-2">
+        <Actor actorId={e.actorId} lookup={lookup} />
+        {id(e.actorId)}
+      </span>,
+    ],
+    ['User', id(e.userId)],
+    ['Client', id(e.clientId)],
+    ['Account', id(e.accountId)],
+    ['Correlation ID', id(e.correlationId)],
+  ];
+
+  return (
+    <>
+      <TopBar crumbs={[{ label: 'Compliance' }, { label: 'Immutable Audit Log', to: '/app/audit' }, { label: e.action }]} />
+      <PageHeader
+        title={e.action}
+        badges={<OutcomePill outcome={e.outcome} />}
+        description={`Recorded by ${e.sourceService.toLowerCase().replace('_', ' ')}`}
+      />
+      <div className="max-w-3xl space-y-4">
+        <Card>
+          <dl className="divide-y divide-line-subtle">
+            {rows.map(([label, value]) => (
+              <div key={label} className="flex items-center justify-between gap-4 px-5 py-3 text-[13px]">
+                <dt className="text-ink-secondary">{label}</dt>
+                <dd className="min-w-0 text-right text-ink">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+        {isClientEvent && API_MODE === 'mock' && (
+          <Card>
+            <h2 className="border-b border-line px-5 py-3 text-sm font-semibold text-ink">Client audit log entry</h2>
+            {record.isPending ? (
+              <p className="px-5 py-3 text-[13px] text-ink-muted">Decrypting entry…</p>
+            ) : record.isError ? (
+              <div className="p-5">
+                <ErrorPanel error={record.error} onRetry={() => void record.refetch()} />
+              </div>
+            ) : (
+              <AuditRecordTable record={record.data} />
+            )}
+          </Card>
+        )}
+        <Notice icon={<ShieldCheck className="size-4" />}>
+          This event is read-only. Detailed client change records are available in the demo; the current backend exposes the shared audit
+          event only.
+        </Notice>
+      </div>
+    </>
+  );
+}

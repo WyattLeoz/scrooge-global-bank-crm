@@ -1,0 +1,99 @@
+import type { ReactNode } from 'react';
+import type { AuditOutcome, ClientLifecycle, UserStatus, VerificationStatus } from '@/api/types';
+
+export type Tone = 'emerald' | 'amber' | 'rose' | 'slate' | 'sky';
+export type BadgeTone = Tone | 'closed';
+
+const tones: Record<Tone, { pill: string; dot: string }> = {
+  emerald: { pill: 'bg-emerald-50/60 text-emerald-800', dot: 'bg-emerald-500' },
+  amber: { pill: 'bg-amber-50/60 text-amber-800', dot: 'bg-amber-500' },
+  rose: { pill: 'bg-rose-50 text-rose-600 border-rose-200', dot: 'bg-rose-500' },
+  slate: { pill: 'bg-slate-50 text-slate-600 border-slate-200', dot: 'bg-slate-400' },
+  sky: { pill: 'bg-sky-50 text-sky-700 border-sky-200', dot: 'bg-sky-500' },
+};
+
+interface PillProps {
+  tone: Tone;
+  children: ReactNode;
+  mono?: boolean;
+  dot?: boolean;
+}
+
+/** Status pill: tone is reinforced by text, never communicated by colour alone. */
+export function Pill({ tone, children, mono = false, dot = true }: PillProps) {
+  return (
+    <span
+      className={`inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium ${
+        mono ? 'font-mono' : ''
+      } ${tones[tone].pill}`}
+    >
+      {dot && <span className={`size-1.5 rounded-full ${tones[tone].dot}`} aria-hidden />}
+      {children}
+    </span>
+  );
+}
+
+/** Quiet inline status: dot plus plain text, used for secondary state columns. */
+export function DotStatus({ tone, children }: { tone: Tone; children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] text-ink-secondary">
+      <span className={`size-1.5 rounded-full ${tones[tone].dot}`} aria-hidden />
+      {children}
+    </span>
+  );
+}
+
+/** Monospace chip for identifiers, service boundaries and branch codes. */
+export function Chip({ children, title }: { children: ReactNode; title?: string }) {
+  return (
+    <span
+      title={title}
+      className="inline-flex h-6 items-center whitespace-nowrap rounded px-1 font-mono text-[11px] font-medium text-ink-secondary tnum"
+    >
+      {children}
+    </span>
+  );
+}
+
+export function VerificationPill({ status }: { status: VerificationStatus }) {
+  if (status === 'APPROVED') return <Pill tone="emerald">Approved</Pill>;
+  if (status === 'REJECTED') return <Pill tone="rose">Rejected</Pill>;
+  return <Pill tone="amber">Unverified</Pill>;
+}
+
+export function LifecycleStatus({ lifecycle }: { lifecycle: ClientLifecycle }) {
+  const tone: Tone = lifecycle === 'ACTIVE' ? 'emerald' : lifecycle === 'DELETED' ? 'rose' : 'slate';
+  return <DotStatus tone={tone}>{lifecycle.charAt(0) + lifecycle.slice(1).toLowerCase()}</DotStatus>;
+}
+
+export function UserStatusPill({ status }: { status: UserStatus }) {
+  const tone: Record<UserStatus, Tone> = { ACTIVE: 'emerald', PENDING: 'amber', DISABLED: 'slate', DELETED: 'rose' };
+  return <Pill tone={tone[status]}>{status}</Pill>;
+}
+
+export function OutcomePill({ outcome }: { outcome: AuditOutcome | string }) {
+  const success = outcome === 'SUCCEEDED' || outcome === 'SUCCESS';
+  const tone: Tone = success ? 'emerald' : outcome === 'DENIED' ? 'rose' : 'amber';
+  return <Pill tone={tone}>{success ? 'Success' : outcome}</Pill>;
+}
+
+const badgeTones: Record<BadgeTone, string> = {
+  emerald: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  amber: 'border-amber-200 bg-amber-50 text-amber-700',
+  rose: 'border-rose-200 bg-rose-50 text-rose-700',
+  slate: 'border-slate-200 bg-slate-50 text-slate-600',
+  sky: 'border-sky-200 bg-sky-50 text-sky-700',
+  closed: 'border-slate-200 bg-slate-100 text-slate-500',
+};
+
+/** Compact case workflow badge retained alongside the CRM's status pills. */
+export function Badge({ tone, children, dot = true }: { tone: BadgeTone; children: ReactNode; dot?: boolean }) {
+  return (
+    <span
+      className={`inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[11px] font-semibold ${badgeTones[tone]}`}
+    >
+      {dot && <span className={`size-1.5 rounded-full ${tone === 'closed' ? 'bg-slate-400' : tones[tone].dot}`} aria-hidden />}
+      {children}
+    </span>
+  );
+}

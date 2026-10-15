@@ -1,0 +1,102 @@
+import type { ClientAuditRecord } from '@/api/types';
+
+/** Splits a "|"-joined audit field, honouring backslash escapes. */
+export function splitAuditField(value: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch === '\\' && i + 1 < value.length) {
+      current += value[++i];
+    } else if (ch === '|') {
+      parts.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  parts.push(current);
+  return parts;
+}
+
+function changesOf(record: ClientAuditRecord) {
+  const before = splitAuditField(record.beforeValue);
+  const after = splitAuditField(record.afterValue);
+  return splitAuditField(record.attributeName).map((attribute, i) => ({
+    attribute,
+    before: before[i] ?? '',
+    after: after[i] ?? '',
+  }));
+}
+
+/** Compact before/after list for activity tables. */
+export function AuditRecordChanges({ record }: { record: ClientAuditRecord | null }) {
+  if (!record) return <span className="text-ink-muted">—</span>;
+  if (record.operation !== 'UPDATE') return <span className="text-ink-muted">Client record</span>;
+  return (
+    <ul className="space-y-0.5 text-xs">
+      {changesOf(record).map((c) => (
+        <li key={c.attribute}>
+          <span className="font-medium text-ink">{c.attribute}</span>{' '}
+          <span className="font-mono text-ink-muted line-through">{c.before || '∅'}</span> <span aria-hidden>→</span>{' '}
+          <span className="font-mono text-ink">{c.after || '∅'}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The full audit log entry: operation, attribute names, before/after values, agent, client and time. */
+export function AuditRecordTable({ record }: { record: ClientAuditRecord }) {
+  const rows: Array<[string, string]> = [
+    ['Operation', record.operation],
+    ['Attribute name', record.attributeName],
+    ['Before value', record.beforeValue],
+    ['After value', record.afterValue],
+    ['Agent ID', record.agentId],
+    ['Client ID', record.clientId],
+    ['Date time (ISO 8601)', record.dateTime],
+  ];
+  if (record.reason) rows.push(['Reason', record.reason]);
+  return (
+    <div>
+      <dl className="divide-y divide-line-subtle">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex items-center justify-between gap-4 px-5 py-3 text-[13px]">
+            <dt className="text-ink-secondary">{label}</dt>
+            <dd className="min-w-0 break-all text-right font-mono text-xs text-ink">{value || '—'}</dd>
+          </div>
+        ))}
+      </dl>
+      {record.operation === 'UPDATE' && (
+        <table className="w-full border-t border-line text-left text-[13px]">
+          <caption className="sr-only">Changed attributes</caption>
+          <thead className="text-xs text-ink-secondary">
+            <tr>
+              <th scope="col" className="px-5 py-2 font-medium">
+                Attribute
+              </th>
+              <th scope="col" className="px-5 py-2 font-medium">
+                Before
+              </th>
+              <th scope="col" className="px-5 py-2 font-medium">
+                After
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line-subtle">
+            {changesOf(record).map((c) => (
+              <tr key={c.attribute}>
+                <th scope="row" className="px-5 py-2 font-medium text-ink">
+                  {c.attribute}
+                </th>
+                <td className="px-5 py-2 font-mono text-xs text-ink-secondary">{c.before || '—'}</td>
+                <td className="px-5 py-2 font-mono text-xs text-ink">{c.after || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,69 @@
+import { useEffect, useRef, useId, type ReactNode } from 'react';
+import { X } from 'lucide-react';
+
+interface DialogProps {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  description?: ReactNode;
+  children?: ReactNode;
+  footer?: ReactNode;
+  tone?: 'default' | 'danger';
+  /** Shown beside the title, for dialogs that belong to one product or provider. */
+  icon?: ReactNode;
+}
+
+/**
+ * Native modal dialog: the browser provides the focus trap, inert background,
+ * Escape handling and focus restoration to the triggering control.
+ */
+export function Dialog({ open, onClose, title, description, children, footer, tone = 'default', icon }: DialogProps) {
+  const titleId = useId();
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  return (
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      aria-labelledby={titleId}
+      className="m-auto w-[min(520px,calc(100vw-2rem))] rounded-lg border border-line bg-white p-0 text-ink shadow-xl"
+    >
+      {open && (
+        <div>
+          <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
+            <div className={icon ? 'flex items-center gap-3' : undefined}>
+              {icon}
+              <div>
+                <h2 id={titleId} className={`text-base font-semibold ${tone === 'danger' ? 'text-rose-600' : 'text-ink'}`}>
+                  {title}
+                </h2>
+                {description && <div className="mt-1 text-[13px] text-ink-secondary">{description}</div>}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="-mr-2 inline-flex size-8 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink"
+              aria-label="Close dialog"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+          {children && <div className="px-6 py-5">{children}</div>}
+          {footer && <div className="flex justify-end gap-2 border-t border-line bg-canvas px-6 py-3">{footer}</div>}
+        </div>
+      )}
+    </dialog>
+  );
+}

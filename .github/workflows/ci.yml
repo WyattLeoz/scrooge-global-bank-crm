@@ -150,6 +150,8 @@ jobs:
         run: npm run lint
       - name: Build frontend
         working-directory: frontend
+        env:
+          VITE_API_MODE: gateway
         run: npm run build
 
   # Cheap, repository-wide checks run on every change.

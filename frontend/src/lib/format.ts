@@ -1,0 +1,60 @@
+import type { UserRole } from '@/api/types';
+
+const SG = 'en-SG';
+const TZ = 'Asia/Singapore';
+
+export function shortId(id: string | null | undefined, prefix = '') {
+  if (!id) return '—';
+  const compact = id.replace(/-/g, '');
+  return `${prefix}${compact.slice(0, 4)}…${compact.slice(-3)}`;
+}
+
+export function formatDate(value: string | null | undefined) {
+  if (!value) return '—';
+  const d = new Date(value.length === 10 ? `${value}T00:00:00+08:00` : value);
+  return new Intl.DateTimeFormat(SG, { day: '2-digit', month: 'short', year: 'numeric', timeZone: TZ }).format(d);
+}
+
+export function formatDateTime(value: string | null | undefined) {
+  if (!value) return '—';
+  const d = new Date(value);
+  const date = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: TZ }).format(d);
+  const time = new Intl.DateTimeFormat(SG, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: TZ }).format(
+    d,
+  );
+  return `${date} ${time}`;
+}
+
+export function formatRelative(value: string) {
+  const diff = Date.now() - new Date(value).getTime();
+  const minutes = Math.round(diff / 60_000);
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 30) return `${days} d ago`;
+  return formatDate(value);
+}
+
+export function formatSgd(amount: number) {
+  return `S$${new Intl.NumberFormat(SG, { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(amount)}`;
+}
+
+export function initials(first: string, last: string) {
+  return `${first.trim()[0] ?? ''}${last.trim()[0] ?? ''}`.toUpperCase();
+}
+
+export const roleLabel: Record<UserRole, string> = {
+  AGENT: 'Agent',
+  ADMIN: 'Admin',
+  ROOT_ADMIN: 'Root Admin',
+};
+
+export function titleCase(value: string) {
+  return value
+    .toLowerCase()
+    .split('_')
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
