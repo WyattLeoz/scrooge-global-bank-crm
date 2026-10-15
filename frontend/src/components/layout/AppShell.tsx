@@ -55,7 +55,7 @@ function useNavigation(): { core: NavItem[]; personal: NavItem[] } {
   });
 
   const core: NavItem[] = [{ to: '/app', label: 'Overview', icon: LayoutGrid, end: true }];
-  if (isAgent) core.push({ to: '/app/cases', label: 'Client requests', icon: Inbox });
+  if (isAgent) core.push({ to: '/app/cases/inbox', label: 'Client requests', icon: Inbox });
   if (isAgent) {
     core.push({ to: '/app/clients', label: 'Clients', icon: Users, count: clients.data });
     core.push({ to: '/app/meetings', label: 'Meeting prep', icon: MessageSquare });

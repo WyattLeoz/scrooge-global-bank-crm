@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import { Loader2, Lock } from 'lucide-react';
 import type { UserRole } from '@/api/types';
 import { useSession } from '@/auth/session';
@@ -37,6 +37,8 @@ const SecurityPage = lazy(() => import('@/pages/profile/SecurityPage').then((mod
 import { StoreProvider, ToastProvider as CaseToastProvider } from './api';
 const NricAnalysisPage = lazy(() => import('@/pages/requests/NricAnalysisPage').then((module) => ({ default: module.NricAnalysisPage })));
 const CaseInboxPage = lazy(() => import('@/pages/CaseInboxPage').then((module) => ({ default: module.CaseInboxPage })));
+const CaseWorkPage = lazy(() => import('@/pages/CaseWorkPage').then((module) => ({ default: module.CaseWorkPage })));
+const NewCasePage = lazy(() => import('@/pages/NewCasePage').then((module) => ({ default: module.NewCasePage })));
 const CaseDetailPage = lazy(() => import('@/pages/CaseDetailPage').then((module) => ({ default: module.CaseDetailPage })));
 const SpecialistReviewPage = lazy(() =>
   import('@/pages/SpecialistReviewPage').then((module) => ({ default: module.SpecialistReviewPage })),
@@ -90,6 +92,12 @@ function RequireRole({ roles, children }: { roles: UserRole[]; children: ReactNo
 
 const agent: UserRole[] = ['AGENT'];
 const admin: UserRole[] = ['ADMIN', 'ROOT_ADMIN'];
+
+/** Real cases open in the live case page; the specialist handover view still uses the sample-data page. */
+function CaseRoute() {
+  const [params] = useSearchParams();
+  return params.get('view') === 'specialist' ? <CaseDetailPage /> : <CaseWorkPage />;
+}
 
 export function App() {
   return (
@@ -167,10 +175,18 @@ export function App() {
                     }
                   />
                   <Route
+                    path="cases/new"
+                    element={
+                      <RequireRole roles={agent}>
+                        <NewCasePage />
+                      </RequireRole>
+                    }
+                  />
+                  <Route
                     path="cases/:caseId"
                     element={
                       <RequireRole roles={agent}>
-                        <CaseDetailPage />
+                        <CaseRoute />
                       </RequireRole>
                     }
                   />

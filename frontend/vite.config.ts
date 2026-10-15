@@ -13,6 +13,7 @@ export default defineConfig(({ command, mode }) => {
   }
   const userManagement = env.USER_MANAGEMENT_URL ?? 'http://localhost:8081';
   const clientManagement = env.CLIENT_MANAGEMENT_URL ?? 'http://localhost:8082';
+  const clientRequests = env.CLIENT_REQUEST_URL ?? 'http://localhost:8085';
   const accountManagement = env.ACCOUNT_MANAGEMENT_URL ?? 'http://localhost:8083';
   const documentAnalysis = env.DOCUMENT_ANALYSIS_URL ?? 'http://localhost:8080';
   const meetingCopilot = env.MEETING_COPILOT_URL ?? 'http://localhost:8084';
@@ -27,6 +28,7 @@ export default defineConfig(({ command, mode }) => {
         '^/api/v1/clients/[^/]+/accounts': { target: accountManagement, changeOrigin: true },
         '^/api/v1/accounts': { target: accountManagement, changeOrigin: true },
         '^/api/v1/clients': { target: clientManagement, changeOrigin: true },
+        '^/api/v1/cases': { target: clientRequests, changeOrigin: true },
         '^/api/v1/(users|me|audit-events|password-reset)': { target: userManagement, changeOrigin: true },
         '^/api/v1/(meetings|connectors)': { target: meetingCopilot, changeOrigin: true },
         '^/api/v1/documents': { target: meetingCopilot, changeOrigin: true },

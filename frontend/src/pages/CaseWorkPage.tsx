@@ -1,0 +1,245 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { Flag, FlagOff, Pencil, ScanSearch } from 'lucide-react';
+import { CasePageFrame } from '../components/layout/AppShell';
+import { Card, DataRow, PageHeader } from '../components/ui/Card';
+import { Button, ButtonLink } from '../components/ui/Button';
+import { CaseStatusBadge } from '../components/ui/CaseStatusBadge';
+import { Dialog } from '../components/ui/Dialog';
+import { ErrorPanel } from '../components/ui/misc';
+import { Badge } from '../components/ui/Badge';
+import { CaseForm } from '../components/cases/CaseForm';
+import { useToast } from '../api';
+import { CATEGORY_LABEL, REASON_REQUIRED, STATUS_LABEL, type CaseDetail, type CaseEvent, type CaseStatus } from '../api/clientRequests';
+import { formatCaseDate, useCasesApi } from '../api/useCasesApi';
+import type { CaseStatus as StatusLabel } from '../types';
+
+const ACTION_VARIANT: Partial<Record<CaseStatus, 'primary' | 'danger'>> = {
+  APPROVED: 'primary',
+  COMPLETED: 'primary',
+  REJECTED: 'danger',
+};
+
+function describe(event: CaseEvent) {
+  switch (event.type) {
+    case 'CREATED':
+      return 'Case created';
+    case 'EDITED':
+      return 'Details edited';
+    case 'FLAGGED':
+      return 'Flagged';
+    case 'UNFLAGGED':
+      return 'Flag removed';
+    case 'STATUS_CHANGED':
+      return `${event.fromStatus ? STATUS_LABEL[event.fromStatus] : '—'} → ${event.toStatus ? STATUS_LABEL[event.toStatus] : '—'}`;
+  }
+}
+
+export function CaseWorkPage() {
+  const { caseId = '' } = useParams<{ caseId: string }>();
+  const api = useCasesApi();
+  const toast = useToast();
+  const [detail, setDetail] = useState<CaseDetail | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [pending, setPending] = useState<CaseStatus | null>(null);
+  const [reason, setReason] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    setError(null);
+    api.get(caseId).then(setDetail).catch(setError);
+  }, [api, caseId]);
+
+  useEffect(load, [load]);
+
+  async function run(action: () => Promise<CaseDetail>, message: string) {
+    setBusy(true);
+    setActionError(null);
+    try {
+      setDetail(await action());
+      toast.show(message);
+      return true;
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Action failed');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function moveTo(target: CaseStatus, why?: string) {
+    const ok = await run(() => api.changeStatus(caseId, target, why), `Moved to ${STATUS_LABEL[target]}`);
+    if (ok) setPending(null);
+  }
+
+  if (error) {
+    return (
+      <CasePageFrame breadcrumb={`Client requests / ${caseId}`}>
+        <ErrorPanel error={error} onRetry={load} />
+      </CasePageFrame>
+    );
+  }
+  if (!detail) {
+    return (
+      <CasePageFrame breadcrumb={`Client requests / ${caseId}`}>
+        <p className="text-sm text-slate-400">Loading case…</p>
+      </CasePageFrame>
+    );
+  }
+
+  const c = detail.requestCase;
+  const closed = c.nextStatuses.length === 0;
+
+  return (
+    <CasePageFrame breadcrumb={`Client requests / Inbox / ${c.caseNumber}`}>
+      <PageHeader
+        title={c.caseNumber}
+        description={`${CATEGORY_LABEL[c.category]} · ${c.clientName}`}
+        badges={
+          <>
+            <CaseStatusBadge status={STATUS_LABEL[c.status] as StatusLabel} />
+            {c.flaggedByMe && <Badge tone="rose">Flagged by you</Badge>}
+          </>
+        }
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                run(() => (c.flaggedByMe ? api.unflag(caseId) : api.flag(caseId)), c.flaggedByMe ? 'Flag removed' : 'Flagged for you')
+              }
+              disabled={busy}
+            >
+              {c.flaggedByMe ? <FlagOff size={14} /> : <Flag size={14} />}
+              {c.flaggedByMe ? 'Remove flag' : 'Flag'}
+            </Button>
+            <Button variant="secondary" onClick={() => setEditing(true)} disabled={busy || closed}>
+              <Pencil size={14} /> Edit
+            </Button>
+          </>
+        }
+      />
+
+      {actionError && (
+        <p role="alert" className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+          {actionError}
+        </p>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+        <div className="space-y-6">
+          <Card className="p-5">
+            <h2 className="text-sm font-semibold text-ink">Request</h2>
+            <dl className="mt-3 divide-y divide-line">
+              <DataRow label="Client">{c.clientName}</DataRow>
+              <DataRow label="Client ID">
+                <span className="font-mono tnum">{c.clientRef}</span>
+              </DataRow>
+              <DataRow label="Created">{formatCaseDate(c.createdAt)}</DataRow>
+              <DataRow label="Updated">{formatCaseDate(c.updatedAt)}</DataRow>
+            </dl>
+            <p className="mt-4 whitespace-pre-wrap text-sm text-slate-700">{c.details}</p>
+          </Card>
+
+          <Card className="p-5">
+            <h2 className="text-sm font-semibold text-ink">Timeline</h2>
+            <ol className="mt-3 space-y-3">
+              {[...detail.timeline].reverse().map((event) => (
+                <li key={`${event.type}-${event.occurredAt}`} className="border-l-2 border-line pl-3">
+                  <div className="text-sm font-medium text-ink">{describe(event)}</div>
+                  {event.note && <div className="text-xs text-slate-600">“{event.note}”</div>}
+                  <div className="text-[11px] text-slate-400">{formatCaseDate(event.occurredAt)}</div>
+                </li>
+              ))}
+            </ol>
+          </Card>
+        </div>
+
+        <div className="space-y-6">
+          <Card className="p-5">
+            <h2 className="text-sm font-semibold text-ink">Change status</h2>
+            {closed ? (
+              <p className="mt-2 text-xs text-slate-500">This case is closed and can no longer be changed.</p>
+            ) : (
+              <div className="mt-3 flex flex-col gap-2">
+                {c.nextStatuses.map((target) => (
+                  <Button
+                    key={target}
+                    variant={ACTION_VARIANT[target] ?? 'secondary'}
+                    disabled={busy}
+                    onClick={() => {
+                      if (REASON_REQUIRED.includes(target)) {
+                        setReason('');
+                        setPending(target);
+                      } else {
+                        void moveTo(target);
+                      }
+                    }}
+                  >
+                    {STATUS_LABEL[target]}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card className="p-5">
+            <h2 className="text-sm font-semibold text-ink">Document verification</h2>
+            <p className="mt-2 text-xs text-slate-500">Scan the client's NRIC and review any tampering.</p>
+            <ButtonLink to={`/app/cases?client=${encodeURIComponent(c.clientRef)}`} className="mt-3">
+              <ScanSearch size={14} /> Verify documents
+            </ButtonLink>
+          </Card>
+
+          <Link to="/app/cases/inbox" className="text-xs text-slate-500 hover:underline">
+            ← Back to inbox
+          </Link>
+        </div>
+      </div>
+
+      <Dialog open={editing} onClose={() => setEditing(false)} title="Edit case">
+        <CaseForm
+          initial={{ category: c.category, clientName: c.clientName, clientRef: c.clientRef, details: c.details }}
+          submitLabel="Save changes"
+          onCancel={() => setEditing(false)}
+          onSubmit={async (value) => {
+            setDetail(await api.edit(caseId, value));
+            toast.show('Case updated');
+            setEditing(false);
+          }}
+        />
+      </Dialog>
+
+      <Dialog
+        open={pending !== null}
+        onClose={() => setPending(null)}
+        title={pending ? `Move to ${STATUS_LABEL[pending]}` : ''}
+        description="A reason is required and is recorded on the timeline."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setPending(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              disabled={busy || reason.trim().length === 0}
+              onClick={() => pending && moveTo(pending, reason.trim())}
+            >
+              Confirm
+            </Button>
+          </>
+        }
+      >
+        <textarea
+          aria-label="Reason"
+          rows={4}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          className="w-full rounded-md border border-line px-3 py-2 text-[13px] focus:outline-none focus:ring-1 focus:ring-slate-900"
+        />
+      </Dialog>
+    </CasePageFrame>
+  );
+}

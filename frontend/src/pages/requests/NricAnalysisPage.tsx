@@ -216,11 +216,7 @@ export function NricAnalysisPage() {
     <>
       <TopBar
         crumbs={[{ label: 'Client requests' }, { label: 'NRIC analysis' }]}
-        actions={
-          <ButtonLink to="/app/cases/inbox">
-            Request inbox <span className="text-ink-muted">Preview</span>
-          </ButtonLink>
-        }
+        actions={<ButtonLink to="/app/cases/inbox">Request inbox</ButtonLink>}
       />
       <PageHeader title="NRIC analysis" description="Upload an NRIC image and review the extracted text and tampering evidence." />
       <div className="mb-6">
