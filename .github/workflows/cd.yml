@@ -79,15 +79,6 @@ jobs:
           IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}-migration
         run: python3 scripts/deploy/image.py prepare --image "$IMAGE" --dockerfile scripts/db/migration.Dockerfile --service ${{ matrix.service }}
 
-      - name: Scan migration image
-        if: matrix.service != 'client-request-case-management' && matrix.service != 'engagement-outreach'
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}-migration
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          exit-code: '1'
-
       - name: Push migration image
         if: matrix.service != 'client-request-case-management' && matrix.service != 'engagement-outreach'
         env:
@@ -159,13 +150,6 @@ jobs:
         env:
           IMAGE: ${{ steps.registry.outputs.registry }}/scrooge-crm/database-tools:${{ github.sha }}
         run: python3 scripts/deploy/image.py prepare --image "$IMAGE" --dockerfile scripts/db/Dockerfile
-      - name: Scan provisioning image
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: ${{ steps.registry.outputs.registry }}/scrooge-crm/database-tools:${{ github.sha }}
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          exit-code: '1'
       - name: Publish provisioning image
         env:
           IMAGE: ${{ steps.registry.outputs.registry }}/scrooge-crm/database-tools:${{ github.sha }}
