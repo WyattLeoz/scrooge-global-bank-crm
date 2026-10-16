@@ -1,0 +1,37 @@
+# Local development only: the API runs with the `local` profile, which trusts the X-Agent-Id header.
+# Start with `docker compose up --build`; the API is on http://localhost:8085 and Postgres on localhost:5433.
+services:
+  client-request-case-management:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: scrooge/client-request-case-management:latest
+    ports:
+      - "8085:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      DB_URL: jdbc:postgresql://postgres:5432/client_request
+      DB_USERNAME: client_request
+      DB_PASSWORD: local-dev-only
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: client_request
+      POSTGRES_USER: client_request
+      POSTGRES_PASSWORD: local-dev-only
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - client-request-postgres:/var/lib/postgresql/data
+
+volumes:
+  client-request-postgres:

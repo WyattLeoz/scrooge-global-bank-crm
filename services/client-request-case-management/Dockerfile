@@ -1,6 +1,51 @@
-FROM scratch
+# syntax=docker/dockerfile:1
 
-LABEL org.opencontainers.image.title="client-request-case-management-placeholder"
-LABEL org.opencontainers.image.description="Non-runnable placeholder; Client Request & Case Management is not implemented"
+# ==============================================================================
+# Stage 1: Build the application and extract the Spring Boot layers
+# ==============================================================================
+FROM maven:3.9-eclipse-temurin-25 AS builder
+WORKDIR /workspace
 
-COPY PLACEHOLDER /PLACEHOLDER
+# Resolve dependencies in a separate layer so source-only changes can reuse them.
+COPY pom.xml .
+RUN mvn --batch-mode --quiet dependency:go-offline
+
+COPY src ./src
+# The CI test stage owns test execution, including Docker-backed integration tests.
+RUN mvn --batch-mode --quiet clean package -DskipTests
+
+# Extract Spring Boot 4 modular layers for optimal Docker layer caching
+RUN java -Djarmode=tools -jar target/client-request-case-management-*.jar extract --layers --destination /workspace/extracted
+
+# ==============================================================================
+# Stage 2: Minimal, secure production runtime for AWS ECS Fargate
+# ==============================================================================
+FROM eclipse-temurin:25.0.4_7-jre-alpine-3.24 AS runtime
+WORKDIR /app
+
+# Upgrade the vulnerable libexpat version bundled in the pinned base image.
+RUN apk add --no-cache 'libexpat>=2.8.5-r0'
+
+# Create unprivileged system group and user (UID/GID 10001)
+RUN addgroup -g 10001 -S appgroup && \
+    adduser -u 10001 -S -G appgroup -h /app appuser
+
+# Configure sane JVM ergonomics for containerized workloads in ECS Fargate
+ENV JAVA_TOOL_OPTIONS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom -Dfile.encoding=UTF-8" \
+    SERVER_PORT=8080
+
+# Copy extracted layers in order of change frequency (dependencies least frequent, application code most frequent)
+COPY --from=builder --chown=appuser:appgroup /workspace/extracted/dependencies/ ./
+COPY --from=builder --chown=appuser:appgroup /workspace/extracted/snapshot-dependencies/ ./
+COPY --from=builder --chown=appuser:appgroup /workspace/extracted/application/ ./
+
+# Enforce non-root execution
+USER 10001:10001
+
+EXPOSE 8080
+
+# Forward SIGTERM directly to JVM process for graceful shutdown
+STOPSIGNAL SIGTERM
+
+# Run the extracted application jar (its manifest points at lib/); exec keeps java as PID 1
+ENTRYPOINT ["sh", "-c", "exec java -jar /app/*.jar"]

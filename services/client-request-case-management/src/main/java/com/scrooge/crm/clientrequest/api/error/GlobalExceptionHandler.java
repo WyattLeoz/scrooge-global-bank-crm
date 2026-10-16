@@ -1,0 +1,100 @@
+package com.scrooge.crm.clientrequest.api.error;
+
+import com.scrooge.crm.clientrequest.domain.CaseAccessDeniedException;
+import com.scrooge.crm.clientrequest.domain.CaseLockedException;
+import com.scrooge.crm.clientrequest.domain.CaseNotFoundException;
+import com.scrooge.crm.clientrequest.domain.CaseValidationException;
+import com.scrooge.crm.clientrequest.domain.IllegalCaseTransitionException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
+import java.net.URI;
+import java.util.List;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    private static final String TYPE_ROOT = "https://api.scrooge.example/problems/";
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    ResponseEntity<ProblemDetail> handleBodyValidation(MethodArgumentNotValidException exception, HttpServletRequest request) {
+        List<Map<String, String>> errors = exception.getBindingResult().getFieldErrors().stream()
+            .map(error -> Map.of("field", error.getField(), "message", String.valueOf(error.getDefaultMessage())))
+            .toList();
+        return validation(errors, request);
+    }
+
+    @ExceptionHandler({HandlerMethodValidationException.class, ConstraintViolationException.class})
+    ResponseEntity<ProblemDetail> handleParameterValidation(Exception exception, HttpServletRequest request) {
+        return validation(List.of(Map.of("field", "request", "message", "A request parameter is out of range")), request);
+    }
+
+    @ExceptionHandler(CaseValidationException.class)
+    ResponseEntity<ProblemDetail> handleDomainValidation(CaseValidationException exception, HttpServletRequest request) {
+        return validation(List.of(Map.of("field", exception.field(), "message", exception.getMessage())), request);
+    }
+
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+    ResponseEntity<ProblemDetail> handleMalformed(Exception exception, HttpServletRequest request) {
+        return validation(List.of(Map.of("field", "request", "message", "The request is malformed or has an unknown value")), request);
+    }
+
+    @ExceptionHandler(CaseNotFoundException.class)
+    ResponseEntity<ProblemDetail> handleNotFound(CaseNotFoundException exception, HttpServletRequest request) {
+        return respond(HttpStatus.NOT_FOUND, "case-not-found", "Case not found", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(CaseAccessDeniedException.class)
+    ResponseEntity<ProblemDetail> handleAccessDenied(CaseAccessDeniedException exception, HttpServletRequest request) {
+        return respond(HttpStatus.FORBIDDEN, "client-access-denied", "Client access denied", "You are not assigned to this client", request);
+    }
+
+    @ExceptionHandler(IllegalCaseTransitionException.class)
+    ResponseEntity<ProblemDetail> handleIllegalTransition(IllegalCaseTransitionException exception, HttpServletRequest request) {
+        return respond(HttpStatus.CONFLICT, "illegal-transition", "Illegal status change", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(CaseLockedException.class)
+    ResponseEntity<ProblemDetail> handleLocked(CaseLockedException exception, HttpServletRequest request) {
+        return respond(HttpStatus.CONFLICT, "case-locked", "Case is closed", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    ResponseEntity<ProblemDetail> handleConcurrentUpdate(ObjectOptimisticLockingFailureException exception, HttpServletRequest request) {
+        return respond(HttpStatus.CONFLICT, "concurrent-update", "Case was changed elsewhere", "Reload the case and try again", request);
+    }
+
+    @ExceptionHandler(Exception.class)
+    ResponseEntity<ProblemDetail> handleUnexpected(Exception exception, HttpServletRequest request) {
+        log.error("Unhandled error on {} {}", request.getMethod(), request.getRequestURI(), exception);
+        return respond(HttpStatus.INTERNAL_SERVER_ERROR, "internal-error", "Unexpected error", "The request could not be processed", request);
+    }
+
+    private ResponseEntity<ProblemDetail> validation(List<Map<String, String>> errors, HttpServletRequest request) {
+        ResponseEntity<ProblemDetail> response =
+            respond(HttpStatus.BAD_REQUEST, "validation-error", "Request validation failed", "One or more fields are invalid", request);
+        response.getBody().setProperty("errors", errors);
+        return response;
+    }
+
+    private ResponseEntity<ProblemDetail> respond(HttpStatus status, String type, String title, String detail, HttpServletRequest request) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setType(URI.create(TYPE_ROOT + type));
+        problem.setTitle(title);
+        problem.setInstance(URI.create(request.getRequestURI()));
+        return ResponseEntity.status(status).body(problem);
+    }
+}

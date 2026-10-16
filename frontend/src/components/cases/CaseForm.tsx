@@ -11,7 +11,7 @@ interface Props {
   onCancel: () => void;
 }
 
-const EMPTY: NewCase = { category: 'CLIENT_ONBOARDING', clientName: '', clientRef: '', details: '' };
+const EMPTY: NewCase = { category: 'PERSONAL_DETAILS_CHANGE', clientName: '', clientRef: '', details: '' };
 
 export function CaseForm({ initial = EMPTY, submitLabel, onSubmit, onCancel }: Props) {
   const [value, setValue] = useState<NewCase>(initial);

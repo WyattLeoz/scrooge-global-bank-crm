@@ -1,0 +1,171 @@
+package com.scrooge.crm.clientrequest.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.scrooge.crm.clientrequest.api.error.GlobalExceptionHandler;
+import com.scrooge.crm.clientrequest.domain.CaseDetail;
+import com.scrooge.crm.clientrequest.domain.CaseNotFoundException;
+import com.scrooge.crm.clientrequest.domain.CaseService;
+import com.scrooge.crm.clientrequest.domain.CaseStatus;
+import com.scrooge.crm.clientrequest.domain.CaseView;
+import com.scrooge.crm.clientrequest.domain.IllegalCaseTransitionException;
+import com.scrooge.crm.clientrequest.domain.RequestCase;
+import com.scrooge.crm.clientrequest.domain.RequestCategory;
+import com.scrooge.crm.clientrequest.infrastructure.security.LocalSecurityConfig;
+import java.time.Instant;
+import java.util.EnumSet;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration;
+import org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+
+@WebMvcTest(CaseController.class)
+@Import({LocalSecurityConfig.class, GlobalExceptionHandler.class})
+@ImportAutoConfiguration({SecurityAutoConfiguration.class, ServletWebSecurityAutoConfiguration.class})
+@ActiveProfiles("local")
+class CaseControllerTest {
+
+    private static final Instant NOW = Instant.parse("2026-09-18T10:00:00Z");
+    private static final String VALID_CREATE = """
+        {"category":"PERSONAL_DETAILS_CHANGE","clientName":"Tan Wei Ming","clientRef":"CLI-1001","details":"Moved house"}""";
+
+    @Autowired
+    MockMvcTester mvc;
+
+    @MockitoBean
+    CaseService service;
+
+    @Test
+    void createReturns401WithoutAnAgent() {
+        assertThat(mvc.post().uri("/api/v1/cases").contentType(MediaType.APPLICATION_JSON).content(VALID_CREATE))
+            .hasStatus(HttpStatus.UNAUTHORIZED);
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void createRejectsAnAgentIdWithUnsafeCharacters() {
+        assertThat(mvc.post().uri("/api/v1/cases").header("X-Agent-Id", "a b;c")
+            .contentType(MediaType.APPLICATION_JSON).content(VALID_CREATE))
+            .hasStatus(HttpStatus.UNAUTHORIZED);
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void createReturns201WithLocationAndUsesTheCallerAsAgent() {
+        when(service.create(any(), eq("agent-1"))).thenReturn(detail(CaseStatus.NEW));
+
+        assertThat(mvc.post().uri("/api/v1/cases").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON).content(VALID_CREATE))
+            .hasStatus(HttpStatus.CREATED)
+            .hasHeader("Location", "/api/v1/cases/CASE-2026-1001")
+            .bodyJson().extractingPath("$.requestCase.status").isEqualTo("NEW");
+    }
+
+    @Test
+    void createReturns400ForABlankClientName() {
+        String body = """
+            {"category":"PERSONAL_DETAILS_CHANGE","clientName":" ","clientRef":"CLI-1001","details":"x"}""";
+
+        assertThat(mvc.post().uri("/api/v1/cases").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON).content(body))
+            .hasStatus(HttpStatus.BAD_REQUEST)
+            .bodyJson().extractingPath("$.errors[0].field").isEqualTo("clientName");
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void createReturns400ForAnUnknownCategory() {
+        String body = """
+            {"category":"NOPE","clientName":"A","clientRef":"B","details":"x"}""";
+
+        assertThat(mvc.post().uri("/api/v1/cases").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON).content(body))
+            .hasStatus(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void listReturnsAPagedEnvelopeNeverABareArray() {
+        CaseView view = detail(CaseStatus.NEW).view();
+        when(service.list(eq("agent-1"), any(), any(), anyBoolean(), anyInt(), anyInt()))
+            .thenReturn(new PageImpl<>(List.of(view), PageRequest.of(0, 20), 1));
+
+        assertThat(mvc.get().uri("/api/v1/cases").header("X-Agent-Id", "agent-1"))
+            .hasStatusOk()
+            .bodyJson().extractingPath("$.page.totalElements").isEqualTo(1);
+    }
+
+    @Test
+    void listCapsThePageSizeAt100() {
+        assertThat(mvc.get().uri("/api/v1/cases?size=101").header("X-Agent-Id", "agent-1"))
+            .hasStatus(HttpStatus.BAD_REQUEST);
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void getReturns404ForACaseTheAgentDoesNotOwn() {
+        when(service.get("CASE-2026-9999", "agent-2")).thenThrow(new CaseNotFoundException("CASE-2026-9999"));
+
+        assertThat(mvc.get().uri("/api/v1/cases/CASE-2026-9999").header("X-Agent-Id", "agent-2"))
+            .hasStatus(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void changeStatusReturns409ForAnIllegalTransition() {
+        when(service.changeStatus("CASE-2026-1001", "agent-1", CaseStatus.COMPLETED, null))
+            .thenThrow(new IllegalCaseTransitionException(CaseStatus.NEW, CaseStatus.COMPLETED));
+
+        assertThat(mvc.post().uri("/api/v1/cases/CASE-2026-1001/status").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"targetStatus\":\"COMPLETED\"}"))
+            .hasStatus(HttpStatus.CONFLICT);
+    }
+
+    @Test
+    void changeStatusReturnsTheUpdatedCase() {
+        when(service.changeStatus("CASE-2026-1001", "agent-1", CaseStatus.ESCALATED, "Needs senior review"))
+            .thenReturn(detail(CaseStatus.ESCALATED));
+
+        assertThat(mvc.post().uri("/api/v1/cases/CASE-2026-1001/status").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"targetStatus\":\"ESCALATED\",\"reason\":\"Needs senior review\"}"))
+            .hasStatusOk()
+            .bodyJson().extractingPath("$.requestCase.status").isEqualTo("ESCALATED");
+    }
+
+    @Test
+    void flagAndUnflagActOnTheCallersOwnFlag() {
+        when(service.flag("CASE-2026-1001", "agent-1")).thenReturn(detail(CaseStatus.NEW));
+        when(service.unflag("CASE-2026-1001", "agent-1")).thenReturn(detail(CaseStatus.NEW));
+
+        assertThat(mvc.put().uri("/api/v1/cases/CASE-2026-1001/flag").header("X-Agent-Id", "agent-1")).hasStatusOk();
+        assertThat(mvc.delete().uri("/api/v1/cases/CASE-2026-1001/flag").header("X-Agent-Id", "agent-1")).hasStatusOk();
+        verify(service).flag("CASE-2026-1001", "agent-1");
+        verify(service).unflag("CASE-2026-1001", "agent-1");
+    }
+
+    private static CaseDetail detail(CaseStatus status) {
+        RequestCase requestCase = RequestCase.open(
+            "CASE-2026-1001", RequestCategory.PERSONAL_DETAILS_CHANGE, "Tan Wei Ming", "CLI-1001", "Moved house", "agent-1", NOW);
+        if (status != CaseStatus.NEW) {
+            requestCase.moveTo(status, NOW);
+        }
+        return new CaseDetail(new CaseView(requestCase, false, EnumSet.noneOf(CaseStatus.class)), List.of());
+    }
+}

@@ -1,0 +1,16 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/client_request}
+    username: ${DB_USERNAME:client_request}
+    password: ${DB_PASSWORD:local-dev-only}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri:
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

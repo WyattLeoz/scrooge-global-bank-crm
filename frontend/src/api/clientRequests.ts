@@ -4,13 +4,7 @@ import { ApiError, getAccessToken, type FieldError } from './http';
 export const CASE_STATUSES = ['NEW', 'IN_REVIEW', 'NEEDS_INFORMATION', 'ESCALATED', 'APPROVED', 'REJECTED', 'COMPLETED'] as const;
 export type CaseStatus = (typeof CASE_STATUSES)[number];
 
-export const REQUEST_CATEGORIES = [
-  'CLIENT_ONBOARDING',
-  'PERSONAL_DETAILS_CHANGE',
-  'ACCOUNT_APPLICATION',
-  'TRANSACTION_DISPUTE',
-  'GENERAL_ENQUIRY',
-] as const;
+export const REQUEST_CATEGORIES = ['PERSONAL_DETAILS_CHANGE', 'ACCOUNT_APPLICATION', 'TRANSACTION_DISPUTE', 'GENERAL_ENQUIRY'] as const;
 export type RequestCategory = (typeof REQUEST_CATEGORIES)[number];
 
 export const STATUS_LABEL: Record<CaseStatus, string> = {
@@ -24,7 +18,6 @@ export const STATUS_LABEL: Record<CaseStatus, string> = {
 };
 
 export const CATEGORY_LABEL: Record<RequestCategory, string> = {
-  CLIENT_ONBOARDING: 'Client onboarding',
   PERSONAL_DETAILS_CHANGE: 'Personal details change',
   ACCOUNT_APPLICATION: 'Account application',
   TRANSACTION_DISPUTE: 'Transaction dispute',
