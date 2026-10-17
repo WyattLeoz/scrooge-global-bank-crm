@@ -15,7 +15,7 @@ COPY src ./src
 RUN mvn --batch-mode --quiet clean package -DskipTests
 
 # Extract Spring Boot 4 modular layers for optimal Docker layer caching
-RUN java -Djarmode=tools -jar target/client-management-*.jar extract --layers --destination /workspace/extracted
+RUN java -Djarmode=tools -jar target/client-management-*.jar extract --layers --launcher --destination /workspace/extracted
 
 # ==============================================================================
 # Stage 2: Minimal, secure production runtime for AWS ECS Fargate

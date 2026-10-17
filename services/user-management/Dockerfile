@@ -20,7 +20,7 @@ RUN mvn -B -q clean package -DskipTests
 
 # Split the fat jar so dependencies and application code land in separate
 # layers; application code changes far more often than its dependencies.
-RUN java -Djarmode=tools -jar target/user-management.jar extract --layers --destination extracted
+RUN java -Djarmode=tools -jar target/user-management.jar extract --layers --launcher --destination extracted
 
 # ---- runtime ----
 FROM eclipse-temurin:25.0.4_7-jre-alpine-3.24 AS runtime
