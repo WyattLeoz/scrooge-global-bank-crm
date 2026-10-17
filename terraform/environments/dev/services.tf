@@ -16,6 +16,10 @@ locals {
       priority = 40, paths = ["/api/v1/meetings*", "/api/v1/documents/*", "/api/v1/connectors*"]
     }
 
+    client-request-case-management = {
+      priority = 50, paths = ["/api/v1/cases", "/api/v1/cases/*", "/api/v1/mailbox", "/api/v1/mailbox/*"]
+    }
+
   }
 
 }
@@ -49,6 +53,13 @@ locals {
     meeting-copilot = [
       {
         Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = ["${aws_s3_bucket.private["documents"].arn}/copilot/*"]
+      }
+
+    ]
+    client-request-case-management = [
+      {
+        # Request classification through the Converse API; the model is configuration.
+        Effect = "Allow", Action = ["bedrock:InvokeModel"], Resource = ["arn:aws:bedrock:*::foundation-model/*", "arn:aws:bedrock:${var.aws_region}:${data.aws_caller_identity.current.account_id}:inference-profile/*"]
       }
 
     ]
@@ -116,6 +127,21 @@ locals {
       CRM_COPILOT_FRONTEND_BASE_URL          = "https://${module.api_edge.domain_name}"
     }
 
+    client-request-case-management = {
+      SERVER_PORT                    = "8080"
+      SPRING_DATASOURCE_URL          = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_request_case_management?sslmode=require"
+      CRM_COGNITO_ISSUER_URI         = local.issuer
+      CRM_CLIENT_MANAGEMENT_BASE_URL = "http://client-management.crm.local:8080"
+      # Google must list {this}/api/v1/mailbox/callback as a redirect URI. The
+      # CloudFront name changes when dev is recreated, so re-register it then.
+      CRM_GMAIL_REDIRECT_BASE_URL = "https://${module.api_edge.domain_name}"
+      CRM_GMAIL_FRONTEND_BASE_URL = "https://${module.api_edge.domain_name}"
+      CRM_GMAIL_CREDENTIAL_KEY_ID = "dev-v1"
+      CRM_CLASSIFICATION_PROVIDER = var.case_classification_model_id == "" ? "keywords" : "bedrock"
+      CRM_CLASSIFICATION_MODEL_ID = var.case_classification_model_id
+      CRM_CLASSIFICATION_REGION   = var.aws_region
+    }
+
     document-verification = {
       DOCUMENT_DB_URL                     = "jdbc:postgresql://${module.aurora.endpoint}:5432/document_verification?sslmode=require"
       DOCUMENT_BUCKET                     = aws_s3_bucket.private["documents"].id
@@ -153,6 +179,10 @@ locals {
       username = "DOCUMENT_DB_USER", password = "DOCUMENT_DB_PASSWORD"
     }
 
+    client-request-case-management = {
+      username = "SPRING_DATASOURCE_USERNAME", password = "SPRING_DATASOURCE_PASSWORD"
+    }
+
   }
 
   extra_secrets = {
@@ -171,6 +201,13 @@ locals {
       CRM_COPILOT_GOOGLE_CLIENT_ID          = "${data.aws_secretsmanager_secret.operator["copilot"].arn}:google_client_id::"
       CRM_COPILOT_GOOGLE_CLIENT_SECRET      = "${data.aws_secretsmanager_secret.operator["copilot"].arn}:google_client_secret::"
     } : {}
+
+    client-request-case-management = merge({
+      CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY = aws_secretsmanager_secret.runtime["case-crypto"].arn
+      }, var.enable_case_gmail ? {
+      CRM_GMAIL_GOOGLE_CLIENT_ID     = "${data.aws_secretsmanager_secret.operator["gmail"].arn}:google_client_id::"
+      CRM_GMAIL_GOOGLE_CLIENT_SECRET = "${data.aws_secretsmanager_secret.operator["gmail"].arn}:google_client_secret::"
+    } : {})
 
     document-verification = {
       USER_MANAGEMENT_CLIENT_SECRET   = "${aws_secretsmanager_secret.runtime["document-machine"].arn}:client_secret::"

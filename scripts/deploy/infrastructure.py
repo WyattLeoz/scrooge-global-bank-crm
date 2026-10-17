@@ -76,7 +76,7 @@ def main():
                "--confirm", os.environ.get("CONFIRMATION", ""),
                "--model-image", os.environ.get("MODEL_IMAGE", ""),
                "--model-key", os.environ.get("MODEL_KEY", "")]
-    for variable, flag in (("COPILOT", "--enable-copilot"), ("MODEL", "--enable-model")):
+    for variable, flag in (("COPILOT", "--enable-copilot"), ("MODEL", "--enable-model"), ("GMAIL", "--enable-gmail")):
         if os.environ.get(variable) == "true":
             command.append(flag)
     subprocess.run(command, check=True)

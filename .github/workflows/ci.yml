@@ -184,7 +184,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [user-management, client-management, meeting-copilot, document-verification]
+        service: [user-management, client-management, meeting-copilot, document-verification, client-request-case-management]
     services:
       postgres:
         image: postgres:17

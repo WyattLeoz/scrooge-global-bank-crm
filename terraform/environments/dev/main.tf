@@ -13,7 +13,7 @@ data "aws_ecr_repository" "database_tools" {
 }
 
 data "aws_secretsmanager_secret" "operator" {
-  for_each = toset(concat(["root-email", "sender-address"], var.enable_copilot ? ["copilot"] : []))
+  for_each = toset(concat(["root-email", "sender-address"], var.enable_copilot ? ["copilot"] : [], var.enable_case_gmail ? ["gmail"] : []))
   name     = "${var.project_name}/operator/${each.key}"
 }
 
@@ -50,6 +50,8 @@ module "cognito" {
   name           = local.name
   account_id     = data.aws_caller_identity.current.account_id
   machine_scopes = local.machine_scopes
+  # Client Management requires these on every staff request.
+  human_scopes = ["client-management/clients.read", "client-management/clients.write"]
 }
 
 module "queue" {

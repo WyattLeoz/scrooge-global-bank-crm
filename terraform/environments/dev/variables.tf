@@ -42,6 +42,18 @@ variable "document_model_version" {
   default     = ""
 }
 
+variable "enable_case_gmail" {
+  description = "Give the case service Gmail OAuth credentials; requires the operator/gmail secret."
+  type        = bool
+  default     = false
+}
+
+variable "case_classification_model_id" {
+  description = "Bedrock model or inference profile for request classification; empty uses keyword rules only."
+  type        = string
+  default     = "apac.amazon.nova-lite-v1:0"
+}
+
 variable "enable_copilot" {
   description = "Start Copilot only after operator credentials are configured."
   type        = bool

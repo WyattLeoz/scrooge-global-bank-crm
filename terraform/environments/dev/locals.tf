@@ -22,6 +22,10 @@ locals {
       database = "document_verification", schema = "public"
     }
 
+    client-request-case-management = {
+      database = "client_request_case_management", schema = "client_request"
+    }
+
   }
 
   active = {

@@ -1,14 +1,31 @@
 resource "aws_cognito_user_pool" "main" {
-  name                     = var.name
-  username_attributes      = ["email"]
+  name = var.name
+  # Access token customization (scopesToAdd) needs the Essentials tier.
+  user_pool_tier = "ESSENTIALS"
+  # User Management creates each provider user with the CRM user UUID as the
+  # username and the email as an alias, so staff still sign in with their email.
+  # Email-only usernames reject that create. Changing this replaces the pool.
+  alias_attributes         = ["email"]
   auto_verified_attributes = ["email"]
-  mfa_configuration        = "OPTIONAL"
+  username_configuration {
+    case_sensitive = false
+  }
+  # TOTP is required: sign-in raises MFA_SETUP until the user enrolls, and
+  # User Management only activates staff with an active software token.
+  mfa_configuration = "ON"
   software_token_mfa_configuration {
     enabled = true
   }
 
   admin_create_user_config {
     allow_admin_create_user_only = true
+  }
+
+  lambda_config {
+    pre_token_generation_config {
+      lambda_arn     = aws_lambda_function.pre_token.arn
+      lambda_version = "V2_0"
+    }
   }
 
   password_policy {
@@ -77,3 +94,56 @@ resource "aws_cognito_user_pool_client" "machine" {
   depends_on                           = [aws_cognito_resource_server.user, aws_cognito_resource_server.client]
 }
 
+# Adds var.human_scopes to staff access tokens; see pre_token/index.py.
+data "archive_file" "pre_token" {
+  type        = "zip"
+  source_file = "${path.module}/pre_token/index.py"
+  output_path = "${path.module}/.build/pre_token.zip"
+}
+
+data "aws_iam_policy_document" "pre_token_trust" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["lambda.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "pre_token" {
+  name               = "${var.name}-cognito-pre-token"
+  assume_role_policy = data.aws_iam_policy_document.pre_token_trust.json
+}
+
+resource "aws_iam_role_policy_attachment" "pre_token_logs" {
+  role       = aws_iam_role.pre_token.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+resource "aws_cloudwatch_log_group" "pre_token" {
+  name              = "/aws/lambda/${var.name}-cognito-pre-token"
+  retention_in_days = 14
+}
+
+resource "aws_lambda_function" "pre_token" {
+  function_name    = "${var.name}-cognito-pre-token"
+  role             = aws_iam_role.pre_token.arn
+  runtime          = "python3.13"
+  handler          = "index.handler"
+  filename         = data.archive_file.pre_token.output_path
+  source_code_hash = data.archive_file.pre_token.output_base64sha256
+  timeout          = 5
+  environment {
+    variables = { SCOPES = join(" ", var.human_scopes) }
+  }
+  depends_on = [aws_iam_role_policy_attachment.pre_token_logs, aws_cloudwatch_log_group.pre_token]
+}
+
+resource "aws_lambda_permission" "pre_token" {
+  statement_id  = "AllowCognitoInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.pre_token.function_name
+  principal     = "cognito-idp.amazonaws.com"
+  source_arn    = aws_cognito_user_pool.main.arn
+}

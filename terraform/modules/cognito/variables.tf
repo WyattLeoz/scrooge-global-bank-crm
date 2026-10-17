@@ -14,3 +14,9 @@ variable "machine_scopes" {
   description = "Scopes assigned to each machine identity."
   type        = map(list(string))
 }
+
+
+variable "human_scopes" {
+  description = "API scopes added to staff access tokens by the pre token generation trigger."
+  type        = list(string)
+}

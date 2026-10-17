@@ -15,7 +15,7 @@ resource "aws_ecr_repository" "tools" {
 }
 
 resource "aws_secretsmanager_secret" "operator" {
-  for_each                = toset(["copilot", "root-email", "sender-address"])
+  for_each                = toset(["copilot", "gmail", "root-email", "sender-address"])
   name                    = "${var.project_name}/operator/${each.key}"
   recovery_window_in_days = 7
   description             = "Persistent operator configuration; value supplied outside Terraform"

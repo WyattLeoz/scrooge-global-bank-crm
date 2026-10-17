@@ -120,7 +120,8 @@ class DeliverySafetyTests(unittest.TestCase):
         names = environment.enabled_services({"enable_copilot": False, "enable_model_endpoint": True})
         environment.require_images(ecr, "a" * 40, names)
         repositories = [call.kwargs["repositoryName"] for call in ecr.describe_images.call_args_list]
-        self.assertEqual(repositories, ["scrooge-crm/user-management", "scrooge-crm/client-management", "scrooge-crm/database-tools"])
+        self.assertEqual(repositories, ["scrooge-crm/user-management", "scrooge-crm/client-management",
+                                        "scrooge-crm/client-request-case-management", "scrooge-crm/database-tools"])
 
     @patch.object(environment, "terraform")
     @patch.object(environment, "read_parameter", return_value=None)

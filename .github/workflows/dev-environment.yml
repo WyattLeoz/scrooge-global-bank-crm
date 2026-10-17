@@ -21,6 +21,10 @@ on:
         description: OPTIONAL - Enable Meeting Copilot (requires operator/copilot secret)
         type: boolean
         default: false
+      enable_gmail:
+        description: OPTIONAL - Give the case service Gmail access (requires operator/gmail secret)
+        type: boolean
+        default: false
       enable_model:
         description: OPTIONAL - Enable GPU inference (Document Verification remains gated)
         type: boolean
@@ -63,6 +67,7 @@ jobs:
           OPERATION: ${{ inputs.operation }}
           CONFIRMATION: ${{ inputs.confirmation }}
           COPILOT: ${{ inputs.enable_copilot }}
+          GMAIL: ${{ inputs.enable_gmail }}
           MODEL: ${{ inputs.enable_model }}
           MODEL_IMAGE: ${{ inputs.model_image_digest }}
           MODEL_KEY: ${{ inputs.model_artifact_key }}

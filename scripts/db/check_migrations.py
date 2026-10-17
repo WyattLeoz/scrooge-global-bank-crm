@@ -17,9 +17,30 @@ class LocalSecrets:
         self.values[SecretId] = json.loads(SecretString)
 
 
+# Mirrors local.implemented in terraform/environments/dev/locals.tf.
+SCHEMAS = {
+    'user-management': 'user_management',
+    'client-management': 'client_management',
+    'meeting-copilot': 'public',
+    'document-verification': 'public',
+    'client-request-case-management': 'client_request',
+}
+
+
+def use_rds_like_admin():
+    """Provision as Aurora does: an administrator with CREATEROLE and CREATEDB that is not a superuser."""
+    with psycopg.connect(host=os.environ['DB_HOST'], port=os.environ.get('PGPORT', '5432'), dbname='postgres',
+                         user=os.environ['ADMIN_USERNAME'], password=os.environ['ADMIN_PASSWORD'],
+                         sslmode='disable', autocommit=True) as connection:
+        if not connection.execute("SELECT 1 FROM pg_roles WHERE rolname = 'provision_admin'").fetchone():
+            connection.execute(sql.SQL('CREATE ROLE provision_admin LOGIN CREATEROLE CREATEDB PASSWORD {}').format(
+                sql.Literal(os.environ['ADMIN_PASSWORD'])))
+    os.environ['ADMIN_USERNAME'] = 'provision_admin'
+
+
 def check(service):
     database = service.replace('-', '_')
-    schema = database if service in ('user-management', 'client-management') else 'public'
+    schema = SCHEMAS[service]
     store = LocalSecrets()
     config = dict(database=database, schema=schema, app_secret='app', migrator_secret='migrator')
     provision.provision_database(config, store)
@@ -53,11 +74,12 @@ def check(service):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--service', choices=['user-management', 'client-management', 'meeting-copilot', 'document-verification'])
+    parser.add_argument('--service', choices=list(SCHEMAS))
     args = parser.parse_args()
     os.environ.setdefault('DB_HOST', 'localhost')
     os.environ.setdefault('ADMIN_USERNAME', 'postgres')
     os.environ.setdefault('ADMIN_PASSWORD', 'ci-only-password')
     os.environ['DB_SSLMODE'] = 'disable'
-    for service in [args.service] if args.service else ['user-management', 'client-management', 'meeting-copilot', 'document-verification']:
+    use_rds_like_admin()
+    for service in [args.service] if args.service else list(SCHEMAS):
         check(service)

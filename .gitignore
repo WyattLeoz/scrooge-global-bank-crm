@@ -72,3 +72,6 @@ dist/
 .superpowers
 .agents/skills/*
 skills-lock.json
+
+# Lambda bundles built by Terraform archive_file
+terraform/modules/*/.build/

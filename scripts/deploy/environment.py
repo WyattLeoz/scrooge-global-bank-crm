@@ -12,7 +12,7 @@ import boto3
 
 ROOT = Path(__file__).resolve().parents[2]
 DEV = ROOT / "terraform/environments/dev"
-IMPLEMENTED = ("user-management", "client-management", "meeting-copilot", "document-verification")
+IMPLEMENTED = ("user-management", "client-management", "meeting-copilot", "document-verification", "client-request-case-management")
 STATUS = "/scrooge-crm-dev/status"
 RELEASE = "/scrooge-crm-dev/release"
 
@@ -34,7 +34,7 @@ def read_parameter(ssm, name):
 
 def release_variables(release):
     return dict(service_image_tags=release["images"], tools_image_tag=release["tools"],
-                frontend_revision=release["frontend"], enable_copilot=release["copilot"],
+                frontend_revision=release["frontend"], enable_copilot=release["copilot"], enable_case_gmail=release.get("gmail", False),
                 enable_model_endpoint=release["model"], model_image_digest=release["model_image"],
                 model_artifact_key=release["model_key"],
                 enable_document_service=release.get("document", False),
@@ -113,7 +113,7 @@ def publish_frontend(s3, cloudfront, deployment, revision):
 
 
 def enabled_services(variables):
-    names = ["user-management", "client-management"]
+    names = ["user-management", "client-management", "client-request-case-management"]
     if variables["enable_copilot"]:
         names.append("meeting-copilot")
     if variables.get("enable_document_service", False):
@@ -134,6 +134,7 @@ def main():
     parser.add_argument("--revision", default=os.environ.get("GITHUB_SHA", ""))
     parser.add_argument("--enable-copilot", action="store_true")
     parser.add_argument("--enable-model", action="store_true")
+    parser.add_argument("--enable-gmail", action="store_true")
     parser.add_argument("--model-image", default="")
     parser.add_argument("--model-key", default="")
     parser.add_argument("--confirm", default="")
@@ -165,7 +166,7 @@ def main():
         if args.enable_model:
             args.model_image = args.model_image or read_parameter(ssm, "/scrooge-crm/operator/model/image-digest") or ""
             args.model_key = args.model_key or read_parameter(ssm, "/scrooge-crm/operator/model/artifact-key") or ""
-        variables = dict(enable_copilot=args.enable_copilot, enable_model_endpoint=args.enable_model,
+        variables = dict(enable_copilot=args.enable_copilot, enable_case_gmail=args.enable_gmail, enable_model_endpoint=args.enable_model,
                          model_image_digest=args.model_image, model_artifact_key=args.model_key)
     variables.update(service_image_tags={name: args.revision for name in IMPLEMENTED},
                      tools_image_tag=args.revision, frontend_revision=args.revision)
@@ -188,7 +189,7 @@ def main():
         Key=f"builds/{args.revision}/index.html")
     # Verify mandatory operator metadata without retrieving secret values.
     store = session.client("secretsmanager")
-    for name in (["copilot"] if variables["enable_copilot"] else []):
+    for name in (["copilot"] if variables["enable_copilot"] else []) + (["gmail"] if variables.get("enable_case_gmail") else []):
         metadata = store.describe_secret(SecretId=f"scrooge-crm/operator/{name}")
         if not any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
             raise RuntimeError(f"Populate operator/{name} through Secrets Manager before Start")
