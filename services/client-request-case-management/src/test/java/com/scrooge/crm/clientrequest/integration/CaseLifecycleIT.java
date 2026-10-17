@@ -3,7 +3,20 @@ package com.scrooge.crm.clientrequest.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.scrooge.crm.clientrequest.domain.CaseAttachment;
 import com.scrooge.crm.clientrequest.domain.CaseDetail;
+import com.scrooge.crm.clientrequest.domain.CaseNotRepliableException;
+import com.scrooge.crm.clientrequest.domain.CaseRequirement;
+import com.scrooge.crm.clientrequest.domain.CaseSource;
+import com.scrooge.crm.clientrequest.domain.Classification;
+import com.scrooge.crm.clientrequest.domain.ClientContact;
+import com.scrooge.crm.clientrequest.domain.MailMessage;
+import com.scrooge.crm.clientrequest.domain.RequestCase;
+import com.scrooge.crm.clientrequest.domain.RequirementCode;
+import com.scrooge.crm.clientrequest.domain.RequirementStatus;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 import com.scrooge.crm.clientrequest.domain.CaseEventType;
 import com.scrooge.crm.clientrequest.domain.CaseLockedException;
 import com.scrooge.crm.clientrequest.domain.CaseNotFoundException;
@@ -48,14 +61,104 @@ class CaseLifecycleIT {
 
         service.flag(number, "agent-1");
         service.changeStatus(number, "agent-1", CaseStatus.ESCALATED, "Needs senior review");
+        completeChecklist(number, "agent-1");
         service.changeStatus(number, "agent-1", CaseStatus.APPROVED, null);
         CaseDetail done = service.changeStatus(number, "agent-1", CaseStatus.COMPLETED, null);
 
         assertThat(done.view().requestCase().status()).isEqualTo(CaseStatus.COMPLETED);
         assertThat(done.view().flaggedByMe()).isTrue();
         assertThat(done.timeline()).extracting("eventType").containsExactly(
-            CaseEventType.CREATED, CaseEventType.FLAGGED,
-            CaseEventType.STATUS_CHANGED, CaseEventType.STATUS_CHANGED, CaseEventType.STATUS_CHANGED);
+            CaseEventType.CREATED, CaseEventType.FLAGGED, CaseEventType.STATUS_CHANGED,
+            CaseEventType.REQUIREMENT_UPDATED, CaseEventType.REQUIREMENT_UPDATED, CaseEventType.REQUIREMENT_UPDATED,
+            CaseEventType.STATUS_CHANGED, CaseEventType.STATUS_CHANGED);
+    }
+
+    private void completeChecklist(String number, String agent) {
+        for (CaseRequirement requirement : service.get(number, agent).requirements()) {
+            service.updateRequirement(number, agent, requirement.code(), RequirementStatus.RECEIVED, null, null);
+        }
+    }
+
+    @Test
+    void aPersonalDetailsCaseGetsItsChecklistAndCannotBeApprovedUntilItIsDone() {
+        String number = createCase("agent-1").view().requestCase().caseNumber();
+        CaseDetail created = service.get(number, "agent-1");
+        assertThat(created.requirements()).extracting(CaseRequirement::code).containsExactly(
+            RequirementCode.NEW_DETAILS_STATED, RequirementCode.IDENTITY_DOCUMENT, RequirementCode.PROOF_OF_NEW_DETAILS);
+        assertThat(created.view().requirementsOutstanding()).isTrue();
+
+        service.changeStatus(number, "agent-1", CaseStatus.IN_REVIEW, null);
+        assertThatThrownBy(() -> service.changeStatus(number, "agent-1", CaseStatus.APPROVED, null))
+            .isInstanceOf(CaseValidationException.class);
+
+        service.updateRequirement(number, "agent-1", RequirementCode.NEW_DETAILS_STATED, RequirementStatus.RECEIVED, null, null);
+        service.updateRequirement(number, "agent-1", RequirementCode.IDENTITY_DOCUMENT, RequirementStatus.RECEIVED, null, null);
+        service.updateRequirement(number, "agent-1", RequirementCode.PROOF_OF_NEW_DETAILS, RequirementStatus.NOT_APPLICABLE, null, "Phone change only");
+        assertThat(service.changeStatus(number, "agent-1", CaseStatus.APPROVED, null).view().requestCase().status())
+            .isEqualTo(CaseStatus.APPROVED);
+    }
+
+    @Test
+    void changingTheCategoryReplacesTheChecklist() {
+        String number = createCase("agent-1").view().requestCase().caseNumber();
+        service.updateRequirement(number, "agent-1", RequirementCode.IDENTITY_DOCUMENT, RequirementStatus.RECEIVED, null, null);
+
+        CaseDetail changed = service.edit(number, "agent-1", new UpdateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, null, null, null));
+
+        assertThat(changed.view().requestCase().classifiedBy()).isEqualTo(Classification.AGENT);
+        assertThat(changed.requirements()).extracting(CaseRequirement::code).containsExactly(
+            RequirementCode.TRANSACTION_DETAILS, RequirementCode.STATEMENT, RequirementCode.DISPUTE_REASON, RequirementCode.CARD_STATUS);
+        assertThat(changed.requirements()).allMatch(r -> r.status() == RequirementStatus.PENDING);
+        assertThat(service.edit(number, "agent-1", new UpdateCaseCommand(RequestCategory.GENERAL_ENQUIRY, null, null, null))
+            .requirements()).isEmpty();
+    }
+
+    @Test
+    void anEmailOpensAClassifiedCaseAndAReplyInItsThreadIsAddedToIt() {
+        String agent = "agent-mail";
+        MailMessage first = mail("gm-1", "thread-1", "Change of address", "I moved, see attached bill",
+            List.of(new MailMessage.Attachment("att-1", "bill.pdf", "application/pdf", 1200)));
+        String number = service.openFromEmail(first, new ClientContact("client-7", "Lim Mei Ling", "mei@example.com"),
+            new Classification(RequestCategory.PERSONAL_DETAILS_CHANGE, 0.93, "Address change", "test-model", false), agent);
+
+        CaseDetail opened = service.get(number, agent);
+        assertThat(opened.view().requestCase().source()).isEqualTo(CaseSource.GMAIL);
+        assertThat(opened.view().requestCase().clientEmail()).isEqualTo("mei@example.com");
+        assertThat(opened.view().requestCase().classificationConfidence()).isEqualTo(0.93);
+        assertThat(opened.messages()).hasSize(1);
+        assertThat(opened.attachments()).extracting(CaseAttachment::filename).containsExactly("bill.pdf");
+        assertThat(opened.timeline()).extracting("eventType").containsExactly(CaseEventType.CREATED, CaseEventType.CLASSIFIED);
+        assertThat(service.isImported("gm-1")).isTrue();
+
+        service.changeStatus(number, agent, CaseStatus.IN_REVIEW, null);
+        service.changeStatus(number, agent, CaseStatus.NEEDS_INFORMATION, "Please send your NRIC");
+        RequestCase open = service.openCaseInThread(agent, "thread-1").orElseThrow();
+        service.recordClientReply(open.id(), mail("gm-2", "thread-1", "Re: Change of address", "Here is my NRIC",
+            List.of(new MailMessage.Attachment("att-2", "nric.jpg", "image/jpeg", 900))));
+
+        CaseDetail replied = service.get(number, agent);
+        assertThat(replied.view().requestCase().status()).isEqualTo(CaseStatus.IN_REVIEW);
+        assertThat(replied.messages()).hasSize(2);
+        assertThat(replied.attachments()).hasSize(2);
+
+        UUID nric = replied.attachments().get(1).id();
+        CaseDetail matched = service.updateRequirement(number, agent, RequirementCode.IDENTITY_DOCUMENT, RequirementStatus.RECEIVED, nric, null);
+        assertThat(matched.requirements()).filteredOn(r -> r.code() == RequirementCode.IDENTITY_DOCUMENT)
+            .extracting(CaseRequirement::attachmentId).containsExactly(nric);
+
+        service.changeStatus(number, agent, CaseStatus.REJECTED, "Withdrawn by client");
+        assertThat(service.openCaseInThread(agent, "thread-1")).isEmpty();
+    }
+
+    @Test
+    void aReplyIsOnlyPossibleOnACaseOpenedFromEmail() {
+        String number = createCase("agent-1").view().requestCase().caseNumber();
+        assertThatThrownBy(() -> service.replyTarget(number, "agent-1")).isInstanceOf(CaseNotRepliableException.class);
+    }
+
+    private static MailMessage mail(String id, String thread, String subject, String body, List<MailMessage.Attachment> attachments) {
+        return new MailMessage(id, thread, "<" + id + "@mail.example.com>", "mei@example.com", "Lim Mei Ling", "agent@bank.example",
+            subject, body, Instant.parse("2026-10-17T02:00:00Z"), attachments);
     }
 
     @Test

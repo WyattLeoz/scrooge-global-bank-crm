@@ -13,6 +13,16 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/client_request
       DB_USERNAME: client_request
       DB_PASSWORD: local-dev-only
+      # Gmail and Bedrock are off unless these are set, e.g. in a local .env file (never committed).
+      CRM_CLIENT_MANAGEMENT_BASE_URL: ${CRM_CLIENT_MANAGEMENT_BASE_URL:-http://host.docker.internal:8082}
+      CRM_GMAIL_REDIRECT_BASE_URL: ${CRM_GMAIL_REDIRECT_BASE_URL:-http://localhost:5173}
+      CRM_GMAIL_FRONTEND_BASE_URL: ${CRM_GMAIL_FRONTEND_BASE_URL:-http://localhost:5173}
+      CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY: ${CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY:-}
+      CRM_GMAIL_GOOGLE_CLIENT_ID: ${CRM_GMAIL_GOOGLE_CLIENT_ID:-}
+      CRM_GMAIL_GOOGLE_CLIENT_SECRET: ${CRM_GMAIL_GOOGLE_CLIENT_SECRET:-}
+      CRM_CLASSIFICATION_PROVIDER: ${CRM_CLASSIFICATION_PROVIDER:-keywords}
+      CRM_CLASSIFICATION_MODEL_ID: ${CRM_CLASSIFICATION_MODEL_ID:-}
+      CRM_CLASSIFICATION_REGION: ${CRM_CLASSIFICATION_REGION:-}
     depends_on:
       postgres:
         condition: service_healthy

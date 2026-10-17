@@ -4,7 +4,7 @@ import { ApiError, getAccessToken, type FieldError } from './http';
 export const CASE_STATUSES = ['NEW', 'IN_REVIEW', 'NEEDS_INFORMATION', 'ESCALATED', 'APPROVED', 'REJECTED', 'COMPLETED'] as const;
 export type CaseStatus = (typeof CASE_STATUSES)[number];
 
-export const REQUEST_CATEGORIES = ['PERSONAL_DETAILS_CHANGE', 'ACCOUNT_APPLICATION', 'TRANSACTION_DISPUTE', 'GENERAL_ENQUIRY'] as const;
+export const REQUEST_CATEGORIES = ['PERSONAL_DETAILS_CHANGE', 'TRANSACTION_DISPUTE', 'GENERAL_ENQUIRY'] as const;
 export type RequestCategory = (typeof REQUEST_CATEGORIES)[number];
 
 export const STATUS_LABEL: Record<CaseStatus, string> = {
@@ -19,13 +19,14 @@ export const STATUS_LABEL: Record<CaseStatus, string> = {
 
 export const CATEGORY_LABEL: Record<RequestCategory, string> = {
   PERSONAL_DETAILS_CHANGE: 'Personal details change',
-  ACCOUNT_APPLICATION: 'Account application',
   TRANSACTION_DISPUTE: 'Transaction dispute',
   GENERAL_ENQUIRY: 'General enquiry',
 };
 
 // Mirrors the backend rule: these moves cannot be made without a written reason.
 export const REASON_REQUIRED: readonly CaseStatus[] = ['ESCALATED', 'REJECTED', 'NEEDS_INFORMATION'];
+
+export type CaseSource = 'MANUAL' | 'GMAIL';
 
 export interface CaseSummary {
   caseNumber: string;
@@ -40,9 +41,28 @@ export interface CaseSummary {
   version: number;
   createdAt: string;
   updatedAt: string;
+  source: CaseSource;
+  clientEmail: string | null;
+  subject: string | null;
+  receivedAt: string | null;
+  /** A model id, KEYWORD_RULES, AGENT, or null for manual cases. */
+  classifiedBy: string | null;
+  classificationConfidence: number | null;
+  classificationReason: string | null;
+  categoryNeedsReview: boolean;
+  requirementsOutstanding: boolean;
 }
 
-export type CaseEventType = 'CREATED' | 'STATUS_CHANGED' | 'EDITED' | 'FLAGGED' | 'UNFLAGGED';
+export type CaseEventType =
+  | 'CREATED'
+  | 'STATUS_CHANGED'
+  | 'EDITED'
+  | 'FLAGGED'
+  | 'UNFLAGGED'
+  | 'CLASSIFIED'
+  | 'REQUIREMENT_UPDATED'
+  | 'REPLY_SENT'
+  | 'CLIENT_REPLIED';
 
 export interface CaseEvent {
   type: CaseEventType;
@@ -53,9 +73,44 @@ export interface CaseEvent {
   occurredAt: string;
 }
 
+export type RequirementStatus = 'PENDING' | 'RECEIVED' | 'NOT_APPLICABLE';
+
+export interface CaseRequirement {
+  code: string;
+  label: string;
+  guidance: string;
+  status: RequirementStatus;
+  attachmentId: string | null;
+  note: string | null;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+export interface CaseMessage {
+  id: string;
+  direction: 'INBOUND' | 'OUTBOUND';
+  fromAddress: string;
+  toAddress: string | null;
+  subject: string | null;
+  body: string;
+  occurredAt: string;
+  sentBy: string | null;
+}
+
+export interface CaseAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  receivedAt: string;
+}
+
 export interface CaseDetail {
   requestCase: CaseSummary;
   timeline: CaseEvent[];
+  requirements: CaseRequirement[];
+  messages: CaseMessage[];
+  attachments: CaseAttachment[];
 }
 
 export interface CasePage {
@@ -72,28 +127,60 @@ export interface NewCase {
 
 export interface CaseListQuery {
   status?: CaseStatus;
+  category?: RequestCategory;
   flagged?: boolean;
   page?: number;
   size?: number;
 }
 
+export type MailboxState = 'NOT_CONFIGURED' | 'NOT_CONNECTED' | 'CONNECTED' | 'NEEDS_REAUTH';
+
+export interface MailboxStatus {
+  state: MailboxState;
+  emailAddress: string | null;
+  connectedAt: string | null;
+  lastFetchedAt: string | null;
+}
+
+export interface MailboxPreferences {
+  lookbackDays: number;
+  label: string | null;
+  skipPromotionsAndSocial: boolean;
+  attachmentsOnly: boolean;
+  /** Comma-separated words or phrases; any of them must appear. */
+  keywords: string | null;
+  /** The Gmail search these produce, before the client-sender filter is added. Read-only. */
+  query?: string;
+}
+
+export interface FetchResult {
+  query: string;
+  scanned: number;
+  alreadyImported: number;
+  skippedNotClient: number;
+  failed: number;
+  createdCases: string[];
+  updatedCases: string[];
+}
+
 /**
- * Client Request & Case Management service. Cases are always read from and written to the real
- * service (through the dev proxy or the gateway), even while the rest of the app runs on sample
- * data. `X-Agent-Id` is honoured only by the service's `local` profile; deployed profiles
- * identify the agent from the Cognito access token instead.
+ * Client Request & Case Management service, reached through the dev proxy or the gateway. `X-Agent-Id`
+ * is honoured only by the service's `local` profile; deployed profiles identify the agent from the
+ * Cognito access token instead. The token is always sent: fetching from Gmail forwards it to Client
+ * Management to read the agent's client list.
  */
-async function call<T>(agentId: string, path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json, application/problem+json', 'X-Agent-Id': agentId };
+async function send(agentId: string, path: string, init: { method?: string; body?: unknown; accept?: string } = {}): Promise<Response> {
+  const headers: Record<string, string> = { Accept: init.accept ?? 'application/json, application/problem+json', 'X-Agent-Id': agentId };
   if (init.body !== undefined) headers['Content-Type'] = 'application/json';
   const token = getAccessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 
   let response: Response;
   try {
-    response = await fetch(apiUrl(`/api/v1/cases${path}`), {
+    response = await fetch(apiUrl(`/api/v1${path}`), {
       method: init.method ?? 'GET',
       headers,
+      credentials: 'same-origin',
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
   } catch {
@@ -104,17 +191,22 @@ async function call<T>(agentId: string, path: string, init: { method?: string; b
       detail: 'The client request service could not be reached. Check that it is running and try again.',
     });
   }
-  const text = await response.text();
-  const body = text ? safeParse(text) : undefined;
-  if (response.ok) return body as T;
+  if (response.ok) return response;
 
-  const problem = (body ?? {}) as Record<string, unknown>;
+  const text = await response.text();
+  const problem = ((text ? safeParse(text) : undefined) ?? {}) as Record<string, unknown>;
   throw new ApiError({
     status: response.status,
     title: typeof problem.title === 'string' ? problem.title : undefined,
     detail: typeof problem.detail === 'string' ? problem.detail : undefined,
     fieldErrors: Array.isArray(problem.errors) ? (problem.errors as FieldError[]) : [],
   });
+}
+
+async function call<T>(agentId: string, path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const response = await send(agentId, path, init);
+  const text = await response.text();
+  return (text ? safeParse(text) : undefined) as T;
 }
 
 function safeParse(text: string): unknown {
@@ -125,21 +217,44 @@ function safeParse(text: string): unknown {
   }
 }
 
+const cases = (caseNumber: string) => `/cases/${encodeURIComponent(caseNumber)}`;
+
 export function createCasesApi(agentId: string) {
   return {
-    list: ({ status, flagged, page = 0, size = 20 }: CaseListQuery = {}) => {
+    list: ({ status, category, flagged, page = 0, size = 20 }: CaseListQuery = {}) => {
       const params = new URLSearchParams({ page: String(page), size: String(size) });
       if (status) params.set('status', status);
+      if (category) params.set('category', category);
       if (flagged) params.set('flagged', 'true');
-      return call<CasePage>(agentId, `?${params}`);
+      return call<CasePage>(agentId, `/cases?${params}`);
     },
-    get: (caseNumber: string) => call<CaseDetail>(agentId, `/${encodeURIComponent(caseNumber)}`),
-    create: (body: NewCase) => call<CaseDetail>(agentId, '', { method: 'POST', body }),
-    edit: (caseNumber: string, body: Partial<NewCase>) =>
-      call<CaseDetail>(agentId, `/${encodeURIComponent(caseNumber)}`, { method: 'PATCH', body }),
+    get: (caseNumber: string) => call<CaseDetail>(agentId, cases(caseNumber)),
+    create: (body: NewCase) => call<CaseDetail>(agentId, '/cases', { method: 'POST', body }),
+    edit: (caseNumber: string, body: Partial<NewCase>) => call<CaseDetail>(agentId, cases(caseNumber), { method: 'PATCH', body }),
     changeStatus: (caseNumber: string, targetStatus: CaseStatus, reason?: string) =>
-      call<CaseDetail>(agentId, `/${encodeURIComponent(caseNumber)}/status`, { method: 'POST', body: { targetStatus, reason } }),
-    flag: (caseNumber: string) => call<CaseDetail>(agentId, `/${encodeURIComponent(caseNumber)}/flag`, { method: 'PUT' }),
-    unflag: (caseNumber: string) => call<CaseDetail>(agentId, `/${encodeURIComponent(caseNumber)}/flag`, { method: 'DELETE' }),
+      call<CaseDetail>(agentId, `${cases(caseNumber)}/status`, { method: 'POST', body: { targetStatus, reason } }),
+    confirmCategory: (caseNumber: string) => call<CaseDetail>(agentId, `${cases(caseNumber)}/category/confirm`, { method: 'POST' }),
+    updateRequirement: (
+      caseNumber: string,
+      code: string,
+      body: { status: RequirementStatus; attachmentId?: string | null; note?: string },
+    ) => call<CaseDetail>(agentId, `${cases(caseNumber)}/requirements/${encodeURIComponent(code)}`, { method: 'PUT', body }),
+    reply: (caseNumber: string, body: string) =>
+      call<CaseDetail>(agentId, `${cases(caseNumber)}/replies`, { method: 'POST', body: { body } }),
+    attachment: async (caseNumber: string, attachmentId: string) =>
+      (await send(agentId, `${cases(caseNumber)}/attachments/${encodeURIComponent(attachmentId)}`, { accept: '*/*' })).blob(),
+    flag: (caseNumber: string) => call<CaseDetail>(agentId, `${cases(caseNumber)}/flag`, { method: 'PUT' }),
+    unflag: (caseNumber: string) => call<CaseDetail>(agentId, `${cases(caseNumber)}/flag`, { method: 'DELETE' }),
+  };
+}
+
+export function createMailboxApi(agentId: string) {
+  return {
+    status: () => call<MailboxStatus>(agentId, '/mailbox'),
+    connect: () => call<{ authorizationUrl: string }>(agentId, '/mailbox/connect', { method: 'POST' }),
+    disconnect: () => call<MailboxStatus>(agentId, '/mailbox/disconnect', { method: 'POST' }),
+    preferences: () => call<MailboxPreferences>(agentId, '/mailbox/preferences'),
+    savePreferences: (body: MailboxPreferences) => call<MailboxPreferences>(agentId, '/mailbox/preferences', { method: 'PUT', body }),
+    fetch: () => call<FetchResult>(agentId, '/mailbox/fetch', { method: 'POST' }),
   };
 }

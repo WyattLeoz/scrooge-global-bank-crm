@@ -1,0 +1,431 @@
+import { useEffect, useState } from 'react';
+import { CheckCircle2, Circle, Download, MinusCircle, Paperclip, Send, Sparkles } from 'lucide-react';
+import { Card } from '../ui/Card';
+import { Button } from '../ui/Button';
+import { Notice } from '../ui/misc';
+import { ApiError } from '../../api/http';
+import {
+  CATEGORY_LABEL,
+  type CaseAttachment,
+  type CaseDetail,
+  type CaseRequirement,
+  type CaseSummary,
+  type RequirementStatus,
+} from '../../api/clientRequests';
+import { formatCaseDate, useCasesApi } from '../../api/useCasesApi';
+
+type Run = (action: () => Promise<CaseDetail>, message: string) => Promise<boolean>;
+
+function errorText(error: unknown) {
+  if (error instanceof ApiError) return error.detail ?? error.title;
+  return error instanceof Error ? error.message : 'Something went wrong';
+}
+
+function fileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function classifierLabel(by: string | null) {
+  if (!by) return null;
+  if (by === 'AGENT') return 'set by you';
+  if (by === 'KEYWORD_RULES') return 'keyword rules';
+  return by;
+}
+
+/** How the category was chosen, and a prompt to confirm it when the classifier was unsure. */
+export function ClassificationCard({ c, busy, run, onChange }: { c: CaseSummary; busy: boolean; run: Run; onChange: () => void }) {
+  const api = useCasesApi();
+  if (!c.classifiedBy) return null;
+  const closed = c.nextStatuses.length === 0;
+  return (
+    <Card className="p-5">
+      <div className="flex items-start gap-3">
+        <Sparkles size={16} className="mt-0.5 shrink-0 text-slate-500" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm font-semibold text-ink">Category: {CATEGORY_LABEL[c.category]}</h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Chosen by {classifierLabel(c.classifiedBy)}
+            {c.classificationConfidence != null && ` · confidence ${Math.round(c.classificationConfidence * 100)}%`}
+          </p>
+          {c.classificationReason && <p className="mt-2 text-sm text-slate-700">{c.classificationReason}</p>}
+          {c.categoryNeedsReview && !closed && (
+            <div className="mt-3 space-y-2">
+              <Notice tone="amber">
+                The classifier was not sure. Confirm the category or change it; changing it replaces the checklist.
+              </Notice>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={busy}
+                  onClick={() => run(() => api.confirmCategory(c.caseNumber), 'Category confirmed')}
+                >
+                  Confirm {CATEGORY_LABEL[c.category]}
+                </Button>
+                <Button size="sm" variant="secondary" disabled={busy} onClick={onChange}>
+                  Change category
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+const STATUS_ICON: Record<RequirementStatus, typeof Circle> = {
+  PENDING: Circle,
+  RECEIVED: CheckCircle2,
+  NOT_APPLICABLE: MinusCircle,
+};
+
+const STATUS_TEXT: Record<RequirementStatus, string> = {
+  PENDING: 'Pending',
+  RECEIVED: 'Received',
+  NOT_APPLICABLE: 'Not applicable',
+};
+
+/** What the category needs before approval. The agent decides each item; nothing is ticked automatically. */
+export function RequirementsCard({ detail, busy, run }: { detail: CaseDetail; busy: boolean; run: Run }) {
+  const c = detail.requestCase;
+  if (detail.requirements.length === 0) {
+    return (
+      <Card className="p-5">
+        <h2 className="text-sm font-semibold text-ink">Requirements</h2>
+        <p className="mt-2 text-xs text-slate-500">A general enquiry needs no documents.</p>
+      </Card>
+    );
+  }
+  const done = detail.requirements.filter((r) => r.status !== 'PENDING').length;
+  return (
+    <Card className="p-5">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="text-sm font-semibold text-ink">Requirements</h2>
+        <span className="text-xs text-slate-500">
+          {done} of {detail.requirements.length} done
+        </span>
+      </div>
+      <p className="mt-1 text-xs text-slate-500">Every item must be received or not applicable before the case can be approved.</p>
+      <ul className="mt-3 divide-y divide-line">
+        {detail.requirements.map((requirement) => (
+          <RequirementRow
+            key={requirement.code}
+            caseNumber={c.caseNumber}
+            requirement={requirement}
+            attachments={detail.attachments}
+            locked={busy || c.nextStatuses.length === 0}
+            run={run}
+          />
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function RequirementRow({
+  caseNumber,
+  requirement,
+  attachments,
+  locked,
+  run,
+}: {
+  caseNumber: string;
+  requirement: CaseRequirement;
+  attachments: CaseAttachment[];
+  locked: boolean;
+  run: Run;
+}) {
+  const api = useCasesApi();
+  const [status, setStatus] = useState<RequirementStatus>(requirement.status);
+  const [attachmentId, setAttachmentId] = useState(requirement.attachmentId ?? '');
+  const [note, setNote] = useState(requirement.note ?? '');
+  useEffect(() => {
+    setStatus(requirement.status);
+    setAttachmentId(requirement.attachmentId ?? '');
+    setNote(requirement.note ?? '');
+  }, [requirement]);
+  const changed = status !== requirement.status || attachmentId !== (requirement.attachmentId ?? '') || note !== (requirement.note ?? '');
+  const Icon = STATUS_ICON[requirement.status];
+  const linked = attachments.find((a) => a.id === requirement.attachmentId);
+
+  return (
+    <li className="py-3">
+      <div className="flex items-start gap-2">
+        <Icon
+          size={16}
+          className={`mt-0.5 shrink-0 ${requirement.status === 'RECEIVED' ? 'text-emerald-600' : requirement.status === 'PENDING' ? 'text-amber-600' : 'text-slate-400'}`}
+          aria-label={STATUS_TEXT[requirement.status]}
+        />
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-medium text-ink">{requirement.label}</div>
+          <div className="text-xs text-slate-500">{requirement.guidance}</div>
+          {linked && (
+            <div className="mt-1 flex items-center gap-1 text-xs text-slate-600">
+              <Paperclip size={11} aria-hidden /> {linked.filename}
+            </div>
+          )}
+          <div className="mt-2 grid gap-2 sm:grid-cols-[150px_1fr]">
+            <select
+              aria-label={`${requirement.label} status`}
+              value={status}
+              disabled={locked}
+              onChange={(e) => setStatus(e.target.value as RequirementStatus)}
+              className="h-8 rounded-md border border-line bg-white px-2 text-[13px]"
+            >
+              {(Object.keys(STATUS_TEXT) as RequirementStatus[]).map((value) => (
+                <option key={value} value={value}>
+                  {STATUS_TEXT[value]}
+                </option>
+              ))}
+            </select>
+            {status === 'RECEIVED' && attachments.length > 0 ? (
+              <select
+                aria-label={`${requirement.label} attachment`}
+                value={attachmentId}
+                disabled={locked}
+                onChange={(e) => setAttachmentId(e.target.value)}
+                className="h-8 rounded-md border border-line bg-white px-2 text-[13px]"
+              >
+                <option value="">No attachment (stated in the email)</option>
+                {attachments.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.filename}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span />
+            )}
+          </div>
+          <input
+            aria-label={`${requirement.label} note`}
+            placeholder="Note (optional)"
+            value={note}
+            maxLength={1000}
+            disabled={locked}
+            onChange={(e) => setNote(e.target.value)}
+            className="mt-2 h-8 w-full rounded-md border border-line px-2 text-[13px]"
+          />
+          {changed && (
+            <div className="mt-2 flex gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={locked}
+                onClick={() =>
+                  run(
+                    () =>
+                      api.updateRequirement(caseNumber, requirement.code, {
+                        status,
+                        attachmentId: status === 'RECEIVED' && attachmentId ? attachmentId : null,
+                        note: note.trim() || undefined,
+                      }),
+                    `${requirement.label}: ${STATUS_TEXT[status].toLowerCase()}`,
+                  )
+                }
+              >
+                Save
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setStatus(requirement.status);
+                  setAttachmentId(requirement.attachmentId ?? '');
+                  setNote(requirement.note ?? '');
+                }}
+              >
+                Undo
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/** Files the client attached, streamed from the agent's Gmail on request. */
+export function AttachmentsCard({ caseNumber, attachments }: { caseNumber: string; attachments: CaseAttachment[] }) {
+  const api = useCasesApi();
+  const [error, setError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState<string | null>(null);
+
+  async function download(attachment: CaseAttachment) {
+    setError(null);
+    setDownloading(attachment.id);
+    try {
+      const blob = await api.attachment(caseNumber, attachment.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = attachment.filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setDownloading(null);
+    }
+  }
+
+  return (
+    <Card className="p-5">
+      <h2 className="text-sm font-semibold text-ink">Attachments</h2>
+      {attachments.length === 0 ? (
+        <p className="mt-2 text-xs text-slate-500">No files attached yet.</p>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {attachments.map((attachment) => (
+            <li key={attachment.id} className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="truncate text-sm text-ink">{attachment.filename}</div>
+                <div className="text-[11px] text-slate-400">
+                  {fileSize(attachment.sizeBytes)} · {formatCaseDate(attachment.receivedAt)}
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={downloading === attachment.id}
+                onClick={() => download(attachment)}
+                aria-label={`Download ${attachment.filename}`}
+              >
+                <Download size={13} />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && (
+        <div className="mt-3">
+          <Notice tone="rose">{error}</Notice>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** The emails on the case, oldest first, as plain text. */
+export function EmailThreadCard({ detail }: { detail: CaseDetail }) {
+  if (detail.messages.length === 0) return null;
+  return (
+    <Card className="p-5">
+      <h2 className="text-sm font-semibold text-ink">Email thread</h2>
+      <ol className="mt-3 space-y-4">
+        {detail.messages.map((message) => (
+          <li
+            key={message.id}
+            className={`rounded-md border px-4 py-3 ${message.direction === 'OUTBOUND' ? 'border-sky-200 bg-sky-50/50' : 'border-line bg-white'}`}
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-slate-500">
+              <span>
+                <span className="font-medium text-ink">{message.direction === 'OUTBOUND' ? 'You' : message.fromAddress}</span>
+                {message.direction === 'OUTBOUND' && message.toAddress && ` → ${message.toAddress}`}
+              </span>
+              <span>{formatCaseDate(message.occurredAt)}</span>
+            </div>
+            {message.subject && <div className="mt-1 text-sm font-medium text-ink">{message.subject}</div>}
+            <p className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap text-sm text-slate-700">{message.body}</p>
+          </li>
+        ))}
+      </ol>
+    </Card>
+  );
+}
+
+function missingDocumentsDraft(detail: CaseDetail) {
+  const missing = detail.requirements.filter((r) => r.status === 'PENDING');
+  const name = detail.requestCase.clientName.split(' ')[0] || detail.requestCase.clientName;
+  const lines = missing.map((r) => `- ${r.label}: ${r.guidance}`);
+  return [
+    `Dear ${name},`,
+    '',
+    `Thank you for your request (${detail.requestCase.caseNumber}). To proceed, please reply to this email with the following:`,
+    '',
+    ...lines,
+    '',
+    'Please do not send your full card number or any passwords by email.',
+    '',
+    'Kind regards,',
+  ].join('\n');
+}
+
+/** Reply to the client in their own email thread, from the agent's Gmail. */
+export function ReplyCard({ detail, busy, run }: { detail: CaseDetail; busy: boolean; run: Run }) {
+  const api = useCasesApi();
+  const c = detail.requestCase;
+  const [body, setBody] = useState('');
+  const [markNeedsInfo, setMarkNeedsInfo] = useState(false);
+  const canMarkNeedsInfo = c.nextStatuses.includes('NEEDS_INFORMATION');
+  const missing = detail.requirements.filter((r) => r.status === 'PENDING');
+
+  if (c.source !== 'GMAIL' || !c.clientEmail) {
+    return (
+      <Card className="p-5">
+        <h2 className="text-sm font-semibold text-ink">Reply to client</h2>
+        <p className="mt-2 text-xs text-slate-500">This case was entered by hand, so there is no email thread to reply in.</p>
+      </Card>
+    );
+  }
+
+  async function sendReply() {
+    const text = body.trim();
+    const sent = await run(() => api.reply(c.caseNumber, text), `Reply sent to ${c.clientEmail}`);
+    if (!sent) return;
+    setBody('');
+    if (markNeedsInfo && canMarkNeedsInfo) {
+      const reason = missing.length
+        ? `Asked the client for: ${missing.map((r) => r.label).join(', ')}`
+        : 'Asked the client for more information';
+      await run(() => api.changeStatus(c.caseNumber, 'NEEDS_INFORMATION', reason), 'Moved to Needs information');
+    }
+    setMarkNeedsInfo(false);
+  }
+
+  return (
+    <Card className="p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-sm font-semibold text-ink">Reply to client</h2>
+        <span className="text-xs text-slate-500">To {c.clientEmail}, in the same thread</span>
+      </div>
+      {missing.length > 0 && (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="mt-3"
+          disabled={busy}
+          onClick={() => {
+            setBody(missingDocumentsDraft(detail));
+            setMarkNeedsInfo(canMarkNeedsInfo);
+          }}
+        >
+          Draft request for missing documents
+        </Button>
+      )}
+      <textarea
+        aria-label="Reply"
+        rows={8}
+        maxLength={20000}
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        placeholder="Write your reply…"
+        className="mt-3 w-full rounded-md border border-line px-3 py-2 text-[13px] focus:outline-none focus:ring-1 focus:ring-slate-900"
+      />
+      {canMarkNeedsInfo && (
+        <label className="mt-2 flex items-center gap-2 text-xs text-slate-600">
+          <input type="checkbox" checked={markNeedsInfo} onChange={(e) => setMarkNeedsInfo(e.target.checked)} />
+          Also move the case to Needs information
+        </label>
+      )}
+      <div className="mt-3 flex justify-end">
+        <Button variant="primary" disabled={busy || body.trim().length === 0} loading={busy} onClick={sendReply}>
+          <Send size={14} /> Send reply
+        </Button>
+      </div>
+    </Card>
+  );
+}

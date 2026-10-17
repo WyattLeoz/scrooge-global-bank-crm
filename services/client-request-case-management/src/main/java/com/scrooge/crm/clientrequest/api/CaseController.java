@@ -4,16 +4,25 @@ import com.scrooge.crm.clientrequest.api.dto.CaseDetailResponse;
 import com.scrooge.crm.clientrequest.api.dto.CasePageResponse;
 import com.scrooge.crm.clientrequest.api.dto.ChangeStatusRequest;
 import com.scrooge.crm.clientrequest.api.dto.CreateCaseRequest;
+import com.scrooge.crm.clientrequest.api.dto.ReplyRequest;
 import com.scrooge.crm.clientrequest.api.dto.UpdateCaseRequest;
+import com.scrooge.crm.clientrequest.api.dto.UpdateRequirementRequest;
 import com.scrooge.crm.clientrequest.domain.CaseService;
 import com.scrooge.crm.clientrequest.domain.CaseStatus;
 import com.scrooge.crm.clientrequest.domain.CreateCaseCommand;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
+import com.scrooge.crm.clientrequest.domain.RequirementCode;
 import com.scrooge.crm.clientrequest.domain.UpdateCaseCommand;
+import com.scrooge.crm.clientrequest.domain.mailbox.CaseMailService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
@@ -34,9 +43,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class CaseController {
 
     private final CaseService service;
+    private final CaseMailService mail;
 
-    public CaseController(CaseService service) {
+    public CaseController(CaseService service, CaseMailService mail) {
         this.service = service;
+        this.mail = mail;
     }
 
     @PostMapping
@@ -75,6 +86,46 @@ public class CaseController {
     @PostMapping("/{caseNumber}/status")
     CaseDetailResponse changeStatus(@PathVariable String caseNumber, @Valid @RequestBody ChangeStatusRequest request, Authentication caller) {
         return CaseDetailResponse.from(service.changeStatus(caseNumber, caller.getName(), request.targetStatus(), request.reason()));
+    }
+
+    @PostMapping("/{caseNumber}/category/confirm")
+    CaseDetailResponse confirmCategory(@PathVariable String caseNumber, Authentication caller) {
+        return CaseDetailResponse.from(service.confirmCategory(caseNumber, caller.getName()));
+    }
+
+    @PutMapping("/{caseNumber}/requirements/{code}")
+    CaseDetailResponse updateRequirement(
+        @PathVariable String caseNumber,
+        @PathVariable RequirementCode code,
+        @Valid @RequestBody UpdateRequirementRequest request,
+        Authentication caller
+    ) {
+        return CaseDetailResponse.from(service.updateRequirement(
+            caseNumber, caller.getName(), code, request.status(), request.attachmentId(), request.note()));
+    }
+
+    @PostMapping("/{caseNumber}/replies")
+    CaseDetailResponse reply(@PathVariable String caseNumber, @Valid @RequestBody ReplyRequest request, Authentication caller) {
+        return CaseDetailResponse.from(mail.reply(caseNumber, caller.getName(), request.body()));
+    }
+
+    /** Streams an attachment from the agent's Gmail. Always a download, never rendered inline. */
+    @GetMapping("/{caseNumber}/attachments/{attachmentId}")
+    ResponseEntity<byte[]> attachment(@PathVariable String caseNumber, @PathVariable UUID attachmentId, Authentication caller) {
+        CaseMailService.AttachmentContent content = mail.attachment(caseNumber, caller.getName(), attachmentId);
+        MediaType type;
+        try {
+            type = MediaType.parseMediaType(content.mimeType());
+        } catch (RuntimeException e) {
+            type = MediaType.APPLICATION_OCTET_STREAM;
+        }
+        return ResponseEntity.ok()
+            .contentType(type)
+            .header(HttpHeaders.CONTENT_DISPOSITION,
+                ContentDisposition.attachment().filename(content.filename(), StandardCharsets.UTF_8).build().toString())
+            .header("X-Content-Type-Options", "nosniff")
+            .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+            .body(content.bytes());
     }
 
     @PutMapping("/{caseNumber}/flag")

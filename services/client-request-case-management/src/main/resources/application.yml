@@ -26,6 +26,33 @@ spring:
         jwt:
           issuer-uri: ${CRM_COGNITO_ISSUER_URI:}
 
+crm:
+  client-request:
+    crm:
+      # Client Management; the agent's own bearer token is forwarded to read their client list.
+      client-management-base-url: ${CRM_CLIENT_MANAGEMENT_BASE_URL:http://localhost:8082}
+    gmail:
+      # Each agent connects their own Gmail. Google sends the browser back to
+      # {redirect-base-url}/api/v1/mailbox/callback: register exactly that URL with Google.
+      # Leave client-id or the encryption key empty to switch Gmail off.
+      redirect-base-url: ${CRM_GMAIL_REDIRECT_BASE_URL:}
+      frontend-base-url: ${CRM_GMAIL_FRONTEND_BASE_URL:}
+      # base64 of 32 random bytes (openssl rand -base64 32). From a secrets manager when deployed.
+      credential-encryption-key: ${CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY:}
+      credential-key-id: ${CRM_GMAIL_CREDENTIAL_KEY_ID:k1}
+      client-id: ${CRM_GMAIL_GOOGLE_CLIENT_ID:}
+      client-secret: ${CRM_GMAIL_GOOGLE_CLIENT_SECRET:}
+      max-messages-per-fetch: ${CRM_GMAIL_MAX_MESSAGES_PER_FETCH:50}
+    classification:
+      # bedrock: any Bedrock model through the Converse API; keywords: no model, keyword rules only.
+      provider: ${CRM_CLASSIFICATION_PROVIDER:keywords}
+      # e.g. amazon.nova-lite-v1:0, or an inference profile id such as us.amazon.nova-lite-v1:0
+      model-id: ${CRM_CLASSIFICATION_MODEL_ID:}
+      region: ${CRM_CLASSIFICATION_REGION:${AWS_REGION:}}
+      timeout-seconds: ${CRM_CLASSIFICATION_TIMEOUT_SECONDS:20}
+      # Below this a model's answer is still used but marked for the agent to confirm.
+      min-confidence: ${CRM_CLASSIFICATION_MIN_CONFIDENCE:0.6}
+
 management:
   endpoints:
     web:

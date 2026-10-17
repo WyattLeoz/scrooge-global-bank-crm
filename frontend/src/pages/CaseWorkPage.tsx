@@ -9,6 +9,7 @@ import { Dialog } from '../components/ui/Dialog';
 import { ErrorPanel } from '../components/ui/misc';
 import { Badge } from '../components/ui/Badge';
 import { CaseForm } from '../components/cases/CaseForm';
+import { AttachmentsCard, ClassificationCard, EmailThreadCard, ReplyCard, RequirementsCard } from '../components/cases/CaseWorkspace';
 import { useToast } from '../api';
 import { CATEGORY_LABEL, REASON_REQUIRED, STATUS_LABEL, type CaseDetail, type CaseEvent, type CaseStatus } from '../api/clientRequests';
 import { formatCaseDate, useCasesApi } from '../api/useCasesApi';
@@ -32,6 +33,14 @@ function describe(event: CaseEvent) {
       return 'Flag removed';
     case 'STATUS_CHANGED':
       return `${event.fromStatus ? STATUS_LABEL[event.fromStatus] : '—'} → ${event.toStatus ? STATUS_LABEL[event.toStatus] : '—'}`;
+    case 'CLASSIFIED':
+      return 'Category set automatically';
+    case 'REQUIREMENT_UPDATED':
+      return 'Requirement updated';
+    case 'REPLY_SENT':
+      return 'Reply sent';
+    case 'CLIENT_REPLIED':
+      return 'Client replied';
   }
 }
 
@@ -128,20 +137,34 @@ export function CaseWorkPage() {
         </p>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         <div className="space-y-6">
+          <ClassificationCard c={c} busy={busy} run={run} onChange={() => setEditing(true)} />
           <Card className="p-5">
             <h2 className="text-sm font-semibold text-ink">Request</h2>
             <dl className="mt-3 divide-y divide-line">
               <DataRow label="Client">{c.clientName}</DataRow>
               <DataRow label="Client ID">
-                <span className="font-mono tnum">{c.clientRef}</span>
+                <Link to={`/app/clients/${encodeURIComponent(c.clientRef)}`} className="font-mono tnum hover:underline">
+                  {c.clientRef}
+                </Link>
               </DataRow>
+              {c.clientEmail && <DataRow label="Email">{c.clientEmail}</DataRow>}
+              <DataRow label="Source">{c.source === 'GMAIL' ? 'Gmail' : 'Entered by hand'}</DataRow>
+              {c.receivedAt && <DataRow label="Received">{formatCaseDate(c.receivedAt)}</DataRow>}
               <DataRow label="Created">{formatCaseDate(c.createdAt)}</DataRow>
               <DataRow label="Updated">{formatCaseDate(c.updatedAt)}</DataRow>
             </dl>
-            <p className="mt-4 whitespace-pre-wrap text-sm text-slate-700">{c.details}</p>
+            {c.source !== 'GMAIL' && <p className="mt-4 whitespace-pre-wrap text-sm text-slate-700">{c.details}</p>}
+            {c.source === 'GMAIL' && (
+              <p className="mt-3 text-xs text-slate-500">
+                Compare the new details in the email with the current record on the client's profile before approving.
+              </p>
+            )}
           </Card>
+
+          <EmailThreadCard detail={detail} />
+          <ReplyCard detail={detail} busy={busy} run={run} />
 
           <Card className="p-5">
             <h2 className="text-sm font-semibold text-ink">Timeline</h2>
@@ -158,6 +181,8 @@ export function CaseWorkPage() {
         </div>
 
         <div className="space-y-6">
+          <RequirementsCard detail={detail} busy={busy} run={run} />
+
           <Card className="p-5">
             <h2 className="text-sm font-semibold text-ink">Change status</h2>
             {closed ? (
@@ -168,7 +193,8 @@ export function CaseWorkPage() {
                   <Button
                     key={target}
                     variant={ACTION_VARIANT[target] ?? 'secondary'}
-                    disabled={busy}
+                    disabled={busy || (target === 'APPROVED' && c.requirementsOutstanding)}
+                    title={target === 'APPROVED' && c.requirementsOutstanding ? 'Finish the requirements first' : undefined}
                     onClick={() => {
                       if (REASON_REQUIRED.includes(target)) {
                         setReason('');
@@ -181,9 +207,14 @@ export function CaseWorkPage() {
                     {STATUS_LABEL[target]}
                   </Button>
                 ))}
+                {c.nextStatuses.includes('APPROVED') && c.requirementsOutstanding && (
+                  <p className="text-xs text-amber-700">Approval opens once every requirement is received or not applicable.</p>
+                )}
               </div>
             )}
           </Card>
+
+          <AttachmentsCard caseNumber={c.caseNumber} attachments={detail.attachments} />
 
           <Card className="p-5">
             <h2 className="text-sm font-semibold text-ink">Document verification</h2>
@@ -205,8 +236,12 @@ export function CaseWorkPage() {
           submitLabel="Save changes"
           onCancel={() => setEditing(false)}
           onSubmit={async (value) => {
-            setDetail(await api.edit(caseId, value));
-            toast.show('Case updated');
+            const changes: Partial<typeof value> = {};
+            (Object.keys(value) as (keyof typeof value)[]).forEach((key) => {
+              if (value[key] !== c[key]) Object.assign(changes, { [key]: value[key] });
+            });
+            setDetail(await api.edit(caseId, changes));
+            toast.show(changes.category ? 'Category changed; the checklist was replaced' : 'Case updated');
             setEditing(false);
           }}
         />

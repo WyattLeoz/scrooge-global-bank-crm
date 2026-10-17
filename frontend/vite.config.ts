@@ -28,7 +28,7 @@ export default defineConfig(({ command, mode }) => {
         '^/api/v1/clients/[^/]+/accounts': { target: accountManagement, changeOrigin: true },
         '^/api/v1/accounts': { target: accountManagement, changeOrigin: true },
         '^/api/v1/clients': { target: clientManagement, changeOrigin: true },
-        '^/api/v1/cases': { target: clientRequests, changeOrigin: true },
+        '^/api/v1/(cases|mailbox)': { target: clientRequests, changeOrigin: true },
         '^/api/v1/(users|me|audit-events|password-reset)': { target: userManagement, changeOrigin: true },
         '^/api/v1/(meetings|connectors)': { target: meetingCopilot, changeOrigin: true },
         '^/api/v1/documents': { target: meetingCopilot, changeOrigin: true },

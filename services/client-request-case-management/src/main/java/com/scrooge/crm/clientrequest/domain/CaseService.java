@@ -3,7 +3,10 @@ package com.scrooge.crm.clientrequest.domain;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -16,9 +19,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class CaseService {
 
+    /** Actor recorded for changes no person made: intake, classification, a client's reply. */
+    public static final String SYSTEM_ACTOR = "system";
+
+    private static final Set<CaseStatus> CLOSED = EnumSet.of(CaseStatus.REJECTED, CaseStatus.COMPLETED);
+    private static final int MAX_NOTE = 1000;
+
     private final RequestCaseRepository cases;
     private final CaseFlagRepository flags;
     private final CaseEventRepository events;
+    private final CaseRequirementRepository requirements;
+    private final CaseMessageRepository messages;
+    private final CaseAttachmentRepository attachments;
     private final CaseTransitionPolicy policy;
     private final AgentClientAccessPort clientAccess;
     private final Clock clock;
@@ -27,12 +39,18 @@ public class CaseService {
         RequestCaseRepository cases,
         CaseFlagRepository flags,
         CaseEventRepository events,
+        CaseRequirementRepository requirements,
+        CaseMessageRepository messages,
+        CaseAttachmentRepository attachments,
         AgentClientAccessPort clientAccess,
         Clock clock
     ) {
         this.cases = cases;
         this.flags = flags;
         this.events = events;
+        this.requirements = requirements;
+        this.messages = messages;
+        this.attachments = attachments;
         this.policy = new CaseTransitionPolicy();
         this.clientAccess = clientAccess;
         this.clock = clock;
@@ -42,11 +60,61 @@ public class CaseService {
     public CaseDetail create(CreateCaseCommand command, String agentId) {
         requireClientAccess(agentId, command.clientRef());
         Instant now = clock.instant();
-        String caseNumber = "CASE-%d-%d".formatted(now.atZone(ZoneOffset.UTC).getYear(), cases.nextCaseSequence());
         RequestCase created = cases.save(RequestCase.open(
-            caseNumber, command.category(), command.clientName(), command.clientRef(), command.details(), agentId, now));
+            nextCaseNumber(now), command.category(), command.clientName(), command.clientRef(), command.details(), agentId, now));
         events.save(new CaseEvent(created.id(), CaseEventType.CREATED, agentId, null, CaseStatus.NEW, null, now));
+        addRequirements(created);
         return detail(created, agentId);
+    }
+
+    /** Opens a case from a client's email. Returns the new case number. */
+    @Transactional
+    public String openFromEmail(MailMessage mail, ClientContact client, Classification classification, String agentId) {
+        requireClientAccess(agentId, client.clientId());
+        Instant now = clock.instant();
+        RequestCase created = cases.save(RequestCase.fromEmail(
+            nextCaseNumber(now), client.name(), client.clientId(), mail.fromAddress(), truncate(mail.subject(), 500),
+            caseDetails(mail), mail.id(), mail.threadId(), mail.receivedAt(), classification, agentId, now));
+        events.save(new CaseEvent(created.id(), CaseEventType.CREATED, SYSTEM_ACTOR, null, CaseStatus.NEW,
+            "Opened from an email the client sent to " + Optional.ofNullable(mail.toAddress()).orElse("the agent's mailbox"), now));
+        events.save(new CaseEvent(created.id(), CaseEventType.CLASSIFIED, SYSTEM_ACTOR, null, null, classificationNote(classification), now));
+        recordInbound(created, mail);
+        addRequirements(created);
+        return created.caseNumber();
+    }
+
+    /** The open case a new email in {@code threadId} belongs to, if there is one. */
+    @Transactional(readOnly = true)
+    public Optional<RequestCase> openCaseInThread(String agentId, String threadId) {
+        if (threadId == null) {
+            return Optional.empty();
+        }
+        return cases.findFirstByAssignedAgentIdAndSourceThreadIdAndStatusNotInOrderByCreatedAtDesc(agentId, threadId, CLOSED);
+    }
+
+    /**
+     * Adds a later client email to its case. A case waiting on the client goes back to review, since the
+     * reply is what it was waiting for.
+     */
+    @Transactional
+    public void recordClientReply(UUID caseId, MailMessage mail) {
+        RequestCase requestCase = cases.findById(caseId).orElseThrow();
+        Instant now = clock.instant();
+        recordInbound(requestCase, mail);
+        int attached = mail.attachments().size();
+        events.save(new CaseEvent(requestCase.id(), CaseEventType.CLIENT_REPLIED, SYSTEM_ACTOR, null, null,
+            attached == 0 ? "The client replied" : "The client replied with " + attached + (attached == 1 ? " attachment" : " attachments"), now));
+        if (requestCase.status() == CaseStatus.NEEDS_INFORMATION) {
+            requestCase.moveTo(CaseStatus.IN_REVIEW, now);
+            events.save(new CaseEvent(requestCase.id(), CaseEventType.STATUS_CHANGED, SYSTEM_ACTOR,
+                CaseStatus.NEEDS_INFORMATION, CaseStatus.IN_REVIEW, "The client replied", now));
+        } else {
+            requestCase.touch(now);
+        }
+    }
+
+    public boolean isImported(String gmailMessageId) {
+        return messages.existsByGmailMessageId(gmailMessageId);
     }
 
     @Transactional(readOnly = true)
@@ -56,7 +124,11 @@ public class CaseService {
         Set<UUID> flagged = flags.findByAgentIdAndCaseIdIn(agentId, found.map(RequestCase::id).getContent()).stream()
             .map(CaseFlag::caseId)
             .collect(Collectors.toSet());
-        return found.map(c -> view(c, flagged.contains(c.id())));
+        Set<UUID> incomplete = found.getContent().stream()
+            .filter(c -> requirements.existsByCaseIdAndStatus(c.id(), RequirementStatus.PENDING))
+            .map(RequestCase::id)
+            .collect(Collectors.toSet());
+        return found.map(c -> view(c, flagged.contains(c.id()), incomplete.contains(c.id())));
     }
 
     @Transactional(readOnly = true)
@@ -66,16 +138,35 @@ public class CaseService {
 
     @Transactional
     public CaseDetail edit(String caseNumber, String agentId, UpdateCaseCommand command) {
-        RequestCase requestCase = load(caseNumber, agentId);
-        if (requestCase.status().isTerminal()) {
-            throw new CaseLockedException(caseNumber, requestCase.status());
-        }
+        RequestCase requestCase = loadOpen(caseNumber, agentId);
         if (command.clientRef() != null) {
             requireClientAccess(agentId, command.clientRef());
         }
         Instant now = clock.instant();
-        requestCase.edit(command.category(), command.clientName(), command.clientRef(), command.details(), now);
-        events.save(new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null, "Case details updated", now));
+        RequestCategory before = requestCase.category();
+        if (requestCase.changeCategory(command.category(), now)) {
+            // A new category needs different documents; nothing already marked carries over.
+            requirements.deleteByCaseId(requestCase.id());
+            addRequirements(requestCase);
+            events.save(new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null,
+                "Category changed from " + label(before) + " to " + label(requestCase.category()), now));
+        }
+        if (command.clientName() != null || command.clientRef() != null || command.details() != null) {
+            requestCase.edit(command.clientName(), command.clientRef(), command.details(), now);
+            events.save(new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null, "Case details updated", now));
+        }
+        return detail(requestCase, agentId);
+    }
+
+    @Transactional
+    public CaseDetail confirmCategory(String caseNumber, String agentId) {
+        RequestCase requestCase = loadOpen(caseNumber, agentId);
+        if (requestCase.categoryNeedsReview()) {
+            Instant now = clock.instant();
+            requestCase.confirmCategory(now);
+            events.save(new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null,
+                "Category " + label(requestCase.category()) + " confirmed", now));
+        }
         return detail(requestCase, agentId);
     }
 
@@ -90,10 +181,71 @@ public class CaseService {
         if (policy.requiresReason(target) && trimmedReason == null) {
             throw new CaseValidationException("reason", "A reason is required to move a case to " + target);
         }
+        if (target == CaseStatus.APPROVED && requirements.existsByCaseIdAndStatus(requestCase.id(), RequirementStatus.PENDING)) {
+            throw new CaseValidationException("requirements",
+                "Every requirement must be received or marked not applicable before the case is approved");
+        }
         Instant now = clock.instant();
         requestCase.moveTo(target, now);
         events.save(new CaseEvent(requestCase.id(), CaseEventType.STATUS_CHANGED, agentId, from, target, trimmedReason, now));
         return detail(requestCase, agentId);
+    }
+
+    @Transactional
+    public CaseDetail updateRequirement(
+        String caseNumber, String agentId, RequirementCode code, RequirementStatus status, UUID attachmentId, String note
+    ) {
+        RequestCase requestCase = loadOpen(caseNumber, agentId);
+        CaseRequirement requirement = requirements.findByCaseIdAndCode(requestCase.id(), code)
+            .orElseThrow(() -> new CaseValidationException("code", "This case has no requirement " + code));
+        if (attachmentId != null && status == RequirementStatus.RECEIVED
+            && attachments.findByIdAndCaseId(attachmentId, requestCase.id()).isEmpty()) {
+            throw new CaseValidationException("attachmentId", "That attachment is not on this case");
+        }
+        String trimmedNote = note == null || note.isBlank() ? null : truncate(note.trim(), MAX_NOTE);
+        Instant now = clock.instant();
+        requirement.update(status, attachmentId, trimmedNote, agentId, now);
+        requestCase.touch(now);
+        events.save(new CaseEvent(requestCase.id(), CaseEventType.REQUIREMENT_UPDATED, agentId, null, null,
+            code.label() + ": " + statusLabel(status) + (trimmedNote == null ? "" : " (" + trimmedNote + ")"), now));
+        return detail(requestCase, agentId);
+    }
+
+    /**
+     * What a reply on this case needs: where to send it and what to thread it under. Read before the
+     * mail is sent, so a case the agent may not reply on never reaches the mailbox.
+     */
+    @Transactional(readOnly = true)
+    public ReplyTarget replyTarget(String caseNumber, String agentId) {
+        RequestCase requestCase = load(caseNumber, agentId);
+        if (requestCase.source() != CaseSource.GMAIL || requestCase.clientEmail() == null) {
+            throw new CaseNotRepliableException(caseNumber);
+        }
+        CaseMessage last = messages.findFirstByCaseIdAndDirectionOrderByOccurredAtDesc(requestCase.id(), CaseMessage.Direction.INBOUND)
+            .orElseThrow(() -> new CaseNotRepliableException(caseNumber));
+        String subject = Optional.ofNullable(requestCase.subject()).filter(s -> !s.isBlank()).orElse("Your request " + caseNumber);
+        if (!subject.toLowerCase(Locale.ROOT).startsWith("re:")) {
+            subject = "Re: " + subject;
+        }
+        return new ReplyTarget(requestCase.clientEmail(), truncate(subject, 500), requestCase.sourceThreadId(), last.rfcMessageId());
+    }
+
+    /** Records a reply that has already been sent. */
+    @Transactional
+    public CaseDetail recordReply(String caseNumber, String agentId, ReplyTarget target, SentMail sent, String body) {
+        RequestCase requestCase = load(caseNumber, agentId);
+        Instant now = clock.instant();
+        messages.save(CaseMessage.outbound(requestCase.id(), sent.gmailMessageId(), sent.fromAddress(), target.to(), target.subject(), body, now, agentId));
+        requestCase.touch(now);
+        events.save(new CaseEvent(requestCase.id(), CaseEventType.REPLY_SENT, agentId, null, null, "Reply sent to " + target.to(), now));
+        return detail(requestCase, agentId);
+    }
+
+    /** An attachment on one of this agent's cases. */
+    @Transactional(readOnly = true)
+    public CaseAttachment attachment(String caseNumber, String agentId, UUID attachmentId) {
+        RequestCase requestCase = load(caseNumber, agentId);
+        return attachments.findByIdAndCaseId(attachmentId, requestCase.id()).orElseThrow(() -> new CaseNotFoundException(caseNumber));
     }
 
     @Transactional
@@ -116,11 +268,37 @@ public class CaseService {
         return detail(requestCase, agentId);
     }
 
+    private void recordInbound(RequestCase requestCase, MailMessage mail) {
+        messages.save(CaseMessage.inbound(requestCase.id(), mail));
+        for (MailMessage.Attachment attachment : mail.attachments()) {
+            attachments.save(new CaseAttachment(requestCase.id(), mail.id(), attachment, mail.receivedAt()));
+        }
+    }
+
+    private void addRequirements(RequestCase requestCase) {
+        List<RequirementCode> codes = RequirementCode.forCategory(requestCase.category());
+        for (int i = 0; i < codes.size(); i++) {
+            requirements.save(new CaseRequirement(requestCase.id(), codes.get(i), i));
+        }
+    }
+
+    private String nextCaseNumber(Instant now) {
+        return "CASE-%d-%d".formatted(now.atZone(ZoneOffset.UTC).getYear(), cases.nextCaseSequence());
+    }
+
     private RequestCase load(String caseNumber, String agentId) {
         RequestCase requestCase = cases.findByCaseNumber(caseNumber)
             .filter(found -> found.assignedAgentId().equals(agentId))
             .orElseThrow(() -> new CaseNotFoundException(caseNumber));
         requireClientAccess(agentId, requestCase.clientRef());
+        return requestCase;
+    }
+
+    private RequestCase loadOpen(String caseNumber, String agentId) {
+        RequestCase requestCase = load(caseNumber, agentId);
+        if (requestCase.status().isTerminal()) {
+            throw new CaseLockedException(caseNumber, requestCase.status());
+        }
         return requestCase;
     }
 
@@ -130,13 +308,70 @@ public class CaseService {
         }
     }
 
-    private CaseView view(RequestCase requestCase, boolean flaggedByMe) {
-        return new CaseView(requestCase, flaggedByMe, policy.nextStatuses(requestCase.status()));
+    private CaseView view(RequestCase requestCase, boolean flaggedByMe, boolean requirementsOutstanding) {
+        return new CaseView(requestCase, flaggedByMe, policy.nextStatuses(requestCase.status()), requirementsOutstanding);
     }
 
     private CaseDetail detail(RequestCase requestCase, String agentId) {
         boolean flagged = flags.existsByCaseIdAndAgentId(requestCase.id(), agentId);
-        List<CaseEvent> timeline = events.findByCaseIdOrderByOccurredAtAsc(requestCase.id());
-        return new CaseDetail(view(requestCase, flagged), timeline);
+        List<CaseRequirement> checklist = requirements.findByCaseIdOrderByPositionAsc(requestCase.id());
+        boolean outstanding = checklist.stream().anyMatch(r -> r.status() == RequirementStatus.PENDING);
+        return new CaseDetail(
+            view(requestCase, flagged, outstanding),
+            events.findByCaseIdOrderByOccurredAtAsc(requestCase.id()),
+            checklist,
+            messages.findByCaseIdOrderByOccurredAtAsc(requestCase.id()),
+            attachments.findByCaseIdOrderByReceivedAtAsc(requestCase.id()));
+    }
+
+    /** The case's details field: the email itself, kept within the column's practical size. */
+    private static String caseDetails(MailMessage mail) {
+        String body = mail.bodyText() == null || mail.bodyText().isBlank() ? "(The email has no text.)" : mail.bodyText().strip();
+        return truncate(body, 5000);
+    }
+
+    private static String classificationNote(Classification classification) {
+        String by = Classification.KEYWORD_RULES.equals(classification.classifiedBy())
+            ? "keyword rules"
+            : classification.classifiedBy();
+        String note = "Classified as %s by %s (confidence %.2f)".formatted(label(classification.category()), by, classification.confidence());
+        if (classification.reason() != null && !classification.reason().isBlank()) {
+            note += ": " + classification.reason();
+        }
+        if (classification.needsReview()) {
+            note += ". Please confirm the category.";
+        }
+        return truncate(note, MAX_NOTE);
+    }
+
+    private static String label(RequestCategory category) {
+        return switch (category) {
+            case PERSONAL_DETAILS_CHANGE -> "Personal details change";
+            case TRANSACTION_DISPUTE -> "Transaction dispute";
+            case GENERAL_ENQUIRY -> "General enquiry";
+        };
+    }
+
+    private static String statusLabel(RequirementStatus status) {
+        return switch (status) {
+            case PENDING -> "pending";
+            case RECEIVED -> "received";
+            case NOT_APPLICABLE -> "not applicable";
+        };
+    }
+
+    private static String truncate(String value, int max) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() <= max ? value : value.substring(0, max - 1) + "…";
+    }
+
+    /** Where a reply goes and what it threads under. {@code inReplyTo} may be null. */
+    public record ReplyTarget(String to, String subject, String threadId, String inReplyTo) {
+    }
+
+    /** What the mailbox reported after sending. */
+    public record SentMail(String gmailMessageId, String fromAddress) {
     }
 }

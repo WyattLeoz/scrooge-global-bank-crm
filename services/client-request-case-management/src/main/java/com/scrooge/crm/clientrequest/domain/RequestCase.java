@@ -9,6 +9,8 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -47,6 +49,35 @@ public class RequestCase {
     @Column(name = "assigned_agent_id", nullable = false)
     private String assignedAgentId;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private CaseSource source;
+
+    // The fields below are null for manually created cases.
+    @Column(name = "client_email")
+    private String clientEmail;
+
+    @Column
+    private String subject;
+
+    @Column(name = "source_thread_id")
+    private String sourceThreadId;
+
+    @Column(name = "received_at")
+    private Instant receivedAt;
+
+    @Column(name = "classified_by")
+    private String classifiedBy;
+
+    @Column(name = "classification_confidence")
+    private BigDecimal classificationConfidence;
+
+    @Column(name = "classification_reason")
+    private String classificationReason;
+
+    @Column(name = "category_needs_review", nullable = false)
+    private boolean categoryNeedsReview;
+
     @Version
     private Long version;
 
@@ -75,16 +106,67 @@ public class RequestCase {
         requestCase.clientRef = clientRef;
         requestCase.details = details;
         requestCase.status = CaseStatus.NEW;
+        requestCase.source = CaseSource.MANUAL;
         requestCase.assignedAgentId = assignedAgentId;
         requestCase.createdAt = now;
         requestCase.updatedAt = now;
         return requestCase;
     }
 
-    public void edit(RequestCategory category, String clientName, String clientRef, String details, Instant now) {
-        if (category != null) {
-            this.category = category;
+    /** A case opened from a client's email, already classified. */
+    public static RequestCase fromEmail(
+        String caseNumber,
+        String clientName,
+        String clientRef,
+        String clientEmail,
+        String subject,
+        String details,
+        String gmailMessageId,
+        String threadId,
+        Instant receivedAt,
+        Classification classification,
+        String assignedAgentId,
+        Instant now
+    ) {
+        RequestCase requestCase = open(caseNumber, classification.category(), clientName, clientRef, details, assignedAgentId, now);
+        requestCase.source = CaseSource.GMAIL;
+        requestCase.externalRequestId = "gmail:" + gmailMessageId;
+        requestCase.clientEmail = clientEmail;
+        requestCase.subject = subject;
+        requestCase.sourceThreadId = threadId;
+        requestCase.receivedAt = receivedAt;
+        requestCase.classifiedBy = classification.classifiedBy();
+        requestCase.classificationConfidence = BigDecimal.valueOf(classification.confidence()).setScale(2, RoundingMode.HALF_UP);
+        requestCase.classificationReason = classification.reason();
+        requestCase.categoryNeedsReview = classification.needsReview();
+        return requestCase;
+    }
+
+    /** Whether the category changed. An agent's choice replaces the automatic one. */
+    public boolean changeCategory(RequestCategory category, Instant now) {
+        if (category == null || category == this.category) {
+            return false;
         }
+        this.category = category;
+        this.classifiedBy = Classification.AGENT;
+        this.classificationConfidence = null;
+        this.classificationReason = null;
+        this.categoryNeedsReview = false;
+        this.updatedAt = now;
+        return true;
+    }
+
+    /** The agent confirmed the automatic category is right. */
+    public void confirmCategory(Instant now) {
+        this.categoryNeedsReview = false;
+        this.updatedAt = now;
+    }
+
+    public void touch(Instant now) {
+        this.updatedAt = now;
+    }
+
+    public void edit(String clientName, String clientRef, String details, Instant now) {
         if (clientName != null) {
             this.clientName = clientName;
         }
@@ -136,6 +218,42 @@ public class RequestCase {
 
     public String assignedAgentId() {
         return assignedAgentId;
+    }
+
+    public CaseSource source() {
+        return source;
+    }
+
+    public String clientEmail() {
+        return clientEmail;
+    }
+
+    public String subject() {
+        return subject;
+    }
+
+    public String sourceThreadId() {
+        return sourceThreadId;
+    }
+
+    public Instant receivedAt() {
+        return receivedAt;
+    }
+
+    public String classifiedBy() {
+        return classifiedBy;
+    }
+
+    public Double classificationConfidence() {
+        return classificationConfidence == null ? null : classificationConfidence.doubleValue();
+    }
+
+    public String classificationReason() {
+        return classificationReason;
+    }
+
+    public boolean categoryNeedsReview() {
+        return categoryNeedsReview;
     }
 
     public Long version() {

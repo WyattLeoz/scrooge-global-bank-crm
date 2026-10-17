@@ -3,6 +3,8 @@ package com.scrooge.crm.clientrequest.api.error;
 import com.scrooge.crm.clientrequest.domain.CaseAccessDeniedException;
 import com.scrooge.crm.clientrequest.domain.CaseLockedException;
 import com.scrooge.crm.clientrequest.domain.CaseNotFoundException;
+import com.scrooge.crm.clientrequest.domain.CaseNotRepliableException;
+import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
 import com.scrooge.crm.clientrequest.domain.CaseValidationException;
 import com.scrooge.crm.clientrequest.domain.IllegalCaseTransitionException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -70,6 +72,31 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(CaseLockedException.class)
     ResponseEntity<ProblemDetail> handleLocked(CaseLockedException exception, HttpServletRequest request) {
         return respond(HttpStatus.CONFLICT, "case-locked", "Case is closed", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(CaseNotRepliableException.class)
+    ResponseEntity<ProblemDetail> handleNotRepliable(CaseNotRepliableException exception, HttpServletRequest request) {
+        return respond(HttpStatus.CONFLICT, "not-repliable", "No email thread", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(MailboxException.class)
+    ResponseEntity<ProblemDetail> handleMailbox(MailboxException exception, HttpServletRequest request) {
+        if (exception instanceof MailboxException.NotConfigured) {
+            return respond(HttpStatus.SERVICE_UNAVAILABLE, "gmail-not-configured", "Gmail is not set up", exception.getMessage(), request);
+        }
+        if (exception instanceof MailboxException.NotConnected) {
+            return respond(HttpStatus.CONFLICT, "gmail-not-connected", "Gmail is not connected", exception.getMessage(), request);
+        }
+        if (exception instanceof MailboxException.Revoked) {
+            return respond(HttpStatus.CONFLICT, "gmail-needs-reconnect", "Gmail needs reconnecting", exception.getMessage(), request);
+        }
+        if (exception instanceof MailboxException.DirectoryUnavailable) {
+            log.warn("client directory unavailable: {}", exception.getMessage());
+            return respond(HttpStatus.BAD_GATEWAY, "client-directory-unavailable", "Client list unavailable",
+                "Your client list could not be read, so no emails were imported. Try again shortly.", request);
+        }
+        log.warn("gmail unavailable: {}", exception.getMessage());
+        return respond(HttpStatus.BAD_GATEWAY, "gmail-unavailable", "Gmail is unavailable", "Gmail did not respond. Try again shortly.", request);
     }
 
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)

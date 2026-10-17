@@ -5,5 +5,13 @@ public enum CaseEventType {
     STATUS_CHANGED,
     EDITED,
     FLAGGED,
-    UNFLAGGED
+    UNFLAGGED,
+    /** The category was set automatically; the note says by what and why. */
+    CLASSIFIED,
+    /** A requirement on the checklist was marked received, not applicable, or pending again. */
+    REQUIREMENT_UPDATED,
+    /** The agent sent the client a reply from the case. */
+    REPLY_SENT,
+    /** The client wrote again in the same email thread. */
+    CLIENT_REPLIED
 }

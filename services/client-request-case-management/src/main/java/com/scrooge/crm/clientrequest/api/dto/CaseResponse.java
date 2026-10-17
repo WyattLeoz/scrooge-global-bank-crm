@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientrequest.api.dto;
 
+import com.scrooge.crm.clientrequest.domain.CaseSource;
 import com.scrooge.crm.clientrequest.domain.CaseStatus;
 import com.scrooge.crm.clientrequest.domain.CaseView;
 import com.scrooge.crm.clientrequest.domain.RequestCase;
@@ -19,7 +20,16 @@ public record CaseResponse(
     List<CaseStatus> nextStatuses,
     Long version,
     Instant createdAt,
-    Instant updatedAt
+    Instant updatedAt,
+    CaseSource source,
+    String clientEmail,
+    String subject,
+    Instant receivedAt,
+    String classifiedBy,
+    Double classificationConfidence,
+    String classificationReason,
+    boolean categoryNeedsReview,
+    boolean requirementsOutstanding
 ) {
 
     public static CaseResponse from(CaseView view) {
@@ -33,10 +43,19 @@ public record CaseResponse(
             c.status(),
             view.flaggedByMe(),
             c.assignedAgentId(),
-            List.copyOf(view.nextStatuses()),
+            view.nextStatuses().stream().sorted().toList(),
             c.version(),
             c.createdAt(),
-            c.updatedAt()
+            c.updatedAt(),
+            c.source(),
+            c.clientEmail(),
+            c.subject(),
+            c.receivedAt(),
+            c.classifiedBy(),
+            c.classificationConfidence(),
+            c.classificationReason(),
+            c.categoryNeedsReview(),
+            view.requirementsOutstanding()
         );
     }
 }

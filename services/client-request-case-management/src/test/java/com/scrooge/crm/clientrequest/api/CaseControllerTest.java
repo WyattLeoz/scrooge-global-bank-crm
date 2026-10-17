@@ -18,6 +18,10 @@ import com.scrooge.crm.clientrequest.domain.CaseView;
 import com.scrooge.crm.clientrequest.domain.IllegalCaseTransitionException;
 import com.scrooge.crm.clientrequest.domain.RequestCase;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
+import com.scrooge.crm.clientrequest.domain.RequirementCode;
+import com.scrooge.crm.clientrequest.domain.RequirementStatus;
+import com.scrooge.crm.clientrequest.domain.mailbox.CaseMailService;
+import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
 import com.scrooge.crm.clientrequest.infrastructure.security.LocalSecurityConfig;
 import java.time.Instant;
 import java.util.EnumSet;
@@ -52,6 +56,9 @@ class CaseControllerTest {
 
     @MockitoBean
     CaseService service;
+
+    @MockitoBean
+    CaseMailService mail;
 
     @Test
     void createReturns401WithoutAnAgent() {
@@ -160,12 +167,63 @@ class CaseControllerTest {
         verify(service).unflag("CASE-2026-1001", "agent-1");
     }
 
+    @Test
+    void createRejectsTheRetiredAccountApplicationCategory() {
+        String body = """
+            {"category":"ACCOUNT_APPLICATION","clientName":"A","clientRef":"B","details":"x"}""";
+
+        assertThat(mvc.post().uri("/api/v1/cases").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON).content(body))
+            .hasStatus(HttpStatus.BAD_REQUEST);
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void updateRequirementPassesTheCodeStatusAndNote() {
+        when(service.updateRequirement("CASE-2026-1001", "agent-1", RequirementCode.IDENTITY_DOCUMENT, RequirementStatus.RECEIVED, null, "NRIC front and back"))
+            .thenReturn(detail(CaseStatus.IN_REVIEW));
+
+        assertThat(mvc.put().uri("/api/v1/cases/CASE-2026-1001/requirements/IDENTITY_DOCUMENT").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"RECEIVED\",\"note\":\"NRIC front and back\"}"))
+            .hasStatusOk();
+    }
+
+    @Test
+    void replyReturns409WhenGmailIsNotConnected() {
+        when(mail.reply("CASE-2026-1001", "agent-1", "Please send your NRIC")).thenThrow(new MailboxException.NotConnected());
+
+        assertThat(mvc.post().uri("/api/v1/cases/CASE-2026-1001/replies").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"Please send your NRIC\"}"))
+            .hasStatus(HttpStatus.CONFLICT)
+            .bodyJson().extractingPath("$.title").isEqualTo("Gmail is not connected");
+    }
+
+    @Test
+    void replyRejectsAnEmptyBody() {
+        assertThat(mvc.post().uri("/api/v1/cases/CASE-2026-1001/replies").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"  \"}"))
+            .hasStatus(HttpStatus.BAD_REQUEST);
+        verifyNoInteractions(mail);
+    }
+
+    @Test
+    void attachmentsDownloadAsAttachmentsNeverInline() {
+        java.util.UUID id = java.util.UUID.randomUUID();
+        when(mail.attachment("CASE-2026-1001", "agent-1", id))
+            .thenReturn(new CaseMailService.AttachmentContent("bill.pdf", "application/pdf", new byte[] {1, 2, 3}));
+
+        assertThat(mvc.get().uri("/api/v1/cases/CASE-2026-1001/attachments/" + id).header("X-Agent-Id", "agent-1"))
+            .hasStatusOk()
+            .hasHeader("X-Content-Type-Options", "nosniff")
+            .headers().satisfies(h -> assertThat(h.getFirst("Content-Disposition")).startsWith("attachment;"));
+    }
+
     private static CaseDetail detail(CaseStatus status) {
         RequestCase requestCase = RequestCase.open(
             "CASE-2026-1001", RequestCategory.PERSONAL_DETAILS_CHANGE, "Tan Wei Ming", "CLI-1001", "Moved house", "agent-1", NOW);
         if (status != CaseStatus.NEW) {
             requestCase.moveTo(status, NOW);
         }
-        return new CaseDetail(new CaseView(requestCase, false, EnumSet.noneOf(CaseStatus.class)), List.of());
+        return new CaseDetail(new CaseView(requestCase, false, EnumSet.noneOf(CaseStatus.class), false), List.of(), List.of(), List.of(), List.of());
     }
 }
