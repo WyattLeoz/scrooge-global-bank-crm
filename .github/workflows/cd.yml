@@ -74,13 +74,13 @@ jobs:
           echo "Published \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build migration image from the same revision
-        if: matrix.service != 'client-request-case-management' && matrix.service != 'engagement-outreach'
+        if: matrix.service != 'engagement-outreach'
         env:
           IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}-migration
         run: python3 scripts/deploy/image.py prepare --image "$IMAGE" --dockerfile scripts/db/migration.Dockerfile --service ${{ matrix.service }}
 
       - name: Push migration image
-        if: matrix.service != 'client-request-case-management' && matrix.service != 'engagement-outreach'
+        if: matrix.service != 'engagement-outreach'
         env:
           IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}-migration
         run: python3 scripts/deploy/image.py publish --image "$IMAGE"
