@@ -147,7 +147,16 @@ def main():
         print("Environment absent: artifacts published; deployment skipped.")
         return 0
     if args.operation == "deploy" and status != "running":
-        raise RuntimeError("Environment setup is incomplete; rerun manual Start before deploying")
+        raise RuntimeError(
+            f"Dev environment status is {status!r}, not 'running'. "
+            "Artifacts have been published, but CD cannot recover incomplete setup. "
+            "Open GitHub Actions > Dev Environment > Run workflow, select the branch "
+            "whose CD artifact jobs succeeded, choose target=dev and operation=apply, "
+            "and select the intended optional workload inputs. "
+            "This runs full startup/recovery using that workflow run's commit. "
+            "Wait for 'Ready:' before expecting automatic CD deployment. "
+            "Do not manually change the status parameter to running."
+        )
     terraform("init", "-input=false")
     if args.operation in {"destroy", "destroy-plan"}:
         if args.operation == "destroy" and args.confirm != "destroy-dev":

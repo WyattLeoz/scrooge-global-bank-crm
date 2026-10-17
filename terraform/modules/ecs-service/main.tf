@@ -37,10 +37,6 @@ resource "aws_service_discovery_service" "main" {
 
     routing_policy = "MULTIVALUE"
   }
-
-  health_check_custom_config {
-  }
-
 }
 
 resource "aws_ecs_task_definition" "service" {

@@ -135,8 +135,17 @@ class DeliverySafetyTests(unittest.TestCase):
     @patch.object(environment, "read_parameter", side_effect=["provisioning", "{}"])
     @patch.object(environment.boto3, "Session")
     def test_partial_environment_requires_manual_recovery(self, session, parameter, terraform):
-        with patch("sys.argv", ["environment.py", "deploy"]), self.assertRaises(RuntimeError):
-            environment.main()
+        for status in ("provisioning", "deploying", "unexpected"):
+            parameter.side_effect = [status, "{}"]
+            with self.subTest(status=status), patch("sys.argv", ["environment.py", "deploy"]), \
+                    self.assertRaises(RuntimeError) as failure:
+                environment.main()
+            message = str(failure.exception)
+            self.assertIn(repr(status), message)
+            self.assertIn("Dev Environment > Run workflow", message)
+            self.assertIn("target=dev and operation=apply", message)
+            self.assertIn("optional workload inputs", message)
+            session.return_value.client.return_value.put_parameter.assert_not_called()
         terraform.assert_not_called()
 
     @patch.object(environment, "publish_frontend")
