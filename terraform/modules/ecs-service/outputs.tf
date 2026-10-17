@@ -8,7 +8,7 @@ output "task_role_arn" {
 }
 output "container_definitions" {
   description = "Rendered application configuration reused by root bootstrap."
-  value       = aws_ecs_task_definition.service.container_definitions
+  value       = local.container_definitions
 }
 output "configuration" {
   description = "Staged activation and autoscaling configuration."

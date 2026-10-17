@@ -1,3 +1,21 @@
+locals {
+  # The configured definition. Consumers such as the root bootstrap task copy this,
+  # not the resource attribute: AWS adds defaults (hostPort, mountPoints...) to the
+  # stored value, which changes mid-apply whenever the image changes.
+  container_definitions = jsonencode([{
+    name         = var.service_name
+    image        = var.image
+    essential    = true
+    portMappings = [{ containerPort = 8080, protocol = "tcp" }]
+    environment  = [for name, value in var.environment : { name = name, value = value }]
+    secrets      = var.secrets
+    logConfiguration = {
+      logDriver = "awslogs"
+      options   = { awslogs-group = var.log_group_name, awslogs-region = var.aws_region, awslogs-stream-prefix = "app" }
+    }
+  }])
+}
+
 resource "aws_iam_role" "service" {
   name               = "${var.name_prefix}-${var.service_name}"
   assume_role_policy = var.trust_policy_json
@@ -33,18 +51,7 @@ resource "aws_ecs_task_definition" "service" {
   requires_compatibilities = ["FARGATE"]
   execution_role_arn       = var.execution_role_arn
   task_role_arn            = aws_iam_role.service.arn
-  container_definitions = jsonencode([{
-    name         = var.service_name
-    image        = var.image
-    essential    = true
-    portMappings = [{ containerPort = 8080, protocol = "tcp" }]
-    environment  = [for name, value in var.environment : { name = name, value = value }]
-    secrets      = var.secrets
-    logConfiguration = {
-      logDriver = "awslogs"
-      options   = { awslogs-group = var.log_group_name, awslogs-region = var.aws_region, awslogs-stream-prefix = "app" }
-    }
-  }])
+  container_definitions    = local.container_definitions
 }
 
 resource "aws_ecs_service" "main" {
