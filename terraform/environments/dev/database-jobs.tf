@@ -123,6 +123,12 @@ resource "aws_ecs_task_definition" "migration" {
 
       {
         name = "FLYWAY_CONNECT_RETRIES", value = "30"
+      },
+
+      {
+        # validate runs before migrate, so on a fresh database every migration is
+        # pending; treat pending as expected and still fail on changed or missing ones.
+        name = "FLYWAY_IGNORE_MIGRATION_PATTERNS", value = "*:pending"
       }
 
     ]

@@ -54,8 +54,10 @@ def check(service):
     url = f"jdbc:postgresql://{os.environ.get('FLYWAY_TEST_HOST', 'localhost')}:{os.environ.get('PGPORT', '5432')}/{database}"
     args = ['docker', 'run', '--rm', '--network', os.environ.get('FLYWAY_TEST_NETWORK', 'host'),
             '-e', f'FLYWAY_URL={url}', '-e', 'FLYWAY_USER', '-e', 'FLYWAY_PASSWORD',
-            '-e', f'FLYWAY_DEFAULT_SCHEMA={schema}', '-e', f'FLYWAY_SCHEMAS={schema}', image]
-    subprocess.run(args + ['migrate'], env=env, check=True)
+            '-e', f'FLYWAY_DEFAULT_SCHEMA={schema}', '-e', f'FLYWAY_SCHEMAS={schema}',
+            '-e', 'FLYWAY_IGNORE_MIGRATION_PATTERNS=*:pending', image]
+    # The dev migration task runs exactly this on a fresh database, then again on every deploy.
+    subprocess.run(args + ['validate', 'migrate'], env=env, check=True)
     subprocess.run(args + ['validate', 'migrate'], env=env, check=True)
     with psycopg.connect(host=os.environ['DB_HOST'], port=os.environ.get('PGPORT', '5432'),
                         dbname=database, user=store.values['app']['username'], password=store.values['app']['password'], sslmode='disable', autocommit=True) as connection:
