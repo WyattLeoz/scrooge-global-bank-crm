@@ -90,21 +90,25 @@ locals {
       # a minimum-capacity Aurora, so startup schema validation failed. Allow 3 s to
       # open one and keep two warm so requests reuse them; callers' 250 ms
       # fail-closed timeout on User Management is unchanged.
-      SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT = "3000"
-      DB_POOL_MIN                                 = "2"
-      AUDIT_TABLE_NAME                            = aws_dynamodb_table.audit.name
-      COGNITO_ISSUER_URI                          = local.issuer
-      COGNITO_USER_POOL_ID                        = module.cognito.user_pool_id
-      COGNITO_HUMAN_CLIENT_ID                     = module.cognito.human_client.id
-      COGNITO_CLIENT_SERVICE_CLIENT_ID            = module.cognito.machine_client_ids["client-service"]
-      COGNITO_ACCOUNT_SERVICE_CLIENT_ID           = module.cognito.machine_client_ids["account-service"]
-      COGNITO_TRANSACTION_SERVICE_CLIENT_ID       = module.cognito.machine_client_ids["transaction-service"]
-      LEGAL_ENTITY_ID                             = "sg"
-      VERIFICATION_SECRET_ID                      = aws_secretsmanager_secret.runtime["verification"].arn
-      ROOT_BOOTSTRAP_EMAIL_SECRET_ID              = data.aws_secretsmanager_secret.operator["root-email"].arn
-      IDENTITY_DISPATCHER_ENABLED                 = "true"
-      AUDIT_DISPATCHER_ENABLED                    = "true"
-      NOTIFICATION_DISPATCHER_ENABLED             = "true"
+      # One word, not CONNECTION_TIMEOUT: that also binds a nested "connection", and
+      # reading it calls getConnection(), which seals the pool before schema is set.
+      SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT = "3000"
+      # Both names: the shared SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=0 otherwise wins.
+      DB_POOL_MIN                           = "2"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE = "2"
+      AUDIT_TABLE_NAME                      = aws_dynamodb_table.audit.name
+      COGNITO_ISSUER_URI                    = local.issuer
+      COGNITO_USER_POOL_ID                  = module.cognito.user_pool_id
+      COGNITO_HUMAN_CLIENT_ID               = module.cognito.human_client.id
+      COGNITO_CLIENT_SERVICE_CLIENT_ID      = module.cognito.machine_client_ids["client-service"]
+      COGNITO_ACCOUNT_SERVICE_CLIENT_ID     = module.cognito.machine_client_ids["account-service"]
+      COGNITO_TRANSACTION_SERVICE_CLIENT_ID = module.cognito.machine_client_ids["transaction-service"]
+      LEGAL_ENTITY_ID                       = "sg"
+      VERIFICATION_SECRET_ID                = aws_secretsmanager_secret.runtime["verification"].arn
+      ROOT_BOOTSTRAP_EMAIL_SECRET_ID        = data.aws_secretsmanager_secret.operator["root-email"].arn
+      IDENTITY_DISPATCHER_ENABLED           = "true"
+      AUDIT_DISPATCHER_ENABLED              = "true"
+      NOTIFICATION_DISPATCHER_ENABLED       = "true"
     }
 
     client-management = {
