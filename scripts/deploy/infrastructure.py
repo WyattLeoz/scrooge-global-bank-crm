@@ -21,8 +21,12 @@ def validate_request(target, operation, revision, ref, confirmation=""):
         raise ValueError("Invalid target/operation. Choose plan, apply, destroy-plan or destroy.")
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("A full checkout commit SHA is required")
-    if operation in {"apply", "destroy"} and ref != "refs/heads/main":
-        raise ValueError("Mutations must run from main")
+    if operation in {"apply", "destroy"}:
+        allowed_refs = {"refs/heads/main"}
+        if target == "dev":
+            allowed_refs.add("refs/heads/test/terraform-test")
+        if ref not in allowed_refs:
+            raise ValueError("Dev mutations require main or test/terraform-test; persistent mutations require main")
     if operation == "destroy" and confirmation != f"destroy-{target}":
         raise ValueError(f"Destroy requires typed confirmation destroy-{target}")
 

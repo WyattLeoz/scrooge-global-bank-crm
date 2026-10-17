@@ -1,5 +1,19 @@
 # Client Management service
 
+## Shared dev dependency transport
+
+The `aws` profile explicitly permits only `http://user-management.crm.local:8080`
+as the User Management private HTTP base URL through
+`crm.user-management.allowed-private-http-base-url`. This is a temporary shared
+dev exception: traffic on that connection is not encrypted. Other profiles keep
+HTTPS or loopback HTTP validation by default; local developers can continue to
+use `http://127.0.0.1:8081` for User Management. URL credentials, query strings,
+fragments and non-root paths remain invalid even with an explicit allowance.
+
+Account Management is not deployed in shared dev. Its AWS profile uses the
+unavailable loopback endpoint `http://127.0.0.1:8082` so startup succeeds while
+Account-dependent operations fail closed. This does not enable that service.
+
 ## CI quality gates
 
 The opt-in backend workload, local baseline, and recovery probes are documented in [`load/README.md`](load/README.md).

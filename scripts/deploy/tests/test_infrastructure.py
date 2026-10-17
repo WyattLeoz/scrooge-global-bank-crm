@@ -11,6 +11,29 @@ SHA = "a" * 40
 
 
 class LifecycleTests(unittest.TestCase):
+    def test_test_branch_can_apply_and_destroy_only_dev(self):
+        for target in infrastructure.OPERATIONS:
+            for operation in ("apply", "destroy"):
+                with self.subTest(target=target, operation=operation):
+                    args = (target, operation, SHA, "refs/heads/test/terraform-test", f"destroy-{target}")
+                    if target == "dev":
+                        infrastructure.validate_request(*args)
+                    else:
+                        with self.assertRaises(ValueError):
+                            infrastructure.validate_request(*args)
+
+    def test_other_refs_cannot_mutate_dev(self):
+        for ref in ("refs/heads/feature", "refs/heads/test/terraform-test-other",
+                    "refs/heads/feat/terraform-test", "refs/tags/test/terraform-test", "refs/pull/1/merge"):
+            for operation in ("apply", "destroy"):
+                with self.subTest(ref=ref, operation=operation), self.assertRaises(ValueError):
+                    infrastructure.validate_request("dev", operation, SHA, ref, "destroy-dev")
+
+    def test_branch_destroy_still_requires_exact_confirmation(self):
+        for confirmation in ("", "destroy-foundation", "destroy-security"):
+            with self.subTest(confirmation=confirmation), self.assertRaises(ValueError):
+                infrastructure.validate_request("dev", "destroy", SHA, "refs/heads/test/terraform-test", confirmation)
+
     def test_supported_operations(self):
         for target, operations in infrastructure.OPERATIONS.items():
             for operation in operations:

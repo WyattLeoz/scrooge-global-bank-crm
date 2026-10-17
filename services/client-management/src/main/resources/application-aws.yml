@@ -32,5 +32,9 @@ spring:
           cognito-machine:
             token-uri: ${CRM_COGNITO_TOKEN_URI}
 crm:
+  user-management:
+    # Temporary private dev connection; retain strict HTTPS/loopback defaults elsewhere.
+    allowed-private-http-base-url: http://user-management.crm.local:8080
   account-management:
-    base-url: http://account-management-unavailable.crm.local:8080
+    # No Account Management workload exists in shared dev. Fail closed locally.
+    base-url: http://127.0.0.1:8082
