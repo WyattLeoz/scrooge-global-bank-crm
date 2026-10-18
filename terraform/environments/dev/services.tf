@@ -36,7 +36,7 @@ locals {
       },
 
       {
-        Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [aws_secretsmanager_secret.runtime["verification"].arn, data.aws_secretsmanager_secret.operator["root-email"].arn]
+        Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = compact([aws_secretsmanager_secret.runtime["verification"].arn, data.aws_secretsmanager_secret.operator["root-email"].arn, local.staff_secret_arn])
       },
 
       {
@@ -84,7 +84,7 @@ locals {
   }
 
   service_environment = {
-    user-management = {
+    user-management = merge(local.staff_secret_arn == null ? {} : { STAFF_SEED_SECRET_ID = local.staff_secret_arn }, {
       DB_URL = "jdbc:postgresql://${module.aurora.endpoint}:5432/user_management?sslmode=require"
       # The service's 250 ms pool wait cannot open a first TLS + SCRAM connection to
       # a minimum-capacity Aurora, so startup schema validation failed. Allow 3 s to
@@ -109,7 +109,7 @@ locals {
       IDENTITY_DISPATCHER_ENABLED           = "true"
       AUDIT_DISPATCHER_ENABLED              = "true"
       NOTIFICATION_DISPATCHER_ENABLED       = "true"
-    }
+    })
 
     client-management = {
       SPRING_PROFILES_ACTIVE         = "aws"

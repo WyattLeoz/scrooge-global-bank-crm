@@ -14,7 +14,9 @@ import static org.mockito.Mockito.when;
 class RootBootstrapCommandTest {
 
     private final RootBootstrapService roots = Mockito.mock(RootBootstrapService.class);
-    private final RootBootstrapCommand command = new RootBootstrapCommand(roots);
+    private final com.scrooge.crm.usermanagement.domain.user.StaffSeedService staff =
+            Mockito.mock(com.scrooge.crm.usermanagement.domain.user.StaffSeedService.class);
+    private final RootBootstrapCommand command = new RootBootstrapCommand(roots, staff);
 
     @Test
     void runsWithoutArgumentsAndDelegatesToThePrivateBootstrapService() throws Exception {
@@ -23,6 +25,7 @@ class RootBootstrapCommandTest {
         command.run(new DefaultApplicationArguments());
 
         verify(roots).bootstrap();
+        verify(staff).seed();
     }
 
     @Test

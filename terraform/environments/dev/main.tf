@@ -12,6 +12,15 @@ data "aws_ecr_repository" "database_tools" {
   name = "${var.project_name}/database-tools"
 }
 
+# Optional Agent/Admin list seeded on a fresh environment. Looked up by name so dev still plans
+# before the foundation creates the secret.
+data "aws_secretsmanager_secrets" "staff" {
+  filter {
+    name   = "name"
+    values = ["${var.project_name}/operator/staff"]
+  }
+}
+
 data "aws_secretsmanager_secret" "operator" {
   for_each = toset(concat(["root-email", "sender-address"], var.enable_copilot ? ["copilot"] : [], var.enable_case_gmail ? ["gmail"] : []))
   name     = "${var.project_name}/operator/${each.key}"

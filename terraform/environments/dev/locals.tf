@@ -32,6 +32,8 @@ locals {
     for name, config in local.implemented : name => config if(name != "meeting-copilot" || var.enable_copilot) && (name != "document-verification" || var.enable_document_service)
   }
 
+  staff_secret_arn = try(one(data.aws_secretsmanager_secrets.staff.arns), null)
+
   issuer         = "https://cognito-idp.${var.aws_region}.amazonaws.com/${module.cognito.user_pool_id}"
   token_endpoint = "https://${module.cognito.domain}.auth.${var.aws_region}.amazoncognito.com/oauth2/token"
   machine_scopes = {

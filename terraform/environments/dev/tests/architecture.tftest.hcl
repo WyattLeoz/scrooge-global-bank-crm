@@ -132,3 +132,27 @@ run "staff_tokens_carry_client_management_scopes" {
     error_message = "Staff sign-in tokens must carry the scopes Client Management requires."
   }
 }
+
+run "staff_seed_secret_is_used_only_when_present" {
+  command = plan
+  override_data {
+    target = data.aws_secretsmanager_secrets.staff
+    values = { arns = ["arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:scrooge-crm/operator/staff-abc123"] }
+  }
+  assert {
+    condition     = local.service_environment["user-management"]["STAFF_SEED_SECRET_ID"] == "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:scrooge-crm/operator/staff-abc123"
+    error_message = "The bootstrap must be told where the staff list is when the secret exists."
+  }
+}
+
+run "dev_plans_without_a_staff_secret" {
+  command = plan
+  override_data {
+    target = data.aws_secretsmanager_secrets.staff
+    values = { arns = [] }
+  }
+  assert {
+    condition     = !contains(keys(local.service_environment["user-management"]), "STAFF_SEED_SECRET_ID")
+    error_message = "Without the staff secret, dev must still plan and simply seed nobody."
+  }
+}
