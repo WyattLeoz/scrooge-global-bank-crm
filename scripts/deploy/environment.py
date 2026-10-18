@@ -94,6 +94,16 @@ def wait_services(ecs, deployment):
             raise RuntimeError(f"{service['serviceName']} deployment failed")
 
 
+def write_summary(website):
+    """Put the dev address at the top of the GitHub Actions run page."""
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    with open(path, "a", encoding="utf-8") as summary:
+        summary.write(f"## Dev is ready\n\nSign in at **{website}**\n\n"
+                      "Invitation emails come from no-reply@verificationemail.com and include this link.\n")
+
+
 def publish_frontend(s3, cloudfront, deployment, revision):
     source, destination = deployment["artifact_bucket"], deployment["frontend_bucket"]
     prefix = f"builds/{revision}/"
@@ -232,6 +242,7 @@ def main():
     publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, args.revision)
     ssm.put_parameter(Name=STATUS, Value="running", Type="String", Overwrite=True)
     print(f"Ready: {deployment['website']}")
+    write_summary(deployment["website"])
     return 0
 
 

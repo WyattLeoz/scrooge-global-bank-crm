@@ -20,3 +20,9 @@ variable "human_scopes" {
   description = "API scopes added to staff access tokens by the pre token generation trigger."
   type        = list(string)
 }
+
+
+variable "website_url" {
+  description = "Where staff sign in; included in invitation emails."
+  type        = string
+}

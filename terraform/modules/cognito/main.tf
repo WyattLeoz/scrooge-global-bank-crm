@@ -19,6 +19,18 @@ resource "aws_cognito_user_pool" "main" {
 
   admin_create_user_config {
     allow_admin_create_user_only = true
+    # Each new pool has a new website address, so the invitation says where to sign in.
+    # Cognito requires {username} and {####} (the temporary password) in both messages.
+    invite_message_template {
+      email_subject = "Your Scrooge CRM sign-in"
+      email_message = <<-EOT
+        <p>You have been invited to Scrooge CRM.</p>
+        <p>Sign in at <a href="${var.website_url}">${var.website_url}</a> with your email address and this temporary password: <b>{####}</b></p>
+        <p>You will then choose your own password and set up an authenticator app. The temporary password expires in 7 days.</p>
+        <p style="color:#666">Account ID (you can sign in with your email instead): {username}</p>
+      EOT
+      sms_message   = "Scrooge CRM: sign in at ${var.website_url} as {username} with temporary password {####}"
+    }
   }
 
   lambda_config {

@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import unittest
 from contextlib import ExitStack
@@ -191,3 +192,18 @@ class DeliverySafetyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SummaryTests(unittest.TestCase):
+    def test_ready_address_goes_to_the_run_summary(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("r+", suffix=".md") as summary:
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": summary.name}):
+                environment.write_summary("https://example.cloudfront.net")
+            summary.seek(0)
+            self.assertIn("https://example.cloudfront.net", summary.read())
+
+    def test_no_summary_file_outside_actions(self):
+        with patch.dict(os.environ, {}, clear=True):
+            environment.write_summary("https://example.cloudfront.net")
+
