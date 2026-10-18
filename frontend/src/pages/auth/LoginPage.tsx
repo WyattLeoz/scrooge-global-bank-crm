@@ -3,6 +3,9 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Info, KeyRound, RotateCcw, ShieldCheck } from 'lucide-react';
 import { API_MODE } from '@/api/http';
 import { AuthError, identityProvider, type AuthStep } from '@/auth/provider';
+import { meetsPasswordPolicy } from '@/auth/passwordPolicy';
+import { AuthenticatorQr } from '@/components/auth/AuthenticatorQr';
+import { PasswordRequirements } from '@/components/auth/PasswordRequirements';
 import { useSession, type SignOutReason } from '@/auth/session';
 import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/Field';
@@ -74,6 +77,10 @@ export function LoginPage() {
     if (step.kind === 'totp') return advance(() => identityProvider.answerTotp(step, code.trim()));
     if (step.kind === 'mfaSetup') return advance(() => identityProvider.verifyMfaSetup(step, code.trim()));
     if (step.kind === 'newPassword') {
+      if (!meetsPasswordPolicy(newPassword)) {
+        setError(new AuthError('This password does not meet every rule yet. The list below shows what is still missing.'));
+        return;
+      }
       if (newPassword !== confirmPassword) {
         setError(new AuthError('The two passwords do not match.'));
         return;
@@ -86,7 +93,7 @@ export function LoginPage() {
     credentials: ['Sign in', 'Use your CRM staff credentials. Authenticator verification follows.'],
     totp: ['Authenticator code', 'Enter the six-digit code from your authenticator app.'],
     newPassword: ['Set your password', 'Your invitation is pending. Choose a password to begin onboarding.'],
-    mfaSetup: ['Enrol your authenticator', 'Add this key to your authenticator app, then enter the current code.'],
+    mfaSetup: ['Set up your authenticator', 'Scan the QR code with your authenticator app, then enter the code it shows.'],
   };
   const [title, subtitle] = titles[step.kind];
 
@@ -137,7 +144,6 @@ export function LoginPage() {
               required
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              hint="At least 12 characters, per the pool password policy."
               autoFocus
             />
             <TextField
@@ -148,18 +154,11 @@ export function LoginPage() {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
             />
+            <PasswordRequirements value={newPassword} confirm={confirmPassword} />
           </>
         )}
 
-        {step.kind === 'mfaSetup' && (
-          <div className="rounded-lg border border-line bg-slate-50 p-4">
-            <p className="eyebrow mb-2">Setup key</p>
-            <p className="font-mono text-sm font-semibold break-all text-ink tnum">{step.secret.replace(/(.{4})/g, '$1 ').trim()}</p>
-            <p className="mt-2 text-[11px] text-ink-legal">
-              Choose “enter a setup key” in your authenticator app and use time-based codes.
-            </p>
-          </div>
-        )}
+        {step.kind === 'mfaSetup' && <AuthenticatorQr email={step.email} secret={step.secret} />}
 
         {(step.kind === 'totp' || step.kind === 'mfaSetup') && (
           <TextField

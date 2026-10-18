@@ -7,6 +7,7 @@ import { Button, ButtonLink } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/Field';
 import { ErrorPanel, Notice } from '@/components/ui/misc';
 import { fieldErrorMap, isCode } from '@/lib/errors';
+import { PasswordRequirements } from '@/components/auth/PasswordRequirements';
 import { AuthLayout } from './AuthLayout';
 
 export function ForgotPasswordPage() {
@@ -131,6 +132,7 @@ export function ResetPasswordPage() {
           onChange={(e) => setPassword(e.target.value)}
           error={fields.newPassword}
         />
+        <PasswordRequirements value={password} />
         <Button type="submit" variant="primary" className="w-full" loading={busy}>
           Reset password
         </Button>

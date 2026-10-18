@@ -18,6 +18,7 @@ interface AuthenticationResult {
 interface ChallengeResponse {
   ChallengeName?: string;
   Session?: string;
+  ChallengeParameters?: Record<string, string>;
   AuthenticationResult?: AuthenticationResult;
 }
 
@@ -26,7 +27,6 @@ const friendlyErrors: Record<string, string> = {
   UserNotFoundException: 'Incorrect email or password, or this account cannot sign in.',
   CodeMismatchException: 'That authenticator code is not valid. Try the current code.',
   ExpiredCodeException: 'That code has expired. Try the current code.',
-  InvalidPasswordException: 'The new password does not meet the password policy.',
   EnableSoftwareTokenMFAException: 'That authenticator code is not valid. Try the current code.',
   TooManyRequestsException: 'Too many attempts. Wait a moment and try again.',
 };
@@ -52,9 +52,18 @@ async function call<T>(target: string, body: Record<string, unknown>): Promise<T
       String(json.__type ?? '')
         .split('#')
         .pop() ?? '';
+    if (type === 'InvalidPasswordException') throw new AuthError(passwordRejection(String(json.message ?? '')));
     throw new AuthError(friendlyErrors[type] ?? 'Sign-in could not be completed. Try again.');
   }
   return json as T;
+}
+
+/** Cognito's own reason, e.g. "Password must have symbol characters", in plain words. */
+function passwordRejection(message: string) {
+  const reason = message.replace(/^.*?:\s*/, '').trim();
+  return reason
+    ? `This password was not accepted: ${reason.replace(/\.$/, '')}. Check the list below and try again.`
+    : 'This password was not accepted. Check the list below and try again.';
 }
 
 function toTokens(result: AuthenticationResult, refreshToken?: string): Tokens {
@@ -65,7 +74,13 @@ function toTokens(result: AuthenticationResult, refreshToken?: string): Tokens {
   };
 }
 
-async function next(email: string, response: ChallengeResponse, afterNewPassword = false, recovering = false): Promise<AuthStep> {
+async function next(
+  email: string,
+  username: string,
+  response: ChallengeResponse,
+  afterNewPassword = false,
+  recovering = false,
+): Promise<AuthStep> {
   if (response.AuthenticationResult) {
     return {
       kind: 'done',
@@ -74,14 +89,23 @@ async function next(email: string, response: ChallengeResponse, afterNewPassword
     };
   }
   const session = response.Session ?? '';
+  // Challenge responses must name the pool's username, which Cognito returns here.
+  const poolUsername = response.ChallengeParameters?.USER_ID_FOR_SRP || username;
   switch (response.ChallengeName) {
     case 'SOFTWARE_TOKEN_MFA':
-      return { kind: 'totp', email, session };
+      return { kind: 'totp', email, username: poolUsername, session };
     case 'NEW_PASSWORD_REQUIRED':
-      return { kind: 'newPassword', email, session };
+      return { kind: 'newPassword', email, username: poolUsername, session };
     case 'MFA_SETUP': {
       const associated = await call<{ SecretCode: string; Session: string }>('AssociateSoftwareToken', { Session: session });
-      return { kind: 'mfaSetup', email, session: associated.Session, secret: associated.SecretCode, afterNewPassword };
+      return {
+        kind: 'mfaSetup',
+        email,
+        username: poolUsername,
+        session: associated.Session,
+        secret: associated.SecretCode,
+        afterNewPassword,
+      };
     }
     default:
       throw new AuthError('This sign-in step is not supported. Contact an administrator.');
@@ -95,7 +119,7 @@ export const cognitoProvider: IdentityProvider = {
       ClientId: clientId,
       AuthParameters: { USERNAME: email, PASSWORD: password },
     });
-    return next(email, response);
+    return next(email, email, response);
   },
 
   async answerTotp(step, code) {
@@ -103,9 +127,9 @@ export const cognitoProvider: IdentityProvider = {
       ClientId: clientId,
       ChallengeName: 'SOFTWARE_TOKEN_MFA',
       Session: step.session,
-      ChallengeResponses: { USERNAME: step.email, SOFTWARE_TOKEN_MFA_CODE: code },
+      ChallengeResponses: { USERNAME: step.username, SOFTWARE_TOKEN_MFA_CODE: code },
     });
-    return next(step.email, response);
+    return next(step.email, step.username, response);
   },
 
   async setNewPassword(step, password) {
@@ -113,9 +137,9 @@ export const cognitoProvider: IdentityProvider = {
       ClientId: clientId,
       ChallengeName: 'NEW_PASSWORD_REQUIRED',
       Session: step.session,
-      ChallengeResponses: { USERNAME: step.email, NEW_PASSWORD: password },
+      ChallengeResponses: { USERNAME: step.username, NEW_PASSWORD: password },
     });
-    return next(step.email, response, true);
+    return next(step.email, step.username, response, true);
   },
 
   async verifyMfaSetup(step, code) {
@@ -129,9 +153,9 @@ export const cognitoProvider: IdentityProvider = {
       ClientId: clientId,
       ChallengeName: 'MFA_SETUP',
       Session: verified.Session,
-      ChallengeResponses: { USERNAME: step.email },
+      ChallengeResponses: { USERNAME: step.username },
     });
-    return next(step.email, response, step.afterNewPassword, !step.afterNewPassword);
+    return next(step.email, step.username, response, step.afterNewPassword, !step.afterNewPassword);
   },
 
   async refresh(tokens) {

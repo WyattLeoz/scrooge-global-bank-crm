@@ -16,9 +16,11 @@ export interface Tokens {
 export type SignInOutcome = 'standard' | 'onboarding' | 'mfaRecovery';
 
 export type AuthStep =
-  | { kind: 'totp'; email: string; session: string }
-  | { kind: 'newPassword'; email: string; session: string }
-  | { kind: 'mfaSetup'; email: string; session: string; secret: string; afterNewPassword: boolean }
+  // `username` is the pool's own username for follow-up challenges. Staff sign in with their
+  // email, which is only an alias: the pool's username is the CRM user id.
+  | { kind: 'totp'; email: string; username: string; session: string }
+  | { kind: 'newPassword'; email: string; username: string; session: string }
+  | { kind: 'mfaSetup'; email: string; username: string; session: string; secret: string; afterNewPassword: boolean }
   | { kind: 'done'; tokens: Tokens; outcome: SignInOutcome };
 
 export interface IdentityProvider {

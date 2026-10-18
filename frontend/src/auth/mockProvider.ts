@@ -30,8 +30,8 @@ export const mockProvider: IdentityProvider = {
     if (!user || !password || user.status === 'DISABLED' || user.status === 'DELETED') {
       throw new AuthError('Incorrect email or password, or this account cannot sign in.');
     }
-    if (user.status === 'PENDING') return { kind: 'newPassword', email: normalized, session: 'mock' };
-    return { kind: 'totp', email: normalized, session: 'mock' };
+    if (user.status === 'PENDING') return { kind: 'newPassword', email: normalized, username: normalized, session: 'mock' };
+    return { kind: 'totp', email: normalized, username: normalized, session: 'mock' };
   },
 
   async answerTotp(step, code) {
@@ -41,7 +41,14 @@ export const mockProvider: IdentityProvider = {
 
   async setNewPassword(step, password) {
     if (password.length < 12) throw new AuthError('Use at least 12 characters for the new password.');
-    return { kind: 'mfaSetup', email: step.email, session: 'mock', secret: 'JBSWY3DPEHPK3PXPLEDGER2026', afterNewPassword: true };
+    return {
+      kind: 'mfaSetup',
+      email: step.email,
+      username: step.username,
+      session: 'mock',
+      secret: 'JBSWY3DPEHPK3PXPLEDGER2026',
+      afterNewPassword: true,
+    };
   },
 
   async verifyMfaSetup(step, code) {

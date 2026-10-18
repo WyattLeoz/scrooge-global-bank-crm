@@ -9,6 +9,7 @@ import { Card, PageHeader } from '@/components/ui/Card';
 import { TextField } from '@/components/ui/Field';
 import { ErrorPanel, Notice } from '@/components/ui/misc';
 import { fieldErrorMap } from '@/lib/errors';
+import { PasswordRequirements } from '@/components/auth/PasswordRequirements';
 
 export function SecurityPage() {
   const me = useCurrentUser();
@@ -91,8 +92,8 @@ export function SecurityPage() {
               value={next}
               onChange={(e) => setNext(e.target.value)}
               error={fieldErrorMap(error).newPassword}
-              hint="At least 12 characters."
             />
+            <PasswordRequirements value={next} />
             <TextField
               label="Confirm new password"
               type="password"
