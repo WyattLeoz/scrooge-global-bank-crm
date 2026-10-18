@@ -155,6 +155,14 @@ export const cognitoProvider: IdentityProvider = {
       Session: verified.Session,
       ChallengeResponses: { USERNAME: step.username },
     });
+    if (response.AuthenticationResult) {
+      // Completing MFA_SETUP can leave the verified authenticator registered but not active.
+      // User Management only activates staff with an active software token, so switch it on.
+      await call('SetUserMFAPreference', {
+        AccessToken: response.AuthenticationResult.AccessToken,
+        SoftwareTokenMfaSettings: { Enabled: true, PreferredMfa: true },
+      });
+    }
     return next(step.email, step.username, response, step.afterNewPassword, !step.afterNewPassword);
   },
 
