@@ -1,5 +1,9 @@
 # Scrooge CRM
 
+## Dev environment
+
+Start, sign in to, test on and stop the shared AWS dev environment: **[docs/DEV-ENVIRONMENT.md](docs/DEV-ENVIRONMENT.md)**.
+
 ## Services
 
 - [User Management](services/user-management) — CRM users, sessions, authorization checks and the shared audit store.

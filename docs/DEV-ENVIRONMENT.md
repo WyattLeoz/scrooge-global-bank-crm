@@ -1,0 +1,100 @@
+# Using the dev environment
+
+Dev is a full copy of the CRM in AWS (Singapore): sign-in, User Management, Client Management, the client-request service and the website. It is **disposable**: we create it when we need it and destroy it when we don't, because it costs roughly **US$10–20 per day while it is up**.
+
+Everything below is done from GitHub; nobody needs AWS access to start, use or stop dev.
+
+## 1. Start dev
+
+1. GitHub → **Actions** → **Dev Environment** → **Run workflow** (branch `main`).
+2. Choose:
+   - target: `dev`
+   - operation: `apply`
+   - **enable_gmail: ticked** (needed for Gmail fetch in Client requests)
+3. Wait about 30 minutes. When it finishes, the run's **Summary** shows *Dev is ready* with the website address.
+
+Before starting, say so in the team chat: only one Dev Environment or CD run can work at a time, and two people starting/destroying at once will interfere.
+
+## 2. Sign in
+
+Everyone on the account lists (section 5) gets an email from **no-reply@verificationemail.com**, subject *Your Scrooge CRM sign-in*. SMU mail often puts it in **Junk** or **Quarantine**.
+
+1. Open the website link in that email.
+2. Sign in with **your email address** and the **temporary password** from the email.
+3. Choose a new password. The screen lists the rules (12+ characters, upper and lower case, a number, a symbol).
+4. Scan the **QR code** with an authenticator app on your phone (Google Authenticator, Microsoft Authenticator or Authy) and enter the six-digit code.
+
+Next sign-ins: email, password, then the current code from the app.
+
+The temporary password is valid for **7 days**. If it expires, any root admin can resend the invitation from **Team**.
+
+## 3. Roles: which account to use
+
+| Role | Can do |
+|---|---|
+| **Root Admin** | Manage all staff (invite, disable, edit), audit log |
+| **Admin** | Manage Agents |
+| **Agent** | Use the CRM: clients, accounts, **Client requests**, Gmail fetch, meetings |
+
+Root and Admin accounts **cannot** use the CRM pages. To test client features, sign in with an **Agent** account. One email = one account, so use a plus-address for extra accounts: `yourname+agent@gmail.com` is a separate account whose emails still arrive in `yourname@gmail.com`.
+
+## 4. Testing Client requests with Gmail (Agents)
+
+Anyone can run this test with their own addresses. Three roles are involved:
+
+| Role | Rule | Example |
+|---|---|---|
+| Agent login | Any email that has an **Agent** account | `yourname+agent@gmail.com` |
+| Connected Gmail | A **Gmail / Google** account you can sign in to, listed as a test user (below) | `yourname@gmail.com` |
+| Client email | Any mailbox **other than** the connected Gmail; set on the client record | your SMU email, or a teammate's |
+
+One person can do the whole test alone with two mailboxes, one connected and one acting as the client. They cannot be the same mailbox: the fetch ignores mail you sent yourself. A non-Google mailbox (e.g. Outlook) can be the login or the client, but not the connected inbox.
+
+One-time per dev rebuild, in Google Cloud Console (owner of the Google OAuth client):
+- Add `https://<dev website>/api/v1/mailbox/callback` under **Authorized redirect URIs**.
+- Make sure the Gmail you will connect is listed under **Audience → Test users**.
+
+Then, signed in as an Agent:
+1. **Clients → New client** with the client email.
+2. From that client mailbox, email the connected Gmail (e.g. "I moved house, please update my address", with a PDF).
+3. **Client requests → Connect Gmail** (allow reading and sending), then **Fetch from Gmail**.
+4. Open the new case: category, checklist, attachments, and **Reply to client**.
+
+## 5. Who gets an account automatically
+
+Two operator secrets in AWS Secrets Manager (`ap-southeast-1`) decide who is created on every fresh dev:
+
+| Secret | Format | Creates |
+|---|---|---|
+| `scrooge-crm/operator/root-email` | emails separated by commas | Root Admins |
+| `scrooge-crm/operator/staff` | one per line: `email, AGENT` or `email, ADMIN` (optional `, First Last`); `#` starts a comment | Agents and Admins |
+
+To add someone: AWS console → Secrets Manager → the secret → **Retrieve secret value → Edit** (plaintext), add them, save. It takes effect on the **next** `apply`; existing accounts are never changed. Anyone else can be invited by hand from **Team → Invite** at any time.
+
+## 6. Stop dev
+
+1. Tell the team ("destroying dev in 10 minutes").
+2. GitHub → Actions → **Dev Environment** → Run workflow: target `dev`, operation `destroy`, confirmation `destroy-dev`.
+
+## What survives a destroy
+
+| Kept | Lost |
+|---|---|
+| The root and staff lists, Google OAuth client, email sender verification | Every account's password and authenticator (everyone repeats section 2) |
+| Container images, Terraform state, CI/CD | All data: clients, cases, Gmail connections, accounts invited by hand |
+| | The website address (it changes; update the Google redirect URI) |
+
+Re-running `apply` **without** destroying keeps everything: accounts, data and the address.
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| No invitation email | Check Junk/Quarantine. Make sure your email is in a list (section 5) and dev was applied after you were added. Any root can resend from Team. |
+| "The new password does not meet the password policy" | Follow the checklist on the screen; the message now names the missing rule. |
+| "Not permitted" right after the authenticator step | Sign in again. If it persists, ask whoever has AWS access to check the account's MFA in Cognito. |
+| Gmail: "redirect_uri_mismatch" | The Google redirect URI still has an old dev address (section 4). |
+| Gmail fetch finds nothing | The client's email must match the sender exactly, and must not be the connected Gmail itself. |
+| CD shows "Environment setup is incomplete" | Normal while dev is being created or is down; CD only deploys to a running dev. |
+
+Infrastructure details for maintainers: [terraform/architecture-dev.md](../terraform/architecture-dev.md).
