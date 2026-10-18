@@ -10,5 +10,5 @@ import org.springframework.stereotype.Component;
 public class RootBootstrapCommand implements ApplicationRunner {
  private static final Logger log=LoggerFactory.getLogger(RootBootstrapCommand.class); private final RootBootstrapService roots;
  public RootBootstrapCommand(RootBootstrapService roots){this.roots=roots;}
- @Override public void run(org.springframework.boot.ApplicationArguments args){ if(!args.getNonOptionArgs().isEmpty()||!args.getOptionNames().isEmpty()) throw new IllegalArgumentException("bootstrap-root accepts no arguments"); log.info("Root bootstrap completed for user {}",roots.bootstrap()); }
+ @Override public void run(org.springframework.boot.ApplicationArguments args){ if(!args.getNonOptionArgs().isEmpty()||!args.getOptionNames().isEmpty()) throw new IllegalArgumentException("bootstrap-root accepts no arguments"); log.info("Root bootstrap completed for users {}",roots.bootstrap()); }
 }

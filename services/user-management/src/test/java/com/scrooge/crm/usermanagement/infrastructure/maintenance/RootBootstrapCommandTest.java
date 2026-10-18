@@ -18,7 +18,7 @@ class RootBootstrapCommandTest {
 
     @Test
     void runsWithoutArgumentsAndDelegatesToThePrivateBootstrapService() throws Exception {
-        when(roots.bootstrap()).thenReturn(UUID.randomUUID());
+        when(roots.bootstrap()).thenReturn(java.util.List.of(UUID.randomUUID()));
 
         command.run(new DefaultApplicationArguments());
 

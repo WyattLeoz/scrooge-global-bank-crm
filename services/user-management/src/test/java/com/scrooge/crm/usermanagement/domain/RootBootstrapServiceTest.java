@@ -76,6 +76,7 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -94,8 +95,9 @@ class RootBootstrapServiceTest {
 
     @Test
     void createsTheRootThroughTheDedicatedFactoryAndRecordsItsDurableWork() {
-        when(users.findByRole(Role.ROOT_ADMIN)).thenReturn(Optional.empty());
-        when(email.rootEmail()).thenReturn("root@example.test");
+        when(email.rootEmails()).thenReturn(List.of("root@example.test"));
+        when(users.findByEmailNormalized("root@example.test")).thenReturn(Optional.empty());
+        when(reservations.findByEmailNormalizedForUpdate("root@example.test")).thenReturn(Optional.empty());
         when(users.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         service.bootstrap();
@@ -112,20 +114,63 @@ class RootBootstrapServiceTest {
     }
 
     @Test
-    void returnsAnExistingRootWithoutReadingTheSecretOrWritingMoreWork() {
-        CrmUser root = CrmUser.bootstrapRoot(java.util.UUID.randomUUID(), "Root", "Administrator", "root@example.test", Instant.EPOCH);
-        when(users.findByRole(Role.ROOT_ADMIN)).thenReturn(Optional.of(root));
+    void createsEveryConfiguredRoot() {
+        when(email.rootEmails()).thenReturn(List.of("a@example.test", "b@example.test"));
+        when(users.findByEmailNormalized(any())).thenReturn(Optional.empty());
+        when(reservations.findByEmailNormalizedForUpdate(any())).thenReturn(Optional.empty());
+        when(users.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        assertThat(service.bootstrap()).isEqualTo(root.id());
+        assertThat(service.bootstrap()).hasSize(2);
+
+        ArgumentCaptor<CrmUser> saved = ArgumentCaptor.forClass(CrmUser.class);
+        verify(users, Mockito.times(2)).saveAndFlush(saved.capture());
+        assertThat(saved.getAllValues()).extracting(CrmUser::role).containsOnly(Role.ROOT_ADMIN);
+        assertThat(saved.getAllValues()).extracting(CrmUser::email).containsExactly("a@example.test", "b@example.test");
+    }
+
+    @Test
+    void anExistingRootIsKeptAndOnlyTheNewEmailIsCreated() {
+        CrmUser root = CrmUser.bootstrapRoot(java.util.UUID.randomUUID(), "Root", "Administrator", "root@example.test", Instant.EPOCH);
+        when(email.rootEmails()).thenReturn(List.of("root@example.test", "new@example.test"));
+        when(users.findByEmailNormalized("root@example.test")).thenReturn(Optional.of(root));
+        when(users.findByEmailNormalized("new@example.test")).thenReturn(Optional.empty());
+        when(reservations.findByEmailNormalizedForUpdate("new@example.test")).thenReturn(Optional.empty());
+        when(users.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        List<java.util.UUID> roots = service.bootstrap();
+
+        assertThat(roots).hasSize(2).contains(root.id());
+        verify(users, Mockito.times(1)).saveAndFlush(any());
+    }
+
+    @Test
+    void reRunningWithOnlyExistingRootsWritesNothing() {
+        CrmUser root = CrmUser.bootstrapRoot(java.util.UUID.randomUUID(), "Root", "Administrator", "root@example.test", Instant.EPOCH);
+        when(email.rootEmails()).thenReturn(List.of("root@example.test"));
+        when(users.findByEmailNormalized("root@example.test")).thenReturn(Optional.of(root));
+
+        assertThat(service.bootstrap()).containsExactly(root.id());
 
         verify(users, never()).saveAndFlush(any());
-        verifyNoInteractions(email, reservations, commands, audit);
+        verifyNoInteractions(reservations, commands, audit);
+    }
+
+    @Test
+    void anEmailHeldByAnAgentIsNeverTurnedIntoARoot() {
+        CrmUser agent = CrmUser.invite(java.util.UUID.randomUUID(), "Ada", "Lovelace", "agent@example.test", Role.AGENT, Instant.EPOCH);
+        when(email.rootEmails()).thenReturn(List.of("agent@example.test"));
+        when(users.findByEmailNormalized("agent@example.test")).thenReturn(Optional.of(agent));
+
+        assertThat(service.bootstrap()).isEmpty();
+
+        verify(users, never()).saveAndFlush(any());
+        assertThat(agent.role()).isEqualTo(Role.AGENT);
+        verifyNoInteractions(reservations, commands, audit);
     }
 
     @Test
     void rejectsBlankSecretBeforeAnyWrite() {
-        when(users.findByRole(Role.ROOT_ADMIN)).thenReturn(Optional.empty());
-        when(email.rootEmail()).thenReturn("  ");
+        when(email.rootEmails()).thenReturn(List.of("  "));
 
         assertThatThrownBy(service::bootstrap).isInstanceOf(IllegalStateException.class);
 

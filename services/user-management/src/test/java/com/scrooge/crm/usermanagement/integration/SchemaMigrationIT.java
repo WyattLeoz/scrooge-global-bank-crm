@@ -274,14 +274,13 @@ class SchemaMigrationIT {
     }
 
     @Test
-    void aSecondRootAdminIsRejectedByTheDatabase() throws SQLException {
+    void severalRootAdminsAreAllowedButNotOnTheSameEmail() throws SQLException {
         insertUser("root-first@bank.com", "ROOT_ADMIN", "ACTIVE");
+        insertUser("root-second@bank.com", "ROOT_ADMIN", "ACTIVE");
 
-        // The single-root rule is a database invariant, not an application check,
-        // so concurrent bootstrap attempts cannot both succeed.
-        assertThatThrownBy(() -> insertUser("root-second@bank.com", "ROOT_ADMIN", "ACTIVE"))
-                .isInstanceOf(SQLException.class)
-                .hasMessageContaining("uq_crm_user_single_root");
+        // V11 removed the one-root index; email uniqueness still stops a duplicate root.
+        assertThatThrownBy(() -> insertUser("root-first@bank.com", "ROOT_ADMIN", "ACTIVE"))
+                .isInstanceOf(SQLException.class);
     }
 
     @Test

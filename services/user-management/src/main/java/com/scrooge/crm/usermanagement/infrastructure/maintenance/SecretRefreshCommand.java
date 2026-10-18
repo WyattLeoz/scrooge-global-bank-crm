@@ -29,7 +29,7 @@ public class SecretRefreshCommand implements ApplicationRunner {
         if (!arguments.getNonOptionArgs().isEmpty() || !arguments.getOptionNames().isEmpty()) {
             throw new IllegalArgumentException("refresh-secrets accepts no arguments");
         }
-        if (verification.verificationSecret().length == 0 || rootEmail.rootEmail().isBlank()) {
+        if (verification.verificationSecret().length == 0 || rootEmail.rootEmails().isEmpty()) {
             throw new IllegalStateException("configured secret is empty");
         }
         log.info("Configured Secrets Manager values refreshed successfully");
