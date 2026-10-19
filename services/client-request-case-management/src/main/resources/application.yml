@@ -43,6 +43,11 @@ crm:
       client-id: ${CRM_GMAIL_GOOGLE_CLIENT_ID:}
       client-secret: ${CRM_GMAIL_GOOGLE_CLIENT_SECRET:}
       max-messages-per-fetch: ${CRM_GMAIL_MAX_MESSAGES_PER_FETCH:50}
+    documents:
+      # textract: read attachments with Amazon Textract; none: leave them unread.
+      provider: ${CRM_DOCUMENTS_PROVIDER:none}
+      region: ${CRM_DOCUMENTS_REGION:${AWS_REGION:}}
+      max-bytes: ${CRM_DOCUMENTS_MAX_BYTES:5242880}
     classification:
       # bedrock: any Bedrock model through the Converse API; keywords: no model, keyword rules only.
       provider: ${CRM_CLASSIFICATION_PROVIDER:keywords}

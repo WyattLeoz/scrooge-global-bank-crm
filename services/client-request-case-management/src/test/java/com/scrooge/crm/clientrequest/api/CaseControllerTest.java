@@ -224,6 +224,6 @@ class CaseControllerTest {
         if (status != CaseStatus.NEW) {
             requestCase.moveTo(status, NOW);
         }
-        return new CaseDetail(new CaseView(requestCase, false, EnumSet.noneOf(CaseStatus.class), false), List.of(), List.of(), List.of(), List.of());
+        return new CaseDetail(new CaseView(requestCase, false, EnumSet.noneOf(CaseStatus.class), false), List.of(), List.of(), List.of(), List.of(), List.of());
     }
 }

@@ -31,7 +31,9 @@ class MailIntakeServiceTest {
     private final ClientDirectoryPort directory = mock(ClientDirectoryPort.class);
     private final RequestClassifier classifier = mock(RequestClassifier.class);
     private final CaseService cases = mock(CaseService.class);
-    private final MailIntakeService intake = new MailIntakeService(connections, preferences, gmail, directory, classifier, cases, 50);
+    private final com.scrooge.crm.clientrequest.domain.documents.DocumentReadingService documents =
+            mock(com.scrooge.crm.clientrequest.domain.documents.DocumentReadingService.class);
+    private final MailIntakeService intake = new MailIntakeService(connections, preferences, gmail, directory, classifier, cases, documents, 50);
 
     private static final ClientContact MEI = new ClientContact("client-7", "Lim Mei Ling", "mei@example.com");
     private static final Classification ADDRESS = new Classification(RequestCategory.PERSONAL_DETAILS_CHANGE, 0.9, "", "m", false);

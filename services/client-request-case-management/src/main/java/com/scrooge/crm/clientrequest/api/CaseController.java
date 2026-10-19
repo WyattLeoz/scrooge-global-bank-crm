@@ -109,6 +109,11 @@ public class CaseController {
         return CaseDetailResponse.from(mail.reply(caseNumber, caller.getName(), request.body()));
     }
 
+    @PostMapping("/{caseNumber}/attachments/{attachmentId}/reading")
+    CaseDetailResponse readAttachment(@PathVariable String caseNumber, @PathVariable UUID attachmentId, Authentication caller) {
+        return CaseDetailResponse.from(mail.readAttachment(caseNumber, caller.getName(), attachmentId));
+    }
+
     /** Streams an attachment from the agent's Gmail. Always a download, never rendered inline. */
     @GetMapping("/{caseNumber}/attachments/{attachmentId}")
     ResponseEntity<byte[]> attachment(@PathVariable String caseNumber, @PathVariable UUID attachmentId, Authentication caller) {

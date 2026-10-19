@@ -97,12 +97,29 @@ export interface CaseMessage {
   sentBy: string | null;
 }
 
+export type ReadingStatus = 'READ' | 'UNSUPPORTED' | 'UNREADABLE' | 'FAILED';
+export type DocumentType = 'IDENTITY' | 'ADDRESS_PROOF' | 'STATEMENT' | 'OTHER';
+
+/** What the text reader (AWS Textract) found in an attachment. NRIC/FIN numbers arrive masked. */
+export interface AttachmentReading {
+  status: ReadingStatus;
+  documentType: DocumentType | null;
+  /** A checklist item on this case the document looks like it satisfies; the agent decides. */
+  suggestedRequirement: string | null;
+  suggestedLabel: string | null;
+  fields: { label: string; value: string }[];
+  excerpt: string | null;
+  detail: string | null;
+  readAt: string;
+}
+
 export interface CaseAttachment {
   id: string;
   filename: string;
   mimeType: string;
   sizeBytes: number;
   receivedAt: string;
+  reading: AttachmentReading | null;
 }
 
 export interface CaseDetail {
@@ -243,6 +260,8 @@ export function createCasesApi(agentId: string) {
       call<CaseDetail>(agentId, `${cases(caseNumber)}/replies`, { method: 'POST', body: { body } }),
     attachment: async (caseNumber: string, attachmentId: string) =>
       (await send(agentId, `${cases(caseNumber)}/attachments/${encodeURIComponent(attachmentId)}`, { accept: '*/*' })).blob(),
+    readAttachment: (caseNumber: string, attachmentId: string) =>
+      call<CaseDetail>(agentId, `${cases(caseNumber)}/attachments/${encodeURIComponent(attachmentId)}/reading`, { method: 'POST' }),
     flag: (caseNumber: string) => call<CaseDetail>(agentId, `${cases(caseNumber)}/flag`, { method: 'PUT' }),
     unflag: (caseNumber: string) => call<CaseDetail>(agentId, `${cases(caseNumber)}/flag`, { method: 'DELETE' }),
   };

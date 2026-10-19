@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Circle, Download, MinusCircle, Paperclip, Send, Sparkles } from 'lucide-react';
+import { CheckCircle2, Circle, Download, FileSearch, MinusCircle, Paperclip, Send, Sparkles } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/misc';
 import { ApiError } from '../../api/http';
 import {
   CATEGORY_LABEL,
+  type AttachmentReading,
   type CaseAttachment,
   type CaseDetail,
   type CaseRequirement,
   type CaseSummary,
+  type DocumentType,
   type RequirementStatus,
 } from '../../api/clientRequests';
 import { formatCaseDate, useCasesApi } from '../../api/useCasesApi';
@@ -248,9 +250,19 @@ function RequirementRow({
   );
 }
 
-/** Files the client attached, streamed from the agent's Gmail on request. */
-export function AttachmentsCard({ caseNumber, attachments }: { caseNumber: string; attachments: CaseAttachment[] }) {
+const DOCUMENT_LABEL: Record<DocumentType, string> = {
+  IDENTITY: 'Identity document',
+  ADDRESS_PROOF: 'Proof of address',
+  STATEMENT: 'Statement',
+  OTHER: 'Other document',
+};
+
+/** Files the client attached, streamed from the agent's Gmail on request, with what the text reader found. */
+export function AttachmentsCard({ detail, busy, run }: { detail: CaseDetail; busy: boolean; run: Run }) {
   const api = useCasesApi();
+  const c = detail.requestCase;
+  const attachments = detail.attachments;
+  const locked = busy || c.nextStatuses.length === 0;
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
 
@@ -258,7 +270,7 @@ export function AttachmentsCard({ caseNumber, attachments }: { caseNumber: strin
     setError(null);
     setDownloading(attachment.id);
     try {
-      const blob = await api.attachment(caseNumber, attachment.id);
+      const blob = await api.attachment(c.caseNumber, attachment.id);
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -278,24 +290,54 @@ export function AttachmentsCard({ caseNumber, attachments }: { caseNumber: strin
       {attachments.length === 0 ? (
         <p className="mt-2 text-xs text-slate-500">No files attached yet.</p>
       ) : (
-        <ul className="mt-3 space-y-2">
+        <ul className="mt-3 divide-y divide-line">
           {attachments.map((attachment) => (
-            <li key={attachment.id} className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="truncate text-sm text-ink">{attachment.filename}</div>
-                <div className="text-[11px] text-slate-400">
-                  {fileSize(attachment.sizeBytes)} · {formatCaseDate(attachment.receivedAt)}
+            <li key={attachment.id} className="py-2 first:pt-0 last:pb-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="truncate text-sm text-ink">{attachment.filename}</div>
+                  <div className="text-[11px] text-slate-400">
+                    {fileSize(attachment.sizeBytes)} · {formatCaseDate(attachment.receivedAt)}
+                  </div>
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  {attachment.reading?.status !== 'READ' && attachment.reading?.status !== 'UNSUPPORTED' && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => run(() => api.readAttachment(c.caseNumber, attachment.id), `Read ${attachment.filename}`)}
+                      aria-label={`Read text in ${attachment.filename}`}
+                      title="Read the text in this file"
+                    >
+                      <FileSearch size={13} />
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={downloading === attachment.id}
+                    onClick={() => download(attachment)}
+                    aria-label={`Download ${attachment.filename}`}
+                  >
+                    <Download size={13} />
+                  </Button>
                 </div>
               </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                loading={downloading === attachment.id}
-                onClick={() => download(attachment)}
-                aria-label={`Download ${attachment.filename}`}
-              >
-                <Download size={13} />
-              </Button>
+              {attachment.reading && (
+                <ReadingSummary
+                  attachment={attachment}
+                  reading={attachment.reading}
+                  requirement={detail.requirements.find((r) => r.code === attachment.reading?.suggestedRequirement)}
+                  locked={locked}
+                  onUse={(code, label) =>
+                    run(
+                      () => api.updateRequirement(c.caseNumber, code, { status: 'RECEIVED', attachmentId: attachment.id }),
+                      `${label}: received`,
+                    )
+                  }
+                />
+              )}
             </li>
           ))}
         </ul>
@@ -306,6 +348,67 @@ export function AttachmentsCard({ caseNumber, attachments }: { caseNumber: strin
         </div>
       )}
     </Card>
+  );
+}
+
+function ReadingSummary({
+  attachment,
+  reading,
+  requirement,
+  locked,
+  onUse,
+}: {
+  attachment: CaseAttachment;
+  reading: AttachmentReading;
+  requirement: CaseRequirement | undefined;
+  locked: boolean;
+  onUse: (code: string, label: string) => void;
+}) {
+  if (reading.status === 'UNSUPPORTED') {
+    return <p className="mt-1 text-[11px] text-slate-400">Not read: {reading.detail ?? 'file type not supported'}</p>;
+  }
+  if (reading.status !== 'READ') {
+    return (
+      <p className="mt-1 text-[11px] text-amber-700">
+        {reading.status === 'UNREADABLE' ? 'Could not read' : 'Reading failed'}: {reading.detail ?? 'try again'}
+      </p>
+    );
+  }
+  const alreadyLinked = requirement?.status === 'RECEIVED' && requirement.attachmentId === attachment.id;
+  return (
+    <div className="mt-2 rounded-md bg-slate-50 p-2 text-xs">
+      <div className="font-medium text-slate-700">Looks like: {DOCUMENT_LABEL[reading.documentType ?? 'OTHER']}</div>
+      {reading.fields.length > 0 ? (
+        <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5">
+          {reading.fields.map((field, index) => (
+            <div key={`${field.label}-${index}`} className="contents">
+              <dt className="text-slate-500">{field.label}</dt>
+              <dd className="break-words text-slate-800">{field.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="mt-1 text-slate-500">No details recognised.</p>
+      )}
+      {reading.excerpt && (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-slate-500">Text found</summary>
+          <p className="mt-1 whitespace-pre-wrap text-[11px] text-slate-600">{reading.excerpt}</p>
+        </details>
+      )}
+      {requirement && reading.suggestedLabel && (
+        <div className="mt-2">
+          {alreadyLinked ? (
+            <span className="text-emerald-700">Used for {reading.suggestedLabel}</span>
+          ) : (
+            <Button size="sm" variant="secondary" disabled={locked} onClick={() => onUse(requirement.code, requirement.label)}>
+              Use for {reading.suggestedLabel}
+            </Button>
+          )}
+        </div>
+      )}
+      <p className="mt-1 text-[10px] text-slate-400">Read automatically; check the file before relying on it.</p>
+    </div>
   );
 }
 

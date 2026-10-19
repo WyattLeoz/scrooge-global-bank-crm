@@ -10,4 +10,6 @@ public interface CaseAttachmentRepository extends JpaRepository<CaseAttachment, 
     List<CaseAttachment> findByCaseIdOrderByReceivedAtAsc(UUID caseId);
 
     Optional<CaseAttachment> findByIdAndCaseId(UUID id, UUID caseId);
+
+    List<CaseAttachment> findByGmailMessageId(String gmailMessageId);
 }

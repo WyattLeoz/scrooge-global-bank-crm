@@ -69,6 +69,7 @@ Then, signed in as an Agent:
 2. From that client mailbox, email the connected Gmail (e.g. "I moved house, please update my address", with a PDF).
 3. **Client requests → Connect Gmail** (allow reading and sending), then **Fetch from Gmail**.
 4. Open the new case: category, checklist, attachments, and **Reply to client**.
+5. Under **Attachments**, each image or one-page PDF shows what was read from it (document type, masked NRIC, address, dates, amounts). Click **Use for …** to tick the matching checklist item, or the search icon to read a file again. Multi-page PDFs and Word files are not read.
 
 ## 5. Who gets an account automatically
 

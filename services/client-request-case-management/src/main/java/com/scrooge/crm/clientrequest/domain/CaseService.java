@@ -31,6 +31,7 @@ public class CaseService {
     private final CaseRequirementRepository requirements;
     private final CaseMessageRepository messages;
     private final CaseAttachmentRepository attachments;
+    private final com.scrooge.crm.clientrequest.domain.documents.AttachmentReadingRepository readings;
     private final CaseTransitionPolicy policy;
     private final AgentClientAccessPort clientAccess;
     private final Clock clock;
@@ -42,6 +43,7 @@ public class CaseService {
         CaseRequirementRepository requirements,
         CaseMessageRepository messages,
         CaseAttachmentRepository attachments,
+        com.scrooge.crm.clientrequest.domain.documents.AttachmentReadingRepository readings,
         AgentClientAccessPort clientAccess,
         Clock clock
     ) {
@@ -51,6 +53,7 @@ public class CaseService {
         this.requirements = requirements;
         this.messages = messages;
         this.attachments = attachments;
+        this.readings = readings;
         this.policy = new CaseTransitionPolicy();
         this.clientAccess = clientAccess;
         this.clock = clock;
@@ -111,6 +114,12 @@ public class CaseService {
         } else {
             requestCase.touch(now);
         }
+    }
+
+    /** The attachments that came with one email, for reading after intake. */
+    @Transactional(readOnly = true)
+    public List<CaseAttachment> attachmentsOf(String gmailMessageId) {
+        return attachments.findByGmailMessageId(gmailMessageId);
     }
 
     public boolean isImported(String gmailMessageId) {
@@ -316,12 +325,14 @@ public class CaseService {
         boolean flagged = flags.existsByCaseIdAndAgentId(requestCase.id(), agentId);
         List<CaseRequirement> checklist = requirements.findByCaseIdOrderByPositionAsc(requestCase.id());
         boolean outstanding = checklist.stream().anyMatch(r -> r.status() == RequirementStatus.PENDING);
+        List<CaseAttachment> files = attachments.findByCaseIdOrderByReceivedAtAsc(requestCase.id());
         return new CaseDetail(
             view(requestCase, flagged, outstanding),
             events.findByCaseIdOrderByOccurredAtAsc(requestCase.id()),
             checklist,
             messages.findByCaseIdOrderByOccurredAtAsc(requestCase.id()),
-            attachments.findByCaseIdOrderByReceivedAtAsc(requestCase.id()));
+            files,
+            files.isEmpty() ? List.of() : readings.findByAttachmentIdIn(files.stream().map(CaseAttachment::id).toList()));
     }
 
     /** The case's details field: the email itself, kept within the column's practical size. */

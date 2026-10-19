@@ -30,6 +30,7 @@ ESCALATED, REJECTED and NEEDS_INFORMATION require a written reason. APPROVED als
 | PUT | `/{caseNumber}/requirements/{code}` | `{status, attachmentId, note}` for one checklist item |
 | POST | `/{caseNumber}/replies` | `{body}`: reply to the client in their Gmail thread |
 | GET | `/{caseNumber}/attachments/{id}` | Download an attachment (streamed from Gmail) |
+| POST | `/{caseNumber}/attachments/{id}/reading` | Read (or re-read) the text in an attachment |
 
 Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Google's redirect), `POST /disconnect`, `GET`/`PUT /preferences`, `POST /fetch`.
 
@@ -50,6 +51,10 @@ The old details are not asked for: they are already on the client's record.
 Each agent connects their own Gmail (scopes `gmail.readonly` and `gmail.send`). A fetch reads mail matching the agent's fetch settings, turned into a Gmail search query (nothing is changed in Gmail). An email becomes a case only when its sender matches a client Client Management lists for that agent. A later email in the same thread from that client is added to the open case, and a case in NEEDS_INFORMATION returns to IN_REVIEW. Gmail message ids are unique, so fetching twice never duplicates a case. Attachments are not copied: only their description is stored and the file is streamed from Gmail on download.
 
 Setup: create a Google OAuth client (web application) with the Gmail API enabled, and register `{CRM_GMAIL_REDIRECT_BASE_URL}/api/v1/mailbox/callback` as a redirect URI (locally `http://localhost:5173/api/v1/mailbox/callback`, through the Vite proxy). Set `CRM_GMAIL_GOOGLE_CLIENT_ID`, `CRM_GMAIL_GOOGLE_CLIENT_SECRET`, `CRM_GMAIL_REDIRECT_BASE_URL`, `CRM_GMAIL_FRONTEND_BASE_URL` and `CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY` (`openssl rand -base64 32`). Without them Gmail is reported as not configured and everything else works.
+
+## Reading attachments
+
+With `CRM_DOCUMENTS_PROVIDER=textract` (on in dev; `none`, the default, reads nothing), every new attachment is read at fetch time with Amazon Textract `DetectDocumentText` in `CRM_DOCUMENTS_REGION`. Only JPEG, PNG, TIFF and single-page PDF files up to `CRM_DOCUMENTS_MAX_BYTES` (5 MB) are sent; the file is fetched from Gmail and sent as bytes, never stored. From the text the service guesses the document type (identity document, proof of address, statement, other), picks out NRIC/FIN (stored masked, e.g. `S****567D`), name, address, dates and amounts, and suggests the checklist item on that case it seems to satisfy. The agent decides: nothing is ticked automatically. A failed read (for example Textract throttling) can be retried from the case page. Tampering checks are not part of this.
 
 ## Classification
 

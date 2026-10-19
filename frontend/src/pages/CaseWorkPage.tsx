@@ -214,7 +214,7 @@ export function CaseWorkPage() {
             )}
           </Card>
 
-          <AttachmentsCard caseNumber={c.caseNumber} attachments={detail.attachments} />
+          <AttachmentsCard detail={detail} busy={busy} run={run} />
 
           <Card className="p-5">
             <h2 className="text-sm font-semibold text-ink">Document verification</h2>

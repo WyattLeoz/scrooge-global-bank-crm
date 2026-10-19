@@ -39,10 +39,12 @@ public class MailIntakeService {
     private final ClientDirectoryPort directory;
     private final RequestClassifier classifier;
     private final CaseService cases;
+    private final com.scrooge.crm.clientrequest.domain.documents.DocumentReadingService documents;
     private final int maxMessages;
 
     public MailIntakeService(MailboxConnectionService connections, MailboxPreferenceService preferences, GmailPort gmail,
                              ClientDirectoryPort directory, RequestClassifier classifier, CaseService cases,
+                             com.scrooge.crm.clientrequest.domain.documents.DocumentReadingService documents,
                              @Value("${crm.client-request.gmail.max-messages-per-fetch:50}") int maxMessages) {
         this.connections = connections;
         this.preferences = preferences;
@@ -50,6 +52,7 @@ public class MailIntakeService {
         this.directory = directory;
         this.classifier = classifier;
         this.cases = cases;
+        this.documents = documents;
         this.maxMessages = maxMessages;
     }
 
@@ -86,6 +89,7 @@ public class MailIntakeService {
                 if (openCase.isPresent() && mail.fromAddress().equalsIgnoreCase(openCase.get().clientEmail())) {
                     cases.recordClientReply(openCase.get().id(), mail);
                     updated.add(openCase.get().caseNumber());
+                    readAttachments(mail, openCase.get().category(), accessToken);
                     continue;
                 }
                 ClientContact client = clientsByEmail.get(mail.fromAddress());
@@ -95,6 +99,7 @@ public class MailIntakeService {
                 }
                 Classification classification = classifier.classify(mail.subject(), mail.bodyText());
                 created.add(cases.openFromEmail(mail, client, classification, agentId));
+                readAttachments(mail, classification.category(), accessToken);
             } catch (DataIntegrityViolationException e) {
                 // Another fetch imported it between the check and the insert.
                 alreadyImported++;
@@ -107,6 +112,22 @@ public class MailIntakeService {
         }
         connections.recordFetch(agentId);
         return new FetchResult(query, ids.size(), alreadyImported, skippedNotClient, failed, created, updated);
+    }
+
+    /** Best effort: a file that cannot be read never fails the fetch. */
+    private void readAttachments(MailMessage mail, com.scrooge.crm.clientrequest.domain.RequestCategory category, String accessToken) {
+        if (mail.attachments().isEmpty() || !documents.isEnabled()) {
+            return;
+        }
+        for (var attachment : cases.attachmentsOf(mail.id())) {
+            try {
+                documents.read(attachment, category, accessToken);
+            } catch (MailboxException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                log.warn("attachment could not be read during intake: {}", e.getClass().getSimpleName());
+            }
+        }
     }
 
     /**

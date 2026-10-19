@@ -16,11 +16,25 @@ public class CaseMailService {
     private final CaseService cases;
     private final MailboxConnectionService connections;
     private final GmailPort gmail;
+    private final com.scrooge.crm.clientrequest.domain.documents.DocumentReadingService documents;
 
-    public CaseMailService(CaseService cases, MailboxConnectionService connections, GmailPort gmail) {
+    public CaseMailService(CaseService cases, MailboxConnectionService connections, GmailPort gmail,
+                           com.scrooge.crm.clientrequest.domain.documents.DocumentReadingService documents) {
         this.cases = cases;
         this.connections = connections;
         this.gmail = gmail;
+        this.documents = documents;
+    }
+
+    /** Reads (or reads again) one attachment on a case and returns the updated case. */
+    public CaseDetail readAttachment(String caseNumber, String agentId, UUID attachmentId) {
+        if (!documents.isEnabled()) {
+            throw new CaseValidationException("attachmentId", "Document reading is not switched on for this environment");
+        }
+        CaseAttachment attachment = cases.attachment(caseNumber, agentId, attachmentId);
+        CaseDetail detail = cases.get(caseNumber, agentId);
+        documents.read(attachment, detail.view().requestCase().category(), connections.accessToken(agentId));
+        return cases.get(caseNumber, agentId);
     }
 
     /**
