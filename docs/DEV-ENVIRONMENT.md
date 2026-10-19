@@ -71,6 +71,25 @@ Then, signed in as an Agent:
 4. Open the new case: category, checklist, attachments, and **Reply to client**.
 5. Under **Attachments**, each image or one-page PDF shows what was read from it (document type, masked NRIC, address, dates, amounts). Click **Use for …** to tick the matching checklist item, or the search icon to read a file again. Multi-page PDFs and Word files are not read.
 
+### Document checks: current plan (on hold)
+
+| Part | State in dev |
+|---|---|
+| Reading attachments with Textract (above) | **On**: this is what we use |
+| Document Verification service (CueNet tampering model on a SageMaker GPU) | **Off, on purpose** (`enable_document_service` and `enable_model_endpoint` stay `false`) |
+| Rule-based checks for Singapore documents | **Planned, not started** |
+
+The CueNet model is shelved because it does not work on Singapore NRICs. It was trained on general photo edits, so the card's background pattern, hologram and phone-camera glare look like tampering to it. Making it work would also need a Client Management access-check endpoint and the model weights, and a GPU endpoint costs about US$1+ per hour.
+
+The plan instead, when someone picks it up, is plain checks on what Textract already reads, shown per attachment as passed / needs a look (the agent still decides):
+
+- **NRIC check letter**: the last letter must match the 7 digits (the rule already in Client Management `Nric.mismatchWith` and `frontend/src/lib/nric.ts`).
+- **Birth year vs NRIC prefix**: S/T and the first two digits must fit the client's date of birth.
+- **Matches the client record**: name and date of birth on the card vs the client in Client Management.
+- **Bill is recent**: dated within 3 months.
+- **Bill address**: matches the new address the client asked for.
+- **Editing traces**: the file's metadata names an editor such as Photoshop or Canva.
+
 ## 5. Who gets an account automatically
 
 Two operator secrets in AWS Secrets Manager (`ap-southeast-1`) decide who is created on every fresh dev:
