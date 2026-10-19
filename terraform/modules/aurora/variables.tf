@@ -38,3 +38,9 @@ variable "availability_zones" {
   description = "Writer and reader AZs in stable order."
   type        = list(string)
 }
+
+variable "min_capacity" {
+  description = "Minimum ACUs. 0 lets the cluster auto-pause (used while dev is paused)."
+  type        = number
+  default     = 0.5
+}

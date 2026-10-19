@@ -28,6 +28,7 @@ data "aws_secretsmanager_secret" "operator" {
 
 module "network" {
   source             = "../../modules/network"
+  nat_enabled        = !var.paused
   availability_zones = var.availability_zones
   name_prefix        = local.name
   tags               = local.tags
@@ -41,10 +42,13 @@ module "aurora" {
   application_security_group_id = aws_security_group.application.id
   kms_key_arn                   = aws_kms_key.main.arn
   engine_version                = var.aurora_engine_version
+  min_capacity                  = var.paused ? 0 : 0.5
   availability_zones            = sort(var.availability_zones)
 }
 
 module "valkey" {
+  # Nothing reads the cache yet; it is removed while dev is paused.
+  count                         = var.paused ? 0 : 1
   source                        = "../../modules/valkey"
   name                          = local.name
   vpc_id                        = module.network.vpc_id

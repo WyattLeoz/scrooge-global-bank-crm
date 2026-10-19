@@ -34,3 +34,9 @@ variable "availability_zone_offsets" {
     error_message = "Subnet offsets must be distinct integers from zero through nine."
   }
 }
+
+variable "nat_enabled" {
+  description = "Create the zonal NAT gateways. Off while dev is paused."
+  type        = bool
+  default     = true
+}

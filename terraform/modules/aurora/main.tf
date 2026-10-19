@@ -33,8 +33,10 @@ resource "aws_rds_cluster" "main" {
   deletion_protection         = false
   skip_final_snapshot         = true
   serverlessv2_scaling_configuration {
-    min_capacity = 0.5
+    min_capacity = var.min_capacity
     max_capacity = 4
+    # At zero capacity the cluster pauses after this idle time and resumes on the next connection.
+    seconds_until_auto_pause = var.min_capacity == 0 ? 300 : null
   }
 
 }

@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 OPERATIONS = {
-    "dev": {"plan", "apply", "destroy-plan", "destroy"},
+    "dev": {"plan", "apply", "destroy-plan", "destroy", "pause", "resume"},
     "foundation": {"plan", "apply", "destroy-plan", "destroy"},
     "security": {"plan", "apply", "destroy-plan", "destroy"},
 }
@@ -18,10 +18,10 @@ OPERATIONS = {
 
 def validate_request(target, operation, revision, ref, confirmation=""):
     if target not in OPERATIONS or operation not in OPERATIONS[target]:
-        raise ValueError("Invalid target/operation. Choose plan, apply, destroy-plan or destroy.")
+        raise ValueError("Invalid target/operation. Choose plan, apply, destroy-plan or destroy (dev also pause or resume).")
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("A full checkout commit SHA is required")
-    if operation in {"apply", "destroy"}:
+    if operation in {"apply", "destroy", "pause", "resume"}:
         allowed_refs = {"refs/heads/main"}
         if target == "dev":
             allowed_refs.add("refs/heads/test/terraform-test")

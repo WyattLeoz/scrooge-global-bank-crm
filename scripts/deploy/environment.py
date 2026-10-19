@@ -35,6 +35,7 @@ def read_parameter(ssm, name):
 def release_variables(release):
     return dict(service_image_tags=release["images"], tools_image_tag=release["tools"],
                 frontend_revision=release["frontend"], enable_copilot=release["copilot"], enable_case_gmail=release.get("gmail", False),
+                paused=release.get("paused", False),
                 enable_model_endpoint=release["model"], model_image_digest=release["model_image"],
                 model_artifact_key=release["model_key"],
                 enable_document_service=release.get("document", False),
@@ -122,6 +123,45 @@ def publish_frontend(s3, cloudfront, deployment, revision):
                            "CallerReference": f"{revision}-{os.environ.get('GITHUB_RUN_ID', '')}-{os.environ.get('GITHUB_RUN_ATTEMPT', '')}"})
 
 
+def pause(ssm, ecs, previous):
+    """Keep accounts, data and the address; stop everything that costs money while idle."""
+    variables = release_variables(json.loads(previous))
+    deployment = json.loads(terraform("output", "-json", "deployment", capture=True))
+    # Stop the tasks first, so nothing is running when the NAT gateways go.
+    for name in deployment["services"]:
+        ecs.update_service(cluster=deployment["cluster"], service=name, desiredCount=0)
+    if deployment["services"]:
+        ecs.get_waiter("services_stable").wait(cluster=deployment["cluster"], services=deployment["services"],
+                                               WaiterConfig={"Delay": 15, "MaxAttempts": 100})
+    ssm.put_parameter(Name=STATUS, Value="pausing", Type="String", Overwrite=True)
+    variables.update(paused=True, start_services=False)
+    apply(variables)
+    ssm.put_parameter(Name=STATUS, Value="paused", Type="String", Overwrite=True)
+    print(f"Paused: {deployment['website']} keeps its accounts and data. Run operation=resume to bring it back.")
+
+
+def resume(ssm, ecs, previous):
+    """Bring back the services, NAT and cache with the same release, accounts and data."""
+    variables = release_variables(json.loads(previous))
+    ssm.put_parameter(Name=STATUS, Value="resuming", Type="String", Overwrite=True)
+    variables.update(paused=False, start_services=True)
+    apply(variables)
+    deployment = json.loads(terraform("output", "-json", "deployment", capture=True))
+    # Migrations first: Flyway retries its connection while the paused database resumes (~15 s),
+    # which the services' short pool timeouts would not survive. They apply nothing if up to date.
+    for definition in deployment["migration_tasks"].values():
+        run_task(ecs, deployment, definition)
+    # Idempotent: invites only root or staff emails added to the lists while dev was paused.
+    run_task(ecs, deployment, deployment["bootstrap_root_task"])
+    for name, definition in deployment["service_tasks"].items():
+        ecs.update_service(cluster=deployment["cluster"], service=name, taskDefinition=definition,
+                           forceNewDeployment=True, desiredCount=deployment["service_minimum_counts"][name])
+    wait_services(ecs, deployment)
+    ssm.put_parameter(Name=STATUS, Value="running", Type="String", Overwrite=True)
+    print(f"Ready: {deployment['website']}")
+    write_summary(deployment["website"])
+
+
 def enabled_services(variables):
     names = ["user-management", "client-management", "client-request-case-management"]
     if variables["enable_copilot"]:
@@ -140,7 +180,7 @@ def require_images(ecr, revision, services):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("operation", choices=("start", "deploy", "destroy", "destroy-plan", "plan"))
+    parser.add_argument("operation", choices=("start", "deploy", "destroy", "destroy-plan", "plan", "pause", "resume"))
     parser.add_argument("--revision", default=os.environ.get("GITHUB_SHA", ""))
     parser.add_argument("--enable-copilot", action="store_true")
     parser.add_argument("--enable-model", action="store_true")
@@ -155,6 +195,16 @@ def main():
     previous = read_parameter(ssm, RELEASE)
     if args.operation == "deploy" and status is None:
         print("Environment absent: artifacts published; deployment skipped.")
+        return 0
+    if args.operation == "deploy" and status == "paused":
+        print("Dev is paused: artifacts published; deployment skipped. Resume dev to run the latest release.")
+        return 0
+    if args.operation in {"pause", "resume"}:
+        expected = "running" if args.operation == "pause" else "paused"
+        if status != expected or not previous:
+            raise RuntimeError(f"Dev is {status!r}; {args.operation} needs it to be {expected!r}.")
+        terraform("init", "-input=false")
+        (pause if args.operation == "pause" else resume)(ssm, ecs, previous)
         return 0
     if args.operation == "deploy" and status != "running":
         raise RuntimeError(

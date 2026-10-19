@@ -1,10 +1,20 @@
 # Using the dev environment
 
-Dev is a full copy of the CRM in AWS (Singapore): sign-in, User Management, Client Management, the client-request service and the website. It is **disposable**: we create it when we need it and destroy it when we don't, because it costs roughly **US$10–20 per day while it is up**.
+Dev is a full copy of the CRM in AWS (Singapore): sign-in, User Management, Client Management, the client-request service and the website.
+
+| State | Accounts and data | Website address | Cost |
+|---|---|---|---|
+| **Running** | kept | same | about US$10–20 per day |
+| **Paused** (normal way to stop) | **kept** | **same** | about US$1 per day |
+| **Destroyed** (long breaks) | **lost**; everyone sets up again | changes | about $0 |
 
 Everything below is done from GitHub; nobody needs AWS access to start, use or stop dev.
 
 ## 1. Start dev
+
+**If dev is paused**, resume it instead (about 10–15 minutes; everyone just signs in as before): GitHub → **Actions** → **Dev Environment** → **Run workflow**, target `dev`, operation `resume`.
+
+**If dev was destroyed or never created:**
 
 1. GitHub → **Actions** → **Dev Environment** → **Run workflow** (branch `main`).
 2. Choose:
@@ -73,8 +83,13 @@ To add someone: AWS console → Secrets Manager → the secret → **Retrieve se
 
 ## 6. Stop dev
 
-1. Tell the team ("destroying dev in 10 minutes").
-2. GitHub → Actions → **Dev Environment** → Run workflow: target `dev`, operation `destroy`, confirmation `destroy-dev`.
+Tell the team first ("pausing dev in 10 minutes").
+
+**Normally: pause.** GitHub → Actions → **Dev Environment** → Run workflow: target `dev`, operation `pause`. It stops the servers, NAT gateways and cache and lets the database sleep, but keeps every account, all data and the website address. `resume` brings it back.
+
+**For long breaks: destroy.** Same workflow, operation `destroy`, confirmation `destroy-dev`. Everything below is lost.
+
+While dev is paused, merges to `main` are built but not deployed; `resume` starts the release that was running, and the next merge after resuming deploys the latest code.
 
 ## What survives a destroy
 
@@ -84,7 +99,7 @@ To add someone: AWS console → Secrets Manager → the secret → **Retrieve se
 | Container images, Terraform state, CI/CD | All data: clients, cases, Gmail connections, accounts invited by hand |
 | | The website address (it changes; update the Google redirect URI) |
 
-Re-running `apply` **without** destroying keeps everything: accounts, data and the address.
+Pausing and resuming, or re-running `apply` **without** destroying, keeps everything: accounts, data and the address. Resume also invites anyone added to the root or staff lists while dev was paused.
 
 ## Troubleshooting
 
@@ -95,6 +110,7 @@ Re-running `apply` **without** destroying keeps everything: accounts, data and t
 | "Not permitted" right after the authenticator step | Sign in again. If it persists, ask whoever has AWS access to check the account's MFA in Cognito. |
 | Gmail: "redirect_uri_mismatch" | The Google redirect URI still has an old dev address (section 4). |
 | Gmail fetch finds nothing | The client's email must match the sender exactly, and must not be the connected Gmail itself. |
-| CD shows "Environment setup is incomplete" | Normal while dev is being created or is down; CD only deploys to a running dev. |
+| CD shows "Environment setup is incomplete" | Normal while dev is being created; CD only deploys to a running dev. While paused, CD skips the deploy without an error. |
+| `pause`/`resume` says dev is in the wrong state | Pause needs a running dev and resume a paused one. Check the last Dev Environment run. |
 
 Infrastructure details for maintainers: [terraform/architecture-dev.md](../terraform/architecture-dev.md).

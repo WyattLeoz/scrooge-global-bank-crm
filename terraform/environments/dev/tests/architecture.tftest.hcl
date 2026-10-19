@@ -16,7 +16,7 @@ run "default_disposable_environment" {
     error_message = "Dev must have one private disposable Aurora writer."
   }
   assert {
-    condition     = module.aurora.configuration.writer_az != module.aurora.configuration.reader_az && !module.aurora.configuration.reader_public && module.valkey.configuration.node_count == 2 && module.valkey.configuration.automatic_failover && module.valkey.configuration.multi_az
+    condition     = module.aurora.configuration.writer_az != module.aurora.configuration.reader_az && !module.aurora.configuration.reader_public && module.valkey[0].configuration.node_count == 2 && module.valkey[0].configuration.automatic_failover && module.valkey[0].configuration.multi_az
     error_message = "Database and cache replicas must support failover across both AZs."
   }
   assert {
@@ -154,5 +154,20 @@ run "dev_plans_without_a_staff_secret" {
   assert {
     condition     = !contains(keys(local.service_environment["user-management"]), "STAFF_SEED_SECRET_ID")
     error_message = "Without the staff secret, dev must still plan and simply seed nobody."
+  }
+}
+
+run "paused_keeps_state_and_stops_paid_compute" {
+  command = plan
+  variables {
+    paused = true
+  }
+  assert {
+    condition     = length(module.network.nat_gateway_ids) == 0 && length(module.valkey) == 0 && module.aurora.configuration.min_capacity == 0
+    error_message = "Pausing must remove NAT and cache and let Aurora scale to zero."
+  }
+  assert {
+    condition     = length(module.service) == 3 && alltrue([for service in module.service : service.configuration.desired_count == 0])
+    error_message = "Pausing keeps the services defined (and the website address) with no running tasks."
   }
 }

@@ -125,3 +125,9 @@ variable "tools_image_tag" {
     error_message = "Starting services requires a full immutable Git SHA database-tools tag."
   }
 }
+
+variable "paused" {
+  description = "Keep accounts, data and the website address, but stop the services, NAT gateways and cache and let Aurora pause."
+  type        = bool
+  default     = false
+}

@@ -43,7 +43,8 @@ resource "aws_subnet" "data" {
 }
 
 resource "aws_eip" "nat" {
-  for_each = aws_subnet.public
+  # No NAT while dev is paused: nothing in the application subnets runs then.
+  for_each = var.nat_enabled ? aws_subnet.public : {}
   domain   = "vpc"
   tags     = merge(var.tags, { Name = "${var.name_prefix}-nat-${each.key}" })
 
@@ -51,7 +52,7 @@ resource "aws_eip" "nat" {
 }
 
 resource "aws_nat_gateway" "main" {
-  for_each      = aws_subnet.public
+  for_each      = var.nat_enabled ? aws_subnet.public : {}
   allocation_id = aws_eip.nat[each.key].id
   subnet_id     = each.value.id
   tags          = merge(var.tags, { Name = "${var.name_prefix}-nat-${each.key}" })
@@ -82,7 +83,7 @@ resource "aws_route_table" "application" {
 }
 
 resource "aws_route" "nat" {
-  for_each               = aws_subnet.application
+  for_each               = var.nat_enabled ? aws_subnet.application : {}
   route_table_id         = aws_route_table.application[each.key].id
   destination_cidr_block = "0.0.0.0/0"
   nat_gateway_id         = aws_nat_gateway.main[each.key].id

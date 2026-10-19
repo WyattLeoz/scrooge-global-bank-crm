@@ -30,3 +30,19 @@ run "reject_duplicate_zones" {
   }
   expect_failures = [var.availability_zones]
 }
+
+run "nat_can_be_switched_off" {
+  command = plan
+  module {
+    source = "../../modules/network"
+  }
+  variables {
+    availability_zones = ["ap-southeast-1a", "ap-southeast-1b"]
+    name_prefix        = "network-test"
+    nat_enabled        = false
+  }
+  assert {
+    condition     = length(aws_nat_gateway.main) == 0 && length(aws_eip.nat) == 0 && length(aws_route.nat) == 0 && length(aws_subnet.application) == 2
+    error_message = "Without NAT the subnets stay; only the NAT gateways, addresses and routes go."
+  }
+}

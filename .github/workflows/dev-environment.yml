@@ -9,9 +9,9 @@ on:
         default: dev
         required: true
       operation:
-        description: Preview, apply or destroy the selected infrastructure
+        description: Preview, apply, pause/resume (dev only) or destroy the selected infrastructure
         type: choice
-        options: [plan, apply, destroy-plan, destroy]
+        options: [plan, apply, pause, resume, destroy-plan, destroy]
         default: plan
         required: true
       confirmation:

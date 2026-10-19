@@ -18,5 +18,5 @@ output "cluster_id" {
 
 output "configuration" {
   description = "Availability and deletion settings."
-  value       = { skip_final_snapshot = aws_rds_cluster.main.skip_final_snapshot, writer_public = aws_rds_cluster_instance.writer.publicly_accessible, reader_public = aws_rds_cluster_instance.reader.publicly_accessible, writer_az = aws_rds_cluster_instance.writer.availability_zone, reader_az = aws_rds_cluster_instance.reader.availability_zone }
+  value       = { skip_final_snapshot = aws_rds_cluster.main.skip_final_snapshot, writer_public = aws_rds_cluster_instance.writer.publicly_accessible, reader_public = aws_rds_cluster_instance.reader.publicly_accessible, writer_az = aws_rds_cluster_instance.writer.availability_zone, reader_az = aws_rds_cluster_instance.reader.availability_zone, min_capacity = var.min_capacity }
 }

@@ -30,22 +30,22 @@ moved {
 
 moved {
   from = aws_elasticache_subnet_group.main
-  to   = module.valkey.aws_elasticache_subnet_group.main
+  to   = module.valkey[0].aws_elasticache_subnet_group.main
 }
 
 moved {
   from = aws_security_group.cache
-  to   = module.valkey.aws_security_group.cache
+  to   = module.valkey[0].aws_security_group.cache
 }
 
 moved {
   from = aws_vpc_security_group_ingress_rule.cache
-  to   = module.valkey.aws_vpc_security_group_ingress_rule.cache
+  to   = module.valkey[0].aws_vpc_security_group_ingress_rule.cache
 }
 
 moved {
   from = aws_elasticache_replication_group.main
-  to   = module.valkey.aws_elasticache_replication_group.main
+  to   = module.valkey[0].aws_elasticache_replication_group.main
 }
 
 moved {
@@ -336,4 +336,9 @@ moved {
 moved {
   from = aws_appautoscaling_policy.cpu["document-verification"]
   to   = module.service["document-verification"].aws_appautoscaling_policy.cpu
+}
+
+moved {
+  from = module.valkey
+  to   = module.valkey[0]
 }

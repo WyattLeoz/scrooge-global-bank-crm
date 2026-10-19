@@ -40,6 +40,14 @@ class LifecycleTests(unittest.TestCase):
                 with self.subTest(target=target, operation=operation):
                     infrastructure.validate_request(target, operation, SHA, "refs/heads/main", f"destroy-{target}")
 
+    def test_only_dev_can_be_paused_and_only_from_allowed_branches(self):
+        for operation in ("pause", "resume"):
+            infrastructure.validate_request("dev", operation, SHA, "refs/heads/main")
+            with self.assertRaises(ValueError):
+                infrastructure.validate_request("foundation", operation, SHA, "refs/heads/main")
+            with self.assertRaises(ValueError):
+                infrastructure.validate_request("dev", operation, SHA, "refs/heads/feature")
+
     def test_invalid_requests_never_invoke_terraform(self):
         cases = [("dev", "start", SHA, "refs/heads/main", ""),
                  ("security", "start", SHA, "refs/heads/main", ""),

@@ -207,3 +207,62 @@ class SummaryTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             environment.write_summary("https://example.cloudfront.net")
 
+
+
+class PauseResumeTests(unittest.TestCase):
+    deployment = dict(cluster="dev", subnets=["subnet-a"], security_group="sg-app",
+                      services=["user-management", "client-management"], bootstrap_root_task="bootstrap",
+                      migration_tasks={"user-management": "migrate-user", "client-management": "migrate-client"},
+                      service_tasks={"user-management": "user:2", "client-management": "client:2"},
+                      service_minimum_counts={"user-management": 2, "client-management": 2}, website="https://example.test")
+    release = {"images": {}, "tools": "old", "frontend": "old", "copilot": False, "gmail": True,
+               "model": False, "model_image": "", "model_key": ""}
+
+    def run_operation(self, operation, status):
+        events = []
+        with ExitStack() as stack:
+            session = stack.enter_context(patch.object(environment.boto3, "Session"))
+            client = session.return_value.client.return_value
+            client.update_service.side_effect = lambda **kwargs: events.append(("service", kwargs.get("desiredCount")))
+            client.put_parameter.side_effect = lambda **kwargs: events.append(("status", kwargs["Value"]))
+            stack.enter_context(patch.object(environment, "read_parameter", side_effect=[status, json.dumps(self.release)]))
+            stack.enter_context(patch.object(environment, "terraform", return_value=json.dumps(self.deployment)))
+            stack.enter_context(patch.object(environment, "apply", side_effect=lambda variables: events.append(("apply", variables["paused"], variables["start_services"], variables["enable_case_gmail"]))))
+            stack.enter_context(patch.object(environment, "run_task", side_effect=lambda ecs, config, task: events.append(("task", task))))
+            stack.enter_context(patch.object(environment, "wait_services", side_effect=lambda *args: events.append(("healthy",))))
+            stack.enter_context(patch.object(environment, "publish_frontend", side_effect=lambda *args: events.append(("frontend",))))
+            stack.enter_context(patch("sys.argv", ["environment.py", operation, "--revision", "a" * 40]))
+            result = environment.main()
+        return result, events
+
+    def test_pause_stops_tasks_before_removing_nat_and_keeps_the_release(self):
+        result, events = self.run_operation("pause", "running")
+        self.assertEqual(result, 0)
+        self.assertEqual(events[:2], [("service", 0), ("service", 0)])
+        self.assertIn(("apply", True, False, True), events)
+        self.assertEqual(events[-1], ("status", "paused"))
+        self.assertNotIn(("frontend",), events)
+        self.assertFalse([e for e in events if e[0] == "task"])
+
+    def test_resume_wakes_the_database_via_migrations_then_bootstraps_then_starts(self):
+        result, events = self.run_operation("resume", "paused")
+        self.assertEqual(result, 0)
+        self.assertIn(("apply", False, True, True), events)
+        tasks = [e[1] for e in events if e[0] == "task"]
+        self.assertEqual(tasks, ["migrate-user", "migrate-client", "bootstrap"])
+        self.assertLess(events.index(("task", "bootstrap")), events.index(("service", 2)))
+        self.assertEqual(events[-1], ("status", "running"))
+
+    def test_pause_and_resume_refuse_the_wrong_state(self):
+        for operation, status in (("pause", "paused"), ("resume", "running"), ("pause", None), ("resume", "provisioning")):
+            with self.subTest(operation=operation, status=status):
+                with self.assertRaises(RuntimeError):
+                    self.run_operation(operation, status)
+
+    @patch.object(environment, "terraform")
+    @patch.object(environment, "read_parameter", side_effect=["paused", "{}"])
+    @patch.object(environment.boto3, "Session")
+    def test_cd_skips_deploy_while_paused(self, session, parameter, terraform):
+        with patch("sys.argv", ["environment.py", "deploy", "--revision", "a" * 40]):
+            self.assertEqual(environment.main(), 0)
+        terraform.assert_not_called()
