@@ -273,19 +273,23 @@ class UserControllerTest {
     }
 
     @Test
-    void anAdministratorMfaRecoveryRequiresAndPassesItsVerificationReference() {
+    void anAdministratorMfaRecoveryRequiresConfirmationAndReturnsAGeneratedReference() {
         UUID userId = UUID.randomUUID();
         IdentityCommandOutbox command = command(IdentityCommandType.RESET_MFA);
-        when(mfaRecoveries.start(eq(admin), eq(userId), eq("HD-1042"), eq("key-1"), any(CorrelationId.class)))
+        when(mfaRecoveries.start(eq(admin), eq(userId), eq(true), eq("key-1"), any(CorrelationId.class)))
                 .thenReturn(command);
 
         assertThat(post("/api/v1/users/" + userId + "/mfa-recoveries", "key-1",
-                "{\"verificationReference\":\"HD-1042\"}"))
+                "{\"identityVerified\":true}"))
                 .hasStatus(202).bodyJson().extractingPath("$.commandId").isEqualTo(command.id().toString());
 
-        verify(mfaRecoveries).start(eq(admin), eq(userId), eq("HD-1042"), eq("key-1"), any(CorrelationId.class));
+        verify(mfaRecoveries).start(eq(admin), eq(userId), eq(true), eq("key-1"), any(CorrelationId.class));
         assertThat(post("/api/v1/users/" + userId + "/mfa-recoveries", "key-2", "{}"))
                 .hasStatus(400);
+        assertThat(post("/api/v1/users/" + userId + "/mfa-recoveries", "key-3", "{\"identityVerified\":false}"))
+                .hasStatus(400);
+        assertThat(post("/api/v1/users/" + userId + "/mfa-recoveries", "key-1", "{\"identityVerified\":true}"))
+                .hasStatus(202).bodyJson().extractingPath("$.recoveryReference").isEqualTo(command.id().toString());
     }
 
     @Test

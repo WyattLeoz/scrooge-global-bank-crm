@@ -1,11 +1,12 @@
 package com.scrooge.crm.clientmanagement.api.dto;
 
-import com.scrooge.crm.clientmanagement.domain.ClientActivitySummary;
+import com.scrooge.crm.clientmanagement.domain.client.ClientActivitySummary;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.UUID;
 
-@Schema(description = "Safe client activity summary record")
+@Schema(description = "Safe client activity summary record",
+    requiredProperties = {"action", "actorId", "clientId", "description", "eventId", "occurredAt", "outcome"})
 public record ClientActivityResponse(
     @Schema(description = "Unique audit event identifier", format = "uuid")
     UUID eventId,

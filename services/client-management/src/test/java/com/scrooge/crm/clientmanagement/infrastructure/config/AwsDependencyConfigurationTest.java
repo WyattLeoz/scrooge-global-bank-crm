@@ -30,13 +30,14 @@ class AwsDependencyConfigurationTest {
                 assertThat(context).hasNotFailed();
                 assertThat(context.getBean(UserManagementProperties.class).baseUrl())
                     .isEqualTo(URI.create("http://user-management.crm.local:8080"));
-                assertThat(context.getBean(AccountManagementProperties.class).baseUrl())
-                    .isEqualTo(URI.create("http://127.0.0.1:8082"));
+                // Consolidation removed the standalone Account Management client and its properties bean.
+                assertThat(context.getEnvironment().getProperty("crm.account-management.base-url"))
+                    .isEqualTo("http://127.0.0.1:8082");
             });
     }
 
     @Configuration(proxyBeanMethods = false)
-    @EnableConfigurationProperties({UserManagementProperties.class, AccountManagementProperties.class})
+    @EnableConfigurationProperties(UserManagementProperties.class)
     static class DependencyConfiguration {
     }
 }

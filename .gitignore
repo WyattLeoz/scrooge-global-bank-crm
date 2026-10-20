@@ -50,6 +50,8 @@ __pycache__/
 !.env.example
 *.local.yml
 application-local-*.yml
+# The local-console Validation Workspace profile is a committed, non-secret configuration.
+!services/client-management/src/main/resources/application-local-console.yml
 
 # IDE
 .idea/
@@ -64,6 +66,9 @@ application-local-*.yml
 Thumbs.db
 Desktop.ini
 
+# Microsoft Word temporary lock files
+~$*.docx
+
 # Node (shared frontend)
 node_modules/
 dist/
@@ -73,5 +78,10 @@ dist/
 .agents/skills/*
 skills-lock.json
 
+.roomodes
+/docs/project
+.commandcode
+.scratch
+/localdocs
 # Lambda bundles built by Terraform archive_file
 terraform/modules/*/.build/

@@ -1,0 +1,1 @@
+{"items":[{"bankTransactionId":"DUMMY-CORRUPTED",

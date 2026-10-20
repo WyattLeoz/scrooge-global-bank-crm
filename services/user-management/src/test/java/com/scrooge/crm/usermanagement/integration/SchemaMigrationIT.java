@@ -53,6 +53,26 @@ class SchemaMigrationIT {
     }
 
     @Test
+    void mainSchemaUpgradesWithoutReplacingItsRootAdminMigration() {
+        String upgradeSchema = "main_upgrade";
+        Flyway main = Flyway.configure()
+                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .locations("classpath:db/migration/user-management")
+                .defaultSchema(upgradeSchema).schemas(upgradeSchema).target("11").load();
+        main.migrate();
+        assertThat(main.info().current().getDescription()).isEqualTo("allow multiple root admins");
+
+        Flyway upgraded = Flyway.configure()
+                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .locations("classpath:db/migration/user-management")
+                .defaultSchema(upgradeSchema).schemas(upgradeSchema).load();
+        assertThat(upgraded.migrate().migrationsExecuted).isEqualTo(2);
+        upgraded.validate();
+        assertThat(upgraded.info().current().getDescription()).isEqualTo("reserve promotion client transfers");
+        assertThat(upgraded.migrate().migrationsExecuted).isZero();
+    }
+
+    @Test
     void migrationCreatesExactlyEightServiceOwnedTables() throws SQLException {
         assertThat(tableExists("crm_user")).isTrue();
         assertThat(tableExists("crm_session")).isTrue();

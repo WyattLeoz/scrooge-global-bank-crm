@@ -77,6 +77,15 @@ export function OutcomePill({ outcome }: { outcome: AuditOutcome | string }) {
   return <Pill tone={tone}>{success ? 'Success' : outcome}</Pill>;
 }
 
+/** Shared status→tone mapping so transaction and import status render consistently. */
+export function transactionStatusTone(status: string): Tone {
+  return status === 'COMPLETED' ? 'emerald' : status === 'PENDING' ? 'amber' : 'rose';
+}
+
+export function importRunStatusTone(status: string): Tone {
+  return status === 'SUCCEEDED' ? 'emerald' : status === 'PARTIALLY_SUCCESSFUL' ? 'amber' : 'rose';
+}
+
 const badgeTones: Record<BadgeTone, string> = {
   emerald: 'border-emerald-200 bg-emerald-50 text-emerald-700',
   amber: 'border-amber-200 bg-amber-50 text-amber-700',

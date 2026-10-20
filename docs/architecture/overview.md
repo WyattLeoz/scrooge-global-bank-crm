@@ -40,6 +40,7 @@ Each service is a Spring Boot 4.1 application with the same internal shape
 
 | Service | Responsibility |
 | --- | --- |
+| `services/client-management/` | Consolidated **Client, Account, and Transaction** service — client profiles, bank accounts, and read-only imported transaction history. See `services/client-management/docs/README.md`. |
 | `services/user-management/` | Identity, roles, sessions, agent→client authorization checks. OAuth2 **resource server** only — validates tokens, never issues them. Identity provider behind `IdentityProviderPort` (Cognito today, Keycloak permitted) — no AWS SDK type escapes `infrastructure/cognito/`. |
 | `services/meeting-copilot/` | **Feature 5** — Meeting Context AI Copilot, now a chat interface over the same context pipeline. See its spec doc. |
 
@@ -83,5 +84,6 @@ the meeting-preparation slice of the copilot line of work.
 | --- | --- |
 | Coding rules | `AGENTS.md` |
 | Feature 5 scope, API, tests | `docs/features/feature-05-meeting-context-copilot.md` |
+| client-management specifics | `services/client-management/docs/README.md` |
 | user-management specifics | `services/user-management/CONVENTIONS.md` |
 | Commit format | `AGENTS.md` § Commits and branches |

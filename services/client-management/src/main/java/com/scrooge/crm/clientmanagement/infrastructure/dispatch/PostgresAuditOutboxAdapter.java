@@ -1,7 +1,7 @@
 package com.scrooge.crm.clientmanagement.infrastructure.dispatch;
 
-import com.scrooge.crm.clientmanagement.domain.AuditEvent;
-import com.scrooge.crm.clientmanagement.domain.AuditOutboxPort;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditEvent;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditOutboxPort;
 import java.sql.Timestamp;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;

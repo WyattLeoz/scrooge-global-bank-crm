@@ -8,11 +8,12 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
 import com.scrooge.crm.clientmanagement.api.error.GlobalExceptionHandler;
-import com.scrooge.crm.clientmanagement.domain.ClientConflictException;
-import com.scrooge.crm.clientmanagement.domain.ClientLifecycleReservation;
-import com.scrooge.crm.clientmanagement.domain.ClientNotFoundException;
-import com.scrooge.crm.clientmanagement.domain.ClientOperationAuthorizationService;
-import com.scrooge.crm.clientmanagement.domain.ClientReservationService;
+import com.scrooge.crm.clientmanagement.domain.client.ClientConflictException;
+import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycleReservation;
+import com.scrooge.crm.clientmanagement.domain.client.ClientNotFoundException;
+import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
+import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorder;
+import com.scrooge.crm.clientmanagement.domain.client.ClientReservationService;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CognitoProperties;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityConfig;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityProblemHandler;
@@ -53,6 +54,9 @@ class ClientReservationControllerTest {
 
     @MockitoBean
     ClientOperationAuthorizationService liveAuthorization;
+
+    @MockitoBean
+    TransactionReadAuditRecorder transactionReadAudit;
 
     @MockitoBean
     ClientReservationService reservationService;

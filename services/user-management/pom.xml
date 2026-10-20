@@ -112,6 +112,12 @@
       <scope>runtime</scope>
     </dependency>
 
+    <!-- Support local profiles created by aws login. -->
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>signin</artifactId>
+    </dependency>
+
     <!-- Final audit store (UM-007). Every DynamoDB type stays inside
          infrastructure/dynamodb; none may reach api, domain or a port signature. -->
     <dependency>

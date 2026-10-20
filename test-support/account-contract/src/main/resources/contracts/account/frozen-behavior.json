@@ -1,0 +1,144 @@
+{
+  "createRequest": {
+    "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+    "accountType": "Savings",
+    "accountStatus": "Active",
+    "openingDate": "2026-09-12",
+    "initialDeposit": 1250.5000,
+    "currency": "SGD",
+    "branchId": "SG-CBD-01"
+  },
+  "accountResponse": {
+    "accountId": "11111111-1111-4111-8111-111111111111",
+    "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+    "accountType": "Savings",
+    "accountStatus": "Active",
+    "openingDate": "2026-09-12",
+    "initialDeposit": 1250.5000,
+    "currency": "SGD",
+    "branchId": "SG-CBD-01",
+    "createdAt": "2026-10-09T00:00:00Z",
+    "recordVersion": 0
+  },
+  "accountPage": {
+    "items": [
+      {
+        "accountId": "11111111-1111-4111-8111-111111111111",
+        "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        "accountType": "Savings",
+        "accountStatus": "Active",
+        "openingDate": "2026-09-12",
+        "initialDeposit": 1250.5000,
+        "currency": "SGD",
+        "branchId": "SG-CBD-01",
+        "createdAt": "2026-10-09T00:00:00Z",
+        "recordVersion": 0
+      }
+    ],
+    "page": 0,
+    "size": 20,
+    "totalElements": 1,
+    "totalPages": 1
+  },
+  "problems": {
+    "unauthorized": {
+      "type": "https://api.scrooge.example/problems/authentication-required",
+      "title": "Unauthorized",
+      "status": 401,
+      "detail": "A valid access token is required",
+      "instance": "/api/v1/accounts",
+      "code": "authentication-required",
+      "correlationId": "contract-correlation"
+    },
+    "forbidden": {
+      "type": "https://api.scrooge.example/problems/insufficient-scope",
+      "title": "Forbidden",
+      "status": 403,
+      "detail": "The access token lacks a required scope",
+      "instance": "/api/v1/accounts",
+      "code": "insufficient-scope",
+      "correlationId": "contract-correlation"
+    },
+    "invalid": {
+      "type": "https://api.scrooge.example/problems/invalid-request",
+      "title": "Bad Request",
+      "status": 400,
+      "detail": "Request is malformed or invalid",
+      "instance": "/api/v1/accounts",
+      "code": "invalid-request",
+      "correlationId": "contract-correlation"
+    },
+    "accountNotFound": {
+      "type": "https://api.scrooge.example/problems/resource-not-found",
+      "title": "Not Found",
+      "status": 404,
+      "detail": "The requested resource was not found",
+      "instance": "/api/v1/accounts/11111111-1111-4111-8111-111111111111",
+      "code": "resource-not-found",
+      "correlationId": "contract-correlation"
+    },
+    "clientNotFound": {
+      "type": "https://api.scrooge.example/problems/resource-not-found",
+      "title": "Not Found",
+      "status": 404,
+      "detail": "The requested resource was not found",
+      "instance": "/api/v1/clients/f47ac10b-58cc-4372-a567-0e02b2c3d479/accounts",
+      "code": "resource-not-found",
+      "correlationId": "contract-correlation"
+    },
+    "createNotFound": {
+      "type": "https://api.scrooge.example/problems/resource-not-found",
+      "title": "Not Found",
+      "status": 404,
+      "detail": "The requested resource was not found",
+      "instance": "/api/v1/accounts",
+      "code": "resource-not-found",
+      "correlationId": "contract-correlation"
+    },
+    "conflict": {
+      "type": "https://api.scrooge.example/problems/resource-conflict",
+      "title": "Conflict",
+      "status": 409,
+      "detail": "The idempotency key was reused with a different request",
+      "instance": "/api/v1/accounts",
+      "code": "resource-conflict",
+      "correlationId": "contract-correlation"
+    },
+    "dependentTransactions": {
+      "type": "https://api.scrooge.example/problems/dependent-transactions",
+      "title": "Conflict",
+      "status": 409,
+      "detail": "Account cannot be deleted while transaction references exist",
+      "instance": "/api/v1/accounts/11111111-1111-4111-8111-111111111111",
+      "code": "dependent-transactions",
+      "correlationId": "contract-correlation"
+    },
+    "createUnavailable": {
+      "type": "https://api.scrooge.example/problems/dependency-unavailable",
+      "title": "Service Unavailable",
+      "status": 503,
+      "detail": "A required dependency is unavailable; no change was applied",
+      "instance": "/api/v1/accounts",
+      "code": "dependency-unavailable",
+      "correlationId": "contract-correlation"
+    },
+    "listUnavailable": {
+      "type": "https://api.scrooge.example/problems/dependency-unavailable",
+      "title": "Service Unavailable",
+      "status": 503,
+      "detail": "A required dependency is unavailable; no change was applied",
+      "instance": "/api/v1/clients/f47ac10b-58cc-4372-a567-0e02b2c3d479/accounts",
+      "code": "dependency-unavailable",
+      "correlationId": "contract-correlation"
+    },
+    "deleteUnavailable": {
+      "type": "https://api.scrooge.example/problems/dependency-unavailable",
+      "title": "Service Unavailable",
+      "status": 503,
+      "detail": "A required dependency is unavailable; no change was applied",
+      "instance": "/api/v1/accounts/11111111-1111-4111-8111-111111111111",
+      "code": "dependency-unavailable",
+      "correlationId": "contract-correlation"
+    }
+  }
+}

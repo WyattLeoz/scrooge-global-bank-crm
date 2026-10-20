@@ -11,8 +11,9 @@ COPY pom.xml .
 RUN mvn --batch-mode --quiet dependency:go-offline
 
 COPY src ./src
-# The CI test stage owns test execution, including Docker-backed integration tests.
-RUN mvn --batch-mode --quiet clean package -DskipTests
+# CI compiles and runs tests from the full repository, including the shared account-contract
+# sources outside this service-only build context. Image packaging skips test compilation too.
+RUN mvn --batch-mode --quiet clean package -Dmaven.test.skip=true
 
 # Extract Spring Boot 4 modular layers for optimal Docker layer caching
 RUN java -Djarmode=tools -jar target/client-management-*.jar extract --layers --launcher --destination /workspace/extracted

@@ -1,6 +1,7 @@
 package com.scrooge.crm.clientmanagement.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -48,6 +49,18 @@ class OpenApiIT {
         this.mvc = mvc;
         this.mappings = mappings;
         this.objectMapper = objectMapper;
+    }
+
+    @Test
+    void regeneratePublishedContractWhenRequested() throws Exception {
+        assumeTrue(Boolean.getBoolean("crm.regenerate-openapi"));
+        JsonNode generated = objectMapper.readTree(mvc.get().uri("/v3/api-docs").exchange()
+            .getResponse().getContentAsString());
+        ((tools.jackson.databind.node.ObjectNode) generated).put("openapi", "3.1.1");
+        ((tools.jackson.databind.node.ObjectNode) generated.path("components")).set("examples",
+            objectMapper.readTree(Files.readString(Path.of("openapi/client-management-examples-v1.json"))));
+        Files.writeString(Path.of("openapi/client-management-v1.json"),
+            objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(generated) + "\n");
     }
 
     @Test
@@ -106,15 +119,43 @@ class OpenApiIT {
         assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}").has("get")).isTrue();
         assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}").has("put")).isTrue();
         assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}").has("delete")).isTrue();
-        assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}/verify")).isTrue();
-        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}/verify").has("post")).isTrue();
+        assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}/verify")).isFalse();
+        assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}/verification-evidence")).isFalse();
+        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}/verification-reviews").has("post")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}/verification-reviews").has("get")).isTrue();
         assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}/activity")).isTrue();
         assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}/activity").has("get")).isTrue();
+        // Phase 2: the consolidated Account routes are part of the implemented surface.
+        assertThat(artifact.path("paths").has("/api/v1/accounts")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/accounts").has("post")).isTrue();
+        assertThat(artifact.path("paths").has("/api/v1/accounts/{accountId}")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/accounts/{accountId}").has("get")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/accounts/{accountId}").has("delete")).isTrue();
+        assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}/accounts")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}/accounts").has("get")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("CreateAccountRequest")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("AccountResponse")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("AccountPageResponse")).isTrue();
+        // Phase 3: the three read-only transaction routes are part of the implemented surface and
+        // expose no write operation.
+        assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}/transactions")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}/transactions").has("get")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}/transactions").has("post")).isFalse();
+        assertThat(artifact.path("paths").has("/api/v1/accounts/{accountId}/transactions")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/accounts/{accountId}/transactions").has("get")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/accounts/{accountId}/transactions").has("post")).isFalse();
+        assertThat(artifact.path("paths").has("/api/v1/transactions/{transactionId}")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/transactions/{transactionId}").has("get")).isTrue();
+        assertThat(artifact.path("paths").path("/api/v1/transactions/{transactionId}").has("put")).isFalse();
+        assertThat(artifact.path("paths").path("/api/v1/transactions/{transactionId}").has("delete")).isFalse();
+        assertThat(artifact.path("components").path("schemas").has("TransactionResponse")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("TransactionPageResponse")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("TransactionPageMetadata")).isTrue();
         assertThat(artifact.path("components").path("securitySchemes").has("bearerAuth")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("Problem")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("CreateClientRequest")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("UpdateClientRequest")).isTrue();
-        assertThat(artifact.path("components").path("schemas").has("VerifyClientRequest")).isTrue();
+        assertThat(artifact.path("components").path("schemas").has("SubmitVerificationReviewRequest")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("ClientResponse")).isTrue();
         assertThat(artifact.path("components").path("schemas").has("ClientPageResponse")).isTrue();
         assertThat(artifact.path("components").path("schemas").path("ClientPageResponse").path("required")).isNotEmpty();

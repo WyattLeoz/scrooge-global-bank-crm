@@ -85,6 +85,19 @@ class RepositoryRoundTripIT {
     private ConversationMessageRepository messages;
 
     @Test
+    void oversightQueryReturnsOnlyMeetingsOfVisibleClientsAcrossOwners() {
+        Instant now = Instant.now();
+        UUID visible = UUID.randomUUID();
+        UUID hidden = UUID.randomUUID();
+        Meeting scheduled = meetings.save(Meeting.schedule(UUID.randomUUID(), UUID.randomUUID(), visible,
+            "Visible meeting", now.plusSeconds(3600), now.plusSeconds(7200), MeetingOrigin.CRM, null, now));
+        Meeting prep = meetings.save(Meeting.openPrep(UUID.randomUUID(), UUID.randomUUID(), visible, "Visible prep", now));
+        Meeting excluded = meetings.save(Meeting.openPrep(UUID.randomUUID(), UUID.randomUUID(), hidden, "Hidden prep", now));
+        assertThat(meetings.findUpcomingOrPrepByClientIds(List.of(visible), now)).extracting(Meeting::id)
+            .containsExactly(scheduled.id(), prep.id()).doesNotContain(excluded.id());
+    }
+
+    @Test
     void aMeetingRoundTripsWithItsSnapshotDocumentAndSourceReference() {
         Instant now = Instant.now();
         UUID agentId = UUID.randomUUID();

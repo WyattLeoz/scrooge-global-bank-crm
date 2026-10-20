@@ -120,29 +120,41 @@ public class MfaRecoveryService {
     private final IdentityCommandService commands;
     private final AuditAppendService audit;
     private final Clock clock;
+    private final IdentityCommandOutboxRepository outbox;
 
     public MfaRecoveryService(MutationAuthorizationService authorization, SessionLifecycleService sessions,
-            IdentityCommandService commands, AuditAppendService audit, Clock clock) {
+            IdentityCommandService commands, AuditAppendService audit, Clock clock, IdentityCommandOutboxRepository outbox) {
         this.authorization = authorization;
         this.sessions = sessions;
         this.commands = commands;
         this.audit = audit;
         this.clock = clock;
+        this.outbox = outbox;
     }
 
     @Transactional
-    public IdentityCommandOutbox start(Actor actor, UUID userId, String verificationReference,
+    public IdentityCommandOutbox start(Actor actor, UUID userId, boolean identityVerified,
             String idempotencyKey, CorrelationId correlationId) {
-        Objects.requireNonNull(verificationReference, "verificationReference must not be null");
+        if (!identityVerified) {
+            throw new IllegalArgumentException("Identity verification must be confirmed");
+        }
         AuthorizedTarget authorized = authorization.authorize(actor, UserOperation.START_MFA_RECOVERY, userId);
         CrmUser target = authorized.target();
         if (target.status() != AccountStatus.ACTIVE && target.status() != AccountStatus.DISABLED) {
             throw new UserStatusConflictException(userId);
         }
+        IdentityCommandKey commandKey = IdentityCommandKey.forRequest(IdentityCommandType.RESET_MFA, userId, idempotencyKey);
+        // Authorization holds the user lock: concurrent retries observe the first transaction's
+        // command and never restart the transition, revoke sessions again or duplicate the audit.
+        var existing = outbox.findByIdempotencyKey(commandKey.value());
+        if (existing.isPresent()) {
+            return existing.get();
+        }
         if (target.credentialTransitionId() != null) {
             throw new ActorAuthorizationException(AuthorizationDecision.DenialReason.CREDENTIAL_TRANSITION_ACTIVE);
         }
 
+        IdentityCommandOutbox command = commands.enqueue(userId, IdentityCommandType.RESET_MFA, commandKey);
         UUID transitionId = UUID.randomUUID();
         target.beginCredentialTransition(transitionId, CredentialTransitionType.MFA_RECOVERY,
                 clock.instant().truncatedTo(ChronoUnit.MICROS));
@@ -150,8 +162,8 @@ public class MfaRecoveryService {
         audit.append(AuditIdempotencyKey.forRequest(AuditAction.MFA_RECOVERY_STARTED, idempotencyKey),
                 AuditAction.MFA_RECOVERY_STARTED, AuditOutcome.SUCCEEDED, authorized.actor().id(), userId,
                 correlationId, AuditPayload.of(AuditChangeSet.of(
-                        AuditChange.set(AuditField.VERIFICATION_REFERENCE, verificationReference))));
-        return commands.enqueue(userId, IdentityCommandType.RESET_MFA,
-                IdentityCommandKey.forRequest(IdentityCommandType.RESET_MFA, userId, idempotencyKey));
+                        AuditChange.set(AuditField.RECOVERY_REFERENCE, command.id().toString()),
+                        AuditChange.set(AuditField.IDENTITY_VERIFIED, "true"))));
+        return command;
     }
 }

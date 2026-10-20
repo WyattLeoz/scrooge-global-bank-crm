@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowRight, Download, Plus } from 'lucide-react';
+import { useCurrentUser } from '@/auth/session';
+import { canWriteClients } from '@/lib/access';
 import { clientManagement, type ClientQuery } from '@/api/clientManagement';
 import type { Client } from '@/api/types';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { LifecycleStatus, VerificationPill } from '@/components/ui/Badge';
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { PageHeader } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { SearchInput } from '@/components/ui/Field';
 import { CopyId, EmptyState, ErrorPanel, Monogram } from '@/components/ui/misc';
@@ -58,6 +61,7 @@ function exportCsv(rows: Client[]) {
 }
 
 export function ClientRegistryPage() {
+  const canWrite = canWriteClients(useCurrentUser().role);
   // Filters live in the URL so returning from a detail page restores the view.
   const [params, setParams] = useSearchParams();
   const segment = (params.get('status') as Segment) || 'all';
@@ -133,17 +137,23 @@ export function ClientRegistryPage() {
             >
               Export CSV
             </Button>
-            <ButtonLink to="/app/clients/new" variant="primary" icon={<Plus className="size-3.5" />}>
-              New client
-            </ButtonLink>
+            {canWrite && (
+              <ButtonLink to="/app/clients/new" variant="primary" icon={<Plus className="size-3.5" />}>
+                New client
+              </ButtonLink>
+            )}
           </>
         }
       />
 
-      <div className="mb-7">
-        <h1 className="text-2xl font-semibold tracking-[-0.035em] text-ink">Clients</h1>
-        <p className="mt-1 text-sm text-ink-secondary">Manage your client profiles and accounts.</p>
-      </div>
+      <PageHeader
+        title="Clients"
+        description={
+          canWrite
+            ? 'Manage your client profiles and accounts.'
+            : 'Read-only view of clients and accounts across agents in your legal entity.'
+        }
+      />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <SearchInput value={search} onChange={setSearch} label="Search clients" placeholder="Search client name, email, or phone…" />
         <Segmented
@@ -162,7 +172,7 @@ export function ClientRegistryPage() {
         <ErrorPanel error={list.error} onRetry={() => void list.refetch()} />
       ) : (
         <DataTable
-          caption="Clients owned by you"
+          caption={canWrite ? 'Clients owned by you' : 'Clients in your legal entity'}
           columns={columns}
           rows={data?.items ?? []}
           rowKey={(c) => c.clientId}
@@ -174,10 +184,13 @@ export function ClientRegistryPage() {
               title={debouncedSearch ? 'No matching clients' : 'No clients yet'}
               message={
                 debouncedSearch
-                  ? 'Search covers name, email and phone for clients you own.'
-                  : 'Clients you create are assigned to you and appear here.'
+                  ? 'Search covers client name, email and phone.'
+                  : canWrite
+                    ? 'Clients you create are assigned to you and appear here.'
+                    : 'Clients created by agents in your legal entity appear here.'
               }
               action={
+                canWrite &&
                 !debouncedSearch && (
                   <ButtonLink to="/app/clients/new" variant="primary" icon={<Plus className="size-3.5" />}>
                     New client

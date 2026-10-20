@@ -12,11 +12,11 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.scrooge.crm.clientmanagement.domain.EmailDeliveryException;
-import com.scrooge.crm.clientmanagement.domain.EmailDeliveryPort;
-import com.scrooge.crm.clientmanagement.domain.EmailEventType;
-import com.scrooge.crm.clientmanagement.domain.EncryptedPayload;
-import com.scrooge.crm.clientmanagement.domain.PayloadEncryptionPort;
+import com.scrooge.crm.clientmanagement.domain.notification.EmailDeliveryException;
+import com.scrooge.crm.clientmanagement.domain.notification.EmailDeliveryPort;
+import com.scrooge.crm.clientmanagement.domain.notification.EmailEventType;
+import com.scrooge.crm.clientmanagement.domain.shared.EncryptedPayload;
+import com.scrooge.crm.clientmanagement.domain.shared.PayloadEncryptionPort;
 import com.scrooge.crm.clientmanagement.infrastructure.config.SesProperties;
 import com.scrooge.crm.clientmanagement.infrastructure.dispatch.EmailOutboxDispatcher.OutboxEmailRow;
 import com.scrooge.crm.clientmanagement.infrastructure.dispatch.EmailOutboxDispatcher.RecipientRow;

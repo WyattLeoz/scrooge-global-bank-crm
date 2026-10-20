@@ -74,4 +74,13 @@ public interface IdentityProviderPort {
      * @throws IdentityProviderUnavailableException when the provider cannot answer
      */
     Optional<IdentityProfile> findUser(UUID userId);
+
+    /**
+     * Activates an already registered authenticator, then reads back provider state.
+     * Never registers a factor or replaces a secret. Providers without a separate
+     * activation step retain their existing read-only onboarding behavior.
+     */
+    default Optional<IdentityProfile> activateRegisteredTotp(UUID userId) {
+        return findUser(userId);
+    }
 }

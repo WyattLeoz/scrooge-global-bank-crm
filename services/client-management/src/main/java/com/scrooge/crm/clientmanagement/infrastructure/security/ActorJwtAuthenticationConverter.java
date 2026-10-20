@@ -1,6 +1,6 @@
 package com.scrooge.crm.clientmanagement.infrastructure.security;
 
-import com.scrooge.crm.clientmanagement.domain.AccessTokenIdentity;
+import com.scrooge.crm.clientmanagement.domain.security.AccessTokenIdentity;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Collectors;

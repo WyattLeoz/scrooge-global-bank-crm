@@ -1,4 +1,5 @@
-import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { forwardRef, useId, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 
 const control =
   'h-10 w-full rounded-md border bg-white px-3 text-[13px] text-ink placeholder:text-slate-400 transition-shadow ' +
@@ -42,21 +43,70 @@ interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
   hint?: ReactNode;
   error?: string;
   mono?: boolean;
+  /** Offers a show/hide control for a password field, so a typo can be seen before it is submitted. */
+  reveal?: boolean;
 }
 
 export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function TextField(
+  { label, hint, error, mono, reveal = false, className = '', type, ...rest },
+  ref,
+) {
+  const [revealed, setRevealed] = useState(false);
+  const secret = reveal && type === 'password';
+  return (
+    <FieldShell label={label} hint={hint} error={error} className={className}>
+      {({ id, describedBy, invalid }) => {
+        const field = (
+          <input
+            ref={ref}
+            id={id}
+            type={secret && revealed ? 'text' : type}
+            aria-describedby={describedBy}
+            aria-invalid={invalid || undefined}
+            className={`${control} ${invalid ? 'border-rose-300' : 'border-line'} ${mono ? 'font-mono tnum' : ''} ${secret ? 'pr-10' : ''}`}
+            {...rest}
+          />
+        );
+        if (!secret) return field;
+        return (
+          <div className="relative">
+            {field}
+            <button
+              type="button"
+              aria-pressed={revealed}
+              aria-label={revealed ? `Hide ${label}` : `Show ${label}`}
+              onClick={() => setRevealed((shown) => !shown)}
+              className="absolute top-1/2 right-1 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink"
+            >
+              {revealed ? <EyeOff className="size-3.5" aria-hidden /> : <Eye className="size-3.5" aria-hidden />}
+            </button>
+          </div>
+        );
+      }}
+    </FieldShell>
+  );
+});
+
+interface TextAreaFieldProps extends InputHTMLAttributes<HTMLTextAreaElement> {
+  label: string;
+  hint?: ReactNode;
+  error?: string;
+  mono?: boolean;
+}
+
+export const TextAreaField = forwardRef<HTMLTextAreaElement, TextAreaFieldProps>(function TextAreaField(
   { label, hint, error, mono, className = '', ...rest },
   ref,
 ) {
   return (
     <FieldShell label={label} hint={hint} error={error} className={className}>
       {({ id, describedBy, invalid }) => (
-        <input
+        <textarea
           ref={ref}
           id={id}
           aria-describedby={describedBy}
           aria-invalid={invalid || undefined}
-          className={`${control} ${invalid ? 'border-rose-300' : 'border-line'} ${mono ? 'font-mono tnum' : ''}`}
+          className={`${control} h-auto min-h-24 py-2 ${invalid ? 'border-rose-300' : 'border-line'} ${mono ? 'font-mono text-xs' : ''}`}
           {...rest}
         />
       )}

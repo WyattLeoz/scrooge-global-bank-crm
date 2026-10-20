@@ -30,8 +30,11 @@ class ClientAccessDecisionContractTest {
             "clientId", "requestingActorId", "legalEntityId", "action"
         );
         Schema<?> action = (Schema<?>) request.getProperties().get("action");
+        // Phase 3 added the three transaction read actions to the shared access-decision vocabulary.
         assertThat(action.getEnum()).extracting(Object::toString)
-            .containsExactlyInAnyOrder("READ_ACCOUNTS", "DELETE_ACCOUNT");
+            .containsExactlyInAnyOrder(
+                "READ_ACCOUNTS", "DELETE_ACCOUNT",
+                "READ_CLIENT_TRANSACTIONS", "READ_ACCOUNT_TRANSACTIONS", "READ_TRANSACTION");
 
         var response = api.getComponents().getSchemas().get("ClientAccessDecisionResponse");
         assertThat(response.getProperties().keySet()).containsExactlyInAnyOrder(

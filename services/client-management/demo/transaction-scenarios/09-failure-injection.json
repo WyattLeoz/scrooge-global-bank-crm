@@ -1,0 +1,40 @@
+{
+  "description": "HTTP/test-double instructions, not a transaction response. Use before any page commits unless specified.",
+  "cases": [
+    {
+      "id": "FAULT-01",
+      "scenario": "connection-refused",
+      "injection": "Keep the OAuth token endpoint reachable; make only the transaction endpoint refuse the connection.",
+      "expectedCategory": "UNAVAILABLE",
+      "expectedRunStatus": "FAILED"
+    },
+    {
+      "id": "FAULT-02",
+      "scenario": "read-timeout",
+      "injection": "Keep OAuth available; delay the transaction response beyond the configured read timeout.",
+      "expectedCategory": "TIMEOUT",
+      "expectedRunStatus": "FAILED"
+    },
+    {
+      "id": "FAULT-03",
+      "scenario": "upstream-unavailable",
+      "injection": "Return HTTP 503 from the transaction endpoint.",
+      "expectedCategory": "UNAVAILABLE",
+      "expectedRunStatus": "FAILED"
+    },
+    {
+      "id": "FAULT-04",
+      "scenario": "internal-processing-error",
+      "injection": "In an isolated backend test, make page persistence throw a RuntimeException before its transaction commits.",
+      "expectedCategory": "INTERNAL_FAILURE",
+      "expectedRunStatus": "FAILED"
+    },
+    {
+      "id": "FAULT-05",
+      "scenario": "later-page-failure",
+      "injection": "Commit a valid first page, then return HTTP 503 for its next cursor.",
+      "expectedCategory": "UNAVAILABLE",
+      "expectedRunStatus": "PARTIALLY_SUCCESSFUL"
+    }
+  ]
+}

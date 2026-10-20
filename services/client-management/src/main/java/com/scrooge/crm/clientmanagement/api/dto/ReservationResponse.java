@@ -1,11 +1,12 @@
 package com.scrooge.crm.clientmanagement.api.dto;
 
-import com.scrooge.crm.clientmanagement.domain.ClientLifecycleReservation;
+import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycleReservation;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.UUID;
 
-@Schema(description = "Client lifecycle reservation details (zero PII)")
+@Schema(description = "Client lifecycle reservation details (zero PII)",
+    requiredProperties = {"reservationId", "clientId", "legalEntityId", "status", "expiresAt", "createdAt"})
 public record ReservationResponse(
     @Schema(description = "Unique identifier of the lifecycle reservation", example = "11111111-2222-3333-4444-555555555555")
     UUID reservationId,

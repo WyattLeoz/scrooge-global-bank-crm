@@ -4,15 +4,15 @@ import static org.springframework.security.oauth2.client.web.client.RequestAttri
 import static org.springframework.security.oauth2.client.web.client.RequestAttributePrincipalResolver.principal;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.scrooge.crm.clientmanagement.domain.AuditAccessPort;
-import com.scrooge.crm.clientmanagement.domain.AuditAction;
-import com.scrooge.crm.clientmanagement.domain.AuditEvent;
-import com.scrooge.crm.clientmanagement.domain.AuditOutcome;
-import com.scrooge.crm.clientmanagement.domain.AuditStoreException;
-import com.scrooge.crm.clientmanagement.domain.AuditStorePort;
-import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditEvent;
-import com.scrooge.crm.clientmanagement.domain.ClientActivitySummary;
-import com.scrooge.crm.clientmanagement.domain.PermanentAuditDeliveryException;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditAccessPort;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditAction;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditEvent;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditOutcome;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditStoreException;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditStorePort;
+import com.scrooge.crm.clientmanagement.domain.audit.AuthorizationAuditEvent;
+import com.scrooge.crm.clientmanagement.domain.client.ClientActivitySummary;
+import com.scrooge.crm.clientmanagement.domain.audit.PermanentAuditDeliveryException;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
@@ -48,12 +48,18 @@ public class UserManagementAuditAdapter implements AuditStorePort, AuditAccessPo
         AuditAction.DELETE, "CLIENT_DELETED",
         AuditAction.VERIFY, "CLIENT_VERIFIED"
     );
-    private static final Map<String, AuditAction> CLIENT_ACTIONS = Map.of(
-        "CLIENT_CREATED", AuditAction.CREATE,
-        "CLIENT_READ", AuditAction.READ,
-        "CLIENT_UPDATED", AuditAction.UPDATE,
-        "CLIENT_DELETED", AuditAction.DELETE,
-        "CLIENT_VERIFIED", AuditAction.VERIFY
+    private static final Map<String, AuditAction> SUPPORTED_ACTIVITY_ACTIONS = Map.ofEntries(
+        Map.entry("CLIENT_CREATED", AuditAction.CREATE),
+        Map.entry("CLIENT_READ", AuditAction.READ),
+        Map.entry("CLIENT_UPDATED", AuditAction.UPDATE),
+        Map.entry("CLIENT_DELETED", AuditAction.DELETE),
+        Map.entry("CLIENT_VERIFIED", AuditAction.VERIFY),
+        Map.entry("ACCOUNT_CREATED", AuditAction.CREATE),
+        Map.entry("ACCOUNT_READ", AuditAction.READ),
+        Map.entry("ACCOUNTS_LISTED", AuditAction.READ),
+        Map.entry("ACCOUNT_DELETED", AuditAction.DELETE),
+        Map.entry("TRANSACTIONS_LISTED", AuditAction.READ),
+        Map.entry("TRANSACTION_READ", AuditAction.READ)
     );
 
     private final RestClient restClient;
@@ -127,13 +133,22 @@ public class UserManagementAuditAdapter implements AuditStorePort, AuditAccessPo
     }
 
     private void deliver(IngestRequest request) {
+        postCanonicalEvent(restClient, CLIENT_REGISTRATION_ID, MACHINE_PRINCIPAL, request);
+    }
+
+    /**
+     * Shared canonical audit POST and status classification, reused by every audit producer so
+     * delivery, integrity-conflict, retry, and permanent-rejection handling stay identical across
+     * sources.
+     */
+    static void postCanonicalEvent(RestClient restClient, String registrationId, String principalName, Object body) {
         HttpStatusCode status;
         try {
             status = restClient.post()
                 .uri("/internal/v1/audit-events")
-                .attributes(clientRegistrationId(CLIENT_REGISTRATION_ID))
-                .attributes(principal(MACHINE_PRINCIPAL))
-                .body(request)
+                .attributes(clientRegistrationId(registrationId))
+                .attributes(principal(principalName))
+                .body(body)
                 .exchange((httpRequest, httpResponse) -> httpResponse.getStatusCode());
         } catch (RestClientException | OAuth2AuthorizationException exception) {
             throw new AuditStoreException("Shared audit delivery failed", exception);
@@ -141,7 +156,7 @@ public class UserManagementAuditAdapter implements AuditStorePort, AuditAccessPo
         classify(status.value());
     }
 
-    private static void classify(int status) {
+    static void classify(int status) {
         if (status == 200 || status == 201) {
             return;
         }
@@ -165,7 +180,7 @@ public class UserManagementAuditAdapter implements AuditStorePort, AuditAccessPo
             || !legalEntityId.equals(item.legalEntityId()) || !clientId.equals(item.clientId())) {
             throw new AuditStoreException("Shared audit returned an event outside the requested client scope");
         }
-        AuditAction action = CLIENT_ACTIONS.get(item.action());
+        AuditAction action = SUPPORTED_ACTIVITY_ACTIONS.get(item.action());
         AuditOutcome outcome = switch (item.outcome() == null ? "" : item.outcome()) {
             case "SUCCEEDED" -> AuditOutcome.SUCCESS;
             case "DENIED" -> AuditOutcome.DENIED;

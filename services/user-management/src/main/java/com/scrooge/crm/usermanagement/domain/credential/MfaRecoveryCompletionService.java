@@ -120,14 +120,26 @@ public class MfaRecoveryCompletionService {
     private final SessionLifecycleService sessions;
     private final AuditAppendService audit;
     private final Clock clock;
+    private final IdentityCommandOutboxRepository commands;
 
     public MfaRecoveryCompletionService(IdentityProviderPort provider, CrmUserRepository users,
-            SessionLifecycleService sessions, AuditAppendService audit, Clock clock) {
+            SessionLifecycleService sessions, AuditAppendService audit, Clock clock, IdentityCommandOutboxRepository commands) {
         this.provider = provider;
         this.users = users;
         this.sessions = sessions;
         this.audit = audit;
         this.clock = clock;
+        this.commands = commands;
+    }
+
+    /** Only discloses the validated token subject's own recovery state; grants no CRM access. */
+    @Transactional(readOnly = true)
+    public boolean isRequired(SessionIdentity identity) {
+        return users.findByCognitoSub(identity.subject())
+                .filter(user -> user.status() == AccountStatus.ACTIVE)
+                .filter(user -> user.credentialTransitionId() != null
+                        && user.credentialTransitionType() == CredentialTransitionType.MFA_RECOVERY)
+                .isPresent();
     }
 
     @Transactional
@@ -136,14 +148,31 @@ public class MfaRecoveryCompletionService {
                 .orElseThrow(() -> new ActorAuthorizationException(DenialReason.ACCOUNT_UNKNOWN));
         if (user.credentialTransitionId() == null
                 || user.credentialTransitionType() != CredentialTransitionType.MFA_RECOVERY
-                || user.credentialTransitionStartedAt() == null
-                || !identity.authenticatedAt().truncatedTo(ChronoUnit.MICROS)
-                        .isAfter(user.credentialTransitionStartedAt())) {
-            throw new IllegalStateException("no MFA recovery eligible for completion");
+                || user.credentialTransitionStartedAt() == null) {
+            throw new MfaRecoveryIncompleteException();
+        }
+        // Do not let completion overtake the asynchronous authenticator deletion. Otherwise a
+        // delayed dispatcher could delete the replacement after we grant normal access again.
+        commands.findFirstByUserIdAndCommandTypeOrderByUserSequenceDesc(user.id(), IdentityCommandType.RESET_MFA)
+                .filter(command -> command.status() == IdentityCommandStatus.COMPLETED && command.lastError() == null)
+                .orElseThrow(() -> new MfaRecoveryIncompleteException(MfaRecoveryIncompleteException.Reason.RESET_PENDING));
+        if (!identity.authenticatedAt().truncatedTo(ChronoUnit.MICROS).isAfter(user.credentialTransitionStartedAt())) {
+            throw new MfaRecoveryIncompleteException(MfaRecoveryIncompleteException.Reason.REAUTHENTICATION_REQUIRED);
         }
         IdentityProfile profile = provider.findUser(user.id())
-                .filter(found -> identity.subject().equals(found.subject()) && found.totpActive())
-                .orElseThrow(() -> new IdentityProviderUnavailableException("MFA_NOT_VERIFIED"));
+                .filter(found -> identity.subject().equals(found.subject()) && !found.passwordChangeRequired())
+                .orElseThrow(() -> new MfaRecoveryIncompleteException(MfaRecoveryIncompleteException.Reason.AUTHENTICATOR_NOT_VERIFIED));
+        if (!profile.totpActive()) {
+            // As in onboarding, managed login may register and verify the replacement without
+            // persisting its active preference. Activation must read Cognito back; accepting a
+            // command alone is never proof that the replacement is available.
+            profile = provider.activateRegisteredTotp(user.id())
+                    .filter(found -> identity.subject().equals(found.subject()) && !found.passwordChangeRequired())
+                    .orElseThrow(() -> new MfaRecoveryIncompleteException(MfaRecoveryIncompleteException.Reason.AUTHENTICATOR_NOT_VERIFIED));
+        }
+        if (!profile.totpActive()) {
+            throw new MfaRecoveryIncompleteException(MfaRecoveryIncompleteException.Reason.AUTHENTICATOR_NOT_VERIFIED);
+        }
         UUID transitionId = user.credentialTransitionId();
         sessions.terminateAllForUser(user, SessionTerminationReason.MFA_RECOVERED);
         user.clearCredentialTransition(transitionId, clock.instant().truncatedTo(ChronoUnit.MICROS));

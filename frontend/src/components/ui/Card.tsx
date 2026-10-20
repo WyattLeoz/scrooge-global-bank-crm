@@ -40,13 +40,13 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
+    <div className="mb-7 flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-2xl font-semibold tracking-[-0.035em] text-ink">{title}</h1>
           {badges}
         </div>
-        {description && <div className="mt-1 text-[13px] text-ink-secondary">{description}</div>}
+        {description && <div className="mt-1 text-sm text-ink-secondary">{description}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>

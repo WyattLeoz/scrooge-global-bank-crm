@@ -38,6 +38,9 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class SecurityConfigTest {
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.scrooge.crm.meetingcopilot.infrastructure.security.StaffReadGuard staffReadGuard;
+
     private static final UUID AGENT_ID = UUID.randomUUID();
 
     private final MockMvcTester mvc;

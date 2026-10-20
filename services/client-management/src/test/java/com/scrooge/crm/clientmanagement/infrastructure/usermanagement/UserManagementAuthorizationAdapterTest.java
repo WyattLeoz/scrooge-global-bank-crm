@@ -9,10 +9,10 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
-import com.scrooge.crm.clientmanagement.domain.AuthorizationCheck;
-import com.scrooge.crm.clientmanagement.domain.AuthorizationDependencyException;
-import com.scrooge.crm.clientmanagement.domain.AuthorizationFailureReason;
-import com.scrooge.crm.clientmanagement.domain.UserRole;
+import com.scrooge.crm.clientmanagement.domain.security.AuthorizationCheck;
+import com.scrooge.crm.clientmanagement.domain.security.AuthorizationDependencyException;
+import com.scrooge.crm.clientmanagement.domain.security.AuthorizationFailureReason;
+import com.scrooge.crm.clientmanagement.domain.security.UserRole;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;

@@ -21,6 +21,8 @@ import com.scrooge.crm.usermanagement.domain.user.UserStatusConflictException;
 
 import com.scrooge.crm.usermanagement.domain.*;
 import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeFinalisationService;
+import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;
+import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -54,8 +56,9 @@ class IdentityCommandClaimServiceTest {
 
     private final IdentityCommandOutboxRepository outbox = mock(IdentityCommandOutboxRepository.class);
     private final CrmUserRepository users = mock(CrmUserRepository.class);
+    private final SessionLifecycleService sessions = mock(SessionLifecycleService.class);
     private final IdentityCommandClaimService claims =
-            new IdentityCommandClaimService(outbox, users, POLICY, mock(EmailChangeFinalisationService.class), Clock.fixed(NOW, ZoneOffset.UTC));
+            new IdentityCommandClaimService(outbox, users, POLICY, mock(EmailChangeFinalisationService.class), sessions, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private static CrmUser pendingUser() {
         UUID id = UUID.randomUUID();
@@ -107,6 +110,26 @@ class IdentityCommandClaimServiceTest {
         assertThat(claims.settle(command.id(), TOKEN, IdentityCommandResult.succeeded()))
                 .isEqualTo(IdentityCommandSettlement.COMPLETED);
         assertThat(command.status()).isEqualTo(IdentityCommandStatus.COMPLETED);
+    }
+
+    @Test
+    void successfulResetTerminatesSessionsOnlyOnce() {
+        CrmUser user = pendingUser();
+        locked(user);
+        IdentityCommandOutbox command = claimed(user, IdentityCommandType.RESET_PASSWORD);
+        assertThat(claims.settle(command.id(), TOKEN, IdentityCommandResult.succeeded()))
+                .isEqualTo(IdentityCommandSettlement.COMPLETED);
+        assertThat(claims.settle(command.id(), TOKEN, IdentityCommandResult.succeeded()))
+                .isEqualTo(IdentityCommandSettlement.SKIPPED);
+        verify(sessions).terminateAllForUser(user, SessionTerminationReason.PASSWORD_RESET_REQUESTED);
+    }
+
+    @Test
+    void failedResetDoesNotTerminateSessions() {
+        CrmUser user = pendingUser();
+        IdentityCommandOutbox command = claimed(user, IdentityCommandType.RESET_PASSWORD);
+        claims.settle(command.id(), TOKEN, IdentityCommandResult.rejected("UNSUPPORTED_USER_STATE"));
+        org.mockito.Mockito.verifyNoInteractions(sessions);
     }
 
     @Test

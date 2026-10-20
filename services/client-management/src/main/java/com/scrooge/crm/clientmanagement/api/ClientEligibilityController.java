@@ -2,8 +2,8 @@ package com.scrooge.crm.clientmanagement.api;
 
 import com.scrooge.crm.clientmanagement.api.dto.ClientEligibilityCheckRequest;
 import com.scrooge.crm.clientmanagement.api.dto.ClientEligibilityCheckResponse;
-import com.scrooge.crm.clientmanagement.domain.ClientEligibilityDecision;
-import com.scrooge.crm.clientmanagement.domain.ClientService;
+import com.scrooge.crm.clientmanagement.domain.client.ClientEligibilityDecision;
+import com.scrooge.crm.clientmanagement.domain.client.ClientService;
 import com.scrooge.crm.clientmanagement.infrastructure.config.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;

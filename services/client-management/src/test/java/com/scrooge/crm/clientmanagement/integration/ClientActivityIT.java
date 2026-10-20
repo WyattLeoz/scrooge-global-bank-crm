@@ -6,27 +6,27 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 
-import com.scrooge.crm.clientmanagement.domain.AccessTokenIdentity;
+import com.scrooge.crm.clientmanagement.domain.security.AccessTokenIdentity;
 import com.scrooge.crm.clientmanagement.infrastructure.usermanagement.UserManagementAuditAdapter;
-import com.scrooge.crm.clientmanagement.domain.AuditAction;
-import com.scrooge.crm.clientmanagement.domain.AuditOutcome;
-import com.scrooge.crm.clientmanagement.domain.AuditStoreException;
-import com.scrooge.crm.clientmanagement.domain.AuthorizationDecision;
-import com.scrooge.crm.clientmanagement.domain.Client;
-import com.scrooge.crm.clientmanagement.domain.ClientActivitySummary;
-import com.scrooge.crm.clientmanagement.domain.ClientId;
-import com.scrooge.crm.clientmanagement.domain.ClientLifecycle;
-import com.scrooge.crm.clientmanagement.domain.ClientProfile;
-import com.scrooge.crm.clientmanagement.domain.ClientRepository;
-import com.scrooge.crm.clientmanagement.domain.CurrentUserAuthorizationPort;
-import com.scrooge.crm.clientmanagement.domain.EmailAddress;
-import com.scrooge.crm.clientmanagement.domain.Gender;
-import com.scrooge.crm.clientmanagement.domain.PersonName;
-import com.scrooge.crm.clientmanagement.domain.PhoneNumber;
-import com.scrooge.crm.clientmanagement.domain.PostalAddress;
-import com.scrooge.crm.clientmanagement.domain.UserAccountStatus;
-import com.scrooge.crm.clientmanagement.domain.UserRole;
-import com.scrooge.crm.clientmanagement.domain.VerificationStatus;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditAction;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditOutcome;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditStoreException;
+import com.scrooge.crm.clientmanagement.domain.security.AuthorizationDecision;
+import com.scrooge.crm.clientmanagement.domain.client.Client;
+import com.scrooge.crm.clientmanagement.domain.client.ClientActivitySummary;
+import com.scrooge.crm.clientmanagement.domain.client.ClientId;
+import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycle;
+import com.scrooge.crm.clientmanagement.domain.client.ClientProfile;
+import com.scrooge.crm.clientmanagement.domain.client.ClientRepository;
+import com.scrooge.crm.clientmanagement.domain.security.CurrentUserAuthorizationPort;
+import com.scrooge.crm.clientmanagement.domain.client.EmailAddress;
+import com.scrooge.crm.clientmanagement.domain.client.Gender;
+import com.scrooge.crm.clientmanagement.domain.client.PersonName;
+import com.scrooge.crm.clientmanagement.domain.client.PhoneNumber;
+import com.scrooge.crm.clientmanagement.domain.client.PostalAddress;
+import com.scrooge.crm.clientmanagement.domain.security.UserAccountStatus;
+import com.scrooge.crm.clientmanagement.domain.security.UserRole;
+import com.scrooge.crm.clientmanagement.domain.client.VerificationStatus;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -34,6 +34,8 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -201,28 +203,35 @@ class ClientActivityIT {
             .isEqualTo("https://api.scrooge.example/problems/client-not-found");
     }
 
-    @Test
-    void adminRole_returns403Forbidden() {
+    @ParameterizedTest
+    @EnumSource(value = UserRole.class, names = {"ADMIN", "ROOT_ADMIN"})
+    void administrator_readsActivityAcrossOwners(UserRole role) {
         UUID clientId = UUID.randomUUID();
         persistClient(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID, ClientLifecycle.ACTIVE, VerificationStatus.APPROVED);
 
         when(authorizationPort.check(any())).thenReturn(new AuthorizationDecision(
             true,
             UUID.randomUUID(),
-            UserRole.ADMIN,
+            role,
             UserAccountStatus.ACTIVE,
             null,
             Instant.parse("2026-09-18T06:00:00Z")
         ));
+
+        UUID eventId = UUID.randomUUID();
+        var activity = new ClientActivitySummary(eventId, clientId, AGENT_USER_ID.toString(),
+            AuditAction.UPDATE, AuditOutcome.SUCCESS, Instant.parse("2026-09-18T10:00:00Z"), "corr-update");
+        when(auditAccess.findClientActivity(eq(LEGAL_ENTITY_ID), eq(clientId), eq(PageRequest.of(0, 20))))
+            .thenReturn(new PageImpl<>(List.of(activity), PageRequest.of(0, 20), 1));
 
         var result = mvc.get().uri("/api/v1/clients/{clientId}/activity", clientId)
             .header("X-Correlation-ID", "req-activity-admin")
             .with(agentAuth("admin-123", "client-management/clients.read"))
             .exchange();
 
-        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
-        assertThat(result).bodyJson().extractingPath("$.type").asString()
-            .isEqualTo("https://api.scrooge.example/problems/operation-forbidden");
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson().extractingPath("$.items[0].eventId").asString().isEqualTo(eventId.toString());
+        assertThat(result).bodyJson().extractingPath("$.page.totalElements").asNumber().isEqualTo(1);
     }
 
     @Test

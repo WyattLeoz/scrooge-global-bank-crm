@@ -1,9 +1,12 @@
 package com.scrooge.crm.clientmanagement.infrastructure.security;
 
-import com.scrooge.crm.clientmanagement.domain.ClientOperationAuthorizationService;
+import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
+import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorder;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CognitoProperties;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -11,6 +14,8 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 
 @Configuration
+@Profile("!local-console")
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class SecurityConfig {
 
     @Bean
@@ -18,11 +23,17 @@ public class SecurityConfig {
         HttpSecurity http,
         CognitoProperties properties,
         SecurityProblemHandler problemHandler,
-        ClientOperationAuthorizationService liveAuthorization
+        ClientOperationAuthorizationService liveAuthorization,
+        TransactionReadAuditRecorder transactionReadAudit
     ) throws Exception {
         String readAuthority = "SCOPE_" + properties.scopes().clientsRead();
         String writeAuthority = "SCOPE_" + properties.scopes().clientsWrite();
         String internalAuthority = "SCOPE_" + properties.scopes().internalAccess();
+        // Consolidation: the frozen Account routes keep their canonical accounts.read /
+        // accounts.write authorities, carried verbatim so existing Account tokens authorize the
+        // routes now served by Client Management.
+        String accountsReadAuthority = "SCOPE_" + properties.scopes().accountsRead();
+        String accountsWriteAuthority = "SCOPE_" + properties.scopes().accountsWrite();
 
         return http
             .csrf(csrf -> csrf.disable())
@@ -43,8 +54,21 @@ public class SecurityConfig {
                     "/actuator/metrics/**",
                     "/actuator/prometheus"
                 ).permitAll()
+                // Transaction reads use the existing clients.read scope. These matchers must precede
+                // the Account matchers so `/api/v1/accounts/{id}/transactions` is not captured by
+                // the accounts.read route. No transaction write route exists.
+                .requestMatchers(HttpMethod.GET, "/api/v1/transactions/**").hasAuthority(readAuthority)
+                .requestMatchers(HttpMethod.GET, "/api/v1/clients/*/transactions").hasAuthority(readAuthority)
+                .requestMatchers(HttpMethod.GET, "/api/v1/accounts/*/transactions").hasAuthority(readAuthority)
+                // Frozen Account routes keep their canonical accounts.read / accounts.write
+                // authorities; specific method matchers precede the generic client scopes.
+                .requestMatchers(HttpMethod.GET, "/api/v1/accounts/**").hasAuthority(accountsReadAuthority)
+                .requestMatchers(HttpMethod.GET, "/api/v1/clients/*/accounts").hasAuthority(accountsReadAuthority)
+                .requestMatchers("/api/v1/accounts/**").hasAuthority(accountsWriteAuthority)
+                .requestMatchers(HttpMethod.POST, "/api/v1/accounts").hasAuthority(accountsWriteAuthority)
                 .requestMatchers(HttpMethod.GET, "/api/**").hasAuthority(readAuthority)
                 .requestMatchers("/api/**").hasAuthority(writeAuthority)
+                .requestMatchers("/internal/v1/promotion-transitions/**").authenticated()
                 .requestMatchers("/internal/**").hasAuthority(internalAuthority)
                 .anyRequest().denyAll()
             )
@@ -58,7 +82,7 @@ public class SecurityConfig {
                 .accessDeniedHandler(problemHandler)
             )
             .addFilterAfter(
-                new LiveUserAuthorizationFilter(liveAuthorization, problemHandler),
+                new LiveUserAuthorizationFilter(liveAuthorization, problemHandler, transactionReadAudit),
                 AuthorizationFilter.class
             )
             .build();

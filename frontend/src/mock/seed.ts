@@ -1,3 +1,4 @@
+import type { TransactionResponse } from '@/api/schema';
 import type { Account, AuditEvent, Client, ClientAuditRecord, ConnectorId, CrmUser, SourceDetail } from '@/api/types';
 import { clientRecord, updateRecord } from './auditRecords';
 
@@ -87,6 +88,7 @@ export interface MockDb {
   users: CrmUser[];
   clients: Client[];
   accounts: MockAccount[];
+  transactions: TransactionResponse[];
   audit: AuditEvent[];
   auditRecords: Record<string, ClientAuditRecord>;
   sessions: Record<string, string>;
@@ -293,6 +295,29 @@ const accounts: MockAccount[] = accountPlan.map(([clientIndex, accountType, bran
   deleted: false,
   hasTransactionReferences: Boolean(tx),
 }));
+
+/** Fictional imported history, linked to existing accounts with stable identifiers. */
+function seedTransactions(): TransactionResponse[] {
+  return accounts.flatMap((account, accountIndex) =>
+    Array.from({ length: 12 }, (_, index): TransactionResponse => {
+      const occurredAt = iso(index * 2 + 1, 9 + (accountIndex % 5), index * 3);
+      return {
+        transactionId: uuid(10000 + accountIndex * 12 + index),
+        sourceSystem: 'DEMO_CORE_BANKING',
+        bankTransactionId: `DEMO-${account.accountId}-${String(index + 1).padStart(3, '0')}`,
+        clientId: account.clientId,
+        accountId: account.accountId,
+        type: index % 6 < 3 ? 'DEPOSIT' : 'WITHDRAWAL',
+        amount: Math.round((200 + (accountIndex + 1) * 43.25 + index * 118.5) * 100) / 100,
+        currency: account.currency,
+        occurredAt,
+        status: (['COMPLETED', 'PENDING', 'FAILED'] as const)[index % 3],
+        sourceUpdatedAt: new Date(Date.parse(occurredAt) + 60_000).toISOString(),
+        importedAt: new Date(Date.parse(occurredAt) + 120_000).toISOString(),
+      };
+    }),
+  );
+}
 
 function seedAudit(): AuditEvent[] {
   const events: AuditEvent[] = [];
@@ -916,10 +941,15 @@ export function seedChats(meetings: MockMeeting[]): MockChat[] {
 export function createSeed(): MockDb {
   const audit = seedAudit();
   const meetings = seedMeetings();
+  const transactions = seedTransactions();
   return {
     users: structuredClone(users),
     clients: structuredClone(clients),
-    accounts: structuredClone(accounts),
+    accounts: structuredClone(accounts).map((account) => ({
+      ...account,
+      hasTransactionReferences: transactions.some((transaction) => transaction.accountId === account.accountId),
+    })),
+    transactions,
     audit,
     auditRecords: seedAuditRecords(audit),
     sessions: {},

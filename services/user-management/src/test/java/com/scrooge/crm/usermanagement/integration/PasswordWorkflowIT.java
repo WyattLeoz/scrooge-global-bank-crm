@@ -4,10 +4,13 @@ import static com.scrooge.crm.usermanagement.integration.AuditDispatchTestConfig
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
 
 import com.scrooge.crm.usermanagement.domain.user.AccountStatus;
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
 import com.scrooge.crm.usermanagement.domain.credential.AdminPasswordResetService;
+import com.scrooge.crm.usermanagement.domain.credential.PasswordResetCompletionService;
+import com.scrooge.crm.usermanagement.domain.credential.ResetCodeInvalidException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxRepository;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
@@ -20,6 +23,8 @@ import com.scrooge.crm.usermanagement.domain.user.CrmUser;
 import com.scrooge.crm.usermanagement.domain.user.CrmUserRepository;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandOutboxRepository;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandType;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandDispatchService;
+import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandResult;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderPort;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
@@ -67,12 +72,15 @@ class PasswordWorkflowIT {
     private final AuthorizationCheckService checks;
     private final PasswordChangeService passwords;
     private final AdminPasswordResetService adminResets;
+    private final IdentityCommandDispatchService dispatcher;
+    private final PasswordResetCompletionService resetCompletions;
     private final AdvancingClock clock;
     private final TransactionTemplate transactions;
 
     PasswordWorkflowIT(CrmUserRepository users, CrmSessionRepository sessions, AuditOutboxRepository audits,
             IdentityCommandOutboxRepository commands, AuthorizationCheckService checks, PasswordChangeService passwords,
-            AdminPasswordResetService adminResets, AdvancingClock clock, PlatformTransactionManager transactionManager) {
+            AdminPasswordResetService adminResets, IdentityCommandDispatchService dispatcher, PasswordResetCompletionService resetCompletions,
+            AdvancingClock clock, PlatformTransactionManager transactionManager) {
         this.users = users;
         this.sessions = sessions;
         this.audits = audits;
@@ -80,6 +88,8 @@ class PasswordWorkflowIT {
         this.checks = checks;
         this.passwords = passwords;
         this.adminResets = adminResets;
+        this.dispatcher = dispatcher;
+        this.resetCompletions = resetCompletions;
         this.clock = clock;
         this.transactions = new TransactionTemplate(transactionManager);
     }
@@ -127,10 +137,59 @@ class PasswordWorkflowIT {
                 && audit.action() == AuditAction.PASSWORD_RESET_REQUESTED)).isTrue();
     }
 
+    @Test
+    void rootRequestedResetCanBeCompletedWithEmailCodeWithoutTheAgentsOldPassword() {
+        CrmUser root = active(Role.ROOT_ADMIN);
+        CrmUser agent = active(Role.AGENT);
+        SessionIdentity oldSession = establishSession(agent, START.minusSeconds(60));
+        Actor rootActor = new Actor(root.id(), root.role(), establishSession(root, START.minusSeconds(60)));
+        adminResets.initiate(rootActor, agent.id(), "reset-" + UUID.randomUUID(), CorrelationId.fresh());
+        assertThat(commands.findAll().stream().anyMatch(command -> command.userId().equals(agent.id())
+                && command.commandType() == IdentityCommandType.RESET_PASSWORD)).isTrue();
+        when(provider.adminResetPassword(agent.id())).thenReturn(IdentityCommandResult.succeeded());
+        dispatcher.dispatchBatch();
+        verify(provider).adminResetPassword(agent.id());
+        assertThat(checks.check(oldSession, SessionActivity.none(), CorrelationId.fresh()).granted()).isFalse();
+        // A token issued before the reset cannot establish a different session family either.
+        assertThat(checks.check(new SessionIdentity(agent.cognitoSub(), "unseen-old-family", START.minusSeconds(30)),
+                SessionActivity.none(), CorrelationId.fresh()).granted()).isFalse();
+        assertThat(checks.check(rootActor.session(), SessionActivity.none(), CorrelationId.fresh()).granted()).isTrue();
+        when(provider.confirmPasswordReset(agent.id(), "123456", "replacement-password"))
+                .thenReturn(CredentialOperationResult.succeeded());
+
+        resetCompletions.complete(agent.email(), "123456", "replacement-password", CorrelationId.fresh());
+
+        verify(provider).confirmPasswordReset(agent.id(), "123456", "replacement-password");
+        verify(provider).signOutEverywhere(agent.id());
+        assertThat(users.findById(agent.id()).orElseThrow().credentialTransitionId()).isNull();
+        assertThat(checks.check(oldSession, SessionActivity.none(), CorrelationId.fresh()).granted()).isFalse();
+        assertThat(audits.findAll().stream().anyMatch(audit -> agent.id().equals(audit.targetUserId())
+                && audit.action() == AuditAction.PASSWORD_RESET_COMPLETED)).isTrue();
+        clock.advance(Duration.ofSeconds(2));
+        assertThat(checks.check(new SessionIdentity(agent.cognitoSub(), "new-family-" + UUID.randomUUID(), clock.instant()),
+                SessionActivity.none(), CorrelationId.fresh()).granted()).isTrue();
+    }
+
+    @Test
+    void invalidResetCodeReleasesTheTransitionWithoutRecordingACompletedReset() {
+        CrmUser agent = active(Role.AGENT);
+        when(provider.confirmPasswordReset(agent.id(), "bad-code", "replacement-password"))
+                .thenReturn(CredentialOperationResult.resetCodeInvalid());
+
+        assertThatThrownBy(() -> resetCompletions.complete(agent.email(), "bad-code", "replacement-password", CorrelationId.fresh()))
+                .isInstanceOf(ResetCodeInvalidException.class);
+
+        assertThat(users.findById(agent.id()).orElseThrow().credentialTransitionId()).isNull();
+        assertThat(audits.findAll().stream().noneMatch(audit -> agent.id().equals(audit.targetUserId())
+                && audit.action() == AuditAction.PASSWORD_RESET_COMPLETED)).isTrue();
+    }
+
     private CrmUser active(Role role) {
         UUID id = UUID.randomUUID();
         return transactions.execute(status -> {
-            CrmUser user = CrmUser.invite(id, "Ada", "Lovelace", id + "@example.test", role, START.minus(Duration.ofDays(1)));
+            CrmUser user = role == Role.ROOT_ADMIN
+                    ? CrmUser.bootstrapRoot(id, "Root", "Administrator", id + "@example.test", START.minus(Duration.ofDays(1)))
+                    : CrmUser.invite(id, "Ada", "Lovelace", id + "@example.test", role, START.minus(Duration.ofDays(1)));
             user.activate("subject-" + id, START.minus(Duration.ofHours(1)));
             return users.save(user);
         });

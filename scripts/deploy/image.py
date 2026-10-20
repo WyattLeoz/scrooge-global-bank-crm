@@ -22,6 +22,7 @@ def main():
     parser.add_argument('--context', default='.')
     parser.add_argument('--dockerfile', default='Dockerfile')
     parser.add_argument('--service')
+    parser.add_argument('--platform')
     args = parser.parse_args()
     repository, tag = args.image.split('/', 1)[1].rsplit(':', 1)
     present = exists(boto3.Session(region_name='ap-southeast-1').client('ecr'), repository, tag)
@@ -32,9 +33,10 @@ def main():
             subprocess.run(['docker', 'push', args.image], check=True)
     elif present:
         # Scan the actual published immutable artifact on reruns.
-        subprocess.run(['docker', 'pull', args.image], check=True)
+        subprocess.run(['docker', 'pull'] + (['--platform', args.platform] if args.platform else []) + [args.image], check=True)
     else:
-        command = ['docker', 'build', '-f', args.dockerfile, '-t', args.image]
+        command = ['docker', 'buildx', 'build', '--load', '--provenance=false', '--platform', args.platform] if args.platform else ['docker', 'build']
+        command += ['-f', args.dockerfile, '-t', args.image]
         if args.service:
             command += ['--build-arg', f'SERVICE={args.service}']
         subprocess.run(command + [args.context], check=True)

@@ -30,7 +30,7 @@ function monogram(name: string) {
 
 export function ClientPage() {
   const { clientId } = useParams<{ clientId: string }>();
-  const { getClient, getClientTimeline, getScoreFor, campaigns, agents, getOutreachBlock } = useStore();
+  const { getClient, getClientTimeline, getScoreFor, campaigns, agents, getOutreachBlock, readOnly } = useStore();
   const [timelineFilter, setTimelineFilter] = useState<TimelineFilter>('All');
   const [recording, setRecording] = useState(false);
 
@@ -58,6 +58,7 @@ export function ClientPage() {
     <AppShell
       breadcrumb={`Clients / ${client.name} [${client.id}]`}
       actions={
+        !readOnly &&
         !block && (
           <Button size="sm" onClick={() => setRecording(true)}>
             Record interaction
@@ -231,7 +232,7 @@ export function ClientPage() {
         </div>
       </div>
 
-      {recording && <RecordInteraction clientId={client.id} onClose={() => setRecording(false)} />}
+      {!readOnly && recording && <RecordInteraction clientId={client.id} onClose={() => setRecording(false)} />}
     </AppShell>
   );
 }

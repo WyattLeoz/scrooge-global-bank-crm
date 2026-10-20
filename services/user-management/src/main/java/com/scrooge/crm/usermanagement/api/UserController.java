@@ -1,7 +1,11 @@
 package com.scrooge.crm.usermanagement.api;
 
 import com.scrooge.crm.usermanagement.api.dto.CreateUserRequest;
+import com.scrooge.crm.usermanagement.api.dto.ClientTransferRequest;
+import com.scrooge.crm.usermanagement.api.dto.ClientTransferResponse;
 import com.scrooge.crm.usermanagement.api.dto.MfaRecoveryRequest;
+import com.scrooge.crm.usermanagement.api.dto.CurrentPromotionResponse;
+import com.scrooge.crm.usermanagement.api.dto.MfaRecoveryResponse;
 import com.scrooge.crm.usermanagement.api.dto.PromotionTransitionResponse;
 import com.scrooge.crm.usermanagement.api.dto.UpdateUserNameRequest;
 import com.scrooge.crm.usermanagement.api.dto.UserCommandResponse;
@@ -102,11 +106,24 @@ public class UserController {
 
     @PostMapping(path = "/{userId}/mfa-recoveries", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public UserCommandResponse startMfaRecovery(@AuthenticationPrincipal Actor actor, @PathVariable UUID userId,
+    public MfaRecoveryResponse startMfaRecovery(@AuthenticationPrincipal Actor actor, @PathVariable UUID userId,
             @RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey,
             @Valid @RequestBody MfaRecoveryRequest request) {
-        return UserCommandResponse.accepted(mfaRecoveries.start(actor, userId, request.verificationReference(),
+        return MfaRecoveryResponse.accepted(mfaRecoveries.start(actor, userId, request.identityVerified(),
                 idempotencyKey, CorrelationId.fresh()));
+    }
+
+    @GetMapping("/{userId}/promotion-transitions/current")
+    public CurrentPromotionResponse currentPromotion(@AuthenticationPrincipal Actor actor, @PathVariable UUID userId) {
+        var transition = promotions.current(actor, userId);
+        return new CurrentPromotionResponse(directory.view(actor, userId).role(),
+                transition.map(PromotionTransitionResponse::from).orElse(null));
+    }
+
+    @PostMapping("/{userId}/promotion-transitions/{transitionId}/refresh")
+    public PromotionTransitionResponse refreshPromotion(@AuthenticationPrincipal Actor actor, @PathVariable UUID userId,
+            @PathVariable UUID transitionId) {
+        return PromotionTransitionResponse.from(promotions.refresh(actor, userId, transitionId));
     }
 
     @PostMapping("/{userId}/promotion-transitions")
@@ -120,6 +137,14 @@ public class UserController {
     public PromotionTransitionResponse completePromotion(@AuthenticationPrincipal Actor actor, @PathVariable UUID userId,
             @PathVariable UUID transitionId) {
         return PromotionTransitionResponse.from(promotions.complete(actor, userId, transitionId, CorrelationId.fresh()));
+    }
+
+    @PostMapping(path = "/{userId}/promotion-transitions/{transitionId}/client-transfers",
+            consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ClientTransferResponse transferPromotionClients(@AuthenticationPrincipal Actor actor, @PathVariable UUID userId,
+            @PathVariable UUID transitionId, @Valid @RequestBody ClientTransferRequest request) {
+        return ClientTransferResponse.from(
+                promotions.transferClients(actor, userId, transitionId, request.targetAgentId(), CorrelationId.fresh()));
     }
 
     @DeleteMapping("/{userId}/promotion-transitions/{transitionId}")

@@ -3,6 +3,7 @@ package com.scrooge.crm.usermanagement.api.error;
 import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionConflictException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionUnavailableException;
+import com.scrooge.crm.usermanagement.domain.audit.AuditReadUnavailableException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditCallerForbiddenException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditEventNotFoundException;
 import com.scrooge.crm.usermanagement.domain.user.EmailUnavailableException;
@@ -11,7 +12,12 @@ import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailabl
 import com.scrooge.crm.usermanagement.domain.onboarding.OnboardingIncompleteException;
 import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.ReauthenticationRequiredException;
+import com.scrooge.crm.usermanagement.domain.VerificationServiceUnavailableException;
+import com.scrooge.crm.usermanagement.domain.promotion.PromotionConflictException;
+import com.scrooge.crm.usermanagement.domain.promotion.IneligibleTransferTargetException;
+import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionUnavailableException;
 import com.scrooge.crm.usermanagement.domain.credential.PasswordPolicyException;
+import com.scrooge.crm.usermanagement.domain.credential.MfaRecoveryIncompleteException;
 import com.scrooge.crm.usermanagement.domain.credential.ResetCodeInvalidException;
 import com.scrooge.crm.usermanagement.domain.user.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.user.UserNotFoundException;
@@ -19,6 +25,9 @@ import com.scrooge.crm.usermanagement.domain.user.UserNotPendingException;
 import com.scrooge.crm.usermanagement.domain.user.UserStatusConflictException;
 import java.net.URI;
 import java.sql.SQLException;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -27,6 +36,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -66,6 +76,7 @@ public class GlobalExceptionHandler {
     private static final URI AUDIT_CONFLICT = URI.create("urn:crm:problem:audit-event-conflict");
     private static final URI AUDIT_UNAVAILABLE = URI.create("urn:crm:problem:audit-store-unavailable");
     private static final String NOT_PERMITTED_DETAIL = "The caller is not permitted to perform this operation.";
+    private static final String INVALID_BODY_DETAIL = "request body is invalid";
 
     /**
      * Request body failed validation. Reports which fields, since the caller
@@ -73,35 +84,54 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ProblemDetail handleValidation(MethodArgumentNotValidException ex) {
-        String fields = ex.getBindingResult().getFieldErrors().stream()
-                .map(error -> error.getField() + ": " + error.getDefaultMessage())
-                .sorted()
-                .reduce((a, b) -> a + "; " + b)
-                .orElse("request body is invalid");
+        String fields = describeFields(ex.getBindingResult().getFieldErrors()).orElse(INVALID_BODY_DETAIL);
 
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, fields);
         problem.setType(VALIDATION);
         problem.setTitle("Validation failed");
+        problem.setProperty("code", "validation-error");
         return problem;
     }
 
     /**
      * A constraint on a handler parameter failed - a header, a query value, or a body validated
-     * alongside them. Names the parameters only, never their values.
+     * alongside them. A body reports its fields and rules; a parameter constraint names the parameter
+     * only, never its value.
      */
     @ExceptionHandler(HandlerMethodValidationException.class)
     public ProblemDetail handleParameterValidation(HandlerMethodValidationException ex) {
-        String parameters = ex.getParameterValidationResults().stream()
+        List<FieldError> fieldErrors = ex.getParameterValidationResults().stream()
+                .flatMap(result -> result.getResolvableErrors().stream())
+                .filter(FieldError.class::isInstance)
+                .map(FieldError.class::cast)
+                .toList();
+        String fields = describeFields(fieldErrors).orElseGet(() -> "invalid: " + parameterNames(ex));
+
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, fields);
+        problem.setType(VALIDATION);
+        problem.setTitle("Validation failed");
+        problem.setProperty("code", "validation-error");
+        return problem;
+    }
+
+    /** Field-level validation detail, sorted and de-duplicated, e.g. {@code firstName: must not be blank}. */
+    private static Optional<String> describeFields(List<FieldError> fieldErrors) {
+        return fieldErrors.stream()
+                .map(error -> error.getField() + ": " + error.getDefaultMessage())
+                .distinct()
+                .sorted()
+                .reduce((a, b) -> a + "; " + b);
+    }
+
+    /** The constrained parameter names, for a request that carries no field-level detail. */
+    private static String parameterNames(HandlerMethodValidationException ex) {
+        return ex.getParameterValidationResults().stream()
                 .map(result -> result.getMethodParameter().getParameterName())
+                .filter(Objects::nonNull)
                 .distinct()
                 .sorted()
                 .reduce((a, b) -> a + ", " + b)
                 .orElse("request");
-
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "invalid: " + parameters);
-        problem.setType(VALIDATION);
-        problem.setTitle("Validation failed");
-        return problem;
     }
 
     /**
@@ -154,6 +184,13 @@ public class GlobalExceptionHandler {
         log.warn("shared audit store unavailable");
         return problem(HttpStatus.SERVICE_UNAVAILABLE, AUDIT_UNAVAILABLE, "Audit store unavailable",
                 "AUDIT_STORE_UNAVAILABLE", "The audit event could not be durably accepted.");
+    }
+
+    @ExceptionHandler(AuditReadUnavailableException.class)
+    public ProblemDetail handleAuditReadUnavailable(AuditReadUnavailableException ex) {
+        log.warn("shared audit read unavailable");
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, AUDIT_UNAVAILABLE, "Audit store unavailable",
+                "AUDIT_STORE_UNAVAILABLE", "Audit history is temporarily unavailable. Please try again.");
     }
 
     @ExceptionHandler(AuditCallerForbiddenException.class)
@@ -274,10 +311,45 @@ public class GlobalExceptionHandler {
                 "Password setup and authenticator enrolment are not both complete.");
     }
 
-    /**
-     * Fail closed: onboarding never completes on a provider state nobody could read. The message is a
-     * fixed classification code, so it is safe to log.
-     */
+    /** Recovery guidance uses fixed classifications rather than provider error text. */
+    @ExceptionHandler(MfaRecoveryIncompleteException.class)
+    public ProblemDetail handleMfaRecoveryIncomplete(MfaRecoveryIncompleteException ex) {
+        return problem(HttpStatus.CONFLICT, URI.create("urn:crm:problem:mfa-recovery-incomplete"),
+                "Recovery could not be confirmed", ex.code(),
+                "Recovery could not yet be confirmed. Follow the recovery screen for the next step.");
+    }
+
+    @ExceptionHandler(ClientTransitionUnavailableException.class)
+    public ProblemDetail handleClientTransitionUnavailable(ClientTransitionUnavailableException ex) {
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, URI.create("urn:crm:problem:client-transition-unavailable"),
+                "Handover service unavailable", "CLIENT_TRANSITION_UNAVAILABLE",
+                "The handover service could not confirm the transition. Its saved progress is preserved; refresh or retry when available.");
+    }
+
+    @ExceptionHandler(PromotionConflictException.class)
+    public ProblemDetail handlePromotionConflict(PromotionConflictException ex) {
+        return problem(HttpStatus.CONFLICT, CONFLICT, "Handover cannot proceed", "PROMOTION_CONFLICT",
+                "Refresh the promotion status. Handover must be ready before completion, and completion cannot race cancellation.");
+    }
+
+    /** The receiving Agent is decided here, where the directory lives, not after the handover call. */
+    @ExceptionHandler(IneligibleTransferTargetException.class)
+    public ProblemDetail handleIneligibleTransferTarget(IneligibleTransferTargetException ex) {
+        return problem(HttpStatus.CONFLICT, URI.create("urn:crm:problem:ineligible-transfer-target"),
+                "Receiving Agent not eligible", "INELIGIBLE_TRANSFER_TARGET",
+                "Choose a different Agent who is active and not the account being promoted.");
+    }
+
+    @ExceptionHandler(VerificationServiceUnavailableException.class)
+    public ProblemDetail handleVerificationServiceUnavailable(VerificationServiceUnavailableException ex) {
+        // Provider messages can contain resource identifiers. Log only the failure classification.
+        log.warn("verification secret unavailable: {}", ex.getCause() == null ? "MISSING_VALUE" : ex.getCause().getClass().getSimpleName());
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, URI.create("urn:crm:problem:verification-service-unavailable"),
+                "Email verification unavailable", "VERIFICATION_SERVICE_UNAVAILABLE",
+                "Email verification is unavailable. Contact your administrator to check the verification service before retrying.");
+    }
+
+    /** Provider-dependent flows remain blocked when the identity state cannot be read. */
     @ExceptionHandler(IdentityProviderUnavailableException.class)
     public ProblemDetail handleIdentityProviderUnavailable(IdentityProviderUnavailableException ex) {
         log.warn("identity provider unavailable: {}", ex.getMessage());

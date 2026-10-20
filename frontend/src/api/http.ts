@@ -1,7 +1,9 @@
-import { apiUrl } from '@/runtime-config';
+import { getRuntimeConfig as runtimeConfig, type RuntimeConfig } from '../runtime-config';
+import { buildUrl, type QueryValue } from './url';
 
-// Local development defaults to sample data. Service integration is opt-in via VITE_API_MODE=gateway.
-export const API_MODE: 'mock' | 'gateway' = import.meta.env.VITE_API_MODE === 'gateway' ? 'gateway' : 'mock';
+// Vite previews default to mock; non-Vite callers use the real/injected transport.
+export const API_MODE: 'mock' | 'gateway' = import.meta.env && import.meta.env.VITE_API_MODE !== 'gateway' ? 'mock' : 'gateway';
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface FieldError {
   field: string;
@@ -26,6 +28,7 @@ export class ApiError extends Error {
     fieldErrors?: FieldError[];
   }) {
     super(init.detail ?? init.title ?? `Request failed (${init.status})`);
+    this.name = 'ApiError';
     this.status = init.status;
     this.code = init.code;
     this.title = init.title ?? 'Request failed';
@@ -34,31 +37,34 @@ export class ApiError extends Error {
     this.fieldErrors = init.fieldErrors ?? [];
   }
 
-  /** Outcome is unknown, so retrying with the same Idempotency-Key is safe. */
+  /** An unknown outcome; safe retries depend on the operation's own idempotency contract. */
   get isUncertain(): boolean {
     return this.status === 0 || this.status >= 500;
   }
 }
 
 export interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-  query?: Record<string, string | number | undefined | null>;
+  method?: HttpMethod;
+  query?: Record<string, QueryValue>;
   body?: unknown;
   idempotencyKey?: string;
-  /**
-   * Only human actions may advance the server-side inactivity deadline. When omitted, a read
-   * counts as human-initiated only if it starts right after a click or key press (navigation,
-   * paging, search); `false` forces it off for session restore and other background calls.
-   */
+  /** Explicitly false for background work; otherwise a recent browser interaction may count. */
   userInitiated?: boolean;
+  /** Anonymous requests never carry a bearer token. */
   anonymous?: boolean;
+  /** Session probes handle their own denial without recursively invalidating the session. */
+  invalidateSession?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface TransportRequest {
   method: string;
+  /** Canonical /api/v1 path, including query parameters, used by the mock server. */
   path: string;
   headers: Record<string, string>;
   body: unknown;
+  signal?: AbortSignal;
+  responseType?: 'blob';
 }
 
 export interface TransportResponse {
@@ -67,41 +73,59 @@ export interface TransportResponse {
   body: unknown;
 }
 
-type Listener = () => void;
+/** Real and injected transports also receive the complete configured URL. */
+export type Transport = (request: TransportRequest & { url: string }) => Promise<TransportResponse>;
+export const USER_INITIATED_HEADER = 'X-CRM-User-Initiated';
 
+let config: Partial<RuntimeConfig> = {};
+let transport: Transport = API_MODE === 'mock' ? (req) => import('../mock/server').then((m) => m.mockTransport(req)) : fetchTransport;
 let accessToken: string | null = null;
-const sessionInvalidListeners = new Set<Listener>();
+let sessionVersion = 0;
+const sessionInvalidListeners = new Set<() => void>();
+const latencyListeners = new Set<() => void>();
 let lastLatencyMs: number | null = null;
-const latencyListeners = new Set<Listener>();
 
-export function setAccessToken(token: string | null) {
-  accessToken = token;
+export function configureTransport(next: Partial<RuntimeConfig>): void {
+  config = { ...config, ...next };
 }
 
-export function getAccessToken() {
+export function getRuntimeConfig(): RuntimeConfig {
+  return { ...runtimeConfig(), ...config };
+}
+
+export function setTransport(next: Transport): void {
+  transport = next;
+}
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+  sessionVersion++;
+}
+
+export function getAccessToken(): string | null {
   return accessToken;
 }
 
-export function onSessionInvalid(listener: Listener) {
+export function onSessionInvalid(listener: () => void): () => void {
   sessionInvalidListeners.add(listener);
   return () => {
     sessionInvalidListeners.delete(listener);
   };
 }
 
-export function subscribeLatency(listener: Listener) {
+export function subscribeLatency(listener: () => void): () => void {
   latencyListeners.add(listener);
   return () => {
     latencyListeners.delete(listener);
   };
 }
 
-export function getLastLatency() {
+export function getLastLatency(): number | null {
   return lastLatencyMs;
 }
 
-export function newId() {
-  return crypto.randomUUID();
+export function newId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
 const INTERACTION_WINDOW_MS = 3_000;
@@ -112,117 +136,40 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keydown', mark, { capture: true, passive: true });
 }
 
-function followsInteraction() {
+function followsInteraction(): boolean {
   return Date.now() - lastInteractionAt < INTERACTION_WINDOW_MS;
 }
 
-function buildPath(path: string, query: RequestOptions['query']) {
-  if (!query) return path;
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
-  }
-  const qs = params.toString();
-  return qs ? `${path}?${qs}` : path;
-}
-
-async function fetchTransport(req: TransportRequest): Promise<TransportResponse> {
-  const response = await fetch(apiUrl(req.path), {
+async function fetchTransport(req: TransportRequest & { url: string }): Promise<TransportResponse> {
+  const response = await fetch(req.url, {
     method: req.method,
     headers: req.headers,
     body: req.body === undefined ? undefined : JSON.stringify(req.body),
+    signal: req.signal,
   });
-  const text = await response.text();
   let body: unknown;
-  if (text) {
-    try {
-      body = JSON.parse(text);
-    } catch {
-      body = undefined;
+  if (req.responseType === 'blob' && response.ok) {
+    body = await response.blob();
+  } else {
+    const text = await response.text();
+    if (text) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = undefined;
+      }
     }
   }
   const headers: Record<string, string> = {};
-  response.headers.forEach((value, key) => (headers[key.toLowerCase()] = value));
+  response.headers.forEach((value, key) => {
+    headers[key.toLowerCase()] = value;
+  });
   return { status: response.status, headers, body };
 }
 
-const transport: (req: TransportRequest) => Promise<TransportResponse> =
-  API_MODE === 'mock' ? (req) => import('@/mock/server').then((m) => m.mockTransport(req)) : fetchTransport;
-
-/**
- * A PDF export is bytes, not JSON - `request<T>()` always does `JSON.parse` on the
- * response text, so it can't carry this. Reuses the same transport/mock plumbing:
- * in mock mode `mockTransport` already returns whatever the route handler set as
- * `body` (here, a string of raw PDF bytes), wrapped into a real `Blob`; in gateway
- * mode this fetches directly rather than going through the JSON-only path.
- */
-export async function requestBinary(path: string, mimeType: string, options: RequestOptions = {}): Promise<Blob> {
-  const correlationId = newId();
-  const headers: Record<string, string> = { Accept: mimeType, 'X-Correlation-ID': correlationId };
-  if (options.userInitiated ?? followsInteraction()) headers['X-CRM-User-Initiated'] = 'true';
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-
-  if (API_MODE === 'mock') {
-    const response = await transport({ method: options.method ?? 'GET', path: buildPath(path, options.query), headers, body: undefined });
-    if (response.status >= 200 && response.status < 300) {
-      return new Blob([response.body as BlobPart], { type: mimeType });
-    }
-    const problem = (response.body ?? {}) as Record<string, unknown>;
-    throw new ApiError({
-      status: response.status,
-      code: typeof problem.code === 'string' ? problem.code : undefined,
-      title: typeof problem.title === 'string' ? problem.title : undefined,
-      detail: typeof problem.detail === 'string' ? problem.detail : undefined,
-      correlationId,
-    });
-  }
-
-  const response = await fetch(apiUrl(buildPath(path, options.query)), { method: options.method ?? 'GET', headers });
-  if (!response.ok) {
-    throw new ApiError({ status: response.status, title: 'Export failed', correlationId });
-  }
-  return response.blob();
-}
-
-export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const correlationId = newId();
-  const headers: Record<string, string> = {
-    Accept: 'application/json, application/problem+json',
-    'X-Correlation-ID': correlationId,
-  };
-  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
-  if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
-  if (options.userInitiated ?? (!options.anonymous && followsInteraction())) headers['X-CRM-User-Initiated'] = 'true';
-  if (!options.anonymous && accessToken) headers.Authorization = `Bearer ${accessToken}`;
-
-  const started = performance.now();
-  let response: TransportResponse;
-  try {
-    response = await transport({
-      method: options.method ?? 'GET',
-      path: buildPath(path, options.query),
-      headers,
-      body: options.body,
-    });
-  } catch {
-    throw new ApiError({
-      status: 0,
-      code: 'network-error',
-      title: 'Service unreachable',
-      detail: 'The request could not reach the CRM gateway. Nothing is confirmed; retry when connectivity returns.',
-      correlationId,
-    });
-  } finally {
-    lastLatencyMs = performance.now() - started;
-    latencyListeners.forEach((l) => l());
-  }
-
-  if (response.status >= 200 && response.status < 300) {
-    return response.body as T;
-  }
-
+function parseProblem(response: TransportResponse, correlationId: string): ApiError {
   const problem = (response.body ?? {}) as Record<string, unknown>;
-  const error = new ApiError({
+  return new ApiError({
     status: response.status,
     code: typeof problem.code === 'string' ? problem.code : undefined,
     title: typeof problem.title === 'string' ? problem.title : undefined,
@@ -233,10 +180,68 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       correlationId,
     fieldErrors: Array.isArray(problem.errors) ? (problem.errors as FieldError[]) : [],
   });
+}
 
-  // A late response from an old session must not override logout or invalidate a newer sign-in.
-  if (response.status === 401 && !options.anonymous && accessToken && headers.Authorization === `Bearer ${accessToken}`) {
-    sessionInvalidListeners.forEach((l) => l());
+async function sendRequest(path: string, options: RequestOptions, mimeType?: string): Promise<unknown> {
+  const method = options.method ?? 'GET';
+  const correlationId = newId();
+  // Branch clients use /v1; main's clients use /api/v1. Apply the runtime base once.
+  const route = path.startsWith('/api/') ? path.slice(4) : path;
+  const url = buildUrl(getRuntimeConfig().apiBaseUrl, route, options.query);
+  const mockPath = buildUrl('/api', route, options.query);
+  const headers: Record<string, string> = {
+    Accept: mimeType ?? 'application/json, application/problem+json',
+    'X-Correlation-ID': correlationId,
+  };
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
+  if (options.userInitiated ?? (!options.anonymous && options.invalidateSession !== false && followsInteraction())) {
+    headers[USER_INITIATED_HEADER] = 'true';
   }
-  throw error;
+  if (!options.anonymous && accessToken) headers.Authorization = `Bearer ${accessToken}`;
+
+  const requestedSession = sessionVersion;
+  const started = performance.now();
+  let response: TransportResponse;
+  try {
+    response = await transport({
+      method,
+      url,
+      path: mockPath,
+      headers,
+      body: options.body,
+      signal: options.signal,
+      responseType: mimeType ? 'blob' : undefined,
+    });
+  } catch (error) {
+    const aborted = error instanceof Error && error.name === 'AbortError';
+    throw new ApiError({
+      status: 0,
+      code: aborted ? 'request-aborted' : 'network-error',
+      title: aborted ? 'Request cancelled' : 'Service unreachable',
+      detail: aborted
+        ? 'The request was cancelled before it completed.'
+        : 'The request could not reach the CRM gateway. Nothing is confirmed; retry when connectivity returns.',
+      correlationId,
+    });
+  } finally {
+    lastLatencyMs = performance.now() - started;
+    latencyListeners.forEach((listener) => listener());
+  }
+
+  if (response.status >= 200 && response.status < 300) return response.body;
+  if (response.status === 401 && !options.anonymous && options.invalidateSession !== false && sessionVersion === requestedSession) {
+    sessionInvalidListeners.forEach((listener) => listener());
+  }
+  throw parseProblem(response, correlationId);
+}
+
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return (await sendRequest(path, options)) as T;
+}
+
+/** PDF exports use bytes while sharing JSON requests' authentication and error handling. */
+export async function requestBinary(path: string, mimeType: string, options: RequestOptions = {}): Promise<Blob> {
+  const body = await sendRequest(path, options, mimeType);
+  return body instanceof Blob ? body : new Blob([body as BlobPart], { type: mimeType });
 }

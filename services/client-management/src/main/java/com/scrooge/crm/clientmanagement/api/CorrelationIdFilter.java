@@ -22,6 +22,12 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
     public static final String MDC_KEY = "correlationId";
     private static final Pattern SAFE_VALUE = Pattern.compile("^[A-Za-z0-9._-]{1,64}$");
 
+    /** The request correlation ID installed by this filter, or {@code "unavailable"}. */
+    public static String correlationId(HttpServletRequest request) {
+        Object value = request.getAttribute(ATTRIBUTE);
+        return value instanceof String string ? string : "unavailable";
+    }
+
     @Override
     protected void doFilterInternal(
         HttpServletRequest request,

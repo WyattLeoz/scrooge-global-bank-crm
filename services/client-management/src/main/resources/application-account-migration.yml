@@ -1,0 +1,34 @@
+# Dedicated one-shot account ownership migration profile.
+spring:
+  main:
+    web-application-type: none
+    banner-mode: off
+
+crm:
+  maintenance:
+    command: migrate-account-ownership
+  client:
+    import:
+      enabled: false
+    audit:
+      dispatcher:
+        enabled: false
+    account-audit:
+      dispatcher:
+        enabled: false
+    transaction-read-audit:
+      dispatcher:
+        enabled: false
+    import-audit:
+      dispatcher:
+        enabled: false
+    account-notification:
+      dispatcher:
+        enabled: false
+    business-events:
+      dispatcher-enabled: false
+    import-retention:
+      enabled: false
+  email:
+    dispatcher:
+      enabled: false

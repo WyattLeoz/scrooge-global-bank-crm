@@ -27,6 +27,7 @@ import { initials, roleLabel } from '@/lib/format';
 import { Monogram } from '@/components/ui/misc';
 import { TopBarTargets } from './TopBarSlot';
 import { BrandIcon } from './BrandIcon';
+import { ComplianceFooter } from './ComplianceFooter';
 
 interface NavItem {
   to: string;
@@ -37,40 +38,43 @@ interface NavItem {
   preview?: boolean;
 }
 
-function useNavigation(): { core: NavItem[]; personal: NavItem[] } {
+function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem[] } {
   const user = useCurrentUser();
   const isAgent = user.role === 'AGENT';
+  const isAdmin = user.role === 'ADMIN' || user.role === 'ROOT_ADMIN';
 
   const clients = useQuery({
     queryKey: ['clients', 'count'],
     queryFn: () => clientManagement.list({ page: 0, size: 1 }),
-    enabled: isAgent,
+    enabled: isAgent || isAdmin,
     select: (p) => p.page.totalElements,
   });
   const team = useQuery({
     queryKey: ['users', 'count'],
     queryFn: () => userManagement.listUsers(0, 1),
-    enabled: !isAgent,
+    enabled: isAdmin,
     select: (p) => p.totalItems,
   });
 
   const core: NavItem[] = [{ to: '/app', label: 'Overview', icon: LayoutGrid, end: true }];
-  if (isAgent) core.push({ to: '/app/cases/inbox', label: 'Client requests', icon: Inbox });
-  if (isAgent) {
-    core.push({ to: '/app/clients', label: 'Clients', icon: Users, count: clients.data });
+  if (isAgent || isAdmin) core.push({ to: '/app/cases/inbox', label: 'Client requests', icon: Inbox });
+  if (isAgent || isAdmin) core.push({ to: '/app/clients', label: 'Clients', icon: Users, count: clients.data });
+  if (isAgent || isAdmin) {
     core.push({ to: '/app/meetings', label: 'Meeting prep', icon: MessageSquare });
     core.push({ to: '/app/outreach', label: 'Outreach queue', icon: ListChecks, preview: true });
     core.push({ to: '/app/outreach/clients', label: 'Outreach clients', icon: Users, preview: true });
     core.push({ to: '/app/outreach/campaigns', label: 'Campaigns', icon: Megaphone, preview: true });
-  } else {
-    core.push({ to: '/app/team', label: 'Team', icon: UsersRound, count: team.data });
-    core.push({ to: '/app/audit', label: 'Audit log', icon: FileLock2 });
+  }
+  const admin: NavItem[] = [];
+  if (isAdmin) {
+    admin.push({ to: '/app/team', label: 'Team', icon: UsersRound, count: team.data });
+    admin.push({ to: '/app/audit', label: 'Audit log', icon: FileLock2 });
   }
   const personal: NavItem[] = [
     { to: '/app/profile', label: 'Profile', icon: UserRound, end: true },
     { to: '/app/profile/security', label: 'Security', icon: ShieldCheck },
   ];
-  return { core, personal };
+  return { core, admin, personal };
 }
 
 function NavGroup({ title, items, onNavigate }: { title: string; items: NavItem[]; onNavigate: () => void }) {
@@ -107,7 +111,22 @@ function NavGroup({ title, items, onNavigate }: { title: string; items: NavItem[
 function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const user = useCurrentUser();
   const { signOut } = useSession();
-  const { core, personal } = useNavigation();
+  const { core, admin, personal } = useNavigation();
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+
+  async function handleSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    setSignOutError(null);
+    try {
+      await signOut('logout');
+    } catch {
+      setSignOutError('We could not finish signing out. Try again.');
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   return (
     <aside
@@ -130,6 +149,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
 
       <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
         <NavGroup title="Workspace" items={core} onNavigate={onClose} />
+        {admin.length > 0 && <NavGroup title="Admin" items={admin} onNavigate={onClose} />}
         <NavGroup title="Personal" items={personal} onNavigate={onClose} />
       </nav>
 
@@ -151,14 +171,21 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
         </NavLink>
         <button
           type="button"
-          onClick={() => void signOut('logout')}
-          className="inline-flex size-8 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink"
+          onClick={() => void handleSignOut()}
+          disabled={signingOut}
+          aria-busy={signingOut}
+          className="inline-flex size-8 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink disabled:opacity-50"
           aria-label="Log out"
           title="Log out"
         >
           <LogOut className="size-4" />
         </button>
       </div>
+      {signOutError && (
+        <p role="alert" className="px-4 pb-4 text-xs text-rose-700">
+          {signOutError}
+        </p>
+      )}
     </aside>
   );
 }
@@ -181,6 +208,7 @@ export function AppShell() {
   const queryClient = useQueryClient();
   const fetching = useIsFetching();
   const location = useLocation();
+  const readOnlyAdmin = useCurrentUser().role !== 'AGENT';
   const isCaseWorkspace =
     location.pathname.startsWith('/app/cases/inbox') ||
     location.pathname.startsWith('/app/cases/CASE-') ||
@@ -210,7 +238,7 @@ export function AppShell() {
               <Menu className="size-4" />
             </button>
             <div ref={setCrumbs} className="flex min-w-0 flex-1 items-center gap-3" />
-            {isCaseWorkspace && (
+            {isCaseWorkspace && !readOnlyAdmin && (
               <fieldset aria-label="Workspace view" className="m-0 flex min-w-0 shrink-0 rounded-lg border border-line bg-slate-50 p-0.5">
                 <Link
                   to="/app/cases/inbox"
@@ -250,19 +278,27 @@ export function AppShell() {
                 className="mb-6 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3 text-xs text-ink-secondary"
               >
                 <span>Demo workspace · Sample data</span>
-                <span>No changes are sent to backend services.</span>
+                <span>Features configured for live services can still send requests.</span>
               </div>
             )}
             {(location.pathname.startsWith('/app/outreach') ||
-              location.pathname === '/app/cases/inbox' ||
-              location.pathname.startsWith('/app/cases/CASE-') ||
-              location.pathname.startsWith('/app/specialist')) && (
+              location.pathname.startsWith('/app/specialist') ||
+              (location.pathname.startsWith('/app/cases/') && isSpecialist)) && (
               <div role="note" className="mb-6 border-l-2 border-line pl-3 text-sm text-ink-secondary">
-                Workflow preview. Case and outreach actions use sample data; no messages are sent or real accounts changed.
+                Workflow preview. Outreach and specialist handover actions use sample data; no messages are sent or real accounts changed.
               </div>
             )}
+            {readOnlyAdmin &&
+              (location.pathname.startsWith('/app/meetings') ||
+                location.pathname.startsWith('/app/cases') ||
+                location.pathname.startsWith('/app/outreach')) && (
+                <div role="note" className="mb-6 rounded-lg border border-line bg-slate-50 p-3 text-sm text-ink-secondary">
+                  Read-only administrator access. Actions are restricted to Agents.
+                </div>
+              )}
             <Outlet />
           </main>
+          <ComplianceFooter />
         </div>
       </div>
     </TopBarTargets.Provider>

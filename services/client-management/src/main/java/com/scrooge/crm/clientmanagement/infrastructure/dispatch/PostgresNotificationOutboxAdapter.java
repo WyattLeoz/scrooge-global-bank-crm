@@ -1,8 +1,8 @@
 package com.scrooge.crm.clientmanagement.infrastructure.dispatch;
 
-import com.scrooge.crm.clientmanagement.domain.EmailEvent;
-import com.scrooge.crm.clientmanagement.domain.EmailRecipient;
-import com.scrooge.crm.clientmanagement.domain.NotificationOutboxPort;
+import com.scrooge.crm.clientmanagement.domain.notification.EmailEvent;
+import com.scrooge.crm.clientmanagement.domain.notification.EmailRecipient;
+import com.scrooge.crm.clientmanagement.domain.notification.NotificationOutboxPort;
 import java.sql.Timestamp;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;

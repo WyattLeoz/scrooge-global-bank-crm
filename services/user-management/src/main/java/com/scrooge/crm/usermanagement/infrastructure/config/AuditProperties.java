@@ -4,6 +4,7 @@ import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchPolicy;
 import java.net.URI;
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
  * Final audit store and dispatcher settings.
@@ -24,6 +25,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param dispatcherEnabled whether this instance runs the dispatcher. The same image serves as
  *                          an API task or a dispatcher task, which is what makes the dispatcher
  *                          independently deployable without a second artefact
+ * @param clientTableName optional separate store for non-User-Management events; defaults to tableName
  */
 @ConfigurationProperties("crm.audit")
 public record AuditProperties(
@@ -35,7 +37,16 @@ public record AuditProperties(
         Duration retryBackoff,
         Duration claimTimeout,
         Duration pollInterval,
-        boolean dispatcherEnabled) {
+        boolean dispatcherEnabled,
+        String clientTableName) {
+
+    /** Existing single-table configurations retain their original routing. */
+    public AuditProperties(String tableName, String region, URI endpointOverride, int batchSize,
+            int maxAttempts, Duration retryBackoff, Duration claimTimeout, Duration pollInterval,
+            boolean dispatcherEnabled) {
+        this(tableName, region, endpointOverride, batchSize, maxAttempts, retryBackoff,
+                claimTimeout, pollInterval, dispatcherEnabled, tableName);
+    }
 
     /**
      * The ceiling on one delivery call, enforced on the SDK client as both the per-attempt and
@@ -46,9 +57,13 @@ public record AuditProperties(
      */
     public static final Duration MAX_DELIVERY_CALL = Duration.ofSeconds(3);
 
+    @ConstructorBinding
     public AuditProperties {
         if (tableName == null || tableName.isBlank()) {
             throw new IllegalArgumentException("crm.audit.table-name must be set");
+        }
+        if (clientTableName == null || clientTableName.isBlank()) {
+            clientTableName = tableName;
         }
         if (region == null || region.isBlank()) {
             throw new IllegalArgumentException("crm.audit.region must be set");

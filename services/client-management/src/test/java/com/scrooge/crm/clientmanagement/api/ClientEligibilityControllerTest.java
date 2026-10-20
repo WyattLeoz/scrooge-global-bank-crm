@@ -5,9 +5,10 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
 import com.scrooge.crm.clientmanagement.api.error.GlobalExceptionHandler;
-import com.scrooge.crm.clientmanagement.domain.ClientEligibilityDecision;
-import com.scrooge.crm.clientmanagement.domain.ClientOperationAuthorizationService;
-import com.scrooge.crm.clientmanagement.domain.ClientService;
+import com.scrooge.crm.clientmanagement.domain.client.ClientEligibilityDecision;
+import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
+import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorder;
+import com.scrooge.crm.clientmanagement.domain.client.ClientService;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CognitoProperties;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityConfig;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityProblemHandler;
@@ -45,6 +46,9 @@ class ClientEligibilityControllerTest {
 
     @MockitoBean
     ClientOperationAuthorizationService liveAuthorization;
+
+    @MockitoBean
+    TransactionReadAuditRecorder transactionReadAudit;
 
     @MockitoBean
     ClientService clientService;

@@ -56,6 +56,7 @@ public class AuditIngestionController {
         }
         return new AuditIngestionCommand(request.schemaVersion(), request.eventId(), request.idempotencyKey(), request.legalEntityId(),
                 request.correlationId(), request.actorId(), request.userId(), request.clientId(), request.accountId(),
-                request.action(), request.outcome(), request.reasonCode(), request.occurredAt(), keyId, ciphertext);
+                request.transactionId(), request.action(), request.outcome(), request.reasonCode(), request.occurredAt(),
+                keyId, ciphertext, request.sanitizedPayload());
     }
 }

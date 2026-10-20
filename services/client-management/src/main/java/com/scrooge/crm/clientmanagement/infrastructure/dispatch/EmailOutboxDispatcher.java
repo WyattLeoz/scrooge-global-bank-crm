@@ -1,9 +1,9 @@
 package com.scrooge.crm.clientmanagement.infrastructure.dispatch;
 
-import com.scrooge.crm.clientmanagement.domain.EmailDeliveryPort;
-import com.scrooge.crm.clientmanagement.domain.EmailEventType;
-import com.scrooge.crm.clientmanagement.domain.EncryptedPayload;
-import com.scrooge.crm.clientmanagement.domain.PayloadEncryptionPort;
+import com.scrooge.crm.clientmanagement.domain.notification.EmailDeliveryPort;
+import com.scrooge.crm.clientmanagement.domain.notification.EmailEventType;
+import com.scrooge.crm.clientmanagement.domain.shared.EncryptedPayload;
+import com.scrooge.crm.clientmanagement.domain.shared.PayloadEncryptionPort;
 import com.scrooge.crm.clientmanagement.infrastructure.config.SesProperties;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;

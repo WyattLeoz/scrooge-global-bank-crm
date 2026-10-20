@@ -16,7 +16,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class LocalSecurityConfig {
 
     @Bean
-    SecurityFilterChain localFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain localFilterChain(HttpSecurity http, StaffReadGuard staffGuard) throws Exception {
+        staffGuard.configure(http);
         return http
             .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

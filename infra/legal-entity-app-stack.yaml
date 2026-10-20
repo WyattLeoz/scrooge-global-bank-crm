@@ -114,7 +114,7 @@ Parameters:
 
   MigrationImage:
     Type: String
-    Description: Immutable ECR image URI built from services/client-management/Dockerfile.migration.
+    Description: Immutable ECR image URI built from services/client-management/dockerfiles/Dockerfile.migration.
 
   ContainerPort:
     Type: Number

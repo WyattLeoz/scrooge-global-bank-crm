@@ -4,7 +4,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.UUID;
 
-@Schema(description = "Minimal operational eligibility evaluation for account creation (zero PII)")
+@Schema(description = "Minimal operational eligibility evaluation for account creation (zero PII)",
+    requiredProperties = {"eligible", "clientId", "legalEntityId", "checkedAt"})
 public record ClientEligibilityCheckResponse(
     @Schema(description = "True if the client is eligible for account creation (active, approved, owned by requesting actor, same legal entity)", example = "true")
     boolean eligible,

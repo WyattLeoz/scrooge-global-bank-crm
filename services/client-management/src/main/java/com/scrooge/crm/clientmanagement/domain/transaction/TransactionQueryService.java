@@ -1,0 +1,173 @@
+package com.scrooge.crm.clientmanagement.domain.transaction;
+
+import com.scrooge.crm.clientmanagement.domain.account.AccountRepository;
+import com.scrooge.crm.clientmanagement.domain.audit.AuthorizationAuditOutcome;
+import com.scrooge.crm.clientmanagement.domain.audit.AuthorizationAuditRecorder;
+import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditOutcome;
+import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorder;
+import com.scrooge.crm.clientmanagement.domain.client.ClientRepository;
+import com.scrooge.crm.clientmanagement.domain.security.Actor;
+import com.scrooge.crm.clientmanagement.domain.security.ClientAccessAction;
+import com.scrooge.crm.clientmanagement.domain.security.ClientAccessDecision;
+import com.scrooge.crm.clientmanagement.domain.security.ClientAccountAccessEvaluator;
+import com.scrooge.crm.clientmanagement.domain.shared.LegalEntityContext;
+import java.time.Clock;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Read-only transaction history application service.
+ *
+ * <p>
+ * Every read enforces assigned-Agent or administrator read access on the owning client through the local
+ * {@link ClientAccountAccessEvaluator} policy. A denied read, and a read whose resource cannot be
+ * resolved in this legal entity, are reported as {@link TransactionInaccessibleException} so the
+ * API returns an indistinguishable {@code 404}.
+ *
+ * <p>
+ * Successful client-scoped reads record durable local audit intent in the same transaction as the
+ * query. A resolved read whose client access is denied records independent denial evidence; a read
+ * whose account or transaction cannot be resolved in this deployment records a resource-scoped
+ * denial. Authorization-dependency failures are recorded by the security filter.
+ */
+@Service
+public class TransactionQueryService {
+
+    static final String CLIENT_UNAVAILABLE = "CLIENT_UNAVAILABLE";
+
+    private final BankTransactionRepository transactions;
+    private final AccountRepository accounts;
+    private final ClientRepository clients;
+    private final TransactionReadAuditRecorder readAudit;
+    private final AuthorizationAuditRecorder authorizationAudit;
+    private final LegalEntityContext legalEntity;
+    private final Clock clock;
+
+    public TransactionQueryService(
+        BankTransactionRepository transactions,
+        AccountRepository accounts,
+        ClientRepository clients,
+        TransactionReadAuditRecorder readAudit,
+        AuthorizationAuditRecorder authorizationAudit,
+        LegalEntityContext legalEntity,
+        Clock clock
+    ) {
+        this.transactions = transactions;
+        this.accounts = accounts;
+        this.clients = clients;
+        this.readAudit = readAudit;
+        this.authorizationAudit = authorizationAudit;
+        this.legalEntity = legalEntity;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public TransactionPageResult listClientTransactions(
+        UUID clientId,
+        TransactionFilter filter,
+        TransactionSort sort,
+        int page,
+        int size,
+        Actor actor,
+        String correlationId
+    ) {
+        if (!authorize(clientId, actor, ClientAccessAction.READ_CLIENT_TRANSACTIONS)) {
+            readAudit.record(new TransactionReadIntent(actorReference(actor),
+                TransactionReadAction.TRANSACTIONS_LISTED, TransactionReadAuditOutcome.DENIED,
+                CLIENT_UNAVAILABLE, clientId, null, null, correlationId));
+            throw new TransactionInaccessibleException();
+        }
+        var result = transactions.findAll(
+            TransactionHistorySpecification.forClient(clientId, legalEntity.id(), filter),
+            sort.toPageable(page, size)
+        );
+        readAudit.record(new TransactionReadIntent(actorReference(actor),
+            TransactionReadAction.TRANSACTIONS_LISTED, TransactionReadAuditOutcome.SUCCEEDED,
+            null, clientId, null, null, correlationId));
+        return TransactionPageResult.from(result, page, size);
+    }
+
+    @Transactional
+    public TransactionPageResult listAccountTransactions(
+        UUID accountId,
+        TransactionFilter filter,
+        TransactionSort sort,
+        int page,
+        int size,
+        Actor actor,
+        String correlationId
+    ) {
+        // The account is resolved including a soft-deleted record: historical transactions remain
+        // readable through a soft-deleted account while the client is accessible to the Agent.
+        var account = accounts.findIncludingDeleted(accountId)
+            .filter(candidate -> legalEntity.id().equals(candidate.legalEntityId()));
+        if (account.isEmpty()) {
+            readAudit.recordResourceUnavailable(actorReference(actor), null, accountId, null, correlationId);
+            throw new TransactionInaccessibleException();
+        }
+
+        UUID clientId = account.get().clientId();
+        if (!authorize(clientId, actor, ClientAccessAction.READ_ACCOUNT_TRANSACTIONS)) {
+            readAudit.record(new TransactionReadIntent(actorReference(actor),
+                TransactionReadAction.TRANSACTIONS_LISTED, TransactionReadAuditOutcome.DENIED,
+                CLIENT_UNAVAILABLE, clientId, accountId, null, correlationId));
+            throw new TransactionInaccessibleException();
+        }
+        var result = transactions.findAll(
+            TransactionHistorySpecification.forAccount(accountId, clientId, legalEntity.id(), filter),
+            sort.toPageable(page, size)
+        );
+        readAudit.record(new TransactionReadIntent(actorReference(actor),
+            TransactionReadAction.TRANSACTIONS_LISTED, TransactionReadAuditOutcome.SUCCEEDED,
+            null, clientId, accountId, null, correlationId));
+        return TransactionPageResult.from(result, page, size);
+    }
+
+    @Transactional
+    public BankTransaction getTransaction(UUID transactionId, Actor actor, String correlationId) {
+        var transaction = transactions
+            .findByTransactionIdAndLegalEntityId(transactionId, legalEntity.id())
+            .orElse(null);
+        if (transaction == null) {
+            // The transaction is absent or belongs to another legal entity. No client can be
+            // resolved, so the denial is scoped to the resource that could not be identified, while
+            // generic authorization evidence is retained for the identifier-less lookup.
+            readAudit.recordResourceUnavailable(actorReference(actor), null, null, transactionId, correlationId);
+            authorizationAudit.record(actorReference(actor), correlationId, AuthorizationAuditOutcome.DENIED,
+                TransactionReadAuditRecorder.RESOURCE_UNAVAILABLE);
+            throw new TransactionInaccessibleException();
+        }
+        if (!authorize(transaction.clientId(), actor, ClientAccessAction.READ_TRANSACTION)) {
+            readAudit.record(new TransactionReadIntent(actorReference(actor),
+                TransactionReadAction.TRANSACTION_READ, TransactionReadAuditOutcome.DENIED,
+                CLIENT_UNAVAILABLE, transaction.clientId(), transaction.accountId(), transactionId, correlationId));
+            throw new TransactionInaccessibleException();
+        }
+        readAudit.record(new TransactionReadIntent(actorReference(actor),
+            TransactionReadAction.TRANSACTION_READ, TransactionReadAuditOutcome.SUCCEEDED,
+            null, transaction.clientId(), transaction.accountId(), transactionId, correlationId));
+        return transaction;
+    }
+
+    private boolean authorize(UUID clientId, Actor actor, ClientAccessAction action) {
+        ClientAccessDecision decision = ClientAccountAccessEvaluator.evaluate(
+            clients,
+            clientId,
+            actor.userId().toString(),
+            actor.legalEntityId(),
+            actor.role(),
+            action,
+            clock.instant()
+        );
+        return decision.allowed();
+    }
+
+    /**
+     * The CRM user identifier is the authoritative actor for audit evidence; the token subject is
+     * only a stable reference for the token itself and is not used as an audit actor.
+     */
+    private static String actorReference(Actor actor) {
+        return actor.userId().toString();
+    }
+}

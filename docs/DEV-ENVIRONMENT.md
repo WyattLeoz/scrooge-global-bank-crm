@@ -134,3 +134,11 @@ Pausing and resuming, or re-running `apply` **without** destroying, keeps everyt
 | `pause`/`resume` says dev is in the wrong state | Pause needs a running dev and resume a paused one. Check the last Dev Environment run. |
 
 Infrastructure details for maintainers: [terraform/architecture-dev.md](../terraform/architecture-dev.md).
+
+## Optional transaction import
+
+The Client Management HTTP service owns client, account and transaction routes. Transaction ingestion runs separately in an optional Lambda; it is disabled by default. CD publishes its ARM64 image alongside Client Management under the same revision with an `-importer` tag.
+
+To enable it, set repository variables `CORE_BANKING_BASE_URL`, `CORE_BANKING_TOKEN_URI` (both HTTPS) and optionally `CORE_BANKING_SOURCE_SYSTEM`. `LEGAL_ENTITY_ID` defaults to `sg` and must match the bank's legal entity. Select `enable_transaction_import` in Dev Environment. The first run creates importer secret metadata and stops with the schedule disabled until its OAuth secret has a current value. Populate the `oauth_secret_arn` shown in Terraform's `deployment.transaction_import` output using Secrets Manager as JSON with `client_id` and `client_secret` fields, then rerun operation `apply`. Never put credentials into repository variables or Terraform inputs.
+
+Start provisions the dedicated importer database login and runs service migrations. The hourly schedule activates only after credential metadata checks and service health checks succeed. Pause and deployment disable new scheduled invocations first; an invocation already running can finish. Resume restores the schedule after checks. Changing the legal entity on an existing environment requires a separate data and identity migration review.

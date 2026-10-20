@@ -9,33 +9,45 @@ export function describeError(error: unknown): { title: string; message: string;
   const detail = error.detail;
   switch (error.status) {
     case 0:
-      return { title: 'Service unreachable', message: detail ?? 'Check your connection and retry.', correlationId };
+      return {
+        title: error.code === 'request-aborted' ? 'Request cancelled' : 'Service unreachable',
+        message: detail ?? 'Check your connection and retry.',
+        correlationId,
+      };
     case 400:
       return {
-        title: error.code === 'validation-error' ? 'Check the highlighted fields' : 'Request not accepted',
+        // Only claim highlighting when the service named the fields; otherwise the detail must carry it.
+        title: error.code === 'validation-error' && error.fieldErrors.length > 0 ? 'Check the highlighted fields' : 'Request not accepted',
         message: detail ?? 'Some details were not accepted. Review and try again.',
         correlationId,
       };
     case 401:
-      return { title: 'Session ended', message: 'Sign in again to continue.', correlationId };
+      return { title: 'Session ended', message: detail ?? 'Sign in again to continue.', correlationId };
     case 403:
       return {
-        title: 'Not permitted',
+        title: error.code === 'session-not-authorized' ? 'Session not authorized' : 'Not permitted',
         message: detail ?? 'Your role or account state does not allow this action.',
         correlationId,
       };
     case 404:
-      return { title: 'Record unavailable', message: 'This record is unavailable or you do not have access to it.', correlationId };
+      return {
+        title: 'Record unavailable',
+        message: detail ?? 'This record is unavailable or you do not have access to it.',
+        correlationId,
+      };
     case 409:
       return {
         title: conflictTitles[error.code ?? ''] ?? 'Action conflicts with current state',
         message: detail ?? 'Reload and try again.',
         correlationId,
       };
+    case 429:
+      return { title: 'Too many requests', message: detail ?? 'Slow down and retry shortly.', correlationId };
     case 503:
       return {
-        title: 'Dependent service unavailable',
-        message: 'A required service did not respond. We could not confirm the outcome; your input is preserved so you can retry.',
+        title: error.code === 'VERIFICATION_SERVICE_UNAVAILABLE' ? 'Email verification unavailable' : 'Dependent service unavailable',
+        message:
+          detail ?? 'A required service did not respond. We could not confirm the outcome; your input is preserved so you can retry.',
         correlationId,
       };
     default:
@@ -50,9 +62,14 @@ export function describeError(error: unknown): { title: string; message: string;
 const conflictTitles: Record<string, string> = {
   'stale-version': 'Profile changed since you loaded it',
   'resource-conflict': 'Conflicting record',
+  'ineligible-transfer-target': 'That Agent cannot receive clients',
   'dependent-transactions': 'Account has transaction references',
   'idempotency-conflict': 'Request key already used',
   'client-lifecycle-conflict': 'Client state changed',
+  'duplicate-contact': 'Email or phone already in use',
+  'reservation-conflict': 'Reservation already held',
+  'evidence-required': 'Approved evidence is required',
+  'evidence-stale': 'Evidence is out of date',
   USER_STATUS_CONFLICT: 'User state changed',
   USER_NOT_PENDING: 'Invitation no longer pending',
   EMAIL_UNAVAILABLE: 'Email unavailable',

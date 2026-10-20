@@ -19,6 +19,10 @@ public interface MeetingRepository extends JpaRepository<Meeting, UUID> {
             + "order by m.prepOnly asc, m.scheduledStart asc")
     List<Meeting> findUpcomingOrPrepByAgentId(@Param("agentId") UUID agentId, @Param("after") Instant after);
 
+    @Query("select m from Meeting m where m.clientId in :clientIds and (m.prepOnly = true or m.scheduledStart > :after) "
+            + "order by m.prepOnly asc, m.scheduledStart asc")
+    List<Meeting> findUpcomingOrPrepByClientIds(@Param("clientIds") List<UUID> clientIds, @Param("after") Instant after);
+
     /** The one prep workspace this Agent has open for this client, if any (see {@code uq_meeting_prep_workspace}). */
     Optional<Meeting> findByAgentIdAndClientIdAndPrepOnlyTrue(UUID agentId, UUID clientId);
 }

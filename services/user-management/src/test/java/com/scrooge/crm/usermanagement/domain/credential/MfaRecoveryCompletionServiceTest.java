@@ -1,6 +1,7 @@
 package com.scrooge.crm.usermanagement.domain.credential;
 
 import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.credential.MfaRecoveryIncompleteException;
 import com.scrooge.crm.usermanagement.domain.user.AccountStatus;
 import com.scrooge.crm.usermanagement.domain.user.CredentialTransitionType;
 import com.scrooge.crm.usermanagement.domain.user.CrmEmailReservation;
@@ -115,8 +116,9 @@ class MfaRecoveryCompletionServiceTest {
     private final CrmUserRepository users = mock(CrmUserRepository.class);
     private final SessionLifecycleService sessions = mock(SessionLifecycleService.class);
     private final AuditAppendService audit = mock(AuditAppendService.class);
+    private final IdentityCommandOutboxRepository commands = mock(IdentityCommandOutboxRepository.class);
     private final MfaRecoveryCompletionService service = new MfaRecoveryCompletionService(provider, users, sessions, audit,
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            Clock.fixed(NOW, ZoneOffset.UTC), commands);
 
     private static CrmUser recoveringUser() {
         UUID id = UUID.randomUUID();
@@ -134,6 +136,9 @@ class MfaRecoveryCompletionServiceTest {
         when(users.findByCognitoSubForUpdate(identity.subject())).thenReturn(Optional.of(user));
         when(provider.findUser(user.id())).thenReturn(Optional.of(new IdentityProfile(identity.subject(), true, false, true)));
 
+        IdentityCommandOutbox reset = completedReset(user);
+        when(commands.findFirstByUserIdAndCommandTypeOrderByUserSequenceDesc(user.id(), IdentityCommandType.RESET_MFA))
+                .thenReturn(Optional.of(reset));
         service.complete(identity, new CorrelationId("completion-correlation"));
 
         assertThat(user.credentialTransitionId()).isNull();
@@ -148,10 +153,118 @@ class MfaRecoveryCompletionServiceTest {
         CrmUser user = recoveringUser();
         SessionIdentity stale = new SessionIdentity(user.cognitoSub(), "old-family", NOW.minusSeconds(60));
         when(users.findByCognitoSubForUpdate(stale.subject())).thenReturn(Optional.of(user));
+        when(commands.findFirstByUserIdAndCommandTypeOrderByUserSequenceDesc(user.id(), IdentityCommandType.RESET_MFA))
+                .thenReturn(Optional.of(completedReset(user)));
 
         assertThatThrownBy(() -> service.complete(stale, new CorrelationId("completion-correlation")))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOfSatisfying(MfaRecoveryIncompleteException.class,
+                        exception -> assertThat(exception.code()).isEqualTo("MFA_RECOVERY_REAUTHENTICATION_REQUIRED"));
         verifyNoInteractions(provider, sessions, audit);
         assertThat(user.credentialTransitionId()).isNotNull();
     }
+    private static IdentityCommandOutbox completedReset(CrmUser user) {
+        IdentityCommandOutbox command = IdentityCommandOutbox.pending(user.id(), IdentityCommandType.RESET_MFA,
+                IdentityCommandKey.forRequest(IdentityCommandType.RESET_MFA, user.id(), "reset"), 1, NOW.minusSeconds(60));
+        command.claim("dispatcher", NOW.minusSeconds(50));
+        command.complete(NOW.minusSeconds(40));
+        return command;
+    }
+
+    @Test
+    void completionCannotOvertakeTheProviderReset() {
+        CrmUser user = recoveringUser();
+        SessionIdentity identity = new SessionIdentity(user.cognitoSub(), "new-family", NOW.minusSeconds(30));
+        when(users.findByCognitoSubForUpdate(identity.subject())).thenReturn(Optional.of(user));
+        assertThatThrownBy(() -> service.complete(identity, CorrelationId.fresh()))
+                .isInstanceOfSatisfying(MfaRecoveryIncompleteException.class,
+                        exception -> assertThat(exception.code()).isEqualTo("MFA_RECOVERY_RESET_PENDING"));
+        verifyNoInteractions(provider, sessions, audit);
+        assertThat(user.credentialTransitionId()).isNotNull();
+    }
+
+    @Test
+    void recoveryStatusNeverReportsADisabledAccountAsReadyForSetup() {
+        CrmUser user = recoveringUser();
+        SessionIdentity identity = new SessionIdentity(user.cognitoSub(), "any-family", NOW.minusSeconds(30));
+        when(users.findByCognitoSub(identity.subject())).thenReturn(Optional.of(user));
+        assertThat(service.isRequired(identity)).isTrue();
+        user.disable(NOW);
+        assertThat(service.isRequired(identity)).isFalse();
+        verifyNoInteractions(provider, sessions, audit, commands);
+    }
+
+    @Test
+    void onlyAnUnverifiedReplacementReportsMissingAuthenticatorSetup() {
+        CrmUser user = recoveringUser();
+        SessionIdentity identity = new SessionIdentity(user.cognitoSub(), "new-family", NOW.minusSeconds(30));
+        when(users.findByCognitoSubForUpdate(identity.subject())).thenReturn(Optional.of(user));
+        when(commands.findFirstByUserIdAndCommandTypeOrderByUserSequenceDesc(user.id(), IdentityCommandType.RESET_MFA))
+                .thenReturn(Optional.of(completedReset(user)));
+        when(provider.findUser(user.id())).thenReturn(Optional.of(new IdentityProfile(identity.subject(), true, false, false)));
+        when(provider.activateRegisteredTotp(user.id())).thenReturn(Optional.of(new IdentityProfile(identity.subject(), true, false, false)));
+        assertThatThrownBy(() -> service.complete(identity, CorrelationId.fresh()))
+                .isInstanceOfSatisfying(MfaRecoveryIncompleteException.class,
+                        exception -> assertThat(exception.code()).isEqualTo("MFA_RECOVERY_AUTHENTICATOR_NOT_VERIFIED"));
+        verifyNoInteractions(sessions, audit);
+        assertThat(user.credentialTransitionId()).isNotNull();
+    }
+
+    @Test
+    void registeredReplacementIsActivatedAndReadBackBeforeRecoveryCompletes() {
+        CrmUser user = recoveringUser();
+        SessionIdentity identity = new SessionIdentity(user.cognitoSub(), "new-family", NOW.minusSeconds(30));
+        when(users.findByCognitoSubForUpdate(identity.subject())).thenReturn(Optional.of(user));
+        when(commands.findFirstByUserIdAndCommandTypeOrderByUserSequenceDesc(user.id(), IdentityCommandType.RESET_MFA))
+                .thenReturn(Optional.of(completedReset(user)));
+        when(provider.findUser(user.id())).thenReturn(Optional.of(new IdentityProfile(identity.subject(), true, false, false)));
+        when(provider.activateRegisteredTotp(user.id())).thenReturn(Optional.of(new IdentityProfile(identity.subject(), true, false, true)));
+
+        service.complete(identity, CorrelationId.fresh());
+
+        verify(provider).activateRegisteredTotp(user.id());
+        assertThat(user.credentialTransitionId()).isNull();
+        verify(sessions).terminateAllForUser(user, SessionTerminationReason.MFA_RECOVERED);
+    }
+
+    @Test
+    void activationCannotCompleteRecoveryForADifferentIdentity() {
+        CrmUser user = recoveringUser();
+        SessionIdentity identity = new SessionIdentity(user.cognitoSub(), "new-family", NOW.minusSeconds(30));
+        when(users.findByCognitoSubForUpdate(identity.subject())).thenReturn(Optional.of(user));
+        when(commands.findFirstByUserIdAndCommandTypeOrderByUserSequenceDesc(user.id(), IdentityCommandType.RESET_MFA))
+                .thenReturn(Optional.of(completedReset(user)));
+        when(provider.findUser(user.id())).thenReturn(Optional.of(new IdentityProfile(identity.subject(), true, false, false)));
+        when(provider.activateRegisteredTotp(user.id())).thenReturn(Optional.of(new IdentityProfile("another-subject", true, false, true)));
+        assertThatThrownBy(() -> service.complete(identity, CorrelationId.fresh())).isInstanceOf(MfaRecoveryIncompleteException.class);
+        verifyNoInteractions(sessions, audit);
+        assertThat(user.credentialTransitionId()).isNotNull();
+    }
+
+    @Test
+    void initialIdentityMismatchNeverAttemptsActivation() {
+        CrmUser user = recoveringUser();
+        SessionIdentity identity = new SessionIdentity(user.cognitoSub(), "new-family", NOW.minusSeconds(30));
+        when(users.findByCognitoSubForUpdate(identity.subject())).thenReturn(Optional.of(user));
+        when(commands.findFirstByUserIdAndCommandTypeOrderByUserSequenceDesc(user.id(), IdentityCommandType.RESET_MFA))
+                .thenReturn(Optional.of(completedReset(user)));
+        when(provider.findUser(user.id())).thenReturn(Optional.of(new IdentityProfile("another-subject", true, false, false)));
+        assertThatThrownBy(() -> service.complete(identity, CorrelationId.fresh())).isInstanceOf(MfaRecoveryIncompleteException.class);
+        verify(provider, never()).activateRegisteredTotp(user.id());
+        verifyNoInteractions(sessions, audit);
+    }
+
+    @Test
+    void activationOutageDoesNotClaimSetupIsMissingOrClearTheRecoveryBlock() {
+        CrmUser user = recoveringUser();
+        SessionIdentity identity = new SessionIdentity(user.cognitoSub(), "new-family", NOW.minusSeconds(30));
+        when(users.findByCognitoSubForUpdate(identity.subject())).thenReturn(Optional.of(user));
+        when(commands.findFirstByUserIdAndCommandTypeOrderByUserSequenceDesc(user.id(), IdentityCommandType.RESET_MFA))
+                .thenReturn(Optional.of(completedReset(user)));
+        when(provider.findUser(user.id())).thenReturn(Optional.of(new IdentityProfile(identity.subject(), true, false, false)));
+        when(provider.activateRegisteredTotp(user.id())).thenThrow(new IdentityProviderUnavailableException("PROVIDER_UNREACHABLE"));
+        assertThatThrownBy(() -> service.complete(identity, CorrelationId.fresh())).isInstanceOf(IdentityProviderUnavailableException.class);
+        verifyNoInteractions(sessions, audit);
+        assertThat(user.credentialTransitionId()).isNotNull();
+    }
+
 }

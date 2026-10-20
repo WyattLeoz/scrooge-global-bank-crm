@@ -50,12 +50,26 @@ public record CognitoProperties(
         }
     }
 
-    public record Scopes(String clientsRead, String clientsWrite, String internalAccess) {
+    /**
+     * Resource-server authorities. {@code clientsRead}/{@code clientsWrite}/{@code internalAccess}
+     * are Client Management's own scopes; {@code accountsRead}/{@code accountsWrite} are the frozen
+     * Account OAuth scopes carried verbatim from the canonical Account contract so existing Account
+     * tokens keep authorizing the consolidated routes.
+     */
+    public record Scopes(
+        String clientsRead,
+        String clientsWrite,
+        String internalAccess,
+        String accountsRead,
+        String accountsWrite
+    ) {
 
         public Scopes {
             requireText(clientsRead, "Clients read scope");
             requireText(clientsWrite, "Clients write scope");
             requireText(internalAccess, "Internal access scope");
+            requireText(accountsRead, "Accounts read scope");
+            requireText(accountsWrite, "Accounts write scope");
         }
 
         private static void requireText(String value, String name) {

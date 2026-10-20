@@ -17,6 +17,5 @@
     <modules>
         <module>services/user-management</module>
         <module>services/client-management</module>
-        <module>services/account-mgmt</module>
     </modules>
 </project>

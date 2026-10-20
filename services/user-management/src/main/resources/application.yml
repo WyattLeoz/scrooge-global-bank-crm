@@ -103,6 +103,9 @@ crm:
     # The final, immutable audit store. The outbox is only the delivery journal;
     # the project-lifetime history lives here.
     table-name: ${AUDIT_TABLE_NAME}
+    # Optional separate physical store for Client/Account/Transaction/import audit events.
+    # Both stores remain behind User Management's authenticated audit APIs.
+    client-table-name: ${CLIENT_AUDIT_TABLE_NAME:${AUDIT_TABLE_NAME}}
     region: ${AWS_REGION}
     # No endpoint-override key. A local emulator endpoint belongs to
     # application-local.yml and to test fixtures; an empty `${VAR:}` default here
@@ -168,6 +171,9 @@ crm:
     # provider. The PENDING gauge must catch that.
     dispatcher-enabled: ${IDENTITY_DISPATCHER_ENABLED:false}
 
+  client-management:
+    base-url: ${CLIENT_MANAGEMENT_BASE_URL:http://localhost:8080}
+
   verification:
     secret-id: ${VERIFICATION_SECRET_ID}
     region: ${AWS_REGION}
@@ -192,6 +198,7 @@ management:
       show-details: never
 
 server:
+  port: ${SERVER_PORT:8081}
   shutdown: graceful
 
 logging:

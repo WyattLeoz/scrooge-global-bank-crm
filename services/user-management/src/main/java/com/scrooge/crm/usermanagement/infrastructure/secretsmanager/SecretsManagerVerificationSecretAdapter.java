@@ -1,6 +1,8 @@
 package com.scrooge.crm.usermanagement.infrastructure.secretsmanager;
 
 import com.scrooge.crm.usermanagement.domain.VerificationSecretPort;
+import com.scrooge.crm.usermanagement.domain.VerificationServiceUnavailableException;
+import software.amazon.awssdk.core.exception.SdkException;
 import com.scrooge.crm.usermanagement.infrastructure.config.VerificationProperties;
 import java.nio.charset.StandardCharsets;
 import org.springframework.stereotype.Component;
@@ -26,11 +28,15 @@ public class SecretsManagerVerificationSecretAdapter implements VerificationSecr
             synchronized (this) {
                 value = cached;
                 if (value == null) {
-                    String secret = secrets.getSecretValue(GetSecretValueRequest.builder().secretId(secretId).build()).secretString();
-                    if (secret == null || secret.isBlank()) {
-                        throw new IllegalStateException("verification secret is missing");
+                    try {
+                        String secret = secrets.getSecretValue(GetSecretValueRequest.builder().secretId(secretId).build()).secretString();
+                        if (secret == null || secret.isBlank()) {
+                            throw new VerificationServiceUnavailableException();
+                        }
+                        cached = value = secret.getBytes(StandardCharsets.UTF_8);
+                    } catch (SdkException unavailable) {
+                        throw new VerificationServiceUnavailableException(unavailable);
                     }
-                    cached = value = secret.getBytes(StandardCharsets.UTF_8);
                 }
             }
         }

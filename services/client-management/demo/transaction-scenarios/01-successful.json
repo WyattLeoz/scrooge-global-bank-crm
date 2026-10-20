@@ -1,0 +1,150 @@
+{
+  "items": [
+    {
+      "bankTransactionId": "DUMMY-DEPOSIT-COMPLETED-01",
+      "clientId": "11111111-1111-4111-8111-111111111111",
+      "accountId": "22222222-2222-4222-8222-222222222222",
+      "legalEntityId": "SG-TEST-ENTITY",
+      "type": "DEPOSIT",
+      "amount": 125.5,
+      "currency": "SGD",
+      "occurredAt": "2026-10-01T02:00:00Z",
+      "status": "COMPLETED",
+      "sourceUpdatedAt": "2026-10-01T02:05:00Z"
+    },
+    {
+      "bankTransactionId": "DUMMY-DEPOSIT-PENDING-01",
+      "clientId": "11111111-1111-4111-8111-111111111111",
+      "accountId": "22222222-2222-4222-8222-222222222222",
+      "legalEntityId": "SG-TEST-ENTITY",
+      "type": "DEPOSIT",
+      "amount": 125.5,
+      "currency": "SGD",
+      "occurredAt": "2026-10-01T02:00:00Z",
+      "status": "PENDING",
+      "sourceUpdatedAt": "2026-10-01T02:05:00Z"
+    },
+    {
+      "bankTransactionId": "DUMMY-DEPOSIT-FAILED-01",
+      "clientId": "11111111-1111-4111-8111-111111111111",
+      "accountId": "22222222-2222-4222-8222-222222222222",
+      "legalEntityId": "SG-TEST-ENTITY",
+      "type": "DEPOSIT",
+      "amount": 125.5,
+      "currency": "SGD",
+      "occurredAt": "2026-10-01T02:00:00Z",
+      "status": "FAILED",
+      "sourceUpdatedAt": "2026-10-01T02:05:00Z"
+    },
+    {
+      "bankTransactionId": "DUMMY-WITHDRAWAL-COMPLETED-01",
+      "clientId": "11111111-1111-4111-8111-111111111111",
+      "accountId": "22222222-2222-4222-8222-222222222222",
+      "legalEntityId": "SG-TEST-ENTITY",
+      "type": "WITHDRAWAL",
+      "amount": 40.25,
+      "currency": "SGD",
+      "occurredAt": "2026-10-01T02:00:00Z",
+      "status": "COMPLETED",
+      "sourceUpdatedAt": "2026-10-01T02:05:00Z"
+    },
+    {
+      "bankTransactionId": "DUMMY-WITHDRAWAL-PENDING-01",
+      "clientId": "11111111-1111-4111-8111-111111111111",
+      "accountId": "22222222-2222-4222-8222-222222222222",
+      "legalEntityId": "SG-TEST-ENTITY",
+      "type": "WITHDRAWAL",
+      "amount": 40.25,
+      "currency": "SGD",
+      "occurredAt": "2026-10-01T02:00:00Z",
+      "status": "PENDING",
+      "sourceUpdatedAt": "2026-10-01T02:05:00Z"
+    },
+    {
+      "bankTransactionId": "DUMMY-WITHDRAWAL-FAILED-01",
+      "clientId": "11111111-1111-4111-8111-111111111111",
+      "accountId": "22222222-2222-4222-8222-222222222222",
+      "legalEntityId": "SG-TEST-ENTITY",
+      "type": "WITHDRAWAL",
+      "amount": 40.25,
+      "currency": "SGD",
+      "occurredAt": "2026-10-01T02:00:00Z",
+      "status": "FAILED",
+      "sourceUpdatedAt": "2026-10-01T02:05:00Z"
+    },
+    {
+      "bankTransactionId": "DUMMY-DEPOSIT-COMPLETED-02",
+      "clientId": "11111111-1111-4111-8111-111111111111",
+      "accountId": "22222222-2222-4222-8222-222222222222",
+      "legalEntityId": "SG-TEST-ENTITY",
+      "type": "DEPOSIT",
+      "amount": 125.5,
+      "currency": "SGD",
+      "occurredAt": "2026-10-02T02:00:00Z",
+      "status": "COMPLETED",
+      "sourceUpdatedAt": "2026-10-02T02:05:00Z"
+    },
+    {
+      "bankTransactionId": "DUMMY-DEPOSIT-PENDING-02",
+      "clientId": "11111111-1111-4111-8111-111111111111",
+      "accountId": "22222222-2222-4222-8222-222222222222",
+      "legalEntityId": "SG-TEST-ENTITY",
+      "type": "DEPOSIT",
+      "amount": 125.5,
+      "currency": "SGD",
+      "occurredAt": "2026-10-02T02:00:00Z",
+      "status": "PENDING",
+      "sourceUpdatedAt": "2026-10-02T02:05:00Z"
+    },
+    {
+      "bankTransactionId": "DUMMY-DEPOSIT-FAILED-02",
+      "clientId": "11111111-1111-4111-8111-111111111111",
+      "accountId": "22222222-2222-4222-8222-222222222222",
+      "legalEntityId": "SG-TEST-ENTITY",
+      "type": "DEPOSIT",
+      "amount": 125.5,
+      "currency": "SGD",
+      "occurredAt": "2026-10-02T02:00:00Z",
+      "status": "FAILED",
+      "sourceUpdatedAt": "2026-10-02T02:05:00Z"
+    },
+    {
+      "bankTransactionId": "DUMMY-WITHDRAWAL-COMPLETED-02",
+      "clientId": "11111111-1111-4111-8111-111111111111",
+      "accountId": "22222222-2222-4222-8222-222222222222",
+      "legalEntityId": "SG-TEST-ENTITY",
+      "type": "WITHDRAWAL",
+      "amount": 40.25,
+      "currency": "SGD",
+      "occurredAt": "2026-10-02T02:00:00Z",
+      "status": "COMPLETED",
+      "sourceUpdatedAt": "2026-10-02T02:05:00Z"
+    },
+    {
+      "bankTransactionId": "DUMMY-WITHDRAWAL-PENDING-02",
+      "clientId": "11111111-1111-4111-8111-111111111111",
+      "accountId": "22222222-2222-4222-8222-222222222222",
+      "legalEntityId": "SG-TEST-ENTITY",
+      "type": "WITHDRAWAL",
+      "amount": 40.25,
+      "currency": "SGD",
+      "occurredAt": "2026-10-02T02:00:00Z",
+      "status": "PENDING",
+      "sourceUpdatedAt": "2026-10-02T02:05:00Z"
+    },
+    {
+      "bankTransactionId": "DUMMY-WITHDRAWAL-FAILED-02",
+      "clientId": "11111111-1111-4111-8111-111111111111",
+      "accountId": "22222222-2222-4222-8222-222222222222",
+      "legalEntityId": "SG-TEST-ENTITY",
+      "type": "WITHDRAWAL",
+      "amount": 40.25,
+      "currency": "SGD",
+      "occurredAt": "2026-10-02T02:00:00Z",
+      "status": "FAILED",
+      "sourceUpdatedAt": "2026-10-02T02:05:00Z"
+    }
+  ],
+  "nextCursor": null,
+  "hasMore": false
+}

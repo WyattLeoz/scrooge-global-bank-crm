@@ -12,6 +12,7 @@ class CanonicalAuditEventTest {
     private static final UUID EVENT_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
     private static final UUID CLIENT_ID = UUID.fromString("22222222-2222-4222-8222-222222222222");
     private static final UUID ACCOUNT_ID = UUID.fromString("33333333-3333-4333-8333-333333333333");
+    private static final UUID TRANSACTION_ID = UUID.fromString("44444444-4444-4444-8444-444444444444");
     private static final Instant OCCURRED_AT = Instant.parse("2026-09-21T00:00:00Z");
 
     @Test
@@ -40,11 +41,54 @@ class CanonicalAuditEventTest {
     }
 
     @Test
+    void clientManagementOwnsConsolidatedAccountEvents() {
+        CanonicalAuditEvent event = CanonicalAuditEvent.create(
+                EVENT_ID, "key", AuditSourceService.CLIENT_MANAGEMENT, "SG", "correlation", "actor",
+                null, CLIENT_ID, ACCOUNT_ID, "ACCOUNT_CREATED", AuditOutcome.SUCCEEDED, null, OCCURRED_AT,
+                CanonicalAuditPayload.none());
+
+        assertThat(event.sourceService()).isEqualTo(AuditSourceService.CLIENT_MANAGEMENT);
+        assertThat(event.accountId()).isEqualTo(ACCOUNT_ID);
+    }
+
+    @Test
     void arbitraryReasonTextIsRejected() {
         assertThatIllegalArgumentException().isThrownBy(() -> CanonicalAuditEvent.create(
                 EVENT_ID, "key", AuditSourceService.CLIENT_MANAGEMENT, "SG", "correlation", "actor",
                 null, null, null, "CLIENT_AUTHORIZATION_CHECKED", AuditOutcome.DENIED,
                 "session expired because user@example.test", OCCURRED_AT, CanonicalAuditPayload.none()));
+    }
+
+    @Test
+    void clientManagementOwnsTransactionReadEventsWithTransactionIdentifiers() {
+        CanonicalAuditEvent detail = CanonicalAuditEvent.create(
+                EVENT_ID, "key", AuditSourceService.CLIENT_MANAGEMENT, "SG", "correlation", "actor",
+                null, CLIENT_ID, ACCOUNT_ID, TRANSACTION_ID, "TRANSACTION_READ", AuditOutcome.SUCCEEDED,
+                null, OCCURRED_AT, CanonicalAuditPayload.none());
+        CanonicalAuditEvent unresolved = CanonicalAuditEvent.create(
+                EVENT_ID, "key", AuditSourceService.CLIENT_MANAGEMENT, "SG", "correlation", "actor",
+                null, null, null, TRANSACTION_ID, "TRANSACTION_READ", AuditOutcome.DENIED,
+                "RESOURCE_UNAVAILABLE", OCCURRED_AT, CanonicalAuditPayload.none());
+
+        assertThat(detail.transactionId()).isEqualTo(TRANSACTION_ID);
+        assertThat(unresolved.transactionId()).isEqualTo(TRANSACTION_ID);
+        assertThat(unresolved.clientId()).isNull();
+    }
+
+    @Test
+    void transactionReadWithoutAnyIdentifierIsRejected() {
+        assertThatIllegalArgumentException().isThrownBy(() -> CanonicalAuditEvent.create(
+                EVENT_ID, "key", AuditSourceService.CLIENT_MANAGEMENT, "SG", "correlation", "actor",
+                null, null, null, null, "TRANSACTION_READ", AuditOutcome.SUCCEEDED, null, OCCURRED_AT,
+                CanonicalAuditPayload.none()));
+    }
+
+    @Test
+    void userManagementEventsRejectTransactionIdentifiers() {
+        assertThatIllegalArgumentException().isThrownBy(() -> CanonicalAuditEvent.create(
+                EVENT_ID, "key", AuditSourceService.USER_MANAGEMENT, "SG", "correlation", "actor",
+                null, null, null, TRANSACTION_ID, "USER_ENABLED", AuditOutcome.SUCCEEDED, null, OCCURRED_AT,
+                new CanonicalAuditPayload.Sanitized("{}")));
     }
 
     @Test

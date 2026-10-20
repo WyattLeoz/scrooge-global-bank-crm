@@ -41,6 +41,9 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class ConnectorControllerTest {
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.scrooge.crm.meetingcopilot.infrastructure.security.StaffReadGuard staffReadGuard;
+
     private static final UUID AGENT_ID = UUID.fromString("a1111111-1111-4111-8111-111111111111");
     private static final URI PROVIDER_URL = URI.create("https://accounts.google.com/o/oauth2/v2/auth?state=one-time");
 

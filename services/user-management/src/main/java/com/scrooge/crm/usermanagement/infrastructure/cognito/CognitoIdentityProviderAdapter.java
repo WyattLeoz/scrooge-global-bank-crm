@@ -22,6 +22,9 @@ import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminDelete
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminEnableUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminSetUserPasswordRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminSetUserMfaPreferenceRequest;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.SoftwareTokenMfaSettingsType;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.InvalidParameterException;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserResponse;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminUserGlobalSignOutRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminUpdateUserAttributesRequest;
@@ -271,6 +274,28 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
             log.warn("Cognito reconciliation read failed for user {}: {}", userId, failure.getClass().getSimpleName());
             return IdentityCommandResult.transientFailure(RECONCILE_READ_FAILED);
         }
+    }
+
+    @Override
+    public Optional<IdentityProfile> activateRegisteredTotp(UUID userId) {
+        try {
+            call("AdminSetUserMFAPreference", () -> cognito.adminSetUserMFAPreference(
+                    AdminSetUserMfaPreferenceRequest.builder()
+                            .userPoolId(userPoolId).username(userId.toString())
+                            .softwareTokenMfaSettings(SoftwareTokenMfaSettingsType.builder()
+                                    .enabled(true).preferredMfa(true).build())
+                            .build()));
+        } catch (UserNotFoundException missing) {
+            return Optional.empty();
+        } catch (InvalidParameterException incomplete) {
+            // Cognito refuses activation when no registered authenticator is available.
+            // Read back rather than treating this response as proof of enrollment.
+            return findUser(userId);
+        } catch (SdkException failure) {
+            log.warn("Cognito authenticator activation failed for user {}: {}", userId, failure.getClass().getSimpleName());
+            throw new IdentityProviderUnavailableException(PROVIDER_UNREACHABLE);
+        }
+        return findUser(userId);
     }
 
     private static IdentityCommandResult classify(String operation, UUID userId, SdkException failure) {

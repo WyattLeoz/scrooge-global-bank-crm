@@ -45,3 +45,15 @@ export const test = base.extend<{ pageErrors: string[] }>({
 });
 
 export { expect };
+
+/** A protected route must present sign-in to an anonymous visitor. */
+export async function expectRedirectedToSignIn(page: Page) {
+  await expect(page).toHaveURL(/\/sign-in/);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+}
+
+/** The delivered application must not expose any identity/role selector. */
+export async function expectNoIdentitySelector(page: Page) {
+  await expect(page.getByLabel('Select local identity preset')).toHaveCount(0);
+  await expect(page.getByLabel('Requesting agent')).toHaveCount(0);
+}

@@ -9,15 +9,15 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
-import com.scrooge.crm.clientmanagement.domain.AuditAction;
-import com.scrooge.crm.clientmanagement.domain.AuditEvent;
-import com.scrooge.crm.clientmanagement.domain.AuditOutcome;
-import com.scrooge.crm.clientmanagement.domain.AuditStoreException;
-import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditEvent;
-import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditOutcome;
-import com.scrooge.crm.clientmanagement.domain.ClientActivitySummary;
-import com.scrooge.crm.clientmanagement.domain.EncryptedPayload;
-import com.scrooge.crm.clientmanagement.domain.PermanentAuditDeliveryException;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditAction;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditEvent;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditOutcome;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditStoreException;
+import com.scrooge.crm.clientmanagement.domain.audit.AuthorizationAuditEvent;
+import com.scrooge.crm.clientmanagement.domain.audit.AuthorizationAuditOutcome;
+import com.scrooge.crm.clientmanagement.domain.client.ClientActivitySummary;
+import com.scrooge.crm.clientmanagement.domain.shared.EncryptedPayload;
+import com.scrooge.crm.clientmanagement.domain.audit.PermanentAuditDeliveryException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -162,6 +162,20 @@ class UserManagementAuditAdapterTest {
             assertThat(summary.correlationId()).isEqualTo("correlation-2");
         });
         assertThat(fixture.registrationIds).containsExactly("user-management-audit");
+    }
+
+    @Test
+    void readsConsolidatedAccountActivityFromTheClientManagementSource() {
+        var fixture = fixture();
+        fixture.server.expect(requestTo(activityUrl(0, 20)))
+            .andRespond(withSuccess(activityPage(item("CLIENT_MANAGEMENT", "SG", CLIENT_ID, "ACCOUNT_CREATED",
+                "SUCCEEDED")), MediaType.APPLICATION_JSON));
+
+        Page<ClientActivitySummary> page = fixture.adapter.findClientActivity("SG", CLIENT_ID, PageRequest.of(0, 20));
+
+        assertThat(page.getContent()).singleElement()
+            .extracting(ClientActivitySummary::action)
+            .isEqualTo(AuditAction.CREATE);
     }
 
     @Test

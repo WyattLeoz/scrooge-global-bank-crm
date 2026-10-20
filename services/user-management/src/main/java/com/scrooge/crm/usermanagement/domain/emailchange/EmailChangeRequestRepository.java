@@ -26,6 +26,15 @@ public interface EmailChangeRequestRepository extends JpaRepository<EmailChangeR
     @Query("select r from EmailChangeRequest r where r.id = :id")
     Optional<EmailChangeRequest> findByIdForUpdate(@Param("id") UUID id);
 
+    /** Reads only the current request for the authenticated account, without taking a mutation lock. */
+    @Query("""
+            select r from EmailChangeRequest r
+            where r.userId = :userId and r.status in (
+                com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeStatus.PENDING,
+                com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeStatus.APPLYING)
+            """)
+    Optional<EmailChangeRequest> findCurrentByUserId(@Param("userId") UUID userId);
+
     /** At most one request is PENDING or APPLYING per user, guarded again by the partial unique index. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

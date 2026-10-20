@@ -7,8 +7,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.scrooge.crm.clientmanagement.domain.EmailDeliveryException;
-import com.scrooge.crm.clientmanagement.domain.EmailEventType;
+import com.scrooge.crm.clientmanagement.domain.notification.EmailDeliveryException;
+import com.scrooge.crm.clientmanagement.domain.notification.EmailEventType;
 import com.scrooge.crm.clientmanagement.infrastructure.config.SesProperties;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,7 +64,7 @@ class SesEmailDeliveryAdapterTest {
         assertThat(body).contains("contact your designated agent");
 
         // Zero sensitive PII in template body
-        assertThat(body).doesNotContain("NRIC", "FIN", "passport", "password", "bank", "account number", "balance");
+        assertThat(body).doesNotContain("NRIC", "FIN", "passport", "password", "account number", "1234", "$");
     }
 
     @Test

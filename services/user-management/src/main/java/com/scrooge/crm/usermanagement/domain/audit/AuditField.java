@@ -56,6 +56,12 @@ public enum AuditField {
     REDRIVEN_EVENT_ID,
     EXHAUSTED_ATTEMPT_COUNT,
 
-    /** A bounded helpdesk reference proving staff verification, never the underlying evidence. */
-    VERIFICATION_REFERENCE
+    /** Historical external helpdesk reference, retained for reading older events. */
+    VERIFICATION_REFERENCE,
+
+    /** Server-generated non-secret reference identifying an authenticator recovery. */
+    RECOVERY_REFERENCE,
+
+    /** The administrator attested to identity verification; never the evidence itself. */
+    IDENTITY_VERIFIED
 }

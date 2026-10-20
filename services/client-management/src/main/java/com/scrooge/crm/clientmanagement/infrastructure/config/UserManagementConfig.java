@@ -1,6 +1,6 @@
 package com.scrooge.crm.clientmanagement.infrastructure.config;
 
-import com.scrooge.crm.clientmanagement.domain.LegalEntityContext;
+import com.scrooge.crm.clientmanagement.domain.shared.LegalEntityContext;
 import java.net.http.HttpClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;

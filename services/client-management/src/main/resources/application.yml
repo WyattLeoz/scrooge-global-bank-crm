@@ -62,6 +62,15 @@ logging:
     org.hibernate.orm.jdbc.error: OFF
 
 crm:
+  # One-shot account cutover (Phase 6 Task 6.1). The source is Account Management's database reached
+  # through a dedicated READ-ONLY credential; it is used only by the non-web maintenance command and
+  # never becomes a runtime dependency of the web application.
+  account-migration:
+    source-system: ${CRM_ACCOUNT_MIGRATION_SOURCE_SYSTEM:ACCOUNT-MANAGEMENT}
+    source-url: ${CRM_ACCOUNT_MIGRATION_SOURCE_URL:}
+    source-username: ${CRM_ACCOUNT_MIGRATION_SOURCE_USERNAME:}
+    source-password: ${CRM_ACCOUNT_MIGRATION_SOURCE_PASSWORD:}
+    legal-entity-id: ${CRM_LEGAL_ENTITY_ID}
   crypto:
     key-id: ${CRM_CRYPTO_KEY_ID}
     secret-key: ${CRM_CRYPTO_SECRET_KEY}
@@ -77,13 +86,37 @@ crm:
       clients-read: ${CRM_COGNITO_SCOPE_CLIENTS_READ:client-management/clients.read}
       clients-write: ${CRM_COGNITO_SCOPE_CLIENTS_WRITE:client-management/clients.write}
       internal-access: ${CRM_COGNITO_SCOPE_INTERNAL_ACCESS:client-management/internal.access}
+      # Frozen Account resource-server authorities, preserved verbatim from the canonical Account
+      # contract so existing accounts.read/accounts.write tokens authorize the consolidated routes.
+      accounts-read: ${CRM_COGNITO_SCOPE_ACCOUNTS_READ:accounts.read}
+      accounts-write: ${CRM_COGNITO_SCOPE_ACCOUNTS_WRITE:accounts.write}
   user-management:
     base-url: ${CRM_USER_MANAGEMENT_BASE_URL}
     timeout: ${CRM_USER_MANAGEMENT_TIMEOUT:250ms}
     legal-entity-id: ${CRM_LEGAL_ENTITY_ID}
-  account-management:
-    base-url: ${CRM_ACCOUNT_MANAGEMENT_BASE_URL:http://127.0.0.1:8082}
-    timeout: ${CRM_ACCOUNT_MANAGEMENT_TIMEOUT:250ms}
+  # Core-banking change stream. The base URL, legal entity, source system, and page bounds come from
+  # trusted deployment configuration and are never supplied by a request. The OAuth machine
+  # credentials live in the Spring OAuth2 client registration (Secrets Manager at runtime).
+  core-banking:
+    base-url: ${CRM_CORE_BANKING_BASE_URL}
+    timeout: ${CRM_CORE_BANKING_TIMEOUT:5s}
+    legal-entity-id: ${CRM_LEGAL_ENTITY_ID}
+    source-system: ${CRM_CORE_BANKING_SOURCE_SYSTEM:CORE-BANK}
+    page-size: ${CRM_CORE_BANKING_PAGE_SIZE:100}
+    max-page-size: ${CRM_CORE_BANKING_MAX_PAGE_SIZE:500}
+    # Hard per-invocation page bound so one run cannot exceed the Lambda/ECS execution budget while
+    # the source keeps reporting more pages. Progress persists through the checkpoint; the next
+    # hourly invocation resumes from the last committed cursor.
+    max-pages-per-run: ${CRM_CORE_BANKING_MAX_PAGES_PER_RUN:200}
+  # The EventBridge bus is deployment-owned and therefore has no application default.
+  client.business-events:
+    bus-name: ${CRM_EVENTBRIDGE_BUS_NAME}
+    source: ${CRM_EVENTBRIDGE_SOURCE:crm.client-management}
+    region: ${AWS_REGION:}
+    endpoint-url: ${CRM_EVENTBRIDGE_ENDPOINT_URL:}
+    max-delivery-attempts: ${CRM_EVENTBRIDGE_MAX_DELIVERY_ATTEMPTS:3}
+    backoff-base: ${CRM_EVENTBRIDGE_BACKOFF_BASE:1s}
+    batch-size: ${CRM_EVENTBRIDGE_BATCH_SIZE:50}
   client.audit:
     dispatcher:
       enabled: ${CRM_AUDIT_DISPATCHER_ENABLED:true}
@@ -91,6 +124,57 @@ crm:
       max-delivery-attempts: ${CRM_AUDIT_MAX_DELIVERY_ATTEMPTS:3}
       backoff-base-ms: ${CRM_AUDIT_BACKOFF_BASE_MS:1000}
       batch-size: ${CRM_AUDIT_BATCH_SIZE:50}
+  # Consolidated account audit dispatch. Enabled by default and delivered through Client
+  # Management's existing User Management audit identity. Independent of notification mapping.
+  client.account-audit:
+    dispatcher:
+      enabled: ${CRM_ACCOUNT_AUDIT_DISPATCHER_ENABLED:true}
+      interval-ms: ${CRM_ACCOUNT_AUDIT_DISPATCHER_INTERVAL_MS:5000}
+      legal-entity-id: ${CRM_LEGAL_ENTITY_ID}
+      max-delivery-attempts: ${CRM_ACCOUNT_AUDIT_MAX_DELIVERY_ATTEMPTS:3}
+      backoff-base: ${CRM_ACCOUNT_AUDIT_BACKOFF_BASE:1s}
+      batch-size: ${CRM_ACCOUNT_AUDIT_BATCH_SIZE:50}
+  # Account notification mapping onto the existing email outbox. Enabled by default and controlled
+  # independently of account audit delivery.
+  client.account-notification:
+    dispatcher:
+      enabled: ${CRM_ACCOUNT_NOTIFICATION_DISPATCHER_ENABLED:true}
+      interval-ms: ${CRM_ACCOUNT_NOTIFICATION_DISPATCHER_INTERVAL_MS:5000}
+      batch-size: ${CRM_ACCOUNT_NOTIFICATION_BATCH_SIZE:50}
+      retry-backoff: ${CRM_ACCOUNT_NOTIFICATION_RETRY_BACKOFF:30s}
+  # Consolidated transaction read audit dispatch. Enabled by default and delivered through Client
+  # Management's existing User Management audit identity, independently of account and client audit.
+  client.transaction-read-audit:
+    dispatcher:
+      enabled: ${CRM_TRANSACTION_READ_AUDIT_DISPATCHER_ENABLED:true}
+      interval-ms: ${CRM_TRANSACTION_READ_AUDIT_DISPATCHER_INTERVAL_MS:5000}
+      legal-entity-id: ${CRM_LEGAL_ENTITY_ID}
+      max-delivery-attempts: ${CRM_TRANSACTION_READ_AUDIT_MAX_DELIVERY_ATTEMPTS:3}
+      backoff-base: ${CRM_TRANSACTION_READ_AUDIT_BACKOFF_BASE:1s}
+      batch-size: ${CRM_TRANSACTION_READ_AUDIT_BATCH_SIZE:50}
+  # Import lifecycle and cursor maintenance audit dispatch. Enabled by default and delivered through
+  # Client Management's existing User Management audit identity, independently of transaction-read,
+  # account, and client audit.
+  client.import-audit:
+    dispatcher:
+      enabled: ${CRM_IMPORT_AUDIT_DISPATCHER_ENABLED:true}
+      interval-ms: ${CRM_IMPORT_AUDIT_DISPATCHER_INTERVAL_MS:5000}
+      legal-entity-id: ${CRM_LEGAL_ENTITY_ID}
+      max-delivery-attempts: ${CRM_IMPORT_AUDIT_MAX_DELIVERY_ATTEMPTS:3}
+      backoff-base: ${CRM_IMPORT_AUDIT_BACKOFF_BASE:1s}
+      batch-size: ${CRM_IMPORT_AUDIT_BATCH_SIZE:50}
+  # Scheduled 30-day cleanup of expired operational import runs and rejections. It never selects a
+  # transaction, a checkpoint, an audit outbox, or an immutable audit record.
+  client.import-retention:
+    enabled: ${CRM_IMPORT_RETENTION_ENABLED:true}
+    interval-ms: ${CRM_IMPORT_RETENTION_INTERVAL_MS:3600000}
+    retention: ${CRM_IMPORT_RETENTION:30d}
+    batch-size: ${CRM_IMPORT_RETENTION_BATCH_SIZE:1000}
+  # In-process import trigger. Disabled by default: runtime scheduling is owned by infrastructure
+  # (EventBridge Scheduler), and enabling this in-process timer would duplicate the trigger.
+  client.import:
+    enabled: ${CRM_IMPORT_TRIGGER_ENABLED:false}
+    interval-ms: ${CRM_IMPORT_TRIGGER_INTERVAL_MS:3600000}
   ses:
     region: ${CRM_SES_REGION:us-east-1}
     endpoint-url: ${CRM_SES_ENDPOINT_URL:}

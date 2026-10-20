@@ -1,5 +1,6 @@
 package com.scrooge.crm.usermanagement.integration;
 
+import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransferResult;
 import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionPort;
 import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionState;
 import java.util.Map;
@@ -21,6 +22,12 @@ class PromotionTransitionTestConfiguration {
 
     static final class RecordingClientTransitionPort implements ClientTransitionPort {
         private final Map<UUID, ClientTransitionState> transitions = new ConcurrentHashMap<>();
+        private final Map<UUID, ClientTransferResult> receipts = new ConcurrentHashMap<>();
+        private final java.util.Set<UUID> loseResponses = ConcurrentHashMap.newKeySet();
+        private final Map<UUID, Runnable> beforeTransfers = new ConcurrentHashMap<>();
+
+        void loseNextTransferResponse(UUID id) { loseResponses.add(id); }
+        void beforeTransfer(UUID id, Runnable callback) { beforeTransfers.put(id, callback); }
 
         @Override
         public ClientTransitionState blockAssignments(UUID transitionId, UUID agentUserId) {
@@ -28,7 +35,24 @@ class PromotionTransitionTestConfiguration {
         }
 
         @Override
-        public ClientTransitionState findTransition(UUID transitionId) {
+        public ClientTransferResult transferAssignments(UUID transitionId, UUID agentUserId, UUID targetAgentId, UUID operationId, com.scrooge.crm.usermanagement.domain.CorrelationId correlationId) {
+            Runnable callback = beforeTransfers.remove(transitionId);
+            if (callback != null) callback.run();
+            ClientTransferResult receipt = receipts.computeIfAbsent(transitionId, id -> {
+                ClientTransitionState current = transitions.get(id);
+                if (current == null) throw new IllegalStateException("promotion transition not found in Client Service");
+                ClientTransitionState transferred = new ClientTransitionState(true, 0);
+                transitions.put(id, transferred);
+                return new ClientTransferResult(transferred, current.remainingAssignmentCount());
+            });
+            if (loseResponses.remove(transitionId)) {
+                throw new com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionUnavailableException("CLIENT_TRANSITION_UNAVAILABLE");
+            }
+            return receipt;
+        }
+
+        @Override
+        public ClientTransitionState findTransition(UUID transitionId, UUID agentUserId) {
             ClientTransitionState state = transitions.get(transitionId);
             if (state == null) {
                 throw new IllegalStateException("promotion transition not found in Client Service");

@@ -1,0 +1,615 @@
+# Scrooge CRM Client Management — consolidation FORWARD contract (hand-authored)
+#
+# This file is NOT generated from the running application. It freezes the *target* public
+# surface for the Client/Account/Transaction consolidation so Phases 1-3 can implement
+# against a reviewed contract. It carries the existing `/api/v1/accounts` operations
+# unchanged plus the three approved transaction read operations.
+#
+# `openapi/client-management-v1.json` remains the GENERATED artifact for the routes that
+# are actually implemented today (see README.md). Once the Account and transaction
+# controllers exist, the generated artifact must be regenerated from the running
+# application and must match this forward contract for the covered routes.
+openapi: 3.1.1
+info:
+  title: Scrooge CRM Client Management consolidation forward contract
+  version: v1
+  description: |
+    Hand-authored forward contract for the approved Client, Account, and Transaction
+    consolidation. Existing Account operations preserve their externally visible
+    semantics exactly (paths, required headers, pagination, money rules, problem
+    responses). Transaction operations are read-only.
+servers:
+  - url: /
+security:
+  - cognitoAccessToken: []
+paths:
+  /api/v1/accounts:
+    post:
+      tags: [Accounts]
+      summary: Open a bank-account record
+      description: >-
+        Requires accounts.write, a fresh User Management decision, Client eligibility, and a
+        lifecycle reservation. Account state and a durable reservation-commit command are
+        persisted atomically; retries return the original account. No funds or transactions
+        are moved.
+      operationId: openAccount
+      security:
+        - cognitoAccessToken: [accounts.write]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/UserInitiated"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAccount"
+      responses:
+        "201":
+          description: Created or safely replayed
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          description: Client is absent or inaccessible (indistinguishable)
+        "409":
+          description: Idempotency-key conflict
+        "503":
+          description: User or Client Management unavailable; creation is not authorized
+  /api/v1/accounts/{accountId}:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: "#/components/parameters/CorrelationId"
+    get:
+      tags: [Accounts]
+      summary: Get an active bank account (supporting endpoint)
+      operationId: getAccount
+      security:
+        - cognitoAccessToken: [accounts.read]
+      parameters:
+        - $ref: "#/components/parameters/UserInitiated"
+      responses:
+        "200":
+          description: Account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "404":
+          description: Absent, deleted, or inaccessible
+    delete:
+      tags: [Accounts]
+      summary: Soft-delete an account after dependency checks
+      operationId: deleteAccount
+      security:
+        - cognitoAccessToken: [accounts.write]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/UserInitiated"
+      responses:
+        "204":
+          description: Deleted or previously deleted
+        "404":
+          description: Absent or inaccessible
+        "503":
+          description: Required dependency unavailable; no deletion occurs
+  /api/v1/clients/{clientId}/accounts:
+    get:
+      tags: [Accounts]
+      summary: List active accounts for an authorized client
+      operationId: listClientAccounts
+      security:
+        - cognitoAccessToken: [accounts.read]
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/UserInitiated"
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountPage"
+        "404":
+          description: Client absent or inaccessible
+        "503":
+          description: Client Service unavailable
+  /api/v1/clients/{clientId}/transactions:
+    parameters:
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: "#/components/parameters/CorrelationId"
+      - $ref: "#/components/parameters/UserInitiated"
+    get:
+      tags: [Transactions]
+      summary: List imported transactions for a client
+      description: >-
+        Read-only imported transactions for the assigned Agent or an active Admin or Root Admin
+        within the legal entity, after a fresh User Management authorization decision.
+      operationId: listClientTransactions
+      security:
+        - cognitoAccessToken: ["client-management/clients.read"]
+      parameters:
+        - $ref: "#/components/parameters/TransactionPage"
+        - $ref: "#/components/parameters/TransactionSize"
+        - $ref: "#/components/parameters/TransactionSort"
+        - $ref: "#/components/parameters/TransactionStatusFilter"
+        - $ref: "#/components/parameters/TransactionTypeFilter"
+        - $ref: "#/components/parameters/TransactionFromFilter"
+        - $ref: "#/components/parameters/TransactionToFilter"
+        - $ref: "#/components/parameters/TransactionIdFilter"
+      responses:
+        "200":
+          description: Page of transactions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionPageResponse"
+        "400":
+          description: Invalid range or unsupported sort field
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          description: Client is absent or inaccessible (indistinguishable)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /api/v1/accounts/{accountId}/transactions:
+    parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: "#/components/parameters/CorrelationId"
+      - $ref: "#/components/parameters/UserInitiated"
+    get:
+      tags: [Transactions]
+      summary: List imported transactions for an account
+      description: >-
+        Read-only imported transactions for an authorized account, including a soft-deleted
+        account whose client remains accessible to the assigned Agent or a read-only administrator.
+      operationId: listAccountTransactions
+      security:
+        - cognitoAccessToken: ["client-management/clients.read"]
+      parameters:
+        - $ref: "#/components/parameters/TransactionPage"
+        - $ref: "#/components/parameters/TransactionSize"
+        - $ref: "#/components/parameters/TransactionSort"
+        - $ref: "#/components/parameters/TransactionStatusFilter"
+        - $ref: "#/components/parameters/TransactionTypeFilter"
+        - $ref: "#/components/parameters/TransactionFromFilter"
+        - $ref: "#/components/parameters/TransactionToFilter"
+        - $ref: "#/components/parameters/TransactionIdFilter"
+      responses:
+        "200":
+          description: Page of transactions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionPageResponse"
+        "400":
+          description: Invalid range or unsupported sort field
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          description: Account is absent or inaccessible (indistinguishable)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /api/v1/transactions/{transactionId}:
+    parameters:
+      - name: transactionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: "#/components/parameters/CorrelationId"
+      - $ref: "#/components/parameters/UserInitiated"
+    get:
+      tags: [Transactions]
+      summary: Retrieve a transaction by CRM identifier
+      description: >-
+        Returns the same 404 representation when the transaction is absent or inaccessible.
+      operationId: getTransaction
+      security:
+        - cognitoAccessToken: ["client-management/clients.read"]
+      responses:
+        "200":
+          description: Transaction
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionResponse"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          description: Transaction is absent or inaccessible (indistinguishable)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Problem"
+components:
+  securitySchemes:
+    cognitoAccessToken:
+      type: oauth2
+      description: Amazon Cognito OAuth 2.0 access token. ID tokens are rejected.
+      flows:
+        authorizationCode:
+          authorizationUrl: https://AUTH_DOMAIN/oauth2/authorize
+          tokenUrl: https://AUTH_DOMAIN/oauth2/token
+          scopes:
+            accounts.read: Read authorized bank accounts
+            accounts.write: Create or delete authorized bank accounts
+            account-management/internal.access: Read zero-PII internal account summaries
+            client-management/clients.read: Read assigned Client Management resources
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    CorrelationId:
+      name: X-Correlation-ID
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 128
+    UserInitiated:
+      name: X-CRM-User-Initiated
+      in: header
+      required: false
+      description: True only for an explicit human action; false for polling or prefetch.
+      schema:
+        type: boolean
+        default: false
+    TransactionPage:
+      name: page
+      in: query
+      description: Zero-based transaction page index
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    TransactionSize:
+      name: size
+      in: query
+      description: Page size (1 to 100); defaults to 50
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    TransactionSort:
+      name: sort
+      in: query
+      description: >-
+        Sort field and direction. Only occurredAt with asc or desc is supported; default is
+        occurredAt,desc. Ordering is deterministically secondary-sorted by transactionId.
+        Unsupported fields return 400.
+      required: false
+      schema:
+        type: string
+        default: "occurredAt,desc"
+    TransactionStatusFilter:
+      name: status
+      in: query
+      required: false
+      schema:
+        $ref: "#/components/schemas/TransactionStatus"
+    TransactionTypeFilter:
+      name: type
+      in: query
+      required: false
+      schema:
+        $ref: "#/components/schemas/TransactionType"
+    TransactionFromFilter:
+      name: from
+      in: query
+      description: Inclusive ISO 8601 lower bound on occurredAt
+      required: false
+      schema:
+        type: string
+        format: date-time
+    TransactionToFilter:
+      name: to
+      in: query
+      description: Inclusive ISO 8601 upper bound on occurredAt; a to earlier than from returns 400.
+      required: false
+      schema:
+        type: string
+        format: date-time
+    TransactionIdFilter:
+      name: transactionId
+      in: query
+      description: Restrict a collection to a single transaction identifier.
+      required: false
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Problem:
+      description: RFC 9457 problem response
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    TooManyRequests:
+      description: Too many requests against the authorization dependency; retry later
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    CreateAccount:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          clientId,
+          accountType,
+          accountStatus,
+          openingDate,
+          initialDeposit,
+          currency,
+          branchId,
+        ]
+      properties:
+        clientId:
+          type: string
+          format: uuid
+        accountType:
+          type: string
+          minLength: 1
+          maxLength: 40
+          examples: [Savings, Checking, Business]
+        accountStatus:
+          type: string
+          minLength: 1
+          maxLength: 30
+          examples: [Active, Inactive, Pending]
+        openingDate:
+          type: string
+          format: date
+        initialDeposit:
+          type: number
+          minimum: 0
+          multipleOf: 0.0001
+          description: >-
+            Decimal NUMERIC(19,4); more than four fractional digits is rejected, never rounded.
+        currency:
+          const: SGD
+        branchId:
+          type: string
+          pattern: "^[A-Za-z0-9_-]+$"
+          maxLength: 40
+    Account:
+      allOf:
+        - $ref: "#/components/schemas/CreateAccount"
+        - type: object
+          required: [accountId, createdAt, recordVersion]
+          properties:
+            accountId:
+              type: string
+              format: uuid
+            createdAt:
+              type: string
+              format: date-time
+            recordVersion:
+              type: integer
+              format: int64
+    AccountPage:
+      type: object
+      required: [items, page, size, totalElements, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Account"
+        page:
+          type: integer
+        size:
+          type: integer
+        totalElements:
+          type: integer
+        totalPages:
+          type: integer
+    TransactionType:
+      type: string
+      description: Transaction direction
+      enum: [DEPOSIT, WITHDRAWAL]
+    TransactionStatus:
+      type: string
+      description: Source-owned transaction status
+      enum: [COMPLETED, PENDING, FAILED]
+    TransactionResponse:
+      type: object
+      description: Public read-only transaction view. Internal import metadata is excluded.
+      required:
+        [
+          transactionId,
+          sourceSystem,
+          bankTransactionId,
+          clientId,
+          accountId,
+          type,
+          amount,
+          currency,
+          occurredAt,
+          status,
+          importedAt,
+        ]
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+          description: CRM-generated transaction identifier, stable for the life of the record
+        sourceSystem:
+          type: string
+          description: Stable identifier for the external banking source
+        bankTransactionId:
+          type: string
+          description: Identifier assigned by the source system
+        clientId:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+          description: Affected account; always belongs to clientId
+        type:
+          $ref: "#/components/schemas/TransactionType"
+        amount:
+          type: number
+          description: >-
+            Positive NUMERIC(19,4) decimal serialized as a JSON number, consistent with the
+            existing Account contract. Zero, negative values, and more than four fractional
+            digits are rejected; implementations must use decimal rather than binary
+            floating-point arithmetic.
+          exclusiveMinimum: 0
+          exclusiveMaximum: 1000000000000000
+          multipleOf: 0.0001
+          example: 1250.5000
+        currency:
+          type: string
+          description: >-
+            ISO 4217 currency code copied from the source, validated to match the owning
+            account's currency. Not fixed to a single code because each legal-entity
+            deployment may use a different currency.
+          pattern: "^[A-Z]{3}$"
+          example: SGD
+        occurredAt:
+          type: string
+          format: date-time
+        status:
+          $ref: "#/components/schemas/TransactionStatus"
+        sourceUpdatedAt:
+          type: [string, "null"]
+          format: date-time
+          description: Source change timestamp used to reject stale updates when supplied
+        importedAt:
+          type: string
+          format: date-time
+    TransactionPageResponse:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TransactionResponse"
+        page:
+          type: object
+          required:
+            [page, size, totalElements, totalPages, hasNext, hasPrevious]
+          properties:
+            page:
+              type: integer
+              minimum: 0
+            size:
+              type: integer
+              minimum: 1
+            totalElements:
+              type: integer
+              format: int64
+              minimum: 0
+            totalPages:
+              type: integer
+              minimum: 0
+            hasNext:
+              type: boolean
+            hasPrevious:
+              type: boolean
+    Problem:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri
+        code:
+          type: string

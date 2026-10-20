@@ -1,0 +1,74 @@
+package com.scrooge.crm.clientmanagement.domain.security;
+
+import com.scrooge.crm.clientmanagement.domain.client.Client;
+import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycle;
+import com.scrooge.crm.clientmanagement.domain.client.ClientRepository;
+import com.scrooge.crm.clientmanagement.domain.security.ClientAccessAction;
+import com.scrooge.crm.clientmanagement.domain.security.ClientAccessDecision;
+import com.scrooge.crm.clientmanagement.domain.security.ClientAccessDecisionService;
+import java.lang.reflect.Proxy;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+class ClientAccessDecisionServiceTest {
+
+    private static final Instant NOW = Instant.parse("2026-09-20T10:00:00Z");
+    private final UUID clientId = UUID.randomUUID();
+
+    @Test
+    void allowsAnOwnedVisibleClientWithoutReturningProfileData() {
+        var service = service(Optional.of(mock(Client.class)));
+
+        ClientAccessDecision decision = service.decide(
+            clientId,
+            "actor",
+            "SG",
+            ClientAccessAction.READ_ACCOUNTS
+        );
+
+        assertThat(decision.allowed()).isTrue();
+        assertThat(decision.reason()).isNull();
+        assertThat(decision.checkedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void returnsOneIndistinguishableDenialForMissingOwnershipEntityOrLifecycle() {
+        var service = service(Optional.empty());
+
+        ClientAccessDecision decision = service.decide(
+            clientId,
+            "actor",
+            "SG",
+            ClientAccessAction.DELETE_ACCOUNT
+        );
+
+        assertThat(decision.allowed()).isFalse();
+        assertThat(decision.reason()).isEqualTo("CLIENT_UNAVAILABLE");
+        assertThat(decision.action()).isEqualTo(ClientAccessAction.DELETE_ACCOUNT);
+    }
+
+    private ClientAccessDecisionService service(Optional<Client> result) {
+        ClientRepository clients = (ClientRepository) Proxy.newProxyInstance(
+            ClientRepository.class.getClassLoader(),
+            new Class<?>[]{ClientRepository.class},
+            (proxy, method, arguments) -> {
+                if (method.getName().equals("findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot")) {
+                    assertThat(arguments).containsExactly("SG", "actor", clientId, ClientLifecycle.DELETED);
+                    return result;
+                }
+                if (method.getName().equals("toString")) {
+                    return "ClientRepositoryStub";
+                }
+                throw new UnsupportedOperationException(method.getName());
+            }
+        );
+        return new ClientAccessDecisionService(clients, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+}

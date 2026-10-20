@@ -102,4 +102,15 @@ class EmailChangeControllerTest {
         Instant now = Instant.parse("2026-09-15T12:00:00Z");
         return EmailChangeRequest.pending(userId, UUID.randomUUID(), "new@bank.com", new byte[] {1}, now.plusSeconds(1800), now);
     }
+    @Test
+    void unavailableVerificationSecretReturnsAnActionableServiceError() {
+        UUID targetId = UUID.randomUUID();
+        when(requests.request(eq(admin), eq(targetId), eq("new@bank.com"), eq("key-1"), any()))
+                .thenThrow(new com.scrooge.crm.usermanagement.domain.VerificationServiceUnavailableException());
+        assertThat(mvc.post().uri("/api/v1/users/" + targetId + "/email-change-requests")
+                .header(HttpHeaders.AUTHORIZATION, HumanCaller.BEARER).header("Idempotency-Key", "key-1")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"new@bank.com\"}"))
+                .hasStatus(503).bodyJson().extractingPath("$.code").isEqualTo("VERIFICATION_SERVICE_UNAVAILABLE");
+    }
+
 }

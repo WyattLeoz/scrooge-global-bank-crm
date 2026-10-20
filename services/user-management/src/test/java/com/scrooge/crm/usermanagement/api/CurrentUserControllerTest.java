@@ -128,6 +128,28 @@ class CurrentUserControllerTest {
     }
 
     @Test
+    void aBlankNameIsRejectedWithTheOffendingFieldNamed() {
+        var response = assertThat(mvc.patch().uri("/api/v1/me").header(HttpHeaders.AUTHORIZATION, HumanCaller.BEARER)
+                        .header("Idempotency-Key", "key-1").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"firstName\":\"\",\"lastName\":\"  \"}"));
+
+        response.hasStatus(400).bodyJson().extractingPath("$.code").isEqualTo("validation-error");
+        response.bodyJson().extractingPath("$.detail").asString()
+                .isEqualTo("firstName: must not be blank; lastName: must not be blank");
+        verifyNoInteractions(profiles);
+    }
+
+    @Test
+    void anOverlongIdempotencyKeyNamesTheParameterWithoutItsValue() {
+        String key = "k".repeat(200);
+        var response = assertThat(mvc.patch().uri("/api/v1/me").header(HttpHeaders.AUTHORIZATION, HumanCaller.BEARER)
+                        .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(NAME));
+
+        response.hasStatus(400).bodyJson().extractingPath("$.detail").asString().isEqualTo("invalid: idempotencyKey");
+        verifyNoInteractions(profiles);
+    }
+
+    @Test
     void logoutUsesTheTokenSessionIdentityAndReturnsNoContent() {
         assertThat(mvc.post().uri("/api/v1/me/logout").header(HttpHeaders.AUTHORIZATION, HumanCaller.BEARER)
                         .header("Idempotency-Key", "key-1"))

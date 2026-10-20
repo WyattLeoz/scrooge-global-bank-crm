@@ -53,7 +53,7 @@ export function UserDetailPage() {
   if (user.isError) {
     return (
       <>
-        <TopBar crumbs={[{ label: 'Team Directory', to: '/app/team' }, { label: 'Unavailable' }]} />
+        <TopBar crumbs={[{ label: 'Team', to: '/app/team' }, { label: 'Unavailable' }]} />
         <ErrorPanel error={user.error} onRetry={() => void user.refetch()} />
       </>
     );
@@ -98,7 +98,7 @@ function UserDetail({ user }: { user: CrmUser }) {
 
   return (
     <>
-      <TopBar crumbs={[{ label: 'Team Directory', to: '/app/team' }, { label: name }]} />
+      <TopBar crumbs={[{ label: 'Team', to: '/app/team' }, { label: name }]} />
       <PageHeader
         title={name}
         badges={

@@ -33,16 +33,37 @@ class AuditIngestionServiceTest {
     }
 
     @Test
+    void clientManagementMachineIdentityOwnsConsolidatedAccountEvents() {
+        service.ingest(CallingService.CLIENT_SERVICE, accountRequest("SG"));
+
+        assertThat(stored.get().sourceService()).isEqualTo(AuditSourceService.CLIENT_MANAGEMENT);
+        assertThat(stored.get().accountId()).isEqualTo(ACCOUNT_ID);
+    }
+
+    @Test
     void preservesDecodedClientCiphertextExactly() {
         byte[] ciphertext = {1, 2, 3, 4};
         AuditIngestionCommand request = new AuditIngestionCommand(1, EVENT_ID, "key", "SG", "corr", "actor",
-                null, CLIENT_ID, null, "CLIENT_UPDATED", AuditOutcome.SUCCEEDED, null,
+                null, CLIENT_ID, null, null, "CLIENT_UPDATED", AuditOutcome.SUCCEEDED, null,
                 Instant.parse("2026-09-21T00:00:00Z"), "kms-key", ciphertext);
 
         service.ingest(CallingService.CLIENT_SERVICE, request);
 
         assertThat(((CanonicalAuditPayload.Encrypted) stored.get().payload()).ciphertext())
                 .containsExactly(ciphertext);
+    }
+
+    @Test
+    void acceptsSanitizedImportLifecycleEvidence() {
+        AuditIngestionCommand request = new AuditIngestionCommand(1, EVENT_ID, "import-run:started", "SG",
+                "corr", "SYSTEM", null, null, null, null, "TRANSACTION_IMPORT_STARTED",
+                AuditOutcome.SUCCEEDED, null, Instant.parse("2026-10-11T00:00:00Z"), null, null,
+                "{\"startedAt\":\"2026-10-11T00:00:00Z\"}");
+
+        service.ingest(CallingService.CLIENT_SERVICE, request);
+
+        assertThat(stored.get().payload()).isInstanceOfSatisfying(CanonicalAuditPayload.Sanitized.class,
+                payload -> assertThat(payload.json()).contains("startedAt"));
     }
 
     @Test
@@ -73,13 +94,13 @@ class AuditIngestionServiceTest {
 
     private AuditIngestionCommand accountRequest(String legalEntity) {
         return new AuditIngestionCommand(1, EVENT_ID, "key", legalEntity, "corr", "actor", null, CLIENT_ID,
-                ACCOUNT_ID, "ACCOUNT_CREATED", AuditOutcome.SUCCEEDED, null,
+                ACCOUNT_ID, null, "ACCOUNT_CREATED", AuditOutcome.SUCCEEDED, null,
                 Instant.parse("2026-09-21T00:00:00Z"), null, null);
     }
 
     private AuditIngestionCommand clientRequest(byte[] ciphertext) {
         return new AuditIngestionCommand(1, EVENT_ID, "key", "SG", "corr", "actor", null, CLIENT_ID,
-                null, "CLIENT_UPDATED", AuditOutcome.SUCCEEDED, null,
+                null, null, "CLIENT_UPDATED", AuditOutcome.SUCCEEDED, null,
                 Instant.parse("2026-09-21T00:00:00Z"), "kms-key", ciphertext);
     }
 }

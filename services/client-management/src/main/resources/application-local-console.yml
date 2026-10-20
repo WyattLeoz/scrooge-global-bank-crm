@@ -1,0 +1,97 @@
+# Local Validation Workspace backend profile.
+#
+# Activated with SPRING_PROFILES_ACTIVE=local-console. It installs server-owned identity presets and
+# local-only support routes, and disables every outbound scheduler so nothing is delivered to a real
+# SES, EventBridge or audit receiver. It must never be combined with prod/importer/account-migration.
+#
+# Every value below has a local default so the profile starts without real AWS/Cognito secrets or a
+# User Management service; the live adapters are replaced by local ones in this profile.
+spring:
+  config:
+    import: optional:file:.env[.properties]
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/client_management_validation}
+    username: ${DB_USERNAME:crm_client}
+    password: ${DB_PASSWORD:crm_client_pw}
+  security:
+    oauth2:
+      client:
+        # The simulator's client-credentials identity; used only by the on-demand import trigger.
+        registration:
+          core-banking-changes:
+            provider: core-banking
+            client-id: ${CRM_CORE_BANKING_CLIENT_ID:demo-client}
+            client-secret: ${CRM_CORE_BANKING_CLIENT_SECRET:demo-secret}
+            client-authentication-method: client_secret_basic
+            authorization-grant-type: client_credentials
+            scope: core-banking/transactions.read
+        provider:
+          core-banking:
+            token-uri: ${CRM_CORE_BANKING_TOKEN_URI:http://localhost:8089/oauth/token}
+
+server:
+  port: ${SERVER_PORT:8080}
+
+crm:
+  # One legal entity for the local deployment; fixtures and the simulator both use SG-TEST-ENTITY.
+  user-management:
+    base-url: ${CRM_USER_MANAGEMENT_BASE_URL:http://localhost:8081}
+    legal-entity-id: ${CRM_LEGAL_ENTITY_ID:SG-TEST-ENTITY}
+  account-migration:
+    legal-entity-id: ${CRM_LEGAL_ENTITY_ID:SG-TEST-ENTITY}
+  core-banking:
+    base-url: ${CRM_CORE_BANKING_BASE_URL:http://localhost:8089}
+    legal-entity-id: ${CRM_LEGAL_ENTITY_ID:SG-TEST-ENTITY}
+    source-system: ${CRM_CORE_BANKING_SOURCE_SYSTEM:CORE-BANK}
+  crypto:
+    key-id: ${CRM_CRYPTO_KEY_ID:local-console-key}
+    # Base64 of a fixed 32-byte demo key ("0123456789abcdef0123456789abcdef"); local only.
+    secret-key: ${CRM_CRYPTO_SECRET_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+  # Required by CognitoProperties even though no real JWT is decoded in this profile: a syntactically
+  # valid Cognito issuer keeps the shared configuration usable and the decoder construction inert.
+  cognito:
+    issuer-uri: ${CRM_COGNITO_ISSUER_URI:https://cognito-idp.ap-southeast-1.amazonaws.com/ap-southeast-1_localconsole}
+    jwk-set-uri: ${CRM_COGNITO_JWK_SET_URI:https://cognito-idp.ap-southeast-1.amazonaws.com/ap-southeast-1_localconsole/.well-known/jwks.json}
+    allowed-client-ids: ${CRM_COGNITO_ALLOWED_CLIENT_IDS:local-console-frontend}
+  local-console:
+    enabled: ${CRM_LOCAL_CONSOLE_ENABLED:true}
+    environment: ${CRM_LOCAL_CONSOLE_ENVIRONMENT:local}
+    database: ${CRM_LOCAL_CONSOLE_DATABASE:client_management_validation}
+    synthetic-marker: ${CRM_LOCAL_CONSOLE_SYNTHETIC_MARKER:SYNTHETIC-DEMO-ONLY}
+  # No external delivery is implied locally: every outbox scheduler stays off. Mutations still write
+  # durable outbox rows, which are visible in the database but never sent to a live dependency.
+  client:
+    import:
+      enabled: false
+    business-events:
+      bus-name: ${CRM_EVENTBRIDGE_BUS_NAME:local-console-bus}
+      dispatcher-enabled: false
+    audit:
+      dispatcher:
+        enabled: false
+    account-audit:
+      dispatcher:
+        enabled: false
+        legal-entity-id: ${CRM_LEGAL_ENTITY_ID:SG-TEST-ENTITY}
+    account-notification:
+      dispatcher:
+        enabled: false
+    transaction-read-audit:
+      dispatcher:
+        enabled: false
+        legal-entity-id: ${CRM_LEGAL_ENTITY_ID:SG-TEST-ENTITY}
+    import-audit:
+      dispatcher:
+        enabled: false
+        legal-entity-id: ${CRM_LEGAL_ENTITY_ID:SG-TEST-ENTITY}
+    import-retention:
+      enabled: false
+  email:
+    dispatcher:
+      enabled: false
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

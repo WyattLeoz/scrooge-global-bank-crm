@@ -1,0 +1,1 @@
+{"scenario":"oauth-failure","httpStatus":401,"expectedCategory":"OAUTH_FAILURE"}

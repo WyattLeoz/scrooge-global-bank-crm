@@ -6,22 +6,22 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 
 import com.scrooge.crm.clientmanagement.api.CorrelationIdFilter;
-import com.scrooge.crm.clientmanagement.domain.AccessTokenIdentity;
-import com.scrooge.crm.clientmanagement.domain.AuthorizationDecision;
-import com.scrooge.crm.clientmanagement.domain.Client;
-import com.scrooge.crm.clientmanagement.domain.ClientId;
-import com.scrooge.crm.clientmanagement.domain.ClientLifecycle;
-import com.scrooge.crm.clientmanagement.domain.ClientProfile;
-import com.scrooge.crm.clientmanagement.domain.ClientRepository;
-import com.scrooge.crm.clientmanagement.domain.CurrentUserAuthorizationPort;
-import com.scrooge.crm.clientmanagement.domain.EmailAddress;
-import com.scrooge.crm.clientmanagement.domain.Gender;
-import com.scrooge.crm.clientmanagement.domain.PersonName;
-import com.scrooge.crm.clientmanagement.domain.PhoneNumber;
-import com.scrooge.crm.clientmanagement.domain.PostalAddress;
-import com.scrooge.crm.clientmanagement.domain.UserAccountStatus;
-import com.scrooge.crm.clientmanagement.domain.UserRole;
-import com.scrooge.crm.clientmanagement.domain.VerificationStatus;
+import com.scrooge.crm.clientmanagement.domain.security.AccessTokenIdentity;
+import com.scrooge.crm.clientmanagement.domain.security.AuthorizationDecision;
+import com.scrooge.crm.clientmanagement.domain.client.Client;
+import com.scrooge.crm.clientmanagement.domain.client.ClientId;
+import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycle;
+import com.scrooge.crm.clientmanagement.domain.client.ClientProfile;
+import com.scrooge.crm.clientmanagement.domain.client.ClientRepository;
+import com.scrooge.crm.clientmanagement.domain.security.CurrentUserAuthorizationPort;
+import com.scrooge.crm.clientmanagement.domain.client.EmailAddress;
+import com.scrooge.crm.clientmanagement.domain.client.Gender;
+import com.scrooge.crm.clientmanagement.domain.client.PersonName;
+import com.scrooge.crm.clientmanagement.domain.client.PhoneNumber;
+import com.scrooge.crm.clientmanagement.domain.client.PostalAddress;
+import com.scrooge.crm.clientmanagement.domain.security.UserAccountStatus;
+import com.scrooge.crm.clientmanagement.domain.security.UserRole;
+import com.scrooge.crm.clientmanagement.domain.client.VerificationStatus;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Map;
@@ -344,7 +344,7 @@ class ClientUpdateIT {
     }
 
     @Test
-    void approvedClientPreservesApprovedStatusAndActiveLifecycle() {
+    void editingApprovedClientRequiresFreshVerification() {
         UUID clientId = UUID.randomUUID();
         persistClient(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID, ClientLifecycle.ACTIVE, VerificationStatus.APPROVED);
 
@@ -374,15 +374,15 @@ class ClientUpdateIT {
             .exchange();
 
         assertThat(result).hasStatus(HttpStatus.OK);
-        assertThat(result).bodyJson().extractingPath("$.lifecycle").asString().isEqualTo("ACTIVE");
-        assertThat(result).bodyJson().extractingPath("$.verificationStatus").asString().isEqualTo("APPROVED");
+        assertThat(result).bodyJson().extractingPath("$.lifecycle").asString().isEqualTo("INACTIVE");
+        assertThat(result).bodyJson().extractingPath("$.verificationStatus").asString().isEqualTo("UNVERIFIED");
 
         Map<String, Object> row = jdbc.queryForMap("SELECT lifecycle, verification_status, verified_by, verified_at, verified_profile_version FROM client WHERE client_id = ?", clientId);
-        assertThat(row.get("lifecycle")).isEqualTo("ACTIVE");
-        assertThat(row.get("verification_status")).isEqualTo("APPROVED");
-        assertThat(row.get("verified_by")).isNotNull();
-        assertThat(row.get("verified_at")).isNotNull();
-        assertThat(((Number) row.get("verified_profile_version")).longValue()).isEqualTo(0L);
+        assertThat(row.get("lifecycle")).isEqualTo("INACTIVE");
+        assertThat(row.get("verification_status")).isEqualTo("UNVERIFIED");
+        assertThat(row.get("verified_by")).isNull();
+        assertThat(row.get("verified_at")).isNull();
+        assertThat(row.get("verified_profile_version")).isNull();
     }
 
     @Test

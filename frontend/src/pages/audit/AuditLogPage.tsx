@@ -82,34 +82,26 @@ export function AuditLogPage() {
   return (
     <>
       <TopBar
-        crumbs={[
-          { label: 'Compliance' },
-          {
-            label: (
-              <span className="flex items-center gap-2">
-                Immutable Audit Log
-                <span className="hidden items-center gap-1 rounded-md border border-line bg-slate-50 px-2 py-0.5 font-mono text-[11px] text-ink-secondary sm:inline-flex">
-                  <Lock className="size-3" aria-hidden /> Append-only
-                </span>
-              </span>
-            ),
-          },
-        ]}
+        crumbs={[{ label: 'Audit log' }]}
         actions={
           <Button icon={<Download className="size-3.5" />} onClick={() => data && exportCsv(data.items)} disabled={!data?.items.length}>
-            Export Page
+            Export page
           </Button>
         }
       />
       <PageHeader
-        title="Audit Event Directory"
-        description="Sanitized, write-once events from User, Client and Account Management. Payloads, tokens and session identifiers are never shown."
-        actions={
-          <Pill tone="slate" mono>
-            Newest first · pagination only
+        title="Audit log"
+        description="Review recorded activity across User, Client and Account Management."
+        badges={
+          <Pill tone="slate" dot={false}>
+            <Lock className="size-3" aria-hidden /> Append-only
           </Pill>
         }
       />
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-secondary">
+        <p>Sanitized events. Payloads, tokens and session identifiers are never shown.</p>
+        <p>Newest first · page by page</p>
+      </div>
 
       {list.isError ? (
         <ErrorPanel error={list.error} onRetry={() => void list.refetch()} />

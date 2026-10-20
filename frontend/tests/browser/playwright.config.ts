@@ -1,0 +1,17 @@
+import { fileURLToPath } from 'node:url';
+import { defineConfig, devices } from '@playwright/test';
+
+// Isolated component checks with mocked API responses. These do not prove real sign-in or backend integration.
+export default defineConfig({
+  testDir: '.',
+  testMatch: '*.spec.ts',
+  fullyParallel: true,
+  forbidOnly: Boolean(process.env.CI),
+  use: { baseURL: 'http://127.0.0.1:4318', ...devices['Desktop Chrome'], trace: 'retain-on-failure' },
+  webServer: {
+    command: 'npm run dev -- --host 127.0.0.1 --port 4318 --strictPort',
+    cwd: fileURLToPath(new URL('../../', import.meta.url)),
+    url: 'http://127.0.0.1:4318/tests/browser/verification-review.html',
+    reuseExistingServer: false,
+  },
+});

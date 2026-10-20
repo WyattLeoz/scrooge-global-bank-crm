@@ -2,9 +2,32 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyOutcome, outreachBlock } from '../src/store/rules.ts';
 const now = '2026-09-24T09:00:00+08:00';
-const client = { id: 'demo-1', name: 'Demo Client', state: 'Dormant', failedContactCount: 2, initialDepositBand: 'Unknown', assignedAgentId: 'agent-7', ageBand: '40-49', inactivitySince: '2025-08-01' };
-const campaign = { id: 'campaign-1', name: 'Demo', product: 'Savings', startDate: '2026-09-01', endDate: '2026-10-01', targetSegment: 'Demo', attemptCap: 3 };
-const attempt = (id, outcome='No Answer', campaignId='campaign-1', timestamp='2026-09-24T01:00:00.000Z') => ({ id, clientId: client.id, campaignId, outcome, timestamp });
+const client = {
+  id: 'demo-1',
+  name: 'Demo Client',
+  state: 'Dormant',
+  failedContactCount: 2,
+  initialDepositBand: 'Unknown',
+  assignedAgentId: 'agent-7',
+  ageBand: '40-49',
+  inactivitySince: '2025-08-01',
+};
+const campaign = {
+  id: 'campaign-1',
+  name: 'Demo',
+  product: 'Savings',
+  startDate: '2026-09-01',
+  endDate: '2026-10-01',
+  targetSegment: 'Demo',
+  attemptCap: 3,
+};
+const attempt = (id, outcome = 'No Answer', campaignId = 'campaign-1', timestamp = '2026-09-24T01:00:00.000Z') => ({
+  id,
+  clientId: client.id,
+  campaignId,
+  outcome,
+  timestamp,
+});
 
 test('third consecutive No Answer while Dormant becomes Unreachable', () => {
   const result = applyOutcome(client, 'No Answer', '2026-09-24T01:01:00.000Z', now);

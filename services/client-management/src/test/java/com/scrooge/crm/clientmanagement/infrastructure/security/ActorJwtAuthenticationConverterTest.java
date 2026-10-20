@@ -2,7 +2,7 @@ package com.scrooge.crm.clientmanagement.infrastructure.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.scrooge.crm.clientmanagement.domain.AccessTokenIdentity;
+import com.scrooge.crm.clientmanagement.domain.security.AccessTokenIdentity;
 import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.Test;

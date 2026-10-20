@@ -12,7 +12,7 @@ function isActive(endDate: string) {
 }
 
 export function CampaignsPage() {
-  const { campaigns, createCampaign } = useStore();
+  const { campaigns, createCampaign, readOnly } = useStore();
   const [modalOpen, setModalOpen] = useState(false);
   const [error, setError] = useState('');
   const [form, setForm] = useState({
@@ -46,9 +46,11 @@ export function CampaignsPage() {
     <AppShell
       breadcrumb="Campaigns"
       actions={
-        <Button size="sm" onClick={() => setModalOpen(true)}>
-          + Create Campaign
-        </Button>
+        !readOnly && (
+          <Button size="sm" onClick={() => setModalOpen(true)}>
+            + Create Campaign
+          </Button>
+        )
       }
     >
       <Eyebrow>{campaigns.length} campaigns</Eyebrow>
@@ -91,7 +93,7 @@ export function CampaignsPage() {
         </TableContainer>
       </div>
 
-      {modalOpen && (
+      {!readOnly && modalOpen && (
         <div className="fixed inset-0 z-40 flex items-center justify-center">
           <button
             type="button"

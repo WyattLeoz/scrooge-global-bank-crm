@@ -1,167 +1,133 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { API_MODE, ApiError, newId, onSessionInvalid, setAccessToken } from '@/api/http';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { API_MODE, newId } from '@/api/http';
 import type { CrmUser } from '@/api/types';
 import { userManagement } from '@/api/userManagement';
-import { identityProvider, type SignInOutcome, type Tokens } from './provider';
+import { getRuntimeConfig, type RuntimeConfig } from '@/runtime-config';
+import type { SignInOutcome, Tokens } from './provider';
+import { SessionProvider as PasswordSessionProvider, useSession as usePasswordSession, type SignOutReason } from './passwordSession';
+import {
+  SessionProvider as HostedSessionProvider,
+  useSession as useHostedSession,
+  type SessionContextValue as HostedSession,
+  type SessionStatus,
+} from './hostedSession';
 
-const TOKEN_KEY = 'precision-ledger-tokens';
-const CREDENTIAL_TRANSITION_KEY = 'precision-ledger-credential-transition';
+export type { SignOutReason } from './passwordSession';
+export type { SessionStatus } from './hostedSession';
 
-export type SignOutReason = 'logout' | 'expired' | 'password-changed' | 'mfa-recovered';
+type PasswordSession = ReturnType<typeof usePasswordSession>;
 
-type SessionState = { status: 'loading' } | { status: 'signedOut'; reason?: SignOutReason } | { status: 'signedIn'; user: CrmUser };
-
-interface SessionContextValue {
-  state: SessionState;
+export interface SessionContextValue extends Omit<HostedSession, 'completeSignIn' | 'signOut' | 'acceptProfile'> {
+  authFlow: 'password' | 'hosted';
+  state: PasswordSession['state'];
   user: CrmUser | null;
+  completeSignIn(callbackUrl: string): Promise<{ returnTo: string }>;
   completeSignIn(tokens: Tokens, outcome: SignInOutcome): Promise<'signedIn' | 'reauthRequired'>;
-  replaceTokens(tokens: Tokens): void;
   signOut(reason?: SignOutReason): Promise<void>;
-  setUser(user: CrmUser): void;
-  markCredentialTransition(email: string): void;
+  replaceTokens: PasswordSession['replaceTokens'];
+  setUser: PasswordSession['setUser'];
+  markCredentialTransition: PasswordSession['markCredentialTransition'];
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
-function readTokens(): Tokens | null {
-  try {
-    const raw = sessionStorage.getItem(TOKEN_KEY);
-    return raw ? (JSON.parse(raw) as Tokens) : null;
-  } catch {
-    return null;
-  }
+function unsupportedFlow(): never {
+  throw new Error('This operation belongs to the other sign-in flow. Return to the configured sign-in page.');
 }
 
-export function SessionProvider({ children }: { children: ReactNode }) {
-  const queryClient = useQueryClient();
-  const [state, setState] = useState<SessionState>({ status: 'loading' });
-  const tokensRef = useRef<Tokens | null>(null);
-  // Mirrors tokensRef so every token change reschedules the refresh timer.
-  const [tokenExpiresAt, setTokenExpiresAt] = useState<number | null>(null);
-
-  const storeTokens = useCallback((tokens: Tokens | null) => {
-    tokensRef.current = tokens;
-    setTokenExpiresAt(tokens?.expiresAt ?? null);
-    setAccessToken(tokens?.accessToken ?? null);
-    if (tokens) sessionStorage.setItem(TOKEN_KEY, JSON.stringify(tokens));
-    else sessionStorage.removeItem(TOKEN_KEY);
-  }, []);
-
-  const clearLocal = useCallback(
-    (reason?: SignOutReason) => {
-      storeTokens(null);
-      queryClient.clear();
-      setState({ status: 'signedOut', reason });
-    },
-    [queryClient, storeTokens],
-  );
-
-  useEffect(() => {
-    const stored = readTokens();
-    const canRefresh = API_MODE !== 'mock' && !!stored?.refreshToken;
-    if (!stored || (stored.expiresAt < Date.now() && !canRefresh)) {
-      storeTokens(null);
-      setState({ status: 'signedOut' });
-      return;
+function PasswordSessionBridge({ children }: { children: ReactNode }) {
+  const session = usePasswordSession();
+  const value = useMemo<SessionContextValue>(() => {
+    function completeSignIn(callbackUrl: string): Promise<{ returnTo: string }>;
+    function completeSignIn(tokens: Tokens, outcome: SignInOutcome): Promise<'signedIn' | 'reauthRequired'>;
+    async function completeSignIn(
+      input: string | Tokens,
+      outcome?: SignInOutcome,
+    ): Promise<{ returnTo: string } | 'signedIn' | 'reauthRequired'> {
+      if (typeof input === 'string' || outcome === undefined) return unsupportedFlow();
+      return session.completeSignIn(input, outcome);
     }
-    const restored = stored.expiresAt < Date.now() ? identityProvider.refresh(stored) : Promise.resolve(stored);
-    restored
-      .then((tokens) => {
-        storeTokens(tokens);
-        return userManagement.me();
-      })
-      .then((user) => setState({ status: 'signedIn', user }))
-      .catch(() => clearLocal('expired'));
-  }, [clearLocal, storeTokens]);
-
-  useEffect(() => onSessionInvalid(() => clearLocal('expired')), [clearLocal]);
-
-  // Token refresh keeps the access token valid but never counts as user activity;
-  // the server alone decides when the CRM session ends.
-  useEffect(() => {
-    if (state.status !== 'signedIn' || API_MODE === 'mock' || tokenExpiresAt === null) return;
-    const tokens = tokensRef.current;
-    if (!tokens?.refreshToken) return;
-    const delay = Math.max(5_000, tokenExpiresAt - Date.now() - 60_000);
-    const timer = setTimeout(() => {
-      identityProvider
-        .refresh(tokens)
-        .then(storeTokens)
-        .catch(() => clearLocal('expired'));
-    }, delay);
-    return () => clearTimeout(timer);
-  }, [state.status, tokenExpiresAt, storeTokens, clearLocal]);
-
-  const completeSignIn = useCallback<SessionContextValue['completeSignIn']>(
-    async (tokens, outcome) => {
-      storeTokens(tokens);
-      const onboard = async () => {
-        const user = await userManagement.completeOnboarding({ idempotencyKey: newId() });
-        setState({ status: 'signedIn', user });
-        return 'signedIn' as const;
-      };
-      if (outcome === 'onboarding') return onboard();
-      if (outcome === 'mfaRecovery') {
-        try {
-          await userManagement.completeMfaRecovery();
-        } catch (e) {
-          // A pending user whose onboarding was interrupted after the password step also
-          // lands here: Cognito asks for TOTP setup again without a new-password challenge.
-          if (e instanceof ApiError && e.status === 409) return onboard();
-          throw e;
-        }
-        clearLocal('mfa-recovered');
-        return 'reauthRequired';
-      }
-      let user: CrmUser;
-      try {
-        user = await userManagement.me(true);
-      } catch (e) {
-        // A pending user who enrolled TOTP but never reached onboarding completion.
-        if (e instanceof ApiError && e.status === 403) return onboard().catch(() => Promise.reject(e));
-        throw e;
-      }
-      if (localStorage.getItem(CREDENTIAL_TRANSITION_KEY) === user.email) {
-        await userManagement.completeCredentialTransition().catch(() => undefined);
-        localStorage.removeItem(CREDENTIAL_TRANSITION_KEY);
-      }
-      setState({ status: 'signedIn', user });
-      return 'signedIn';
-    },
-    [clearLocal, storeTokens],
-  );
-
-  const signOut = useCallback<SessionContextValue['signOut']>(
-    async (reason = 'logout') => {
-      if (reason === 'logout') {
-        await userManagement.logout({ idempotencyKey: newId() }).catch(() => undefined);
-      }
-      clearLocal(reason);
-    },
-    [clearLocal],
-  );
-
-  const value = useMemo<SessionContextValue>(
-    () => ({
-      state,
-      user: state.status === 'signedIn' ? state.user : null,
+    const status: SessionStatus =
+      session.state.status === 'signedIn' ? 'authenticated' : session.state.status === 'loading' ? 'loading' : 'anonymous';
+    const reloadProfile = async () => session.setUser(await userManagement.me(false));
+    return {
+      ...session,
+      authFlow: 'password',
+      status,
+      currentUser: session.user,
+      error: null,
+      signInAvailable: false,
+      signOutUnconfirmed: false,
+      beginSignIn: async () => unsupportedFlow(),
       completeSignIn,
-      replaceTokens: storeTokens,
-      signOut,
-      setUser: (user) => setState({ status: 'signedIn', user }),
-      markCredentialTransition: (email) => localStorage.setItem(CREDENTIAL_TRANSITION_KEY, email),
-    }),
-    [state, completeSignIn, storeTokens, signOut],
-  );
-
+      completeOnboarding: async () => {
+        session.setUser(await userManagement.completeOnboarding({ idempotencyKey: newId() }));
+      },
+      reloadProfile,
+      clearSession: () => session.signOut('expired'),
+      retrySession: () => {
+        void reloadProfile().catch(() => session.signOut('expired'));
+      },
+    };
+  }, [session]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 
-export function useSession() {
-  const ctx = useContext(SessionContext);
-  if (!ctx) throw new Error('useSession must be used inside SessionProvider');
-  return ctx;
+function HostedSessionBridge({ children }: { children: ReactNode }) {
+  const session = useHostedSession();
+  const value = useMemo<SessionContextValue>(() => {
+    function completeSignIn(callbackUrl: string): Promise<{ returnTo: string }>;
+    function completeSignIn(tokens: Tokens, outcome: SignInOutcome): Promise<'signedIn' | 'reauthRequired'>;
+    async function completeSignIn(input: string | Tokens): Promise<{ returnTo: string } | 'signedIn' | 'reauthRequired'> {
+      if (typeof input !== 'string') return unsupportedFlow();
+      return session.completeSignIn(input);
+    }
+    const user: CrmUser | null =
+      session.status === 'authenticated' && session.currentUser
+        ? { ...session.currentUser, onboardingCompletedAt: session.currentUser.onboardingCompletedAt ?? null }
+        : null;
+    const state: PasswordSession['state'] =
+      session.status === 'loading' || session.status === 'authenticating'
+        ? { status: 'loading' }
+        : user
+          ? { status: 'signedIn', user }
+          : { status: 'signedOut', reason: session.status === 'expired' ? 'expired' : undefined };
+    return {
+      ...session,
+      authFlow: 'hosted',
+      state,
+      user,
+      completeSignIn,
+      // Password-login widgets must not inject tokens into the hosted provider.
+      replaceTokens: unsupportedFlow,
+      setUser: session.acceptProfile,
+      markCredentialTransition: unsupportedFlow,
+    };
+  }, [session]);
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+}
+
+/** Keep main's session unless gateway configuration explicitly supplies a hosted-login domain. */
+export function SessionProvider({ config, children }: { config?: RuntimeConfig; children: ReactNode }) {
+  const resolvedConfig = config ?? getRuntimeConfig();
+  if (API_MODE === 'gateway' && resolvedConfig.cognitoDomain) {
+    return (
+      <HostedSessionProvider config={resolvedConfig}>
+        <HostedSessionBridge>{children}</HostedSessionBridge>
+      </HostedSessionProvider>
+    );
+  }
+  return (
+    <PasswordSessionProvider>
+      <PasswordSessionBridge>{children}</PasswordSessionBridge>
+    </PasswordSessionProvider>
+  );
+}
+
+export function useSession(): SessionContextValue {
+  const session = useContext(SessionContext);
+  if (!session) throw new Error('useSession must be used inside SessionProvider');
+  return session;
 }
 
 export function useCurrentUser(): CrmUser {

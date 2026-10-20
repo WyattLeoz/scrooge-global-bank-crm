@@ -13,6 +13,9 @@ class LocalSecrets:
     def __init__(self):
         self.values = {}
 
+    def describe_secret(self, *, SecretId):
+        return {"VersionIdsToStages": {"local": ["AWSCURRENT"]}} if SecretId in self.values else {}
+
     def put_secret_value(self, *, SecretId, SecretString):
         self.values[SecretId] = json.loads(SecretString)
 
@@ -44,6 +47,8 @@ def check(service):
     store = LocalSecrets()
     config = dict(database=database, schema=schema, app_secret='app', migrator_secret='migrator')
     provision.provision_database(config, store)
+    if service == 'client-management':
+        provision.provision_importer(config, store)
     # Repeat provisioning exercises role membership and existing schema handling.
     provision.provision_database(config, store)
     image = f'crm-migration:{service}'
@@ -71,6 +76,23 @@ def check(service):
             except psycopg.errors.InsufficientPrivilege:
                 continue
             raise AssertionError('Application login unexpectedly has migration privileges')
+    if service == 'client-management':
+        provision.provision_importer(config, store, 'importer')
+        credential = store.values['importer'].copy()
+        provision.provision_importer(config, store, 'importer')
+        assert credential == store.values['importer'], 'Repeat Start rotated the independent importer password'
+        with psycopg.connect(host=os.environ['DB_HOST'], port=os.environ.get('PGPORT', '5432'),
+                            dbname=database, user=credential['username'], password=credential['password'],
+                            sslmode='disable', autocommit=True) as connection:
+            connection.execute('SELECT * FROM client_management.bank_transaction LIMIT 1')
+            for statement in ('CREATE TABLE client_management.importer_probe(id int)',
+                              'SELECT * FROM client_management.flyway_schema_history',
+                              'DELETE FROM client_management.import_checkpoint WHERE false'):
+                try:
+                    connection.execute(statement)
+                except psycopg.errors.InsufficientPrivilege:
+                    continue
+                raise AssertionError('Importer login unexpectedly has destructive or migration privileges')
     print(f'Passed fresh/repeated migration and application role isolation: {service}', flush=True)
 
 

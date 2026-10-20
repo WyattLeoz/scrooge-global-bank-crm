@@ -2,6 +2,9 @@ package com.scrooge.crm.usermanagement.integration;
 
 import static com.scrooge.crm.usermanagement.integration.AuditDispatchTestConfiguration.START;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import com.scrooge.crm.usermanagement.domain.emailchange.CurrentEmailChangeService;
+import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
 
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
@@ -53,6 +56,7 @@ class EmailChangeWorkflowIT {
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
     private final EmailChangeRequestService requests;
+    private final CurrentEmailChangeService currentRequests;
     private final EmailChangeVerificationService verifications;
     private final IdentityCommandDispatchService identityDispatch;
     private final NotificationDispatchService notificationDispatch;
@@ -66,13 +70,14 @@ class EmailChangeWorkflowIT {
     private final EmailChangeTestConfiguration.RecordingNotificationPort notifier;
     private final TransactionTemplate transactions;
 
-    EmailChangeWorkflowIT(EmailChangeRequestService requests, EmailChangeVerificationService verifications,
+    EmailChangeWorkflowIT(CurrentEmailChangeService currentRequests, EmailChangeRequestService requests, EmailChangeVerificationService verifications,
             IdentityCommandDispatchService identityDispatch, NotificationDispatchService notificationDispatch,
             EmailChangeCodes codes, CrmUserRepository users, CrmSessionRepository sessions,
             EmailChangeRequestRepository changeRequests, CrmEmailReservationRepository reservations,
             NotificationOutboxRepository notifications, InMemoryIdentityProvider provider,
             EmailChangeTestConfiguration.RecordingNotificationPort notifier, PlatformTransactionManager transactionManager) {
         this.requests = requests;
+        this.currentRequests = currentRequests;
         this.verifications = verifications;
         this.identityDispatch = identityDispatch;
         this.notificationDispatch = notificationDispatch;
@@ -110,6 +115,12 @@ class EmailChangeWorkflowIT {
         EmailChangeRequest requested = requests.request(actor, targetId, newEmail, "email-change-" + targetId,
                 new CorrelationId("email-change-" + targetId));
         String code = codes.codeFor(requested.id(), requested.expiresAt());
+        Actor targetActor = new Actor(targetId, Role.AGENT, targetSession);
+        assertThat(currentRequests.current(targetActor)).get().extracting(EmailChangeRequest::id).isEqualTo(requested.id());
+        assertThat(currentRequests.current(actor)).isEmpty();
+        assertThatThrownBy(() -> verifications.verify(adminSession, targetId, requested.id(), code))
+                .isInstanceOf(ActorAuthorizationException.class);
+
         EmailChangeRequest applying = verifications.verify(targetSession, targetId, requested.id(), code);
 
         assertThat(applying.status()).isEqualTo(EmailChangeStatus.APPLYING);
@@ -122,6 +133,7 @@ class EmailChangeWorkflowIT {
 
         EmailChangeRequest completed = changeRequests.findById(requested.id()).orElseThrow();
         assertThat(completed.status()).isEqualTo(EmailChangeStatus.COMPLETED);
+        assertThat(currentRequests.current(targetActor)).isEmpty();
         assertThat(users.findById(targetId).orElseThrow().email()).isEqualTo(newEmail);
         assertThat(reservations.findById(newEmail).orElseThrow().pendingRequestId()).isNull();
         assertThat(notifications.findAll()).anySatisfy(row -> assertThat(row.status()).isEqualTo(NotificationStatus.PENDING));

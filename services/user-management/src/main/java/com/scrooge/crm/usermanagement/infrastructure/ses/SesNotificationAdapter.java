@@ -28,7 +28,7 @@ public class SesNotificationAdapter implements NotificationPort {
 
     @Override
     public NotificationResult sendEmailChangeCode(String address, String code, Instant expiresAt) {
-        return send(address, "Confirm your CRM email change", "Your verification code is " + code + ".", "EMAIL_CHANGE_CODE");
+        return send(address, "Confirm your CRM email change", "Your verification code is " + code + ". Sign in to Scrooge CRM with your current account, then open My profile and choose Confirm new email. Enter this code there before it expires.", "EMAIL_CHANGE_CODE");
     }
 
     @Override

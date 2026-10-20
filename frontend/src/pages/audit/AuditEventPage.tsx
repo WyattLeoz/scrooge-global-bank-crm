@@ -28,7 +28,7 @@ export function AuditEventPage() {
   if (event.isError) {
     return (
       <>
-        <TopBar crumbs={[{ label: 'Immutable Audit Log', to: '/app/audit' }, { label: 'Unavailable' }]} />
+        <TopBar crumbs={[{ label: 'Audit log', to: '/app/audit' }, { label: 'Unavailable' }]} />
         <ErrorPanel error={event.error} onRetry={() => void event.refetch()} />
       </>
     );
@@ -59,7 +59,7 @@ export function AuditEventPage() {
 
   return (
     <>
-      <TopBar crumbs={[{ label: 'Compliance' }, { label: 'Immutable Audit Log', to: '/app/audit' }, { label: e.action }]} />
+      <TopBar crumbs={[{ label: 'Audit log', to: '/app/audit' }, { label: e.action }]} />
       <PageHeader
         title={e.action}
         badges={<OutcomePill outcome={e.outcome} />}

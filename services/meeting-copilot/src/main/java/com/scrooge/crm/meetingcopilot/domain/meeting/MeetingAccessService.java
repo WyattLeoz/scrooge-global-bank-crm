@@ -19,6 +19,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class MeetingAccessService {
 
+    private com.scrooge.crm.meetingcopilot.domain.access.StaffReadScope staffReads = com.scrooge.crm.meetingcopilot.domain.access.StaffReadScope.NONE;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void configureStaffReads(com.scrooge.crm.meetingcopilot.domain.access.StaffReadScope scope) { this.staffReads = scope; }
+
     private final MeetingRepository meetings;
     private final AgentClientAccessService accessControl;
 
@@ -36,6 +41,10 @@ public class MeetingAccessService {
      */
     public AuthorizedMeeting authorize(UUID agentId, UUID meetingId) {
         Meeting meeting = meetings.findById(meetingId).orElseThrow(() -> new MeetingNotFoundException(meetingId));
+        if (staffReads.isAdministrator()) {
+            if (!staffReads.canReadClient(meeting.clientId().toString())) throw new AccessDeniedException(agentId, meeting.clientId());
+            return new AuthorizedMeeting(new ClientAccessGrant(agentId, meeting.clientId()), meeting);
+        }
         // A meeting - and the chats, documents and prep notes under it - belongs to the Agent it was made for. Two
         // Agents can be assigned the same client (a reassignment, a cover), and that must not open each other's
         // conversations; the client check below is about the client, this one is about the meeting.
@@ -51,6 +60,10 @@ public class MeetingAccessService {
      * workspaces - scoped by construction, no separate check needed.
      */
     public List<Meeting> upcomingFor(UUID agentId, Instant after) {
+        if (staffReads.isAdministrator()) {
+            var ids = staffReads.clientIds().stream().map(UUID::fromString).toList();
+            return ids.isEmpty() ? List.of() : meetings.findUpcomingOrPrepByClientIds(ids, after);
+        }
         return meetings.findUpcomingOrPrepByAgentId(agentId, after);
     }
 

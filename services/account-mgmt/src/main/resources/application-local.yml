@@ -1,8 +1,0 @@
-spring:
-  config.activate.on-profile: local
-crm.security:
-  client-management-client-id: local-client
-  legal-entity-id: sg-local
-logging.level:
-  root: INFO
-  org.springframework: WARN

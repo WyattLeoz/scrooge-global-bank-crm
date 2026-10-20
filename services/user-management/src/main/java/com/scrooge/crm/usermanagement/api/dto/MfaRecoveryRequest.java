@@ -1,8 +1,9 @@
 package com.scrooge.crm.usermanagement.api.dto;
 
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.NotNull;
 
-/** A non-secret helpdesk reference proving the required staff verification occurred. */
-public record MfaRecoveryRequest(@NotBlank @Size(max = 128) String verificationReference) {
+/** The administrator's explicit authorization; recovery references are server-generated. */
+public record MfaRecoveryRequest(
+        @NotNull @AssertTrue(message = "Identity verification must be confirmed") Boolean identityVerified) {
 }

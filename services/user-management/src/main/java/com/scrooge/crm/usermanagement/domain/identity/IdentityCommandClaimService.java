@@ -21,6 +21,8 @@ import com.scrooge.crm.usermanagement.domain.user.UserStatusConflictException;
 
 import com.scrooge.crm.usermanagement.domain.*;
 import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeFinalisationService;
+import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;
+import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -64,15 +66,17 @@ public class IdentityCommandClaimService {
     private final IdentityCommandPolicy policy;
     private final EmailChangeFinalisationService emailChanges;
     private final Clock clock;
+    private final SessionLifecycleService sessions;
 
     public IdentityCommandClaimService(
             IdentityCommandOutboxRepository outbox, CrmUserRepository users, IdentityCommandPolicy policy,
-            EmailChangeFinalisationService emailChanges, Clock clock) {
+            EmailChangeFinalisationService emailChanges, SessionLifecycleService sessions, Clock clock) {
         this.outbox = outbox;
         this.users = users;
         this.policy = policy;
         this.emailChanges = emailChanges;
         this.clock = clock;
+        this.sessions = sessions;
     }
 
     /**
@@ -116,6 +120,15 @@ public class IdentityCommandClaimService {
         return switch (result.outcome()) {
             case SUCCEEDED -> switch (command.commandType()) {
                 case CREATE_USER -> settleProvisioning(command, result.subject(), now);
+                case RESET_PASSWORD -> {
+                    CrmUser user = users.findAllByIdForUpdate(List.of(command.userId())).stream()
+                            .findFirst()
+                            .orElseThrow(() -> new IllegalStateException("identity command references no user: " + command.id()));
+                    // Cognito has accepted the reset. Revoke CRM access now, rather than waiting
+                    // for the recipient to choose a password; old JWTs may otherwise remain valid.
+                    sessions.terminateAllForUser(user, SessionTerminationReason.PASSWORD_RESET_REQUESTED);
+                    yield complete(command, now);
+                }
                 case ACTIVATE_EMAIL -> emailChanges.succeed(command.userId())
                         ? complete(command, now)
                         : supersede(command, SUPERSEDED_BY_CRM_STATE, now);

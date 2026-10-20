@@ -1,6 +1,7 @@
 package com.scrooge.crm.usermanagement.infrastructure.secretsmanager;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -28,4 +29,31 @@ class SecretsManagerVerificationSecretAdapterTest {
         assertThat(adapter.verificationSecret()).isEqualTo("test-value".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         verify(client, times(1)).getSecretValue(org.mockito.ArgumentMatchers.any(GetSecretValueRequest.class));
     }
+    @Test
+    void unreadableVerificationSecretIsReportedAsAnUnavailableDependency() {
+        SecretsManagerClient client = mock(SecretsManagerClient.class);
+        when(client.getSecretValue(org.mockito.ArgumentMatchers.any(GetSecretValueRequest.class)))
+                .thenThrow(software.amazon.awssdk.services.secretsmanager.model.SecretsManagerException.builder()
+                        .statusCode(403).message("sensitive provider context").build());
+        SecretsManagerVerificationSecretAdapter adapter = new SecretsManagerVerificationSecretAdapter(
+                client, new VerificationProperties("secret-id", "us-east-1"));
+        assertThatThrownBy(adapter::verificationSecret)
+                .isInstanceOf(com.scrooge.crm.usermanagement.domain.VerificationServiceUnavailableException.class)
+                .hasMessage("VERIFICATION_SECRET_UNAVAILABLE");
+    }
+
+    @Test
+    void blankSecretIsUnavailableAndAFailedReadIsNotCached() {
+        SecretsManagerClient client = mock(SecretsManagerClient.class);
+        when(client.getSecretValue(org.mockito.ArgumentMatchers.any(GetSecretValueRequest.class)))
+                .thenReturn(GetSecretValueResponse.builder().secretString(" ").build())
+                .thenReturn(GetSecretValueResponse.builder().secretString("replacement-test-value").build());
+        SecretsManagerVerificationSecretAdapter adapter = new SecretsManagerVerificationSecretAdapter(
+                client, new VerificationProperties("secret-id", "us-east-1"));
+        assertThatThrownBy(adapter::verificationSecret)
+                .isInstanceOf(com.scrooge.crm.usermanagement.domain.VerificationServiceUnavailableException.class);
+        assertThat(adapter.verificationSecret()).isEqualTo("replacement-test-value".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        verify(client, times(2)).getSecretValue(org.mockito.ArgumentMatchers.any(GetSecretValueRequest.class));
+    }
+
 }

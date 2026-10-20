@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.infrastructure.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import java.net.URI;
@@ -21,7 +22,7 @@ class CognitoPropertiesTest {
             ISSUER,
             JWK_SET,
             Set.of(),
-            new CognitoProperties.Scopes("clients.read", "clients.write", "internal.access")
+            scopes()
         ));
     }
 
@@ -30,7 +31,28 @@ class CognitoPropertiesTest {
         assertThatIllegalArgumentException().isThrownBy(() -> new CognitoProperties.Scopes(
             "clients.read",
             " ",
-            "internal.access"
+            "internal.access",
+            "accounts.read",
+            "accounts.write"
+        ));
+    }
+
+    @Test
+    void accountResourceServerScopesAreCarriedVerbatim() {
+        CognitoProperties properties = properties(ISSUER, JWK_SET);
+
+        assertThat(properties.scopes().accountsRead()).isEqualTo("accounts.read");
+        assertThat(properties.scopes().accountsWrite()).isEqualTo("accounts.write");
+    }
+
+    @Test
+    void blankAccountScopeIsRejected() {
+        assertThatIllegalArgumentException().isThrownBy(() -> new CognitoProperties.Scopes(
+            "clients.read",
+            "clients.write",
+            "internal.access",
+            " ",
+            "accounts.write"
         ));
     }
 
@@ -84,11 +106,10 @@ class CognitoPropertiesTest {
     }
 
     private CognitoProperties properties(URI issuer, URI jwkSet) {
-        return new CognitoProperties(
-            issuer,
-            jwkSet,
-            Set.of("frontend-client"),
-            new CognitoProperties.Scopes("clients.read", "clients.write", "internal.access")
-        );
+        return new CognitoProperties(issuer, jwkSet, Set.of("frontend-client"), scopes());
+    }
+
+    private CognitoProperties.Scopes scopes() {
+        return new CognitoProperties.Scopes("clients.read", "clients.write", "internal.access", "accounts.read", "accounts.write");
     }
 }

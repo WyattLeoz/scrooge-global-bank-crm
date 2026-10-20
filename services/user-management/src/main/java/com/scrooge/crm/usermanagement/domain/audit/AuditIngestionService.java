@@ -24,12 +24,13 @@ public class AuditIngestionService {
             throw new AuditCallerForbiddenException();
         }
 
-        CanonicalAuditPayload payload = payloadOf(request.encryptedKeyId(), request.encryptedCiphertext());
+        CanonicalAuditPayload payload = payloadOf(request.encryptedKeyId(), request.encryptedCiphertext(),
+                request.sanitizedPayload());
         CanonicalAuditEvent event = CanonicalAuditEvent.create(
                 request.eventId(), request.idempotencyKey(), source, request.legalEntityId(),
                 request.correlationId(), request.actorId(), request.userId(), request.clientId(),
-                request.accountId(), request.action(), request.outcome(), request.reasonCode(),
-                request.occurredAt(), payload);
+                request.accountId(), request.transactionId(), request.action(), request.outcome(),
+                request.reasonCode(), request.occurredAt(), payload);
 
         AuditDeliveryOutcome outcome = store.deliver(event);
         if (outcome == AuditDeliveryOutcome.CONFLICTED) {
@@ -41,7 +42,16 @@ public class AuditIngestionService {
         return outcome;
     }
 
-    private CanonicalAuditPayload payloadOf(String keyId, byte[] ciphertext) {
+    private CanonicalAuditPayload payloadOf(String keyId, byte[] ciphertext, String sanitizedPayload) {
+        if (sanitizedPayload != null) {
+            if (keyId != null || ciphertext != null) {
+                throw new IllegalArgumentException("sanitized and encrypted payloads are mutually exclusive");
+            }
+            if (sanitizedPayload.length() > 4096) {
+                throw new IllegalArgumentException("sanitized payload exceeds the configured maximum");
+            }
+            return new CanonicalAuditPayload.Sanitized(sanitizedPayload);
+        }
         if (keyId == null && ciphertext == null) {
             return CanonicalAuditPayload.none();
         }

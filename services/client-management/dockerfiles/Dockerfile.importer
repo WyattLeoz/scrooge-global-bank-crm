@@ -1,0 +1,58 @@
+# syntax=docker/dockerfile:1
+
+# ==============================================================================
+# Client Management core-banking import worker — AWS Lambda container image.
+#
+# This image is NOT the HTTP service. It owns the Java runtime and the Lambda
+# handler command; Terraform passes only an image URI by digest and never builds
+# or publishes the image. The image starts no servlet container, no in-process
+# trigger, and no outbox/retention scheduler (see application-importer.yml).
+# ==============================================================================
+
+# ==============================================================================
+# Stage 1: Build the application and extract the layered Spring Boot classpath
+# ==============================================================================
+FROM maven:3.9-eclipse-temurin-25 AS builder
+WORKDIR /workspace
+
+# Resolve dependencies in a separate layer so source-only changes can reuse them.
+COPY pom.xml .
+RUN mvn --batch-mode --quiet dependency:go-offline
+
+COPY src ./src
+# The CI test stage owns test execution, including Docker-backed integration tests and the shared
+# account-contract test sources (which live outside this build context). Skip compiling tests too so
+# the image build is self-contained in the service directory.
+RUN mvn --batch-mode --quiet clean package -Dmaven.test.skip=true
+
+# Extract the Spring Boot 4 modular layers. The runtime image assembles a plain
+# classpath from these layers (app jar + lib/*), so the Lambda runtime interface
+# client can load the handler directly.
+RUN java -Djarmode=tools -jar target/client-management-*.jar extract --layers --destination /workspace/extracted
+
+# ==============================================================================
+# Stage 2: Lambda-compatible runtime
+# ==============================================================================
+FROM eclipse-temurin:25-jre AS runtime
+WORKDIR /app
+
+# Lambda's Java runtime requires an unprivileged, writable /tmp and a non-root user.
+RUN groupadd -g 10001 appgroup && \
+    useradd -u 10001 -g appgroup -s /sbin/nologin -d /app appuser
+
+# AWS_REGION is supplied by the Lambda runtime environment; LAMBDA_TASK_ROOT points at the image root.
+ENV LAMBDA_TASK_ROOT=/app \
+    JAVA_TOOL_OPTIONS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=80.0 -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom -Dfile.encoding=UTF-8"
+
+# Application classes and every runtime dependency (including the Lambda runtime interface client).
+COPY --from=builder --chown=appuser:appgroup /workspace/extracted/application/*.jar /app/app.jar
+COPY --from=builder --chown=appuser:appgroup /workspace/extracted/dependencies/lib /app/lib
+
+# The importer profile is self-contained; credentials are resolved from Secrets Manager at runtime.
+ENV SPRING_PROFILES_ACTIVE=importer \
+    _HANDLER=com.scrooge.crm.clientmanagement.infrastructure.lambda.CoreBankingImportLambdaHandler
+
+USER 10001:10001
+
+# The image, not Terraform, owns the Java runtime and the handler command.
+ENTRYPOINT ["java", "-cp", "/app/app.jar:/app/lib/*", "com.amazonaws.services.lambda.runtime.api.client.AWSLambda"]

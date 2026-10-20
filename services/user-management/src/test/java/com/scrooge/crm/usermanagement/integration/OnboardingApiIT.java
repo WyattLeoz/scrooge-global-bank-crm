@@ -201,6 +201,42 @@ class OnboardingApiIT {
     }
 
     @Test
+    void aBootstrappedRootWithCompletedProviderSetupActivatesAndKeepsItsRootRole() {
+        UUID id = UUID.randomUUID();
+        String subject = "root-subject-" + id;
+        CrmUser root = transactions.execute(status -> {
+            CrmUser pending = CrmUser.bootstrapRoot(id, "Root", "Administrator", "root-" + id + "@example.test",
+                    START.minus(Duration.ofHours(2)));
+            pending.bindIdentitySubject(subject, START.minus(Duration.ofHours(1)));
+            return users.save(pending);
+        });
+        provider.holdProfile(root.id(), subject).completeOnboarding();
+        Token token = tokenFor(subject);
+        String key = freshKey();
+
+        assertThat(complete(token, key)).hasStatusOk().bodyJson().extractingPath("$.role").isEqualTo("ROOT_ADMIN");
+        assertThat(reloaded(root).status()).isEqualTo(AccountStatus.ACTIVE);
+        assertThat(completionAudit(key)).isPresent();
+        assertThat(mvc.get().uri("/api/v1/me").header(HttpHeaders.AUTHORIZATION, token.bearer()))
+                .hasStatusOk().bodyJson().extractingPath("$.role").isEqualTo("ROOT_ADMIN");
+    }
+
+    @Test
+    void aDisabledCrmAccountCannotUseCompletedProviderSetupToReactivateItself() {
+        CrmUser disabled = provisioned();
+        profileOf(disabled).completeOnboarding();
+        change(disabled, user -> {
+            user.activate(user.cognitoSub(), START.minusSeconds(120));
+            user.disable(START.minusSeconds(90));
+        });
+        String key = freshKey();
+
+        assertThat(complete(tokenFor(disabled.cognitoSub()), key)).hasStatus(403);
+        assertThat(reloaded(disabled).status()).isEqualTo(AccountStatus.DISABLED);
+        assertThat(completionAudit(key)).isEmpty();
+    }
+
+    @Test
     void aPasswordOnlySetupStaysPendingAndChangesNothing() {
         CrmUser invited = provisioned();
         profileOf(invited).completePasswordSetup();

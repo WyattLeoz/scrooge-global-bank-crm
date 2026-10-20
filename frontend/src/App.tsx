@@ -1,11 +1,19 @@
+import {
+  AdminCaseInboxPage,
+  AdminCaseDetailPage,
+  AdminMeetingListPage,
+  AdminMeetingDetailPage,
+  AdminMeetingDocumentPage,
+} from '@/pages/admin/ReadOnlyWorkspaces';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
-import { Loader2, Lock } from 'lucide-react';
+import { Loader2, Lock, ShieldAlert } from 'lucide-react';
 import type { UserRole } from '@/api/types';
 import { useSession } from '@/auth/session';
 import { AppShell } from '@/components/layout/AppShell';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { ButtonLink } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { roleLabel } from '@/lib/format';
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 import { ForgotPasswordPage, ResetPasswordPage } from '@/pages/auth/PasswordResetPages';
@@ -50,9 +58,106 @@ const CampaignsPage = lazy(() => import('@/pages/CampaignsPage').then((module) =
 const CampaignDashboard = lazy(() => import('@/pages/CampaignDashboard').then((module) => ({ default: module.CampaignDashboard })));
 import { StoreProvider as LifecycleStoreProvider, ToastProvider as LifecycleToastProvider } from '@/api/lifecycle';
 
+// Additional provider-backed flows; main's login and workspace components stay available.
+const SignInPage = lazy(() => import('@/pages/auth/SignInPage').then((module) => ({ default: module.SignInPage })));
+const SignInCallbackPage = lazy(() => import('@/pages/auth/SignInCallbackPage').then((module) => ({ default: module.SignInCallbackPage })));
+const SignedOutPage = lazy(() => import('@/pages/auth/SignedOutPage').then((module) => ({ default: module.SignedOutPage })));
+const EmailChangePage = lazy(() => import('@/pages/auth/EmailChangePage').then((module) => ({ default: module.EmailChangePage })));
+const MfaRecoveryPage = lazy(() => import('@/pages/auth/MfaRecoveryPage').then((module) => ({ default: module.MfaRecoveryPage })));
+const CredentialTransitionPage = lazy(() =>
+  import('@/pages/auth/CredentialTransitionPage').then((module) => ({ default: module.CredentialTransitionPage })),
+);
+const OnboardingPage = lazy(() => import('@/pages/auth/OnboardingPage').then((module) => ({ default: module.OnboardingPage })));
+const ProviderForgotPasswordPage = lazy(() =>
+  import('@/pages/auth/ForgotPasswordPage').then((module) => ({ default: module.ForgotPasswordPage })),
+);
+const ProviderResetPasswordPage = lazy(() =>
+  import('@/pages/auth/ResetPasswordPage').then((module) => ({ default: module.ResetPasswordPage })),
+);
+const ProviderSecurityPage = lazy(() => import('@/pages/security/SecurityPage').then((module) => ({ default: module.SecurityPage })));
+const TransactionDetailPage = lazy(() =>
+  import('@/pages/transactions/TransactionDetailPage').then((module) => ({ default: module.TransactionDetailPage })),
+);
+
+// Routing accepts either session interface while the provider/session merge is reconciled.
+interface RouteSession {
+  authFlow?: 'password' | 'hosted';
+  state?: { status: string; reason?: string };
+  user?: { role: UserRole } | null;
+  status?: string;
+  currentUser?: { role: UserRole } | null;
+  error?: string | null;
+  retrySession?: () => void;
+  beginSignIn?: (returnTo: string, options?: { reauthenticate?: boolean }) => Promise<void>;
+}
+
+function usesProviderSession(session: RouteSession): boolean {
+  return session.authFlow === 'hosted';
+}
+
+/** Preserve main's screens unless the active session supports the provider-backed flow. */
+function AuthFlowRoute({ provider, legacy }: { provider: ReactNode; legacy: ReactNode }) {
+  const session: RouteSession = useSession();
+  return <>{usesProviderSession(session) ? provider : legacy}</>;
+}
+
+function ProviderStartupState({ session }: { session: RouteSession }) {
+  if (session.status === 'loading' || session.status === 'authenticating') {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-ink-secondary">
+        <Loader2 className="size-5 animate-spin" aria-label="Checking your session" />
+      </div>
+    );
+  }
+  const copy: Record<string, { title: string; body: string }> = {
+    disabled: { title: 'Your account is not active', body: 'Your access has been withdrawn or your account is no longer permitted.' },
+    'dependency-error': {
+      title: 'A required service is unavailable',
+      body: session.error ?? 'We could not confirm your session. Nothing was changed.',
+    },
+    error: { title: 'We could not load your session', body: session.error ?? 'A required service did not respond.' },
+  };
+  const message = copy[session.status ?? 'error'] ?? copy.error;
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+      <Card className="max-w-lg p-8 text-center">
+        <span className="mx-auto mb-4 inline-flex size-10 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+          <ShieldAlert className="size-5" aria-hidden />
+        </span>
+        <h1 className="text-base font-semibold text-ink">{message.title}</h1>
+        <p className="mt-2 text-[13px] text-ink-secondary">{message.body}</p>
+        {session.status === 'dependency-error' && session.retrySession && (
+          <button
+            type="button"
+            onClick={session.retrySession}
+            className="mt-4 inline-flex h-8 items-center rounded-lg bg-brand px-3 text-[13px] font-medium text-white"
+          >
+            Retry
+          </button>
+        )}
+      </Card>
+    </div>
+  );
+}
+
 function RequireSession({ children }: { children: ReactNode }) {
-  const { state } = useSession();
+  const session: RouteSession = useSession();
   const location = useLocation();
+  if (usesProviderSession(session)) {
+    if (session.status === 'authenticated') return <>{children}</>;
+    if (session.status === 'anonymous') {
+      return <Navigate to="/sign-in" state={{ returnTo: `${location.pathname}${location.search}` }} replace />;
+    }
+    if (session.status === 'expired') {
+      return <Navigate to="/sign-in" state={{ reauthenticate: true, sessionEnded: true }} replace />;
+    }
+    if (session.status === 'mfa-recovery') return <Navigate to="/mfa-recovery" replace />;
+    if (session.status === 'credential-transition') return <Navigate to="/credential-transition" replace />;
+    if (session.status === 'onboarding' || session.status === 'setup-check') return <Navigate to="/onboarding" replace />;
+    return <ProviderStartupState session={session} />;
+  }
+  const state = session.state;
+  if (!state) return <ProviderStartupState session={session} />;
   if (state.status === 'loading') {
     return (
       <div className="flex min-h-screen items-center justify-center text-ink-secondary">
@@ -68,7 +173,8 @@ function RequireSession({ children }: { children: ReactNode }) {
 
 /** Explains an unavailable capability instead of exposing a dead control. */
 function RequireRole({ roles, children }: { roles: UserRole[]; children: ReactNode }) {
-  const { user } = useSession();
+  const session: RouteSession = useSession();
+  const user = usesProviderSession(session) ? session.currentUser : session.user;
   if (user && roles.includes(user.role)) return <>{children}</>;
   return (
     <>
@@ -90,7 +196,12 @@ function RequireRole({ roles, children }: { roles: UserRole[]; children: ReactNo
   );
 }
 
+function StaffWorkspace({ agentPage, adminPage }: { agentPage: ReactNode; adminPage: ReactNode }) {
+  return useSession().user?.role === 'AGENT' ? agentPage : adminPage;
+}
+
 const agent: UserRole[] = ['AGENT'];
+const clientReaders: UserRole[] = ['AGENT', 'ADMIN', 'ROOT_ADMIN'];
 const admin: UserRole[] = ['ADMIN', 'ROOT_ADMIN'];
 
 /** Real cases open in the live case page; the specialist handover view still uses the sample-data page. */
@@ -113,10 +224,25 @@ export function App() {
               }
             >
               <Routes>
-                <Route path="/login" element={<LoginPage />} />
-                <Route path="/onboarding" element={<Navigate to="/login" replace />} />
-                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-                <Route path="/reset-password" element={<ResetPasswordPage />} />
+                <Route path="/login" element={<AuthFlowRoute provider={<Navigate to="/sign-in" replace />} legacy={<LoginPage />} />} />
+                <Route path="/sign-in" element={<AuthFlowRoute provider={<SignInPage />} legacy={<Navigate to="/login" replace />} />} />
+                <Route path="/sign-in/callback" element={<SignInCallbackPage />} />
+                <Route path="/signed-out" element={<SignedOutPage />} />
+                <Route path="/email-change" element={<EmailChangePage />} />
+                <Route path="/mfa-recovery" element={<MfaRecoveryPage />} />
+                <Route path="/credential-transition" element={<CredentialTransitionPage />} />
+                <Route
+                  path="/onboarding"
+                  element={<AuthFlowRoute provider={<OnboardingPage />} legacy={<Navigate to="/login" replace />} />}
+                />
+                <Route
+                  path="/forgot-password"
+                  element={<AuthFlowRoute provider={<ProviderForgotPasswordPage />} legacy={<ForgotPasswordPage />} />}
+                />
+                <Route
+                  path="/reset-password"
+                  element={<AuthFlowRoute provider={<ProviderResetPasswordPage />} legacy={<ResetPasswordPage />} />}
+                />
                 <Route
                   path="/app"
                   element={
@@ -129,8 +255,8 @@ export function App() {
                   <Route
                     path="meetings"
                     element={
-                      <RequireRole roles={agent}>
-                        <MeetingListPage />
+                      <RequireRole roles={clientReaders}>
+                        <StaffWorkspace agentPage={<MeetingListPage />} adminPage={<AdminMeetingListPage />} />
                       </RequireRole>
                     }
                   />
@@ -145,16 +271,16 @@ export function App() {
                   <Route
                     path="meetings/:meetingId"
                     element={
-                      <RequireRole roles={agent}>
-                        <MeetingChatPage />
+                      <RequireRole roles={clientReaders}>
+                        <StaffWorkspace agentPage={<MeetingChatPage />} adminPage={<AdminMeetingDetailPage />} />
                       </RequireRole>
                     }
                   />
                   <Route
                     path="meetings/:meetingId/documents/:documentId"
                     element={
-                      <RequireRole roles={agent}>
-                        <MeetingDocumentPage />
+                      <RequireRole roles={clientReaders}>
+                        <StaffWorkspace agentPage={<MeetingDocumentPage />} adminPage={<AdminMeetingDocumentPage />} />
                       </RequireRole>
                     }
                   />
@@ -169,8 +295,8 @@ export function App() {
                   <Route
                     path="cases/inbox"
                     element={
-                      <RequireRole roles={agent}>
-                        <CaseInboxPage />
+                      <RequireRole roles={clientReaders}>
+                        <StaffWorkspace agentPage={<CaseInboxPage />} adminPage={<AdminCaseInboxPage />} />
                       </RequireRole>
                     }
                   />
@@ -185,8 +311,8 @@ export function App() {
                   <Route
                     path="cases/:caseId"
                     element={
-                      <RequireRole roles={agent}>
-                        <CaseRoute />
+                      <RequireRole roles={clientReaders}>
+                        <StaffWorkspace agentPage={<CaseRoute />} adminPage={<AdminCaseDetailPage />} />
                       </RequireRole>
                     }
                   />
@@ -201,7 +327,7 @@ export function App() {
                   <Route
                     path="clients"
                     element={
-                      <RequireRole roles={agent}>
+                      <RequireRole roles={clientReaders}>
                         <ClientRegistryPage />
                       </RequireRole>
                     }
@@ -217,7 +343,7 @@ export function App() {
                   <Route
                     path="clients/:clientId"
                     element={
-                      <RequireRole roles={agent}>
+                      <RequireRole roles={clientReaders}>
                         <ClientDetailPage />
                       </RequireRole>
                     }
@@ -241,7 +367,7 @@ export function App() {
                   <Route
                     path="outreach"
                     element={
-                      <RequireRole roles={agent}>
+                      <RequireRole roles={clientReaders}>
                         <QueuePage />
                       </RequireRole>
                     }
@@ -249,7 +375,7 @@ export function App() {
                   <Route
                     path="outreach/clients"
                     element={
-                      <RequireRole roles={agent}>
+                      <RequireRole roles={clientReaders}>
                         <OutreachClientsPage />
                       </RequireRole>
                     }
@@ -257,7 +383,7 @@ export function App() {
                   <Route
                     path="outreach/clients/:clientId"
                     element={
-                      <RequireRole roles={agent}>
+                      <RequireRole roles={clientReaders}>
                         <OutreachClientPage />
                       </RequireRole>
                     }
@@ -265,7 +391,7 @@ export function App() {
                   <Route
                     path="outreach/campaigns"
                     element={
-                      <RequireRole roles={agent}>
+                      <RequireRole roles={clientReaders}>
                         <CampaignsPage />
                       </RequireRole>
                     }
@@ -273,7 +399,7 @@ export function App() {
                   <Route
                     path="outreach/campaigns/:campaignId"
                     element={
-                      <RequireRole roles={agent}>
+                      <RequireRole roles={clientReaders}>
                         <CampaignDashboard />
                       </RequireRole>
                     }
@@ -281,7 +407,7 @@ export function App() {
                   <Route
                     path="accounts/:accountId"
                     element={
-                      <RequireRole roles={agent}>
+                      <RequireRole roles={clientReaders}>
                         <AccountDetailPage />
                       </RequireRole>
                     }
@@ -326,8 +452,20 @@ export function App() {
                       </RequireRole>
                     }
                   />
+                  <Route
+                    path="transactions/:transactionId"
+                    element={
+                      <RequireRole roles={clientReaders}>
+                        <TransactionDetailPage />
+                      </RequireRole>
+                    }
+                  />
+                  <Route path="security" element={<AuthFlowRoute provider={<ProviderSecurityPage />} legacy={<SecurityPage />} />} />
                   <Route path="profile" element={<ProfilePage />} />
-                  <Route path="profile/security" element={<SecurityPage />} />
+                  <Route
+                    path="profile/security"
+                    element={<AuthFlowRoute provider={<ProviderSecurityPage />} legacy={<SecurityPage />} />}
+                  />
                 </Route>
                 <Route path="*" element={<Navigate to="/app" replace />} />
               </Routes>

@@ -1,0 +1,13 @@
+{
+  "name": "scrooge-crm-openapi-tool",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "generate:client-management": "openapi-typescript ../../../services/client-management/openapi/client-management-v1.json -o ../../src/api/generated/client-management.ts",
+    "generate:user-management": "openapi-typescript ../../../services/user-management/openapi/user-management-v1.yaml -o ../../src/api/generated/user-management.ts"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

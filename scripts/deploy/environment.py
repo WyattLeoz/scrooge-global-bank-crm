@@ -33,7 +33,13 @@ def read_parameter(ssm, name):
 
 
 def release_variables(release):
-    return dict(service_image_tags=release["images"], tools_image_tag=release["tools"],
+    return dict(legal_entity_id=release.get("legal_entity", "sg"),
+                enable_transaction_import=release.get("transaction_import", False),
+                import_schedule_enabled=release.get("import_schedule", False),
+                core_banking_base_url=release.get("core_banking_url", "https://core-banking-unconfigured.invalid"),
+                core_banking_token_uri=release.get("core_banking_token", "https://core-banking-unconfigured.invalid/oauth/token"),
+                core_banking_source_system=release.get("core_banking_source", "CORE-BANK"),
+                service_image_tags=release["images"], tools_image_tag=release["tools"],
                 frontend_revision=release["frontend"], enable_copilot=release["copilot"], enable_case_gmail=release.get("gmail", False),
                 paused=release.get("paused", False),
                 enable_model_endpoint=release["model"], model_image_digest=release["model_image"],
@@ -123,10 +129,43 @@ def publish_frontend(s3, cloudfront, deployment, revision):
                            "CallerReference": f"{revision}-{os.environ.get('GITHUB_RUN_ID', '')}-{os.environ.get('GITHUB_RUN_ATTEMPT', '')}"})
 
 
+
+def disable_imports(deployment):
+    """Stop new invocations before changing credentials, schema or workload availability."""
+    importer = deployment.get("transaction_import")
+    if not importer:
+        return
+    scheduler = boto3.Session(region_name="ap-southeast-1").client("scheduler")
+    current = scheduler.get_schedule(Name=importer["schedule_name"], GroupName="default")
+    fields = {key: current[key] for key in (
+        "Name", "GroupName", "ScheduleExpression", "ScheduleExpressionTimezone", "FlexibleTimeWindow",
+        "Target", "Description", "StartDate", "EndDate", "KmsKeyArn", "ActionAfterCompletion"
+    ) if key in current}
+    scheduler.update_schedule(**fields, State="DISABLED")
+
+
+def require_import_credentials(store, deployment, include_database=False):
+    importer = deployment.get("transaction_import")
+    if not importer:
+        return
+    fields = ["oauth_secret_arn"] + (["database_secret_arn"] if include_database else [])
+    for field in fields:
+        metadata = store.describe_secret(SecretId=importer[field])
+        if not any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
+            raise RuntimeError(f"Populate the importer's {field} through Secrets Manager before enabling imports; its schedule remains disabled")
+
+
+def activate_imports(variables):
+    if variables.get("enable_transaction_import") and variables.get("import_schedule_enabled"):
+        variables["transaction_import_ready"] = True
+        apply(variables)
+
+
 def pause(ssm, ecs, previous):
     """Keep accounts, data and the address; stop everything that costs money while idle."""
     variables = release_variables(json.loads(previous))
     deployment = json.loads(terraform("output", "-json", "deployment", capture=True))
+    disable_imports(deployment)
     # Stop the tasks first, so nothing is running when the NAT gateways go.
     for name in deployment["services"]:
         ecs.update_service(cluster=deployment["cluster"], service=name, desiredCount=0)
@@ -134,7 +173,7 @@ def pause(ssm, ecs, previous):
         ecs.get_waiter("services_stable").wait(cluster=deployment["cluster"], services=deployment["services"],
                                                WaiterConfig={"Delay": 15, "MaxAttempts": 100})
     ssm.put_parameter(Name=STATUS, Value="pausing", Type="String", Overwrite=True)
-    variables.update(paused=True, start_services=False)
+    variables.update(paused=True, start_services=False, transaction_import_ready=False)
     apply(variables)
     ssm.put_parameter(Name=STATUS, Value="paused", Type="String", Overwrite=True)
     print(f"Paused: {deployment['website']} keeps its accounts and data. Run operation=resume to bring it back.")
@@ -144,7 +183,7 @@ def resume(ssm, ecs, previous):
     """Bring back the services, NAT and cache with the same release, accounts and data."""
     variables = release_variables(json.loads(previous))
     ssm.put_parameter(Name=STATUS, Value="resuming", Type="String", Overwrite=True)
-    variables.update(paused=False, start_services=True)
+    variables.update(paused=False, start_services=True, transaction_import_ready=False)
     apply(variables)
     deployment = json.loads(terraform("output", "-json", "deployment", capture=True))
     # Migrations first: Flyway retries its connection while the paused database resumes (~15 s),
@@ -157,6 +196,9 @@ def resume(ssm, ecs, previous):
         ecs.update_service(cluster=deployment["cluster"], service=name, taskDefinition=definition,
                            forceNewDeployment=True, desiredCount=deployment["service_minimum_counts"][name])
     wait_services(ecs, deployment)
+    if deployment.get("transaction_import"):
+        require_import_credentials(boto3.Session(region_name="ap-southeast-1").client("secretsmanager"), deployment, include_database=True)
+    activate_imports(variables)
     ssm.put_parameter(Name=STATUS, Value="running", Type="String", Overwrite=True)
     print(f"Ready: {deployment['website']}")
     write_summary(deployment["website"])
@@ -171,11 +213,13 @@ def enabled_services(variables):
     return names
 
 
-def require_images(ecr, revision, services):
+def require_images(ecr, revision, services, include_importer=False):
     for service in services:
         ecr.describe_images(repositoryName=f"scrooge-crm/{service}",
                             imageIds=[{"imageTag": revision}, {"imageTag": revision + "-migration"}])
     ecr.describe_images(repositoryName="scrooge-crm/database-tools", imageIds=[{"imageTag": revision}])
+    if include_importer:
+        ecr.describe_images(repositoryName="scrooge-crm/client-management", imageIds=[{"imageTag": revision + "-importer"}])
 
 
 def main():
@@ -185,6 +229,7 @@ def main():
     parser.add_argument("--enable-copilot", action="store_true")
     parser.add_argument("--enable-model", action="store_true")
     parser.add_argument("--enable-gmail", action="store_true")
+    parser.add_argument("--enable-transaction-import", action="store_true")
     parser.add_argument("--model-image", default="")
     parser.add_argument("--model-key", default="")
     parser.add_argument("--confirm", default="")
@@ -236,14 +281,21 @@ def main():
             args.model_image = args.model_image or read_parameter(ssm, "/scrooge-crm/operator/model/image-digest") or ""
             args.model_key = args.model_key or read_parameter(ssm, "/scrooge-crm/operator/model/artifact-key") or ""
         variables = dict(enable_copilot=args.enable_copilot, enable_case_gmail=args.enable_gmail, enable_model_endpoint=args.enable_model,
-                         model_image_digest=args.model_image, model_artifact_key=args.model_key)
+                         model_image_digest=args.model_image, model_artifact_key=args.model_key,
+                         legal_entity_id=os.environ.get("LEGAL_ENTITY_ID") or "sg",
+                         enable_transaction_import=args.enable_transaction_import,
+                         import_schedule_enabled=args.enable_transaction_import,
+                         core_banking_base_url=os.environ.get("CORE_BANKING_BASE_URL") or "https://core-banking-unconfigured.invalid",
+                         core_banking_token_uri=os.environ.get("CORE_BANKING_TOKEN_URI") or "https://core-banking-unconfigured.invalid/oauth/token",
+                         core_banking_source_system=os.environ.get("CORE_BANKING_SOURCE_SYSTEM") or "CORE-BANK")
     variables.update(service_image_tags={name: args.revision for name in IMPLEMENTED},
                      tools_image_tag=args.revision, frontend_revision=args.revision)
     variables["start_services"] = args.operation == "deploy" or status == "running"
     if args.operation == "plan":
+        variables["transaction_import_ready"] = status == "running"
         terraform("plan", "-input=false", "-no-color", variables=variables)
         return 0
-    require_images(session.client("ecr"), args.revision, enabled_services(variables))
+    require_images(session.client("ecr"), args.revision, enabled_services(variables), include_importer=variables.get("enable_transaction_import", False))
     if variables["enable_model_endpoint"]:
         digest = variables["model_image_digest"]
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
@@ -263,10 +315,14 @@ def main():
         if not any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
             raise RuntimeError(f"Populate operator/{name} through Secrets Manager before Start")
     variables["start_services"] = args.operation == "deploy"
+    variables["transaction_import_ready"] = False
+    if previous:
+        disable_imports(json.loads(terraform("output", "-json", "deployment", capture=True)))
     if status is not None:
         ssm.put_parameter(Name=STATUS, Value="deploying" if args.operation == "deploy" else "provisioning", Type="String", Overwrite=True)
     apply(variables)
     deployment = json.loads(terraform("output", "-json", "deployment", capture=True))
+    require_import_credentials(store, deployment)
     if previous:
         ssm.put_parameter(Name=deployment["previous_release_parameter"], Value=previous, Type="String", Overwrite=True)
     if args.operation == "start":
@@ -290,6 +346,8 @@ def main():
                            forceNewDeployment=True, **capacity)
     wait_services(ecs, deployment)
     publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, args.revision)
+    require_import_credentials(store, deployment, include_database=True)
+    activate_imports(variables)
     ssm.put_parameter(Name=STATUS, Value="running", Type="String", Overwrite=True)
     print(f"Ready: {deployment['website']}")
     write_summary(deployment["website"])

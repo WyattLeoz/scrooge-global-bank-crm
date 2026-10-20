@@ -266,3 +266,54 @@ class PauseResumeTests(unittest.TestCase):
         with patch("sys.argv", ["environment.py", "deploy", "--revision", "a" * 40]):
             self.assertEqual(environment.main(), 0)
         terraform.assert_not_called()
+
+
+class TransactionImportSafetyTests(unittest.TestCase):
+    def setUp(self):
+        self.deployment = {"transaction_import": {"schedule_name": "crm-import", "oauth_secret_arn": "bank", "database_secret_arn": "db"}}
+
+    def test_old_release_keeps_importer_disabled(self):
+        release = {"images": {}, "tools": "old", "frontend": "old", "copilot": False, "model": False, "model_image": "", "model_key": ""}
+        variables = environment.release_variables(release)
+        self.assertFalse(variables["enable_transaction_import"])
+        self.assertFalse(variables["import_schedule_enabled"])
+        self.assertEqual(variables["legal_entity_id"], "sg")
+
+    def test_missing_bank_credentials_prevent_activation(self):
+        store = MagicMock()
+        store.describe_secret.return_value = {"VersionIdsToStages": {}}
+        with self.assertRaisesRegex(RuntimeError, "schedule remains disabled"):
+            environment.require_import_credentials(store, self.deployment)
+        store.get_secret_value.assert_not_called()
+
+    def test_activation_checks_both_secret_metadata_without_reading_credentials(self):
+        store = MagicMock()
+        store.describe_secret.return_value = {"VersionIdsToStages": {"v1": ["AWSCURRENT"]}}
+        environment.require_import_credentials(store, self.deployment, include_database=True)
+        self.assertEqual([call.kwargs["SecretId"] for call in store.describe_secret.call_args_list], ["bank", "db"])
+        store.get_secret_value.assert_not_called()
+
+    def test_disable_preserves_schedule_target_and_drops_read_only_fields(self):
+        with patch.object(environment.boto3, "Session") as session:
+            scheduler = session.return_value.client.return_value
+            scheduler.get_schedule.return_value = {"Name": "crm-import", "Arn": "read-only", "CreationDate": "read-only", "State": "ENABLED", "ScheduleExpression": "rate(1 hour)", "FlexibleTimeWindow": {"Mode": "OFF"}, "Target": {"Arn": "lambda", "RoleArn": "role"}}
+            environment.disable_imports(self.deployment)
+            update = scheduler.update_schedule.call_args.kwargs
+            self.assertEqual(update["State"], "DISABLED")
+            self.assertEqual(update["Target"], {"Arn": "lambda", "RoleArn": "role"})
+            self.assertNotIn("Arn", update)
+            self.assertNotIn("CreationDate", update)
+
+    def test_only_requested_imports_activate(self):
+        with patch.object(environment, "apply") as apply:
+            environment.activate_imports({})
+            environment.activate_imports({"enable_transaction_import": True, "import_schedule_enabled": False})
+            apply.assert_not_called()
+            variables = {"enable_transaction_import": True, "import_schedule_enabled": True}
+            environment.activate_imports(variables)
+            self.assertTrue(apply.call_args.args[0]["transaction_import_ready"])
+
+    def test_importer_image_required_only_when_enabled(self):
+        ecr = MagicMock()
+        environment.require_images(ecr, "a" * 40, ["client-management"], include_importer=True)
+        self.assertIn({"imageTag": "a" * 40 + "-importer"}, [call.kwargs["imageIds"][0] for call in ecr.describe_images.call_args_list])

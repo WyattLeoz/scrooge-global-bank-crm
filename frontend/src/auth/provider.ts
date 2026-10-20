@@ -34,3 +34,22 @@ export interface IdentityProvider {
 export { AuthError } from './AuthError';
 
 export const identityProvider: IdentityProvider = API_MODE === 'mock' ? mockProvider : cognitoProvider;
+
+// Additive hosted-login API. Main's password/TOTP and mock providers above are unchanged.
+export {
+  SIGN_IN_PATH,
+  SIGN_IN_CALLBACK_PATH,
+  SIGNED_OUT_PATH,
+  ProviderError,
+  isSafeReturnPath,
+  createCognitoProvider,
+  cognitoProviderConfig,
+} from './hostedProvider';
+export type {
+  ProviderErrorCode,
+  ProviderConfig,
+  ProviderTokens,
+  TransactionStorage,
+  AuthProvider,
+  CognitoProviderDeps,
+} from './hostedProvider';

@@ -7,16 +7,14 @@ import com.scrooge.crm.clientmanagement.api.dto.ClientResponse;
 import com.scrooge.crm.clientmanagement.api.dto.CreateClientRequest;
 import com.scrooge.crm.clientmanagement.api.dto.PageMetadata;
 import com.scrooge.crm.clientmanagement.api.dto.UpdateClientRequest;
-import com.scrooge.crm.clientmanagement.api.dto.VerifyClientRequest;
-import com.scrooge.crm.clientmanagement.domain.Actor;
-import com.scrooge.crm.clientmanagement.domain.Client;
-import com.scrooge.crm.clientmanagement.domain.ClientActivitySummary;
-import com.scrooge.crm.clientmanagement.domain.ClientLifecycle;
-import com.scrooge.crm.clientmanagement.domain.ClientSearchCriteria;
-import com.scrooge.crm.clientmanagement.domain.ClientService;
-import com.scrooge.crm.clientmanagement.domain.UpdateClientCommand;
-import com.scrooge.crm.clientmanagement.domain.VerificationStatus;
-import com.scrooge.crm.clientmanagement.domain.VerifyClientCommand;
+import com.scrooge.crm.clientmanagement.domain.security.Actor;
+import com.scrooge.crm.clientmanagement.domain.client.Client;
+import com.scrooge.crm.clientmanagement.domain.client.ClientActivitySummary;
+import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycle;
+import com.scrooge.crm.clientmanagement.domain.client.ClientSearchCriteria;
+import com.scrooge.crm.clientmanagement.domain.client.ClientService;
+import com.scrooge.crm.clientmanagement.domain.client.UpdateClientCommand;
+import com.scrooge.crm.clientmanagement.domain.client.VerificationStatus;
 import com.scrooge.crm.clientmanagement.infrastructure.config.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -121,7 +119,7 @@ public class ClientController {
     @Operation(
         operationId = "getClient",
         summary = "Retrieve client profile",
-        description = "Retrieves an authorized client profile for the owning agent and atomically records read audit intent.",
+        description = "Retrieves a client profile for its owning Agent or a read-only administrator within the legal entity, and atomically records read audit intent.",
         security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.read"}),
         parameters = {
             @Parameter(name = "clientId", in = ParameterIn.PATH, description = "Unique client identifier", required = true, schema = @Schema(type = "string", format = "uuid")),
@@ -175,7 +173,7 @@ public class ClientController {
     @Operation(
         operationId = "getClientActivity",
         summary = "Retrieve client activity log",
-        description = "Retrieves a paginated list of safe transactional activity audit records for an agent's own client. System-only authorization logs and encrypted audit payloads are strictly excluded.",
+        description = "Retrieves safe client activity audit records for the owning Agent or a read-only administrator within the legal entity. System-only authorization logs and encrypted audit payloads are strictly excluded.",
         security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.read"}),
         parameters = {
             @Parameter(name = "clientId", in = ParameterIn.PATH, description = "Unique client identifier", required = true, schema = @Schema(type = "string", format = "uuid")),
@@ -244,7 +242,7 @@ public class ClientController {
     @Operation(
         operationId = "updateClient",
         summary = "Update client profile",
-        description = "Updates client profile attributes for the owning agent with optimistic concurrency control. Enforces entity-scoped contact uniqueness, preserves onboarding approval, and atomically records update audit changes and notifications.",
+        description = "Updates client profile attributes for the owning agent with optimistic concurrency control. Enforces entity-scoped contact uniqueness, invalidates approval when the profile changes, and atomically records update audit changes and notifications.",
         security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.write"}),
         parameters = {
             @Parameter(name = "clientId", in = ParameterIn.PATH, description = "Unique client identifier", required = true, schema = @Schema(type = "string", format = "uuid")),
@@ -305,7 +303,7 @@ public class ClientController {
     @Operation(
         operationId = "deleteClient",
         summary = "Soft delete client profile",
-        description = "Soft deletes an active client profile for the owning agent. Blocks if in-flight account creation reservations exist or Account Management reports non-deleted accounts. Atomically records deletion audit intent and email notification.",
+        description = "Soft deletes an active client profile for the owning agent. Blocks if local account-creation reservations or active accounts exist. Atomically records deletion audit intent and email notification.",
         security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.write"}),
         parameters = {
             @Parameter(name = "clientId", in = ParameterIn.PATH, description = "Unique client identifier", required = true, schema = @Schema(type = "string", format = "uuid")),
@@ -345,7 +343,7 @@ public class ClientController {
         ),
         @ApiResponse(
             responseCode = "503",
-            description = "Downstream Account Management or authorization dependency unavailable",
+            description = "Authorization or audit dependency unavailable",
             content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
         )
     })
@@ -359,72 +357,11 @@ public class ClientController {
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping(path = "/{clientId}/verify", produces = MediaType.APPLICATION_JSON_VALUE)
-    @Operation(
-        operationId = "verifyClient",
-        summary = "Verify client profile",
-        description = "Records manual onboarding verification approval by the owning agent, activating the client profile and atomically recording verification audit and email notification intent.",
-        security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.write"}),
-        parameters = {
-            @Parameter(name = "clientId", in = ParameterIn.PATH, description = "Unique client identifier", required = true, schema = @Schema(type = "string", format = "uuid")),
-            @Parameter(name = "X-Correlation-ID", in = ParameterIn.HEADER, description = "Caller correlation ID", schema = @Schema(type = "string")),
-            @Parameter(name = "X-CRM-User-Initiated", in = ParameterIn.HEADER, description = "User initiated request indicator", schema = @Schema(type = "boolean"))
-        }
-    )
-    @ApiResponses({
-        @ApiResponse(
-            responseCode = "200",
-            description = "Client profile verified successfully or already approved (idempotent)",
-            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ClientResponse.class))
-        ),
-        @ApiResponse(
-            responseCode = "400",
-            description = "Malformed client ID or request body",
-            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
-        ),
-        @ApiResponse(
-            responseCode = "401",
-            description = "Authentication required or session rejected",
-            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
-        ),
-        @ApiResponse(
-            responseCode = "403",
-            description = "Operation forbidden for current role, account status, or entity",
-            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
-        ),
-        @ApiResponse(
-            responseCode = "404",
-            description = "Client not found, belonging to another owner/entity, or soft-deleted",
-            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
-        ),
-        @ApiResponse(
-            responseCode = "409",
-            description = "Stale record version or resource conflict",
-            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
-        ),
-        @ApiResponse(
-            responseCode = "503",
-            description = "Downstream authorization dependency unavailable",
-            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(ref = "#/components/schemas/Problem"))
-        )
-    })
-    public ResponseEntity<ClientResponse> verifyClient(
-        @PathVariable("clientId") UUID clientId,
-        @Valid @RequestBody(required = false) VerifyClientRequest request,
-        @AuthenticationPrincipal Actor actor,
-        HttpServletRequest servletRequest
-    ) {
-        String correlationId = correlationId(servletRequest);
-        VerifyClientCommand command = request != null ? request.toCommand(clientId) : new VerifyClientCommand(clientId, null);
-        Client client = clientService.verifyClient(command, actor, correlationId);
-        return ResponseEntity.ok(ClientResponse.from(client));
-    }
-
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(
         operationId = "listClients",
         summary = "List and search client profiles",
-        description = "Retrieves a paginated list of client profiles owned by the calling agent within their legal entity. Supports searching across name, email, and phone, and filtering by lifecycle and verification status. Excludes soft-deleted clients.",
+        description = "Retrieves client profiles within the legal entity: assigned clients for Agents, or all clients for read-only administrators. Supports searching across name, email, and phone, and filtering by lifecycle and verification status. Excludes soft-deleted clients.",
         security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.read"}),
         parameters = {
             @Parameter(name = "search", in = ParameterIn.QUERY, description = "Case-insensitive substring search across client name, email, or phone", schema = @Schema(type = "string", maxLength = 100)),

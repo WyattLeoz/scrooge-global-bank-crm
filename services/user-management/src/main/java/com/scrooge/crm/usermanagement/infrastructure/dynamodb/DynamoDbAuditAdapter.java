@@ -5,6 +5,8 @@ import com.scrooge.crm.usermanagement.domain.audit.AuditEvent;
 import com.scrooge.crm.usermanagement.domain.audit.AuditPort;
 import com.scrooge.crm.usermanagement.domain.audit.AuditReadPort;
 import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
+import com.scrooge.crm.usermanagement.domain.audit.AuditSourceService;
+import com.scrooge.crm.usermanagement.domain.audit.AuditReadUnavailableException;
 import com.scrooge.crm.usermanagement.domain.audit.CanonicalAuditEvent;
 import com.scrooge.crm.usermanagement.domain.audit.CanonicalAuditPayload;
 import com.scrooge.crm.usermanagement.domain.audit.CanonicalAuditStorePort;
@@ -16,6 +18,9 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.ChronoField;
 import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -71,6 +76,8 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
     static final String USER_ID = "user_id";
     static final String CLIENT_ID = "client_id";
     static final String ACCOUNT_ID = "account_id";
+    // Transaction read events identify the affected transaction in addition to the account.
+    static final String TRANSACTION_ID = "transaction_id";
     static final String REASON_CODE = "reason_code";
     static final String OCCURRED_AT = "occurred_at";
     static final String CORRELATION_ID = "correlation_id";
@@ -115,11 +122,13 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
 
     private final DynamoDbClient dynamoDb;
     private final String tableName;
+    private final String clientTableName;
     private final String legalEntityId;
 
     public DynamoDbAuditAdapter(DynamoDbClient dynamoDb, AuditProperties audit, SharedAuditOwnerProperties owner) {
         this.dynamoDb = dynamoDb;
         this.tableName = audit.tableName();
+        this.clientTableName = audit.clientTableName();
         this.legalEntityId = owner.legalEntityId();
     }
 
@@ -130,8 +139,10 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
 
     @Override
     public AuditDeliveryOutcome deliver(CanonicalAuditEvent event) {
+        String destination = event.sourceService() == AuditSourceService.USER_MANAGEMENT
+                ? tableName : clientTableName;
         PutItemRequest request = PutItemRequest.builder()
-                .tableName(tableName)
+                .tableName(destination)
                 .item(itemOf(event))
                 .conditionExpression(CREATE_ONLY_CONDITION)
                 .expressionAttributeNames(Map.of("#eventId", EVENT_ID))
@@ -142,7 +153,7 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
             dynamoDb.putItem(request);
             return AuditDeliveryOutcome.ACCEPTED;
         } catch (ConditionalCheckFailedException existing) {
-            return compareWithStored(event.eventId(), event.action(), event.contentDigest(), existing);
+            return compareWithStored(destination, event.eventId(), event.action(), event.contentDigest(), existing);
         } catch (DynamoDbException rejected) {
             return unavailable(event.eventId(), event.action(), rejected);
         } catch (SdkException unreachable) {
@@ -158,6 +169,9 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
             throw new IllegalArgumentException("audit page exceeds the supported depth");
         }
         try {
+            if (!tableName.equals(clientTableName)) {
+                return listCombined(pageable);
+            }
             Map<String, AttributeValue> lastEvaluatedKey = null;
             for (int currentPage = 0; currentPage <= pageable.getPageNumber(); currentPage++) {
                 var request = QueryRequest.builder()
@@ -189,21 +203,27 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
             }
             throw new IllegalStateException("unreachable audit page traversal state");
         } catch (SdkException unavailable) {
-            throw new IllegalStateException("audit store unavailable", unavailable);
+            throw new AuditReadUnavailableException(unavailable);
         }
     }
 
     @Override
     public Optional<AuditReadRecord> findById(UUID eventId) {
         try {
-            var response = dynamoDb.getItem(GetItemRequest.builder()
-                    .tableName(tableName)
-                    .key(Map.of(EVENT_ID, string(eventId.toString())))
-                    .consistentRead(true)
-                    .build());
-            return response.hasItem() ? Optional.of(readRecord(response.item())) : Optional.empty();
+            for (String destination : tableName.equals(clientTableName)
+                    ? List.of(tableName) : List.of(tableName, clientTableName)) {
+                var response = dynamoDb.getItem(GetItemRequest.builder()
+                        .tableName(destination)
+                        .key(Map.of(EVENT_ID, string(eventId.toString())))
+                        .consistentRead(true)
+                        .build());
+                if (response.hasItem() && !response.item().isEmpty()) {
+                    return Optional.of(readRecord(response.item()));
+                }
+            }
+            return Optional.empty();
         } catch (SdkException unavailable) {
-            throw new IllegalStateException("audit store unavailable", unavailable);
+            throw new AuditReadUnavailableException(unavailable);
         }
     }
 
@@ -217,7 +237,7 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
             Map<String, AttributeValue> lastEvaluatedKey = null;
             for (int currentPage = 0; currentPage <= pageable.getPageNumber(); currentPage++) {
                 var request = QueryRequest.builder()
-                        .tableName(tableName)
+                        .tableName(clientTableName)
                         .indexName(SOURCE_RESOURCE_INDEX)
                         .keyConditionExpression("#p = :p")
                         .expressionAttributeNames(Map.of("#p", SOURCE_RESOURCE_PARTITION))
@@ -241,8 +261,49 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
             }
             throw new IllegalStateException("unreachable audit page traversal state");
         } catch (SdkException unavailable) {
-            throw new IllegalStateException("audit store unavailable", unavailable);
+            throw new AuditReadUnavailableException(unavailable);
         }
+    }
+
+    /** Merge bounded prefixes so admin paging keeps a global chronological order across stores. */
+    private Page<AuditReadRecord> listCombined(Pageable pageable) {
+        int end = Math.toIntExact(pageable.getOffset() + pageable.getPageSize());
+        int window = Math.addExact(end, 1);
+        List<AuditReadRecord> records = new ArrayList<>();
+        records.addAll(listPrefix(tableName, window));
+        records.addAll(listPrefix(clientTableName, window));
+        var ordered = records.stream()
+                .distinct()
+                .sorted(Comparator.comparing(AuditReadRecord::occurredAt)
+                        .thenComparing(record -> record.eventId().toString()).reversed())
+                .toList();
+        int start = Math.min(Math.toIntExact(pageable.getOffset()), ordered.size());
+        int stop = Math.min(end, ordered.size());
+        // As with the single-table API, totals are a lower bound until the last page.
+        long total = ordered.size() > end ? (long) end + 1 : ordered.size();
+        return new PageImpl<>(ordered.subList(start, stop), pageable, total);
+    }
+
+    private List<AuditReadRecord> listPrefix(String destination, int limit) {
+        List<AuditReadRecord> records = new ArrayList<>();
+        Map<String, AttributeValue> cursor = null;
+        do {
+            var request = QueryRequest.builder()
+                    .tableName(destination)
+                    .indexName(AUDIT_LIST_INDEX)
+                    .keyConditionExpression("#p = :p")
+                    .expressionAttributeNames(Map.of("#p", AUDIT_LIST_PARTITION))
+                    .expressionAttributeValues(Map.of(":p", string(AUDIT_LIST_PARTITION_VALUE)))
+                    .scanIndexForward(false)
+                    .limit(Math.min(limit - records.size(), 100));
+            if (cursor != null) {
+                request.exclusiveStartKey(cursor);
+            }
+            var response = dynamoDb.query(request.build());
+            records.addAll(response.items().stream().map(DynamoDbAuditAdapter::readRecord).toList());
+            cursor = response.hasLastEvaluatedKey() ? response.lastEvaluatedKey() : null;
+        } while (cursor != null && records.size() < limit);
+        return records;
     }
 
     private static AuditReadRecord readRecord(Map<String, AttributeValue> item) {
@@ -265,7 +326,7 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
         return item.containsKey(name) ? UUID.fromString(item.get(name).s()) : null;
     }
 
-    private AuditDeliveryOutcome compareWithStored(UUID eventId, String action, String contentDigest,
+    private AuditDeliveryOutcome compareWithStored(String destination, UUID eventId, String action, String contentDigest,
             ConditionalCheckFailedException existing) {
         Map<String, AttributeValue> stored = existing.hasItem() ? existing.item() : null;
         if (stored == null) {
@@ -273,7 +334,7 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
             // proved a record exists, so read it back rather than guess which case this is.
             try {
                 var response = dynamoDb.getItem(GetItemRequest.builder()
-                        .tableName(tableName)
+                        .tableName(destination)
                         .key(Map.of(EVENT_ID, string(eventId.toString())))
                         .projectionExpression("#digest")
                         .expressionAttributeNames(Map.of("#digest", CONTENT_DIGEST))
@@ -330,6 +391,7 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
         putIfPresent(item, USER_ID, event.userId());
         putIfPresent(item, CLIENT_ID, event.clientId());
         putIfPresent(item, ACCOUNT_ID, event.accountId());
+        putIfPresent(item, TRANSACTION_ID, event.transactionId());
         putIfPresent(item, REASON_CODE, event.reasonCode());
         item.put(OCCURRED_AT, string(OCCURRED_AT_FORMAT.format(event.occurredAt())));
         item.put(AUDIT_LIST_PARTITION, string(AUDIT_LIST_PARTITION_VALUE));

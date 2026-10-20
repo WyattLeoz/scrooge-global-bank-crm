@@ -87,6 +87,21 @@ class CorrelationIdFilterTest {
     }
 
     @Test
+    void correlationIdReturnsTheInstalledRequestAttribute() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute(CorrelationIdFilter.ATTRIBUTE, "installed-correlation-id");
+
+        assertThat(CorrelationIdFilter.correlationId(request)).isEqualTo("installed-correlation-id");
+    }
+
+    @Test
+    void correlationIdReturnsUnavailableWhenTheAttributeIsMissing() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+
+        assertThat(CorrelationIdFilter.correlationId(request)).isEqualTo("unavailable");
+    }
+
+    @Test
     void mdcIsClearedEvenIfFilterChainThrowsException() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(CorrelationIdFilter.HEADER, "req-with-exception");

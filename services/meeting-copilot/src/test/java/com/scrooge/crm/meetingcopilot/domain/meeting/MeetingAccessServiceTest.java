@@ -40,6 +40,33 @@ class MeetingAccessServiceTest {
     }
 
     @Test
+    void administratorReadsAcrossOwnersOnlyWhenClientManagementConfirmsVisibility() {
+        var scope = mock(com.scrooge.crm.meetingcopilot.domain.access.StaffReadScope.class);
+        service.configureStaffReads(scope);
+        when(scope.isAdministrator()).thenReturn(true);
+        when(scope.canReadClient(CLIENT.toString())).thenReturn(true);
+        Meeting meeting = meetingOf(OWNER);
+        UUID admin = UUID.randomUUID();
+        assertThat(service.authorize(admin, meeting.id()).meeting()).isSameAs(meeting);
+        when(scope.canReadClient(CLIENT.toString())).thenReturn(false);
+        assertThatThrownBy(() -> service.authorize(admin, meeting.id())).isInstanceOf(AccessDeniedException.class);
+        verify(accessControl, never()).authorize(any(), any());
+    }
+
+    @Test
+    void administratorListUsesOnlyTheClientIdsAllowedByClientManagement() {
+        var scope = mock(com.scrooge.crm.meetingcopilot.domain.access.StaffReadScope.class);
+        service.configureStaffReads(scope);
+        when(scope.isAdministrator()).thenReturn(true);
+        when(scope.clientIds()).thenReturn(java.util.Set.of(CLIENT.toString()));
+        when(meetings.findUpcomingOrPrepByClientIds(java.util.List.of(CLIENT), NOW)).thenReturn(java.util.List.of());
+        assertThat(service.upcomingFor(UUID.randomUUID(), NOW)).isEmpty();
+        verify(meetings).findUpcomingOrPrepByClientIds(java.util.List.of(CLIENT), NOW);
+        when(scope.clientIds()).thenReturn(java.util.Set.of());
+        assertThat(service.upcomingFor(UUID.randomUUID(), NOW)).isEmpty();
+    }
+
+    @Test
     void theMeetingsOwnAgentAssignedTheClientIsAuthorized() {
         Meeting meeting = meetingOf(OWNER);
         ClientAccessGrant grant = new ClientAccessGrant(OWNER, CLIENT);

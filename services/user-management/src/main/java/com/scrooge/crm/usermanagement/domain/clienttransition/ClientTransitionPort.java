@@ -1,5 +1,7 @@
 package com.scrooge.crm.usermanagement.domain.clienttransition;
 
+import com.scrooge.crm.usermanagement.domain.CorrelationId;
+
 import java.util.UUID;
 
 /**
@@ -13,8 +15,11 @@ public interface ClientTransitionPort {
     /** Creates or replays the Client Service assignment block for this stable transition. */
     ClientTransitionState blockAssignments(UUID transitionId, UUID agentUserId);
 
-    /** Reads the current block state using the same stable transition ID. */
-    ClientTransitionState findTransition(UUID transitionId);
+    /** Moves or replays one durable transfer attempt, preserving its initiating correlation ID. */
+    ClientTransferResult transferAssignments(UUID transitionId, UUID agentUserId, UUID targetAgentId, UUID operationId, CorrelationId correlationId);
+
+    /** Reads readiness bound to both the stable transition ID and its expected Agent. */
+    ClientTransitionState findTransition(UUID transitionId, UUID agentUserId);
 
     /** Cancels an uncompleted block; Client Service verifies that the target is still an Agent. */
     void cancelTransition(UUID transitionId, UUID agentUserId);

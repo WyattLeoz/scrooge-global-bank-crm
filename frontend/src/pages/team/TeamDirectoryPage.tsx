@@ -8,6 +8,7 @@ import { useCurrentUser } from '@/auth/session';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { Chip, UserStatusPill } from '@/components/ui/Badge';
 import { ButtonLink } from '@/components/ui/Button';
+import { PageHeader } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { SearchInput } from '@/components/ui/Field';
 import { CopyId, EmptyState, ErrorPanel, Monogram } from '@/components/ui/misc';
@@ -69,17 +70,18 @@ export function TeamDirectoryPage() {
   return (
     <>
       <TopBar
-        crumbs={[
-          { label: 'Team Directory', to: '/app/team' },
-          { label: <span className="flex items-center gap-2">Members {data && <Chip>{data.totalItems} Users</Chip>}</span> },
-        ]}
+        crumbs={[{ label: 'Team' }]}
         actions={
           <ButtonLink to="/app/team/invite" variant="primary" icon={<UserPlus className="size-3.5" />}>
-            Invite User
+            Invite user
           </ButtonLink>
         }
       />
-      <h1 className="sr-only">Team directory</h1>
+      <PageHeader
+        title="Team directory"
+        description="Manage your team’s profiles, invitations and access."
+        badges={data && <Chip>{data.totalItems} users</Chip>}
+      />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <SearchInput value={filter} onChange={setFilter} label="Filter loaded page" placeholder="Filter this page by name, email, role…" />

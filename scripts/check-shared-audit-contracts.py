@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Check producer audit fixtures against User Management's canonical fixtures.
 
-This repository-level check deliberately lives outside every service test suite. Account,
-Client and User Management therefore remain independently testable, while CI still detects
+This repository-level check deliberately lives outside every service test suite. Client
+and User Management therefore remain independently testable, while CI still detects
 contract drift between audit producers and the service that owns audit ingestion.
 """
 
@@ -13,8 +13,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 OWNER_FIXTURES = ROOT / "services/user-management/src/test/resources/contracts/audit"
 PRODUCER_FIXTURES = {
-    "account-created.json": ROOT / "services/account-mgmt/src/test/resources/contracts/audit/account-created.json",
+    "account-created.json": ROOT / "services/client-management/src/test/resources/contracts/audit/legacy-account/account-created.json",
     "client-updated.json": ROOT / "services/client-management/src/test/resources/contracts/audit/client-updated.json",
+    "consolidated-account-created.json": ROOT
+    / "services/client-management/src/test/resources/contracts/audit/consolidated-account-created.json",
 }
 
 
@@ -40,7 +42,7 @@ def main() -> int:
             print(f"- {mismatch}", file=sys.stderr)
         return 1
 
-    print(f"Shared audit contract fixtures match ({len(PRODUCER_FIXTURES)} producers).")
+    print(f"Shared audit contract fixtures match ({len(PRODUCER_FIXTURES)} fixtures).")
     return 0
 
 

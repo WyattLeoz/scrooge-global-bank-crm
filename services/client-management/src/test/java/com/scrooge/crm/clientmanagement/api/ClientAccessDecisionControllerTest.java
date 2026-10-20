@@ -3,9 +3,9 @@ package com.scrooge.crm.clientmanagement.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.scrooge.crm.clientmanagement.api.dto.ClientAccessDecisionRequest;
-import com.scrooge.crm.clientmanagement.domain.ClientAccessAction;
-import com.scrooge.crm.clientmanagement.domain.ClientAccessDecision;
-import com.scrooge.crm.clientmanagement.domain.ClientAccessDecisionService;
+import com.scrooge.crm.clientmanagement.domain.security.ClientAccessAction;
+import com.scrooge.crm.clientmanagement.domain.security.ClientAccessDecision;
+import com.scrooge.crm.clientmanagement.domain.security.ClientAccessDecisionService;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;

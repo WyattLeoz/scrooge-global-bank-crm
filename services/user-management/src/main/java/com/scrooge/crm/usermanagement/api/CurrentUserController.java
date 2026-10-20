@@ -11,6 +11,7 @@ import com.scrooge.crm.usermanagement.domain.user.UserDirectoryService;
 import com.scrooge.crm.usermanagement.domain.user.UserProfileService;
 import com.scrooge.crm.usermanagement.domain.credential.PasswordChangeService;
 import com.scrooge.crm.usermanagement.domain.credential.MfaRecoveryCompletionService;
+import com.scrooge.crm.usermanagement.api.dto.MfaRecoveryStatusResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -85,6 +86,11 @@ public class CurrentUserController {
     public ResponseEntity<Void> completeCredentialTransition(@AuthenticationPrincipal SessionIdentity identity) {
         passwords.completePendingTransition(identity, CorrelationId.fresh());
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping(path = "/mfa-recovery-status")
+    public MfaRecoveryStatusResponse mfaRecoveryStatus(@AuthenticationPrincipal SessionIdentity identity) {
+        return new MfaRecoveryStatusResponse(mfaRecoveries.isRequired(identity));
     }
 
     @PostMapping(path = "/mfa-recovery-completions")

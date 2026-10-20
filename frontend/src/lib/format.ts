@@ -41,6 +41,14 @@ export function formatSgd(amount: number) {
   return `S$${new Intl.NumberFormat(SG, { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(amount)}`;
 }
 
+/** Formats the positive API amount with its currency; preserves up to the contract's 4 decimals. */
+export function formatAmount(amount: number | string, currency = 'SGD'): string {
+  const numeric = typeof amount === 'string' ? Number(amount) : amount;
+  if (!Number.isFinite(numeric)) return `${currency} —`;
+  const symbol = currency === 'SGD' ? 'S$' : `${currency} `;
+  return `${symbol}${new Intl.NumberFormat(SG, { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(numeric)}`;
+}
+
 export function initials(first: string, last: string) {
   return `${first.trim()[0] ?? ''}${last.trim()[0] ?? ''}`.toUpperCase();
 }

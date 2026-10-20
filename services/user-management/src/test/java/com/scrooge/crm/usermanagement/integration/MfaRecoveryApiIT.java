@@ -54,7 +54,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Lost-TOTP recovery through HTTP and real PostgreSQL: starting recovery atomically blocks every
- * established CRM session, records the bounded staff-verification reference and queues Cognito
+ * established CRM session, records the administrator attestation and generated reference and queues Cognito
  * token deletion; provider-verified completion removes the block without re-enabling a disabled
  * user. JWT decoding and the identity provider are fakes, so Cognito protocol evidence remains
  * UM-026 work.
@@ -126,7 +126,7 @@ class MfaRecoveryApiIT {
             }
             return users.save(created);
         });
-        provider.holdProfile(user.id(), user.cognitoSub());
+        provider.holdProfile(user.id(), user.cognitoSub()).completePasswordSetup();
         return user;
     }
 
@@ -170,12 +170,12 @@ class MfaRecoveryApiIT {
         return commands.findAll().stream().filter(command -> command.userId().equals(user.id())).toList();
     }
 
-    private String start(CrmUser admin, CrmUser target, String key, String reference) throws Exception {
+    private String start(CrmUser admin, CrmUser target, String key) throws Exception {
         return mvc.post().uri(START_PATH + target.id() + "/mfa-recoveries")
                 .header(HttpHeaders.AUTHORIZATION, bearerFor(admin, clock.instant().minusSeconds(60)))
                 .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"verificationReference\":\"" + reference + "\"}")
+                .content("{\"identityVerified\":true}")
                 .exchange()
                 .getResponse().getContentAsString();
     }
@@ -186,9 +186,27 @@ class MfaRecoveryApiIT {
         CrmUser agent = user(Role.AGENT, AccountStatus.ACTIVE);
         SessionIdentity laptop = signIn(agent);
         SessionIdentity desktop = signIn(agent);
-        String reference = "HD-2026-0142";
 
-        assertThat(start(admin, agent, "recover-" + UUID.randomUUID(), reference)).contains("commandId");
+        String key = "recover-" + UUID.randomUUID();
+        String response = start(admin, agent, key);
+        String reference = commandsFor(agent).getFirst().id().toString();
+        assertThat(response).contains("recoveryReference", reference);
+        CrmUser firstAttempt = reloaded(agent);
+        clock.advance(Duration.ofSeconds(2));
+        assertThat(start(admin, agent, key)).isEqualTo(response);
+        assertThat(reloaded(agent).credentialTransitionId()).isEqualTo(firstAttempt.credentialTransitionId());
+        assertThat(reloaded(agent).credentialTransitionStartedAt()).isEqualTo(firstAttempt.credentialTransitionStartedAt());
+
+        String staleBearer = bearerFor(agent, clock.instant().minusSeconds(60));
+        assertThat(mvc.get().uri("/api/v1/me/mfa-recovery-status")
+                .header(HttpHeaders.AUTHORIZATION, staleBearer).exchange())
+                .hasStatus(200).bodyJson().extractingPath("$.required").isEqualTo(true);
+        assertThat(mvc.get().uri("/api/v1/me").header(HttpHeaders.AUTHORIZATION, staleBearer).exchange()).hasStatus(401);
+        assertThat(mvc.post().uri(COMPLETE_PATH).header(HttpHeaders.AUTHORIZATION, bearerFor(agent, clock.instant()))
+                .exchange()).hasStatus(409);
+        assertThat(mvc.get().uri("/api/v1/me/mfa-recovery-status").exchange()).hasStatus(401);
+        assertThat(mvc.get().uri("/api/v1/me/mfa-recovery-status/")
+                .header(HttpHeaders.AUTHORIZATION, staleBearer).exchange()).hasStatus(401);
 
         CrmUser recovering = reloaded(agent);
         assertThat(recovering.credentialTransitionType()).isEqualTo(CredentialTransitionType.MFA_RECOVERY);
@@ -215,8 +233,12 @@ class MfaRecoveryApiIT {
         CrmUser root = user(Role.ROOT_ADMIN, AccountStatus.ACTIVE);
         CrmUser disabledAdmin = user(Role.ADMIN, AccountStatus.DISABLED);
 
-        start(root, disabledAdmin, "recover-" + UUID.randomUUID(), "HD-2026-0143");
+        start(root, disabledAdmin, "recover-" + UUID.randomUUID());
+        dispatch.dispatchBatch();
         clock.advance(Duration.ofMinutes(1));
+        assertThat(mvc.get().uri("/api/v1/me/mfa-recovery-status")
+                .header(HttpHeaders.AUTHORIZATION, bearerFor(disabledAdmin, clock.instant())).exchange())
+                .hasStatus(200).bodyJson().extractingPath("$.required").isEqualTo(false);
         provider.profile(disabledAdmin.id()).orElseThrow().verifyTotp();
 
         assertThat(mvc.post().uri(COMPLETE_PATH)

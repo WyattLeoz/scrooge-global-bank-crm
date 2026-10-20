@@ -31,7 +31,7 @@ python load/transition_probe.py --url http://localhost:8080/actuator/health/read
 docker stop --time 25 <client-management-container>
 ```
 
-The CSV records UTC time, HTTP status (`0` means no HTTP response), and latency. Record the time of the stop command, final successful response, process exit, restart, and first successful readiness response. For a protected business route, set `LOAD_BEARER_TOKEN` in the local environment; the script never writes it to the CSV. Run a User Management outage drill against a non-production deployment and record the 503 interval and recovery; the opt-in integration probe only proves fail-closed mapping with a mock. Use the [runbook](../RUNBOOK.md) for outbox redrive, ECS rollback, and Aurora failover procedures. Collect CloudWatch/ALB/ECS/Aurora metrics from actual cloud drills before claiming scale or failover evidence.
+The CSV records UTC time, HTTP status (`0` means no HTTP response), and latency. Record the time of the stop command, final successful response, process exit, restart, and first successful readiness response. For a protected business route, set `LOAD_BEARER_TOKEN` in the local environment; the script never writes it to the CSV. Run a User Management outage drill against a non-production deployment and record the 503 interval and recovery; the opt-in integration probe only proves fail-closed mapping with a mock. Use the [runbook](../docs/RUNBOOK.md) for outbox redrive, ECS rollback, and Aurora failover procedures. Collect CloudWatch/ALB/ECS/Aurora metrics from actual cloud drills before claiming scale or failover evidence.
 
 ## Result interpretation and limits
 

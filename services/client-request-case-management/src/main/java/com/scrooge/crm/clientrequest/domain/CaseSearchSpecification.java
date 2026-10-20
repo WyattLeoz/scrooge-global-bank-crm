@@ -13,6 +13,16 @@ public final class CaseSearchSpecification {
     private CaseSearchSpecification() {
     }
 
+    public static Specification<RequestCase> forClients(java.util.Set<String> clientIds, CaseStatus status, RequestCategory category) {
+        return (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(clientIds.isEmpty() ? cb.disjunction() : root.get("clientRef").in(clientIds));
+            if (status != null) predicates.add(cb.equal(root.get("status"), status));
+            if (category != null) predicates.add(cb.equal(root.get("category"), category));
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+    }
+
     public static Specification<RequestCase> forAgent(
         String agentId,
         CaseStatus status,

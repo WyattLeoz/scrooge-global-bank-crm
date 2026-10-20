@@ -3,7 +3,7 @@ package com.scrooge.crm.clientmanagement.infrastructure.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.scrooge.crm.clientmanagement.domain.EncryptedPayload;
+import com.scrooge.crm.clientmanagement.domain.shared.EncryptedPayload;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CryptoProperties;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;

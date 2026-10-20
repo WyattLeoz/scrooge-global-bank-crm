@@ -105,6 +105,54 @@ import org.junit.jupiter.api.Test;
  */
 class OnboardingServiceTest {
 
+    @Test
+    void completesRegisteredTotpActivationBeforeActivatingCrm() {
+        CrmUser user = pending("sub-finalize");
+        var remote = mock(IdentityProviderPort.class);
+        when(remote.findUser(user.id())).thenReturn(Optional.of(
+                new IdentityProfile("sub-finalize", true, false, false)));
+        when(remote.activateRegisteredTotp(user.id())).thenReturn(Optional.of(
+                new IdentityProfile("sub-finalize", true, false, true)));
+        when(activation.activate(user.id(), token("sub-finalize"), KEY, CORRELATION)).thenReturn(Optional.of(user));
+
+        assertThat(new OnboardingService(users, remote, activation, checks)
+                .complete(token("sub-finalize"), KEY, CORRELATION)).isSameAs(user);
+        verify(remote).activateRegisteredTotp(user.id());
+    }
+
+    @Test
+    void activationCommandWithoutFreshActiveFactorEvidenceDoesNotActivateCrm() {
+        CrmUser user = pending("sub-finalize");
+        var remote = mock(IdentityProviderPort.class);
+        var incomplete = new IdentityProfile("sub-finalize", true, false, false);
+        when(remote.findUser(user.id())).thenReturn(Optional.of(incomplete));
+        when(remote.activateRegisteredTotp(user.id())).thenReturn(Optional.of(incomplete));
+
+        assertThatThrownBy(() -> new OnboardingService(users, remote, activation, checks)
+                .complete(token("sub-finalize"), KEY, CORRELATION)).isInstanceOf(OnboardingIncompleteException.class);
+        verifyNoInteractions(activation);
+    }
+
+    @Test
+    void finalizationDoesNotRunForIncompletePasswordsAndRechecksTheReturnedSubject() {
+        CrmUser user = pending("sub-finalize");
+        var remote = mock(IdentityProviderPort.class);
+        var service = new OnboardingService(users, remote, activation, checks);
+        when(remote.findUser(user.id())).thenReturn(Optional.of(
+                new IdentityProfile("sub-finalize", true, true, false)));
+        assertThatThrownBy(() -> service.complete(token("sub-finalize"), KEY, CORRELATION))
+                .isInstanceOf(OnboardingIncompleteException.class);
+        org.mockito.Mockito.verify(remote, org.mockito.Mockito.never()).activateRegisteredTotp(user.id());
+
+        when(remote.findUser(user.id())).thenReturn(Optional.of(
+                new IdentityProfile("sub-finalize", true, false, false)));
+        when(remote.activateRegisteredTotp(user.id())).thenReturn(Optional.of(
+                new IdentityProfile("different-subject", true, false, true)));
+        assertThatThrownBy(() -> service.complete(token("sub-finalize"), KEY, CORRELATION))
+                .isInstanceOf(ActorAuthorizationException.class);
+        verifyNoInteractions(activation);
+    }
+
     private static final Instant NOW = Instant.parse("2026-09-15T02:00:00Z");
     private static final CorrelationId CORRELATION = new CorrelationId("correlation-1");
     private static final String KEY = "request-key-1";

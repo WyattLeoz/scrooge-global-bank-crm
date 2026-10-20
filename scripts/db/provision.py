@@ -59,12 +59,35 @@ def provision_database(config, secret_store):
     print(f"Provisioned {database}", flush=True)
 
 
+
+def provision_importer(config, secret_store, secret_arn=""):
+    """Ensure V12's grantee exists; enable login only for the separately configured Lambda."""
+    role = "crm_client_importer"
+    with connect("postgres") as connection:
+        if not connection.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone():
+            connection.execute(sql.SQL("CREATE ROLE {} NOLOGIN NOCREATEDB NOCREATEROLE NOINHERIT").format(sql.Identifier(role)))
+        if connection.execute("SELECT rolsuper OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = %s", (role,)).fetchone()[0]:
+            raise RuntimeError("Importer role holds a privileged attribute")
+        if not secret_arn:
+            return
+        connection.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(config["database"]), sql.Identifier(role)))
+        # Explicit Start rotates app roles. Keep the independent importer password stable on retries.
+        metadata = secret_store.describe_secret(SecretId=secret_arn)
+        if any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
+            return
+        password = secrets.token_urlsafe(48)
+        connection.execute(sql.SQL("ALTER ROLE {} PASSWORD {} LOGIN NOCREATEDB NOCREATEROLE").format(sql.Identifier(role), sql.Literal(password)))
+        secret_store.put_secret_value(SecretId=secret_arn, SecretString=json.dumps({"username": role, "password": password}))
+
+
 def main():
     session = boto3.Session(region_name=os.environ["AWS_REGION"])
     secret_store, cognito = session.client("secretsmanager"), session.client("cognito-idp")
     try:
-        for config in json.loads(os.environ["DATABASES"]).values():
+        for name, config in json.loads(os.environ["DATABASES"]).items():
             provision_database(config, secret_store)
+            if name == "client-management":
+                provision_importer(config, secret_store, os.environ.get("IMPORTER_DB_SECRET_ARN", ""))
         runtime = json.loads(os.environ["RUNTIME_SECRETS"])
         for name, client_id in json.loads(os.environ["MACHINE_CLIENTS"]).items():
             client = cognito.describe_user_pool_client(UserPoolId=os.environ["USER_POOL_ID"], ClientId=client_id)["UserPoolClient"]

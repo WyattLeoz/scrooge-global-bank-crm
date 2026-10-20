@@ -1,7 +1,9 @@
 {
+  "environment": "local",
   "apiBaseUrl": "/api",
   "awsRegion": "ap-southeast-1",
-  "cognitoClientId": "",
-  "cognitoUserPoolId": "",
-  "environment": "local"
+  "cognitoClientId": "1example0client0id00000000",
+  "cognitoUserPoolId": "ap-southeast-1_EXAMPLE00",
+  "cognitoDomain": "https://ap-southeast-1example00.auth.ap-southeast-1.amazoncognito.com",
+  "cognitoScopes": "openid email client-management/clients.read client-management/clients.write client-management/accounts.read client-management/accounts.write"
 }

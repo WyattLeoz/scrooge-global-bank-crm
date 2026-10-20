@@ -10,8 +10,13 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "preview": "vite preview",
+    "host:static": "node scripts/static-host.mjs",
+    "generate:types": "npm run generate:client-management --prefix tools/openapi && npm run generate:user-management --prefix tools/openapi",
+    "check:types": "npm run generate:types && git diff --exit-code -- src/api/generated/client-management.ts src/api/generated/user-management.ts",
+    "validate": "npm run check:types && npm run lint && npm test && npm run build",
     "test": "tsx --test tests/*.test.mjs",
     "test:e2e": "playwright test",
+    "test:review-ui": "playwright test -c tests/browser/playwright.config.ts",
     "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {

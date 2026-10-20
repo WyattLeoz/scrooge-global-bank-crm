@@ -11,11 +11,11 @@ const AGENT_ID = 'agent-7';
 const FILTERS: (LifecycleState | 'All')[] = ['All', 'Active', 'Quiet', 'Dormant', 'Unreachable', 'Closed'];
 
 export function ClientsPage() {
-  const { clients } = useStore();
+  const { clients, readOnly } = useStore();
   const [filter, setFilter] = useState<LifecycleState | 'All'>('All');
   const [search, setSearch] = useState('');
 
-  const mine = useMemo(() => clients.filter((c) => c.assignedAgentId === AGENT_ID), [clients]);
+  const mine = useMemo(() => (readOnly ? clients : clients.filter((c) => c.assignedAgentId === AGENT_ID)), [clients, readOnly]);
   const visible = mine.filter(
     (c) =>
       (filter === 'All' || c.state === filter) &&
@@ -26,7 +26,9 @@ export function ClientsPage() {
 
   return (
     <AppShell breadcrumb="Clients > Registry">
-      <Eyebrow>{mine.length} clients assigned to you</Eyebrow>
+      <Eyebrow>
+        {mine.length} {readOnly ? 'preview clients across Agents' : 'clients assigned to you'}
+      </Eyebrow>
       <h1 className="mt-1 text-2xl font-semibold tracking-[-0.035em] text-ink">Clients</h1>
 
       <div className="mt-6 flex flex-wrap items-center gap-3">

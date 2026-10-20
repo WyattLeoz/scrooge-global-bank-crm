@@ -133,6 +133,11 @@ class SecurityConfigTest {
             return "recovery:" + caller.subject();
         }
 
+        @GetMapping("/api/v1/me/mfa-recovery-status")
+        String mfaRecoveryStatusProbe(@AuthenticationPrincipal SessionIdentity caller) {
+            return "status:" + caller.subject();
+        }
+
         @PostMapping("/api/v1/me/mfa-recovery-completions")
         String mfaRecoveryCompletionProbe(@AuthenticationPrincipal SessionIdentity caller) {
             return "mfa-recovery:" + caller.subject();
@@ -415,6 +420,7 @@ class SecurityConfigTest {
 
     private static final String ONBOARDING_PATH = "/api/v1/me/onboarding-completions";
     private static final String CREDENTIAL_TRANSITION_COMPLETION_PATH = "/api/v1/me/credential-transition-completions";
+    private static final String MFA_RECOVERY_STATUS_PATH = "/api/v1/me/mfa-recovery-status";
     private static final String MFA_RECOVERY_COMPLETION_PATH = "/api/v1/me/mfa-recovery-completions";
     private static final String PASSWORD_RESET_REQUEST_PATH = "/api/v1/password-reset-requests";
     private static final String PASSWORD_RESET_COMPLETION_PATH = "/api/v1/password-reset-completions";
@@ -539,11 +545,12 @@ class SecurityConfigTest {
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, "/api/v1/me/logout")))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, CREDENTIAL_TRANSITION_COMPLETION_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, MFA_RECOVERY_COMPLETION_PATH)))
+                .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.GET, MFA_RECOVERY_STATUS_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, EMAIL_CHANGE_VERIFICATION_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, PASSWORD_RESET_REQUEST_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, PASSWORD_RESET_COMPLETION_PATH)))
                 .toList();
-        assertThat(others).hasSize(19).contains(new ApiOperation(HttpMethod.POST, "/api/v1/users"));
+        assertThat(others).hasSize(23).contains(new ApiOperation(HttpMethod.POST, "/api/v1/users"));
 
         for (ApiOperation operation : others) {
             assertThat(mvc.method(operation.method()).uri(operation.path())
@@ -556,4 +563,22 @@ class SecurityConfigTest {
         // Each 403 came from the check, not from routing: no handler here serves these paths.
         verify(authorizationChecks, times(others.size())).check(any(), any(), any());
     }
+    @Test
+    void recoveryStatusIsTokenBoundAndOnlyTheExactGetPathSkipsTheCurrentStateCheck() {
+        when(authorizationChecks.check(any(), any(), any()))
+                .thenReturn(AuthorizationDecision.denied(DenialReason.ACCOUNT_NOT_ACTIVE));
+        assertThat(mvc.get().uri(MFA_RECOVERY_STATUS_PATH).header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatusOk().bodyText().isEqualTo("status:user-sub-1");
+        assertThat(mvc.get().uri(MFA_RECOVERY_STATUS_PATH)).hasStatus(401);
+        assertThat(mvc.get().uri(MFA_RECOVERY_STATUS_PATH).header(HttpHeaders.AUTHORIZATION, bearer("service-token")))
+                .hasStatus(403);
+        assertThat(mvc.post().uri(MFA_RECOVERY_STATUS_PATH).header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+        assertThat(mvc.get().uri(MFA_RECOVERY_STATUS_PATH + "/").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+        assertThat(mvc.get().uri(MFA_RECOVERY_STATUS_PATH + "/extra").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+        verify(authorizationChecks, times(3)).check(any(), any(), any());
+    }
+
 }

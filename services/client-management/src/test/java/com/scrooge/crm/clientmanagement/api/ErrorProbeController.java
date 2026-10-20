@@ -1,9 +1,9 @@
 package com.scrooge.crm.clientmanagement.api;
 
-import com.scrooge.crm.clientmanagement.domain.ClientForbiddenException;
-import com.scrooge.crm.clientmanagement.domain.ClientNotFoundException;
-import com.scrooge.crm.clientmanagement.domain.DependencyUnavailableException;
-import com.scrooge.crm.clientmanagement.domain.StaleClientVersionException;
+import com.scrooge.crm.clientmanagement.domain.client.ClientForbiddenException;
+import com.scrooge.crm.clientmanagement.domain.client.ClientNotFoundException;
+import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
+import com.scrooge.crm.clientmanagement.domain.client.StaleClientVersionException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.dao.DataIntegrityViolationException;

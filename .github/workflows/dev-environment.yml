@@ -25,6 +25,10 @@ on:
         description: OPTIONAL - Give the case service Gmail access (requires operator/gmail secret)
         type: boolean
         default: false
+      enable_transaction_import:
+        description: OPTIONAL - Enable transaction imports after configuring bank endpoints and the importer OAuth secret
+        type: boolean
+        default: false
       enable_model:
         description: OPTIONAL - Enable GPU inference (Document Verification remains gated)
         type: boolean
@@ -69,6 +73,11 @@ jobs:
           COPILOT: ${{ inputs.enable_copilot }}
           GMAIL: ${{ inputs.enable_gmail }}
           MODEL: ${{ inputs.enable_model }}
+          TRANSACTION_IMPORT: ${{ inputs.enable_transaction_import }}
+          LEGAL_ENTITY_ID: ${{ vars.LEGAL_ENTITY_ID || 'sg' }}
+          CORE_BANKING_BASE_URL: ${{ vars.CORE_BANKING_BASE_URL }}
+          CORE_BANKING_TOKEN_URI: ${{ vars.CORE_BANKING_TOKEN_URI }}
+          CORE_BANKING_SOURCE_SYSTEM: ${{ vars.CORE_BANKING_SOURCE_SYSTEM }}
           MODEL_IMAGE: ${{ inputs.model_image_digest }}
           MODEL_KEY: ${{ inputs.model_artifact_key }}
         run: python3 scripts/deploy/infrastructure.py

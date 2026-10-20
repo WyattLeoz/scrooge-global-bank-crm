@@ -128,8 +128,9 @@ class MfaRecoveryServiceTest {
     private final SessionLifecycleService sessions = mock(SessionLifecycleService.class);
     private final IdentityCommandService commands = mock(IdentityCommandService.class);
     private final AuditAppendService audit = mock(AuditAppendService.class);
+    private final IdentityCommandOutboxRepository outbox = mock(IdentityCommandOutboxRepository.class);
     private final MfaRecoveryService service = new MfaRecoveryService(authorization, sessions, commands, audit,
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            Clock.fixed(NOW, ZoneOffset.UTC), outbox);
 
     private static CrmUser user(Role role, AccountStatus status) {
         UUID id = UUID.randomUUID();
@@ -156,14 +157,15 @@ class MfaRecoveryServiceTest {
                 .thenReturn(new AuthorizedTarget(admin, target));
         when(commands.enqueue(target.id(), IdentityCommandType.RESET_MFA, commandKey)).thenReturn(command);
 
-        assertThat(service.start(actor, target.id(), "HD-1042", KEY, CORRELATION)).isSameAs(command);
+        assertThat(service.start(actor, target.id(), true, KEY, CORRELATION)).isSameAs(command);
 
         assertThat(target.credentialTransitionType()).isEqualTo(CredentialTransitionType.MFA_RECOVERY);
         assertThat(target.credentialTransitionStartedAt()).isEqualTo(NOW);
         verify(sessions).terminateAllForUser(target, SessionTerminationReason.MFA_RECOVERED);
         verify(audit).append(AuditIdempotencyKey.forRequest(AuditAction.MFA_RECOVERY_STARTED, KEY),
                 AuditAction.MFA_RECOVERY_STARTED, AuditOutcome.SUCCEEDED, admin.id(), target.id(), CORRELATION,
-                AuditPayload.of(AuditChangeSet.of(AuditChange.set(AuditField.VERIFICATION_REFERENCE, "HD-1042"))));
+                AuditPayload.of(AuditChangeSet.of(AuditChange.set(AuditField.RECOVERY_REFERENCE, command.id().toString()),
+                        AuditChange.set(AuditField.IDENTITY_VERIFIED, "true"))));
     }
 
     @Test
@@ -176,15 +178,40 @@ class MfaRecoveryServiceTest {
         when(commands.enqueue(any(), any(), any())).thenReturn(IdentityCommandOutbox.pending(disabled.id(),
                 IdentityCommandType.RESET_MFA, IdentityCommandKey.forRequest(IdentityCommandType.RESET_MFA, disabled.id(), KEY), 1, NOW));
 
-        service.start(actor, disabled.id(), "HD-1043", KEY, CORRELATION);
+        service.start(actor, disabled.id(), true, KEY, CORRELATION);
         assertThat(disabled.status()).isEqualTo(AccountStatus.DISABLED);
 
         CrmUser busy = user(Role.AGENT, AccountStatus.ACTIVE);
         busy.beginCredentialTransition(UUID.randomUUID(), CredentialTransitionType.PASSWORD_CHANGE, NOW.minusSeconds(1));
         when(authorization.authorize(actor, UserOperation.START_MFA_RECOVERY, busy.id()))
                 .thenReturn(new AuthorizedTarget(admin, busy));
-        assertThatThrownBy(() -> service.start(actor, busy.id(), "HD-1044", KEY, CORRELATION))
+        assertThatThrownBy(() -> service.start(actor, busy.id(), true, KEY, CORRELATION))
                 .isInstanceOf(ActorAuthorizationException.class);
         verify(sessions, never()).terminateAllForUser(eq(busy), any());
     }
+    @Test
+    void recoveryRequiresIdentityVerificationBeforeAnySideEffect() {
+        CrmUser admin = user(Role.ADMIN, AccountStatus.ACTIVE);
+        CrmUser target = user(Role.AGENT, AccountStatus.ACTIVE);
+        assertThatThrownBy(() -> service.start(actor(admin), target.id(), false, KEY, CORRELATION))
+                .isInstanceOf(IllegalArgumentException.class);
+        org.mockito.Mockito.verifyNoInteractions(authorization, sessions, commands, audit, outbox);
+    }
+
+    @Test
+    void retryReturnsTheExistingCommandWithoutRestartingRecovery() {
+        CrmUser admin = user(Role.ADMIN, AccountStatus.ACTIVE);
+        CrmUser target = user(Role.AGENT, AccountStatus.ACTIVE);
+        Actor actor = actor(admin);
+        IdentityCommandKey key = IdentityCommandKey.forRequest(IdentityCommandType.RESET_MFA, target.id(), KEY);
+        IdentityCommandOutbox command = IdentityCommandOutbox.pending(target.id(), IdentityCommandType.RESET_MFA, key, 1, NOW);
+        target.beginCredentialTransition(UUID.randomUUID(), CredentialTransitionType.MFA_RECOVERY, NOW.minusSeconds(1));
+        when(authorization.authorize(actor, UserOperation.START_MFA_RECOVERY, target.id()))
+                .thenReturn(new AuthorizedTarget(admin, target));
+        when(outbox.findByIdempotencyKey(key.value())).thenReturn(java.util.Optional.of(command));
+        assertThat(service.start(actor, target.id(), true, KEY, CORRELATION)).isSameAs(command);
+        org.mockito.Mockito.verifyNoInteractions(sessions, commands, audit);
+        assertThat(target.credentialTransitionStartedAt()).isEqualTo(NOW.minusSeconds(1));
+    }
+
 }

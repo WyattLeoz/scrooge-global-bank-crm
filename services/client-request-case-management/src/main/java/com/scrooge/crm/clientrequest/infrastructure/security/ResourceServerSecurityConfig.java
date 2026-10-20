@@ -15,7 +15,8 @@ import org.springframework.security.web.SecurityFilterChain;
 public class ResourceServerSecurityConfig {
 
     @Bean
-    SecurityFilterChain resourceServerFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain resourceServerFilterChain(HttpSecurity http, StaffReadGuard staffGuard) throws Exception {
+        staffGuard.configure(http);
         return http
             .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

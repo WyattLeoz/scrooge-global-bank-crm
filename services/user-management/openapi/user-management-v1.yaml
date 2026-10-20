@@ -122,6 +122,23 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/UserNotFound' }
         '409': { $ref: '#/components/responses/LifecycleConflict' }
+  /api/v1/users/{userId}/promotion-transitions/current:
+    get:
+      operationId: getCurrentPromotionTransition
+      summary: Root-only durable promotion state, including target role for delegated handover checks
+      parameters: [ { $ref: '#/components/parameters/UserId' } ]
+      responses:
+        '200': { description: Current or last transition and target role, content: { application/json: { schema: { $ref: '#/components/schemas/CurrentPromotionResponse' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/users/{userId}/promotion-transitions/{transitionId}/refresh:
+    post:
+      operationId: refreshPromotionTransition
+      summary: Retry the saved handover block or reserved client transfer without changing role
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/TransitionId' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '200': { description: Refreshed transition, content: { application/json: { schema: { $ref: '#/components/schemas/PromotionTransitionResponse' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ClientTransitionUnavailable' }
   /api/v1/users/{userId}/promotion-transitions:
     post:
       operationId: startPromotionTransition
@@ -138,6 +155,20 @@ paths:
       responses:
         '200': { description: Completed transition; repeated completion is idempotent, content: { application/json: { schema: { $ref: '#/components/schemas/PromotionTransitionResponse' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/users/{userId}/promotion-transitions/{transitionId}/client-transfers:
+    post:
+      operationId: transferPromotionClients
+      summary: Move the promoted Agent's remaining clients to a receiving active Agent
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/TransitionId' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClientTransferRequest' }
+      responses:
+        '200': { description: Every non-deleted client moved to the receiving Agent and the refreshed transition returned, content: { application/json: { schema: { $ref: '#/components/schemas/ClientTransferResponse' } } } }
+        '409': { $ref: '#/components/responses/TransferConflict' }
+        '503': { $ref: '#/components/responses/ClientTransitionUnavailable' }
   /api/v1/users/{userId}/promotion-transitions/{transitionId}:
     delete:
       operationId: cancelPromotionTransition
@@ -200,6 +231,7 @@ paths:
       responses:
         '202': { description: Verification delivery accepted, content: { application/json: { schema: { $ref: '#/components/schemas/EmailChangeRequestResponse' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/VerificationServiceUnavailable' }
   /api/v1/users/{userId}/email-change-requests/{requestId}/verifications:
     post:
       operationId: verifyEmailChange
@@ -209,6 +241,7 @@ paths:
       responses:
         '202': { description: Verification accepted; the provider update is pending or has completed, content: { application/json: { schema: { $ref: '#/components/schemas/EmailChangeRequestResponse' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/VerificationServiceUnavailable' }
   /api/v1/me/password-changes:
     post:
       operationId: changeMyPassword
@@ -229,6 +262,22 @@ paths:
         '204': { description: The pending transition is settled and prior CRM sessions are terminated. }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/me/email-change-request:
+    get:
+      operationId: getMyEmailChangeRequest
+      summary: Read the signed-in account's current email-change request without accepting a target ID
+      responses:
+        '200': { description: The own pending request or null; no verification code or hash, content: { application/json: { schema: { $ref: '#/components/schemas/CurrentEmailChangeResponse' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/me/mfa-recovery-status:
+    get:
+      operationId: getMfaRecoveryStatus
+      summary: Read only the validated token subject's MFA recovery requirement without granting CRM access
+      responses:
+        '200': { description: Recovery hint; no user profile or protected business data, content: { application/json: { schema: { $ref: '#/components/schemas/MfaRecoveryStatusResponse' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/me/mfa-recovery-completions:
     post:
       operationId: completeMfaRecovery
@@ -264,7 +313,8 @@ paths:
       parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/MfaRecoveryRequest' } } } }
       responses:
-        '202': { description: Recovery accepted, content: { application/json: { schema: { $ref: '#/components/schemas/UserCommandResponse' } } } }
+        '202': { description: Recovery queued; reference is server-generated and stable for the same idempotency key, content: { application/json: { schema: { $ref: '#/components/schemas/MfaRecoveryResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '409': { $ref: '#/components/responses/Conflict' }
   /api/v1/audit-events:
     get:
@@ -350,6 +400,9 @@ components:
     ResendConflict: { description: 'Target is deleted (code USER_DELETED) or has no pending invitation (code USER_NOT_PENDING)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     LifecycleConflict: { description: 'Target is deleted (code USER_DELETED; a deleted user is never disabled, enabled or deleted again, though the original deletion''s replay still returns 202); disable needs an active user and enable a disabled one (code USER_STATUS_CONFLICT); or this Idempotency-Key already recorded this action for another actor or target', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     OnboardingConflict: { description: 'Password setup and TOTP enrolment are not both verified at the identity provider (code ONBOARDING_INCOMPLETE); the user stays PENDING', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    ClientTransitionUnavailable: { description: 'Client Management could not confirm the saved handover (code CLIENT_TRANSITION_UNAVAILABLE); role remains Agent', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    TransferConflict: { description: 'The handover no longer permits the transfer (code PROMOTION_CONFLICT) or the chosen receiving Agent is not a current active Agent (code INELIGIBLE_TRANSFER_TARGET); nothing moved', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    VerificationServiceUnavailable: { description: 'Verification secret could not be read or was empty (code VERIFICATION_SERVICE_UNAVAILABLE); no code can be issued or verified', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     ServiceUnavailable: { description: 'The identity provider could not be read (code IDENTITY_PROVIDER_UNAVAILABLE); nothing changed', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     AuditConflict: { description: 'Different immutable content already owns the eventId (code AUDIT_EVENT_CONFLICT); the stored event is not replaced', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     TooManyRequests: { description: Request rate was limited; the producer may retry the same event and idempotency key, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
@@ -379,13 +432,42 @@ components:
     CreateUserRequest: { type: object, additionalProperties: false, required: [ firstName, lastName, email, role ], properties: { firstName: { type: string, minLength: 1, maxLength: 50 }, lastName: { type: string, minLength: 1, maxLength: 50 }, email: { type: string, format: email, maxLength: 255 }, role: { type: string, enum: [ ADMIN, AGENT ] } } }
     UpdateUserNameRequest: { type: object, additionalProperties: false, required: [ firstName, lastName ], properties: { firstName: { type: string, minLength: 1, maxLength: 50 }, lastName: { type: string, minLength: 1, maxLength: 50 } } }
     UserCommandResponse: { type: object, required: [ commandId, status ], properties: { commandId: { type: string, format: uuid }, status: { type: string, enum: [ ACCEPTED, COMPLETED ] } } }
-    PromotionTransitionResponse: { type: object, required: [ transitionId, status ], properties: { transitionId: { type: string, format: uuid }, status: { type: string, enum: [ PENDING, BLOCKED, READY, COMPLETED, CANCELLED ] } } }
+    PromotionTransitionResponse: { type: object, required: [ transitionId, status, targetUserId, blockActive, remainingAssignmentCount ], properties: { transitionId: { type: string, format: uuid }, status: { type: string, enum: [ PENDING, BLOCKED, READY, TRANSFERRING, COMPLETING, CANCELLING, COMPLETED, CANCELLED ] }, targetUserId: { type: string, format: uuid }, blockActive: { type: boolean }, remainingAssignmentCount: { type: integer, minimum: 0 }, transferTargetAgentId: { type: [string, "null"], format: uuid }, transferOperationId: { type: [string, "null"], format: uuid } } }
+    ClientTransferRequest: { type: object, additionalProperties: false, required: [ targetAgentId ], properties: { targetAgentId: { type: string, format: uuid } } }
+    ClientTransferResponse: { type: object, required: [ transition, transferredCount ], properties: { transition: { $ref: '#/components/schemas/PromotionTransitionResponse' }, transferredCount: { type: integer, minimum: 0 } } }
+    CurrentPromotionResponse:
+      type: object
+      required: [ targetRole, transition ]
+      properties:
+        targetRole: { type: string, enum: [ AGENT, ADMIN, ROOT_ADMIN ] }
+        transition:
+          oneOf:
+            - $ref: '#/components/schemas/PromotionTransitionResponse'
+            - type: 'null'
     RequestEmailChangeRequest: { type: object, additionalProperties: false, required: [ email ], properties: { email: { type: string, format: email, maxLength: 255 } } }
     EmailChangeRequestResponse: { type: object, required: [ requestId, status, expiresAt ], properties: { requestId: { type: string, format: uuid }, status: { type: string, enum: [ PENDING, APPLYING, COMPLETED, FAILED, EXPIRED ] }, expiresAt: { type: string, format: date-time } } }
     VerificationCodeRequest: { type: object, additionalProperties: false, required: [ code ], properties: { code: { type: string, pattern: '^\\d{8}$', writeOnly: true } } }
     PasswordResetRequest: { type: object, additionalProperties: false, required: [ email ], properties: { email: { type: string, format: email, maxLength: 255 } } }
     PasswordResetCompletionRequest: { type: object, additionalProperties: false, required: [ email, code, newPassword ], properties: { email: { type: string, format: email, maxLength: 255 }, code: { type: string, minLength: 1, maxLength: 256, writeOnly: true }, newPassword: { type: string, minLength: 1, maxLength: 256, writeOnly: true } } }
-    MfaRecoveryRequest: { type: object, additionalProperties: false, required: [ verificationReference ], properties: { verificationReference: { type: string, minLength: 1, maxLength: 128, writeOnly: true } } }
+    CurrentEmailChangeResponse:
+      type: object
+      required: [ request ]
+      properties:
+        request:
+          oneOf:
+            - $ref: '#/components/schemas/OwnEmailChangeRequest'
+            - type: 'null'
+    OwnEmailChangeRequest:
+      type: object
+      required: [ requestId, proposedEmail, status, expiresAt ]
+      properties:
+        requestId: { type: string, format: uuid }
+        proposedEmail: { type: string, format: email }
+        status: { type: string, enum: [ PENDING, APPLYING ] }
+        expiresAt: { type: string, format: date-time }
+    MfaRecoveryStatusResponse: { type: object, required: [ required ], properties: { required: { type: boolean } } }
+    MfaRecoveryRequest: { type: object, additionalProperties: false, required: [ identityVerified ], properties: { identityVerified: { type: boolean, enum: [ true ], description: Administrator confirms identity verification and authorizes recovery } } }
+    MfaRecoveryResponse: { type: object, required: [ commandId, status, recoveryReference ], properties: { commandId: { type: string, format: uuid }, status: { type: string, enum: [ ACCEPTED ] }, recoveryReference: { type: string, format: uuid, description: Server-generated non-secret recovery reference recorded in the audit event } } }
     AuthorizationCheckRequest:
       type: object
       additionalProperties: false

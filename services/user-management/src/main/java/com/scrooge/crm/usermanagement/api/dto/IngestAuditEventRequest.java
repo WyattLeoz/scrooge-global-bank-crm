@@ -22,9 +22,20 @@ public record IngestAuditEventRequest(
         UUID userId,
         UUID clientId,
         UUID accountId,
+        UUID transactionId,
         @NotBlank @Pattern(regexp = "[A-Z][A-Z0-9_]{2,79}") String action,
         @NotNull AuditOutcome outcome,
         @Pattern(regexp = "[A-Z][A-Z0-9_]{1,79}") String reasonCode,
         @NotNull Instant occurredAt,
-        @Valid EncryptedAuditPayloadRequest encryptedPayload) {
+        @Valid EncryptedAuditPayloadRequest encryptedPayload,
+        @Size(max = 4096) String sanitizedPayload) {
+
+    public IngestAuditEventRequest(int schemaVersion, UUID eventId, String idempotencyKey,
+            String legalEntityId, String correlationId, String actorId, UUID userId, UUID clientId,
+            UUID accountId, UUID transactionId, String action, AuditOutcome outcome, String reasonCode,
+            Instant occurredAt, EncryptedAuditPayloadRequest encryptedPayload) {
+        this(schemaVersion, eventId, idempotencyKey, legalEntityId, correlationId, actorId, userId,
+                clientId, accountId, transactionId, action, outcome, reasonCode, occurredAt,
+                encryptedPayload, null);
+    }
 }

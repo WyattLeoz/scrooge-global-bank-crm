@@ -21,6 +21,21 @@ class DatabaseEnvironmentConfigTest {
     }
 
     @Test
+    void productionDatasourceUsesCanonicalSpringEnvironmentValues() throws IOException {
+        assertThat(property("application-prod.yml", "spring.datasource.url"))
+            .isEqualTo("${SPRING_DATASOURCE_URL}");
+    }
+
+    @Test
+    void productionUsesSeparateMigrationsWithoutStandaloneAccountCredentials() throws IOException {
+        assertThat(property("application-prod.yml", "spring.flyway.enabled")).isEqualTo(false);
+        assertThat(property("application-prod.yml", "spring.security.oauth2.client.registration.account-management.client-id"))
+            .isNull();
+        assertThat(property("application-prod.yml", "spring.security.oauth2.client.registration.user-management.client-id"))
+            .isEqualTo("${CRM_USER_MANAGEMENT_CLIENT_ID}");
+    }
+
+    @Test
     void composeRequiresTheSameEnvironmentCredentials() throws IOException {
         String compose = Files.readString(Path.of("compose.yml"));
 

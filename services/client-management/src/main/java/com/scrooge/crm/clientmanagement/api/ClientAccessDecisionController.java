@@ -2,7 +2,7 @@ package com.scrooge.crm.clientmanagement.api;
 
 import com.scrooge.crm.clientmanagement.api.dto.ClientAccessDecisionRequest;
 import com.scrooge.crm.clientmanagement.api.dto.ClientAccessDecisionResponse;
-import com.scrooge.crm.clientmanagement.domain.ClientAccessDecisionService;
+import com.scrooge.crm.clientmanagement.domain.security.ClientAccessDecisionService;
 import com.scrooge.crm.clientmanagement.infrastructure.config.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;

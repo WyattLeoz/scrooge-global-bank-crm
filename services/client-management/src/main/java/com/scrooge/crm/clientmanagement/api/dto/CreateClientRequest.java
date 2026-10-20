@@ -1,6 +1,6 @@
 package com.scrooge.crm.clientmanagement.api.dto;
 
-import com.scrooge.crm.clientmanagement.domain.CreateClientCommand;
+import com.scrooge.crm.clientmanagement.domain.client.CreateClientCommand;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;

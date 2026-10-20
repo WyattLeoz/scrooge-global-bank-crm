@@ -1,0 +1,11 @@
+{
+  "profileVersion": 0,
+  "reviewMethod": "IN_PERSON",
+  "evidenceReference": "CHECK-2026-0012",
+  "result": "PASSED",
+  "reasonCode": "MANUAL_REVIEW_PASSED",
+  "identityEvidenceReviewed": true,
+  "nameMatches": true,
+  "dateOfBirthMatches": true,
+  "attested": true
+}

@@ -34,7 +34,7 @@ services:
       timeout: 3s
       retries: 10
     volumes:
-      - client-management-postgres:/var/lib/postgresql/data
+      - client-management-postgres:/var/lib/postgresql
 
 volumes:
   client-management-postgres:

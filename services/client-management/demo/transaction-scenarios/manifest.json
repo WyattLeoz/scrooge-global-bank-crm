@@ -1,0 +1,78 @@
+{
+  "synthetic": true,
+  "sourceDocument": "1- CS301-Project-v18.0 (1).docx",
+  "sourceSections": [
+    "Feature 3: Bank Account Transactions Management",
+    "APPENDIX 2: Transaction (Feature 3)"
+  ],
+  "clientId": "11111111-1111-4111-8111-111111111111",
+  "accountId": "22222222-2222-4222-8222-222222222222",
+  "legalEntityId": "SG-TEST-ENTITY",
+  "freshImportExpectations": [
+    {
+      "fixture": "01-successful.json",
+      "status": "SUCCEEDED",
+      "processed": 12,
+      "accepted": 12,
+      "rejected": 0
+    },
+    {
+      "fixture": "02-partially-successful.json",
+      "status": "PARTIALLY_SUCCESSFUL",
+      "processed": 8,
+      "accepted": 2,
+      "rejected": 6
+    },
+    {
+      "fixture": "03-all-records-rejected.json",
+      "status": "PARTIALLY_SUCCESSFUL",
+      "processed": 6,
+      "accepted": 0,
+      "rejected": 6
+    },
+    {
+      "fixture": "07-empty.json",
+      "status": "SUCCEEDED",
+      "processed": 0,
+      "accepted": 0,
+      "rejected": 0
+    },
+    {
+      "fixture": "08-status-change-pages.json",
+      "status": "SUCCEEDED",
+      "processed": 4,
+      "accepted": 4,
+      "rejected": 0
+    }
+  ],
+  "partialRejectionReasonsInItemOrder": [
+    null,
+    null,
+    "INVALID_ENUM_VALUE",
+    "INVALID_ENUM_VALUE",
+    "INVALID_MONEY",
+    "MISSING_REQUIRED_FIELD",
+    "MISSING_REQUIRED_FIELD",
+    "MISSING_REQUIRED_FIELD"
+  ],
+  "responseFailureExpectations": [
+    {
+      "fixture": "04-malformed-envelope.json",
+      "contentType": "application/json",
+      "status": "FAILED",
+      "category": "MALFORMED_ENVELOPE"
+    },
+    {
+      "fixture": "05-corrupted-json.txt",
+      "contentType": "application/json",
+      "status": "FAILED",
+      "category": "MALFORMED_ENVELOPE"
+    },
+    {
+      "fixture": "06-unsupported-format.xml",
+      "contentType": "application/xml",
+      "status": "FAILED",
+      "category": "UNSUPPORTED_MEDIA_TYPE"
+    }
+  ]
+}

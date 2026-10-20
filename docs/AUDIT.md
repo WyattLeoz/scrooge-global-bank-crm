@@ -134,8 +134,9 @@ through an outbox, ends all sessions on success, and notifies the former address
   sessions. Only a fresh, newer same-user Cognito authentication can settle an
   uncertain password-change transition. A stale uncertain reset remains blocked and
   can only be requeued through the private reconciliation workflow.
-- Lost-TOTP recovery accepts only a bounded helpdesk verification reference, never
-  MFA material. It removes Cognito software-token state through the provider,
+- Lost-TOTP recovery requires an explicit administrator attestation of identity verification.
+  The backend generates a stable recovery reference and records it with the attestation, actor,
+  target and timestamp, never MFA material. It removes Cognito software-token state through the provider,
   terminates CRM sessions and requires a newer verified authentication to complete.
   Root emergency recovery is intentionally a separate private workflow and remains
   deferred.

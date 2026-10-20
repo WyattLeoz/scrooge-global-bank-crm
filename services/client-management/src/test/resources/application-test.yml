@@ -1,4 +1,10 @@
 crm:
+  account-migration:
+    source-system: ACCOUNT-MANAGEMENT
+    source-url: ""
+    source-username: ""
+    source-password: ""
+    legal-entity-id: SG-TEST-ENTITY
   crypto:
     key-id: synthetic-test-key
     secret-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
@@ -10,13 +16,57 @@ crm:
       clients-read: client-management/clients.read
       clients-write: client-management/clients.write
       internal-access: client-management/internal.access
+      accounts-read: accounts.read
+      accounts-write: accounts.write
   user-management:
     base-url: http://127.0.0.1:1
     timeout: 250ms
     legal-entity-id: SG-TEST-ENTITY
-  account-management:
+  core-banking:
     base-url: http://127.0.0.1:1
-    timeout: 250ms
+    timeout: 5s
+    legal-entity-id: SG-TEST-ENTITY
+    source-system: CORE-BANK
+    page-size: 100
+    max-page-size: 500
+  client.business-events:
+    bus-name: test-business-events
+    region: us-east-1
+    dispatcher-enabled: false
+  client.account-audit:
+    dispatcher:
+      enabled: false
+      legal-entity-id: SG-TEST-ENTITY
+      max-delivery-attempts: 3
+      backoff-base: 50ms
+      batch-size: 50
+  client.account-notification:
+    dispatcher:
+      enabled: false
+      batch-size: 50
+      retry-backoff: 50ms
+  client.transaction-read-audit:
+    dispatcher:
+      enabled: false
+      legal-entity-id: SG-TEST-ENTITY
+      max-delivery-attempts: 3
+      backoff-base: 50ms
+      batch-size: 50
+  client.import-audit:
+    dispatcher:
+      enabled: false
+      legal-entity-id: SG-TEST-ENTITY
+      max-delivery-attempts: 3
+      backoff-base: 50ms
+      batch-size: 50
+  client.import-retention:
+    enabled: false
+    interval-ms: 3600000
+    retention: 30d
+    batch-size: 1000
+  client.import:
+    enabled: false
+    interval-ms: 3600000
   client.audit:
     dispatcher:
       enabled: false
@@ -32,8 +82,6 @@ crm:
   email:
     dispatcher:
       enabled: false
-
-
 
 spring:
   security:
@@ -54,15 +102,17 @@ spring:
             client-authentication-method: client_secret_basic
             authorization-grant-type: client_credentials
             scope: user-management/audit-events.write,user-management/audit-events.read
-          account-management:
-            provider: user-management-cognito
-            client-id: client-service-machine
+          core-banking-changes:
+            provider: core-banking
+            client-id: client-management-import-machine
             client-secret: synthetic-test-secret
             client-authentication-method: client_secret_basic
             authorization-grant-type: client_credentials
-            scope: account-management/internal.access
+            scope: core-banking/transactions.read
         provider:
           user-management-cognito:
+            token-uri: http://127.0.0.1:1/oauth2/token
+          core-banking:
             token-uri: http://127.0.0.1:1/oauth2/token
 
 springdoc:

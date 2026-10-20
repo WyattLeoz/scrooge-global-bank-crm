@@ -68,7 +68,7 @@ class CognitoAccessTokenValidatorTest {
             URI.create("https://cognito-idp.us-east-1.amazonaws.com/us-east-1_TESTPOOL"),
             URI.create("https://cognito-idp.us-east-1.amazonaws.com/us-east-1_TESTPOOL/.well-known/jwks.json"),
             Set.of("frontend-client"),
-            new CognitoProperties.Scopes("clients.read", "clients.write", "internal.access")
+            new CognitoProperties.Scopes("clients.read", "clients.write", "internal.access", "accounts.read", "accounts.write")
         );
     }
 }

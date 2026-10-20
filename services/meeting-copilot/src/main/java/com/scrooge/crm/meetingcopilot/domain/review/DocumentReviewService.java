@@ -44,6 +44,11 @@ public class DocumentReviewService {
 
     private static final Logger log = LoggerFactory.getLogger(DocumentReviewService.class);
 
+    private com.scrooge.crm.meetingcopilot.domain.access.StaffReadScope staffReads = com.scrooge.crm.meetingcopilot.domain.access.StaffReadScope.NONE;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void configureStaffReads(com.scrooge.crm.meetingcopilot.domain.access.StaffReadScope scope) { this.staffReads = scope; }
+
     private final Clock clock;
     private final DocumentReviewPolicy policy;
     private final AgentClientAccessService accessControl;
@@ -195,6 +200,10 @@ public class DocumentReviewService {
     private Authorized authorize(UUID agentId, UUID documentId) {
         GeneratedDocument document = documents.findById(documentId).orElseThrow(() -> new DocumentNotFoundException(documentId));
         Meeting meeting = meetings.findById(document.meetingId()).orElseThrow(() -> new MeetingNotFoundException(document.meetingId()));
+        if (staffReads.isAdministrator()) {
+            if (!staffReads.canReadClient(meeting.clientId().toString())) throw new AccessDeniedException(agentId, meeting.clientId());
+            return new Authorized(document, meeting);
+        }
         // The same rule MeetingAccessService applies: a meeting's documents are its own Agent's, not every Agent
         // who happens to be assigned the client.
         if (!meeting.agentId().equals(agentId)) {

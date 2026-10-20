@@ -45,7 +45,7 @@ export function InviteUserPage() {
 
   return (
     <>
-      <TopBar crumbs={[{ label: 'Team Directory', to: '/app/team' }, { label: 'Invite user' }]} />
+      <TopBar crumbs={[{ label: 'Team', to: '/app/team' }, { label: 'Invite user' }]} />
       <PageHeader
         title="Invite user"
         description="The invitee receives an email to set a password and enrol an authenticator. They stay pending until both are complete."

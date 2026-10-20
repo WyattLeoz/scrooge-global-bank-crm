@@ -97,26 +97,32 @@ class SharedAuditCrossServiceIT {
     void producerEventsAppearOnceReplaysConvergeAndConflictsPreserveTheOriginal() throws IOException {
         IngestAuditEventRequest account = fixture("account-created.json");
         IngestAuditEventRequest client = fixture("client-updated.json");
+        IngestAuditEventRequest consolidatedAccount = fixture("consolidated-account-created.json");
 
         assertThat(ingestion.ingest(CallingService.ACCOUNT_SERVICE, account).getStatusCode())
                 .isEqualTo(HttpStatus.CREATED);
         assertThat(ingestion.ingest(CallingService.CLIENT_SERVICE, client).getStatusCode())
                 .isEqualTo(HttpStatus.CREATED);
+        assertThat(ingestion.ingest(CallingService.CLIENT_SERVICE, consolidatedAccount).getStatusCode())
+                .isEqualTo(HttpStatus.CREATED);
         assertThat(ingestion.ingest(CallingService.ACCOUNT_SERVICE, account).getStatusCode())
                 .isEqualTo(HttpStatus.OK);
         assertThat(ingestion.ingest(CallingService.CLIENT_SERVICE, client).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        assertThat(ingestion.ingest(CallingService.CLIENT_SERVICE, consolidatedAccount).getStatusCode())
                 .isEqualTo(HttpStatus.OK);
 
         IngestAuditEventRequest tampered = new IngestAuditEventRequest(account.schemaVersion(), account.eventId(),
                 account.idempotencyKey(), account.legalEntityId(), "different-correlation", account.actorId(),
-                account.userId(), account.clientId(), account.accountId(), account.action(), account.outcome(),
-                account.reasonCode(), account.occurredAt(), account.encryptedPayload());
+                account.userId(), account.clientId(), account.accountId(), account.transactionId(),
+                account.action(), account.outcome(), account.reasonCode(), account.occurredAt(),
+                account.encryptedPayload());
         assertThatThrownBy(() -> ingestion.ingest(CallingService.ACCOUNT_SERVICE, tampered))
                 .isInstanceOf(AuditIngestionConflictException.class);
 
         List<AuditReadRecord> combined = reads.list(PageRequest.of(0, 20)).getContent();
         assertThat(combined).extracting(AuditReadRecord::eventId)
-                .containsExactlyInAnyOrder(account.eventId(), client.eventId());
+                .containsExactlyInAnyOrder(account.eventId(), client.eventId(), consolidatedAccount.eventId());
         assertThat(reads.findById(account.eventId())).get()
                 .satisfies(stored -> {
                     assertThat(stored.sourceService()).isEqualTo(AuditSourceService.ACCOUNT_MANAGEMENT);
@@ -125,12 +131,18 @@ class SharedAuditCrossServiceIT {
                 });
         assertThat(reads.findById(client.eventId())).get()
                 .extracting(AuditReadRecord::sourceService).isEqualTo(AuditSourceService.CLIENT_MANAGEMENT);
+        assertThat(reads.findById(consolidatedAccount.eventId())).get()
+                .satisfies(stored -> {
+                    assertThat(stored.sourceService()).isEqualTo(AuditSourceService.CLIENT_MANAGEMENT);
+                    assertThat(stored.accountId()).isEqualTo(consolidatedAccount.accountId());
+                    assertThat(stored.action()).isEqualTo("ACCOUNT_CREATED");
+                });
 
         var activity = clientReads.list(CallingService.CLIENT_SERVICE, CLIENT_ID, 0, 20).getContent();
-        assertThat(activity).singleElement().satisfies(event -> {
-            assertThat(event.eventId()).isEqualTo(client.eventId());
-            assertThat(event.action()).isEqualTo("CLIENT_UPDATED");
-        });
+        assertThat(activity).extracting(AuditReadRecord::eventId, AuditReadRecord::action)
+                .containsExactlyInAnyOrder(
+                    org.assertj.core.groups.Tuple.tuple(client.eventId(), "CLIENT_UPDATED"),
+                    org.assertj.core.groups.Tuple.tuple(consolidatedAccount.eventId(), "ACCOUNT_CREATED"));
     }
 
     private IngestAuditEventRequest fixture(String name) throws IOException {

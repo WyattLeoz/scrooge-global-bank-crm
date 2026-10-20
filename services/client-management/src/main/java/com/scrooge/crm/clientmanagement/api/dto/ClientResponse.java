@@ -1,6 +1,6 @@
 package com.scrooge.crm.clientmanagement.api.dto;
 
-import com.scrooge.crm.clientmanagement.domain.Client;
+import com.scrooge.crm.clientmanagement.domain.client.Client;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -59,6 +59,9 @@ public record ClientResponse(
     @Schema(description = "Optimistic locking record version", example = "0")
     long recordVersion,
 
+    @Schema(description = "Profile version covered by current approval; absent for unverified clients")
+    Long verifiedProfileVersion,
+
     @Schema(description = "Record creation timestamp in UTC", example = "2026-09-18T10:00:00Z")
     Instant createdAt,
 
@@ -85,6 +88,7 @@ public record ClientResponse(
             client.lifecycle().name(),
             client.verificationStatus().name(),
             client.recordVersion(),
+            client.verifiedProfileVersion(),
             client.createdAt(),
             client.updatedAt()
         );

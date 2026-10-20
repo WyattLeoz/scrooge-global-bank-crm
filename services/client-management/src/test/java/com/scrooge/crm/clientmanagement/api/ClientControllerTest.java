@@ -11,21 +11,22 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import java.util.List;
 
 import com.scrooge.crm.clientmanagement.api.error.GlobalExceptionHandler;
-import com.scrooge.crm.clientmanagement.domain.Actor;
-import com.scrooge.crm.clientmanagement.domain.Client;
-import com.scrooge.crm.clientmanagement.domain.ClientConflictException;
-import com.scrooge.crm.clientmanagement.domain.ClientNotFoundException;
-import com.scrooge.crm.clientmanagement.domain.ClientId;
-import com.scrooge.crm.clientmanagement.domain.ClientOperationAuthorizationService;
-import com.scrooge.crm.clientmanagement.domain.ClientProfile;
-import com.scrooge.crm.clientmanagement.domain.ClientService;
-import com.scrooge.crm.clientmanagement.domain.DependencyUnavailableException;
-import com.scrooge.crm.clientmanagement.domain.StaleClientVersionException;
-import com.scrooge.crm.clientmanagement.domain.EmailAddress;
-import com.scrooge.crm.clientmanagement.domain.Gender;
-import com.scrooge.crm.clientmanagement.domain.PersonName;
-import com.scrooge.crm.clientmanagement.domain.PhoneNumber;
-import com.scrooge.crm.clientmanagement.domain.PostalAddress;
+import com.scrooge.crm.clientmanagement.domain.security.Actor;
+import com.scrooge.crm.clientmanagement.domain.client.Client;
+import com.scrooge.crm.clientmanagement.domain.client.ClientConflictException;
+import com.scrooge.crm.clientmanagement.domain.client.ClientNotFoundException;
+import com.scrooge.crm.clientmanagement.domain.client.ClientId;
+import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
+import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorder;
+import com.scrooge.crm.clientmanagement.domain.client.ClientProfile;
+import com.scrooge.crm.clientmanagement.domain.client.ClientService;
+import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
+import com.scrooge.crm.clientmanagement.domain.client.StaleClientVersionException;
+import com.scrooge.crm.clientmanagement.domain.client.EmailAddress;
+import com.scrooge.crm.clientmanagement.domain.client.Gender;
+import com.scrooge.crm.clientmanagement.domain.client.PersonName;
+import com.scrooge.crm.clientmanagement.domain.client.PhoneNumber;
+import com.scrooge.crm.clientmanagement.domain.client.PostalAddress;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CognitoProperties;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityConfig;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityProblemHandler;
@@ -68,6 +69,9 @@ class ClientControllerTest {
     ClientOperationAuthorizationService liveAuthorization;
 
     @MockitoBean
+    TransactionReadAuditRecorder transactionReadAudit;
+
+    @MockitoBean
     ClientService clientService;
 
     private final MockMvcTester mvc;
@@ -79,7 +83,7 @@ class ClientControllerTest {
 
     @BeforeEach
     void defaultActiveAgent() {
-        when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString())).thenReturn(actor());
+        when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString(), anyBoolean())).thenReturn(actor());
     }
 
     @Test
@@ -366,91 +370,15 @@ class ClientControllerTest {
     }
 
     @Test
-    void verifyClientWithWriteScopeReturnsOk() {
-        UUID clientId = UUID.randomUUID();
-        Client sampleClient = sampleClient(clientId);
-        sampleClient.verify(AGENT_USER_ID.toString(), NOW);
-        when(clientService.verifyClient(any(), any(), any())).thenReturn(sampleClient);
-
-        var result = mvc.post().uri("/api/v1/clients/" + clientId + "/verify")
-            .header(CorrelationIdFilter.HEADER, "req-verify-1")
-            .header("X-CRM-User-Initiated", "true")
-            .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"expectedVersion\": 0}")
-            .with(jwt().jwt(token -> token
-                .subject("agent-123")
-                .claim("client_id", "test-frontend-client")
-                .claim("scope", "client-management/clients.write")))
-            .exchange();
-
-        assertThat(result).hasStatus(HttpStatus.OK);
-        assertThat(result).bodyJson().extractingPath("$.clientId").asString().isEqualTo(clientId.toString());
-        assertThat(result).bodyJson().extractingPath("$.verificationStatus").asString().isEqualTo("APPROVED");
-        assertThat(result).bodyJson().extractingPath("$.lifecycle").asString().isEqualTo("ACTIVE");
-    }
-
-    @Test
-    void verifyClientWithoutWriteScopeReturnsForbiddenInsufficientScope() {
-        UUID clientId = UUID.randomUUID();
-
-        var result = mvc.post().uri("/api/v1/clients/" + clientId + "/verify")
-            .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"expectedVersion\": 0}")
-            .with(jwt().jwt(token -> token
-                .subject("agent-123")
-                .claim("client_id", "test-frontend-client")
-                .claim("scope", "client-management/clients.read")))
-            .exchange();
-
-        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
-        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("insufficient-scope");
-    }
-
-    @Test
-    void verifyClientWithoutAuthReturnsUnauthorized() {
-        UUID clientId = UUID.randomUUID();
-
-        var result = mvc.post().uri("/api/v1/clients/" + clientId + "/verify")
-            .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"expectedVersion\": 0}")
-            .exchange();
-
-        assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
-        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("authentication-required");
-    }
-
-    @Test
-    void verifyClientStaleVersionReturnsConflict() {
-        UUID clientId = UUID.randomUUID();
-        when(clientService.verifyClient(any(), any(), any())).thenThrow(new StaleClientVersionException());
-
-        var result = mvc.post().uri("/api/v1/clients/" + clientId + "/verify")
-            .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"expectedVersion\": 99}")
-            .with(jwt().jwt(token -> token
-                .subject("agent-123")
-                .claim("client_id", "test-frontend-client")
-                .claim("scope", "client-management/clients.write")))
-            .exchange();
-
-        assertThat(result).hasStatus(HttpStatus.CONFLICT);
-        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("stale-version");
-    }
-
-    @Test
-    void verifyClientNotFoundReturnsNotFound() {
-        UUID clientId = UUID.randomUUID();
-        when(clientService.verifyClient(any(), any(), any())).thenThrow(new ClientNotFoundException());
-
-        var result = mvc.post().uri("/api/v1/clients/" + clientId + "/verify")
-            .with(jwt().jwt(token -> token
-                .subject("agent-123")
-                .claim("client_id", "test-frontend-client")
-                .claim("scope", "client-management/clients.write")))
-            .exchange();
-
-        assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
-        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("client-not-found");
+    void retiredSyntheticAndStandaloneApprovalRoutesAreUnavailable() {
+        for (String suffix : List.of("/verify", "/verification-evidence")) {
+            var result = mvc.post().uri("/api/v1/clients/" + UUID.randomUUID() + suffix)
+                .with(jwt().jwt(token -> token.subject("agent-123")
+                    .claim("client_id", "test-frontend-client")
+                    .claim("scope", "client-management/clients.write")))
+                .exchange();
+            assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+        }
     }
 
     @Test
@@ -674,18 +602,18 @@ class ClientControllerTest {
     void getClientActivity_success_returns200WithPaginatedActivities() {
         UUID clientId = UUID.randomUUID();
         UUID eventId = UUID.randomUUID();
-        com.scrooge.crm.clientmanagement.domain.ClientActivitySummary summary =
-            new com.scrooge.crm.clientmanagement.domain.ClientActivitySummary(
+        com.scrooge.crm.clientmanagement.domain.client.ClientActivitySummary summary =
+            new com.scrooge.crm.clientmanagement.domain.client.ClientActivitySummary(
                 eventId,
                 clientId,
                 AGENT_USER_ID.toString(),
-                com.scrooge.crm.clientmanagement.domain.AuditAction.CREATE,
-                com.scrooge.crm.clientmanagement.domain.AuditOutcome.SUCCESS,
+                com.scrooge.crm.clientmanagement.domain.audit.AuditAction.CREATE,
+                com.scrooge.crm.clientmanagement.domain.audit.AuditOutcome.SUCCESS,
                 NOW,
                 "test-corr-id"
             );
 
-        org.springframework.data.domain.Page<com.scrooge.crm.clientmanagement.domain.ClientActivitySummary> activityPage =
+        org.springframework.data.domain.Page<com.scrooge.crm.clientmanagement.domain.client.ClientActivitySummary> activityPage =
             new org.springframework.data.domain.PageImpl<>(
                 List.of(summary),
                 org.springframework.data.domain.PageRequest.of(0, 20),

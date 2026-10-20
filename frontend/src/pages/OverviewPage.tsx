@@ -171,7 +171,7 @@ function AdminOverview() {
         <Stat label="Audit events" value={audit.data?.totalItems} to="/app/audit" icon={<FileLock2 className="size-4" />} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
+      <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <div className="flex items-center justify-between border-b border-line px-5 py-4">
             <h2 className="text-sm font-semibold text-ink">Pending onboarding</h2>

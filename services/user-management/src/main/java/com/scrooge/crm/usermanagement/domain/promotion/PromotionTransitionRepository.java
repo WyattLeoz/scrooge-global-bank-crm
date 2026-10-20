@@ -11,6 +11,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface PromotionTransitionRepository extends JpaRepository<PromotionTransition, UUID> {
 
+    Optional<PromotionTransition> findFirstByTargetUserIdOrderByCreatedAtDesc(UUID targetUserId);
+
     Optional<PromotionTransition> findByIdempotencyKey(String idempotencyKey);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

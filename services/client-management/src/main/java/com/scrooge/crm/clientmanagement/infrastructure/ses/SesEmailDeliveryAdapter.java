@@ -1,8 +1,8 @@
 package com.scrooge.crm.clientmanagement.infrastructure.ses;
 
-import com.scrooge.crm.clientmanagement.domain.EmailDeliveryException;
-import com.scrooge.crm.clientmanagement.domain.EmailDeliveryPort;
-import com.scrooge.crm.clientmanagement.domain.EmailEventType;
+import com.scrooge.crm.clientmanagement.domain.notification.EmailDeliveryException;
+import com.scrooge.crm.clientmanagement.domain.notification.EmailDeliveryPort;
+import com.scrooge.crm.clientmanagement.domain.notification.EmailEventType;
 import com.scrooge.crm.clientmanagement.infrastructure.config.SesProperties;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -63,6 +63,8 @@ public class SesEmailDeliveryAdapter implements EmailDeliveryPort {
             case VERIFICATION_CHANGED -> "Scrooge CRM — Onboarding Verification Status Updated";
             case PROFILE_UPDATED -> "Scrooge CRM — Profile Information Updated";
             case CLIENT_DELETED -> "Scrooge CRM — Profile Deactivated";
+            case ACCOUNT_CREATED -> "Scrooge CRM — Bank Account Opened";
+            case ACCOUNT_DELETED -> "Scrooge CRM — Bank Account Closed";
         };
     }
 
@@ -72,6 +74,8 @@ public class SesEmailDeliveryAdapter implements EmailDeliveryPort {
                 Dear Client,
 
                 Your profile has been successfully created in Scrooge CRM.
+
+                Please contact your designated agent about the onboarding identity check. This course-project demonstration uses synthetic identification evidence only; do not email or upload a real identity document.
 
                 For your privacy and security, this notification does not contain personal or account details. If you have any questions or notice any errors, please contact your designated agent directly.
 
@@ -104,6 +108,26 @@ public class SesEmailDeliveryAdapter implements EmailDeliveryPort {
                 Your client profile has been deactivated and marked closed in Scrooge CRM.
 
                 If you have questions regarding your account status or profile closure, please contact your designated agent directly.
+
+                Sincerely,
+                Scrooge CRM Support
+                """;
+            case ACCOUNT_CREATED -> """
+                Dear Client,
+
+                An account has been opened and recorded against your client profile in Scrooge CRM.
+
+                For your privacy and security, this notification does not contain account identifiers, amounts, or other account details. If you did not expect this change, please contact your designated agent directly.
+
+                Sincerely,
+                Scrooge CRM Support
+                """;
+            case ACCOUNT_DELETED -> """
+                Dear Client,
+
+                An account has been closed and marked deleted against your client profile in Scrooge CRM.
+
+                For your privacy and security, this notification does not contain account identifiers, amounts, or other account details. If you did not expect this change, please contact your designated agent directly.
 
                 Sincerely,
                 Scrooge CRM Support

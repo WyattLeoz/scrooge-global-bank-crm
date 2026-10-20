@@ -110,7 +110,9 @@ class CognitoJwtConfigTest {
             new CognitoProperties.Scopes(
                 "client-management/clients.read",
                 "client-management/clients.write",
-                "client-management/internal.access"
+                "client-management/internal.access",
+                "accounts.read",
+                "accounts.write"
             )
         );
     }

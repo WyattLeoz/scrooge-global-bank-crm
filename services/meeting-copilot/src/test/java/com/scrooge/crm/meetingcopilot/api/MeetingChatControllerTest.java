@@ -49,6 +49,9 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class MeetingChatControllerTest {
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.scrooge.crm.meetingcopilot.infrastructure.security.StaffReadGuard staffReadGuard;
+
     private static final Instant NOW = Instant.parse("2026-01-15T09:00:00Z");
     private static final UUID AGENT_ID = UUID.randomUUID();
 

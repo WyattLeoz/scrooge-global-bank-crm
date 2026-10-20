@@ -11,13 +11,15 @@ interface DialogProps {
   tone?: 'default' | 'danger';
   /** Shown beside the title, for dialogs that belong to one product or provider. */
   icon?: ReactNode;
+  /** Keep header/actions visible when a longer form needs its own scroll area. */
+  scrollable?: boolean;
 }
 
 /**
  * Native modal dialog: the browser provides the focus trap, inert background,
  * Escape handling and focus restoration to the triggering control.
  */
-export function Dialog({ open, onClose, title, description, children, footer, tone = 'default', icon }: DialogProps) {
+export function Dialog({ open, onClose, title, description, children, footer, tone = 'default', icon, scrollable = false }: DialogProps) {
   const titleId = useId();
   const ref = useRef<HTMLDialogElement>(null);
 
@@ -40,8 +42,8 @@ export function Dialog({ open, onClose, title, description, children, footer, to
       className="m-auto w-[min(520px,calc(100vw-2rem))] rounded-lg border border-line bg-white p-0 text-ink shadow-xl"
     >
       {open && (
-        <div>
-          <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
+        <div className={scrollable ? 'flex max-h-[calc(100dvh-2rem)] flex-col' : undefined}>
+          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-4">
             <div className={icon ? 'flex items-center gap-3' : undefined}>
               {icon}
               <div>
@@ -60,8 +62,8 @@ export function Dialog({ open, onClose, title, description, children, footer, to
               <X className="size-4" />
             </button>
           </div>
-          {children && <div className="px-6 py-5">{children}</div>}
-          {footer && <div className="flex justify-end gap-2 border-t border-line bg-canvas px-6 py-3">{footer}</div>}
+          {children && <div className={`px-6 py-5 ${scrollable ? 'min-h-0 overflow-y-auto' : ''}`}>{children}</div>}
+          {footer && <div className="flex shrink-0 justify-end gap-2 border-t border-line bg-canvas px-6 py-3">{footer}</div>}
         </div>
       )}
     </dialog>

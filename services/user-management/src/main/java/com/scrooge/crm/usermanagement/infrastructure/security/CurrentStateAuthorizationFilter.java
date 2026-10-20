@@ -3,6 +3,7 @@ package com.scrooge.crm.usermanagement.infrastructure.security;
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision.DenialReason;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
@@ -90,7 +91,8 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
         boolean userApi = path.equals("/api") || path.startsWith("/api/");
         return !userApi || isOnboardingCompletion(request, path) || isLogout(request, path)
                 || isCredentialTransitionCompletion(request, path) || isMfaRecoveryCompletion(request, path) || isEmailChangeVerification(request, path)
-                || isPublicPasswordReset(request, path);
+                || isPublicPasswordReset(request, path)
+                || ("GET".equals(request.getMethod()) && "/api/v1/me/mfa-recovery-status".equals(path));
     }
 
     /**
@@ -150,6 +152,9 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
         if (!decision.granted()) {
             if (decision.denialReason().concernsSession()) {
                 problems.writeUnauthorized(response);
+            } else if (decision.denialReason() == DenialReason.CREDENTIAL_TRANSITION_ACTIVE) {
+                // The one refusal the caller can act on themselves, so it is the one that names itself.
+                problems.writeCredentialTransitionPending(response);
             } else {
                 problems.writeForbidden(response);
             }

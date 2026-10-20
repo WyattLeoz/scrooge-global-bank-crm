@@ -14,6 +14,8 @@ import org.springframework.data.repository.query.Param;
 
 public interface IdentityCommandOutboxRepository extends JpaRepository<IdentityCommandOutbox, UUID> {
 
+    Optional<IdentityCommandOutbox> findFirstByUserIdAndCommandTypeOrderByUserSequenceDesc(UUID userId, IdentityCommandType commandType);
+
     Optional<IdentityCommandOutbox> findByIdempotencyKey(String idempotencyKey);
 
     /**

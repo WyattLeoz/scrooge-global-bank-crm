@@ -8,12 +8,13 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
-import com.scrooge.crm.clientmanagement.domain.AccessTokenIdentity;
-import com.scrooge.crm.clientmanagement.domain.Actor;
-import com.scrooge.crm.clientmanagement.domain.ClientForbiddenException;
-import com.scrooge.crm.clientmanagement.domain.ClientOperationAuthorizationService;
-import com.scrooge.crm.clientmanagement.domain.CurrentSessionRejectedException;
-import com.scrooge.crm.clientmanagement.domain.DependencyUnavailableException;
+import com.scrooge.crm.clientmanagement.domain.security.AccessTokenIdentity;
+import com.scrooge.crm.clientmanagement.domain.security.Actor;
+import com.scrooge.crm.clientmanagement.domain.client.ClientForbiddenException;
+import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
+import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorder;
+import com.scrooge.crm.clientmanagement.domain.security.CurrentSessionRejectedException;
+import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CognitoProperties;
 import java.time.Instant;
 import java.util.Set;
@@ -50,6 +51,9 @@ class SecurityConfigTest {
     @MockitoBean
     ClientOperationAuthorizationService liveAuthorization;
 
+    @MockitoBean
+    TransactionReadAuditRecorder transactionReadAudit;
+
     private final MockMvcTester mvc;
 
     @Autowired
@@ -59,7 +63,7 @@ class SecurityConfigTest {
 
     @BeforeEach
     void enabledAgentIsAuthorized() {
-        when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString())).thenReturn(actor());
+        when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString(), anyBoolean())).thenReturn(actor());
     }
 
     @Test
@@ -102,7 +106,7 @@ class SecurityConfigTest {
 
     @Test
     void disallowedCurrentRoleOrStatusReturnsForbidden() {
-        when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString()))
+        when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString(), anyBoolean()))
             .thenThrow(new ClientForbiddenException());
 
         var result = mvc.get().uri("/api/v1/security-probe")
@@ -115,7 +119,7 @@ class SecurityConfigTest {
 
     @Test
     void invalidCurrentSessionReturnsUnauthorized() {
-        when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString()))
+        when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString(), anyBoolean()))
             .thenThrow(new CurrentSessionRejectedException());
 
         var result = mvc.get().uri("/api/v1/security-probe")
@@ -128,7 +132,7 @@ class SecurityConfigTest {
 
     @Test
     void unavailableCurrentStateDependencyReturnsServiceUnavailable() {
-        when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString()))
+        when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString(), anyBoolean()))
             .thenThrow(new DependencyUnavailableException("User Management"));
 
         var result = mvc.get().uri("/api/v1/security-probe")

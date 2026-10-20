@@ -69,7 +69,7 @@ class AuditIngestionControllerTest {
     @Test
     void malformedCiphertextIsRejectedBeforeReachingTheStoreAndCounted() {
         IngestAuditEventRequest malformed = new IngestAuditEventRequest(1, UUID.randomUUID(), "key", "SG", "corr",
-                "actor", null, UUID.randomUUID(), null, "CLIENT_UPDATED", AuditOutcome.SUCCEEDED, null,
+                "actor", null, UUID.randomUUID(), null, null, "CLIENT_UPDATED", AuditOutcome.SUCCEEDED, null,
                 Instant.parse("2026-09-21T00:00:00Z"), new EncryptedAuditPayloadRequest("kms-key", "not base64!"));
 
         assertThatThrownBy(() -> controller.ingest(CallingService.CLIENT_SERVICE, malformed))
@@ -92,7 +92,7 @@ class AuditIngestionControllerTest {
 
     private static IngestAuditEventRequest request() {
         return new IngestAuditEventRequest(1, UUID.randomUUID(), "key", "SG", "corr", "actor", null,
-                UUID.randomUUID(), UUID.randomUUID(), "ACCOUNT_CREATED", AuditOutcome.SUCCEEDED, null,
+                UUID.randomUUID(), UUID.randomUUID(), null, "ACCOUNT_CREATED", AuditOutcome.SUCCEEDED, null,
                 Instant.parse("2026-09-21T00:00:00Z"), null);
     }
 }

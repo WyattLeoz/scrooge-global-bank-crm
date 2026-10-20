@@ -1,7 +1,7 @@
 package com.scrooge.crm.clientmanagement.infrastructure.config;
 
-import com.scrooge.crm.clientmanagement.domain.RegionPolicy;
-import com.scrooge.crm.clientmanagement.domain.SingaporeRegionPolicy;
+import com.scrooge.crm.clientmanagement.domain.client.RegionPolicy;
+import com.scrooge.crm.clientmanagement.domain.client.SingaporeRegionPolicy;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 

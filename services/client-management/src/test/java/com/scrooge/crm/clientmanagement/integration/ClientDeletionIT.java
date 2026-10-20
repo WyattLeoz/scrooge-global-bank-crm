@@ -6,29 +6,28 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 
 import com.scrooge.crm.clientmanagement.api.CorrelationIdFilter;
-import com.scrooge.crm.clientmanagement.domain.AccessTokenIdentity;
-import com.scrooge.crm.clientmanagement.domain.AccountManagementPort;
-import com.scrooge.crm.clientmanagement.domain.AccountSummary;
-import com.scrooge.crm.clientmanagement.domain.Actor;
-import com.scrooge.crm.clientmanagement.domain.AuthorizationCheck;
-import com.scrooge.crm.clientmanagement.domain.AuthorizationDecision;
-import com.scrooge.crm.clientmanagement.domain.Client;
-import com.scrooge.crm.clientmanagement.domain.ClientId;
-import com.scrooge.crm.clientmanagement.domain.ClientLifecycle;
-import com.scrooge.crm.clientmanagement.domain.ClientConflictException;
-import com.scrooge.crm.clientmanagement.domain.ClientProfile;
-import com.scrooge.crm.clientmanagement.domain.ClientReservationService;
-import com.scrooge.crm.clientmanagement.domain.ClientRepository;
-import com.scrooge.crm.clientmanagement.domain.CurrentUserAuthorizationPort;
-import com.scrooge.crm.clientmanagement.domain.DependencyUnavailableException;
-import com.scrooge.crm.clientmanagement.domain.EmailAddress;
-import com.scrooge.crm.clientmanagement.domain.Gender;
-import com.scrooge.crm.clientmanagement.domain.PersonName;
-import com.scrooge.crm.clientmanagement.domain.PhoneNumber;
-import com.scrooge.crm.clientmanagement.domain.PostalAddress;
-import com.scrooge.crm.clientmanagement.domain.UserAccountStatus;
-import com.scrooge.crm.clientmanagement.domain.UserRole;
-import com.scrooge.crm.clientmanagement.domain.VerificationStatus;
+import com.scrooge.crm.clientmanagement.domain.security.AccessTokenIdentity;
+import com.scrooge.crm.clientmanagement.domain.account.ActiveAccountQuery;
+import com.scrooge.crm.clientmanagement.domain.security.Actor;
+import com.scrooge.crm.clientmanagement.domain.security.AuthorizationCheck;
+import com.scrooge.crm.clientmanagement.domain.security.AuthorizationDecision;
+import com.scrooge.crm.clientmanagement.domain.client.Client;
+import com.scrooge.crm.clientmanagement.domain.client.ClientId;
+import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycle;
+import com.scrooge.crm.clientmanagement.domain.client.ClientConflictException;
+import com.scrooge.crm.clientmanagement.domain.client.ClientProfile;
+import com.scrooge.crm.clientmanagement.domain.client.ClientReservationService;
+import com.scrooge.crm.clientmanagement.domain.client.ClientRepository;
+import com.scrooge.crm.clientmanagement.domain.security.CurrentUserAuthorizationPort;
+import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
+import com.scrooge.crm.clientmanagement.domain.client.EmailAddress;
+import com.scrooge.crm.clientmanagement.domain.client.Gender;
+import com.scrooge.crm.clientmanagement.domain.client.PersonName;
+import com.scrooge.crm.clientmanagement.domain.client.PhoneNumber;
+import com.scrooge.crm.clientmanagement.domain.client.PostalAddress;
+import com.scrooge.crm.clientmanagement.domain.security.UserAccountStatus;
+import com.scrooge.crm.clientmanagement.domain.security.UserRole;
+import com.scrooge.crm.clientmanagement.domain.client.VerificationStatus;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Set;
@@ -73,7 +72,7 @@ class ClientDeletionIT {
     private CurrentUserAuthorizationPort authorizationPort;
 
     @MockitoBean
-    private AccountManagementPort accountManagementPort;
+    private ActiveAccountQuery activeAccountQuery;
 
     private final MockMvcTester mvc;
     private final ClientRepository clients;
@@ -117,8 +116,7 @@ class ClientDeletionIT {
         UUID clientId = UUID.randomUUID();
         persistClient(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID, ClientLifecycle.ACTIVE, VerificationStatus.APPROVED);
 
-        when(accountManagementPort.getAccountSummary(clientId, LEGAL_ENTITY_ID))
-            .thenReturn(new AccountSummary(clientId, 0));
+        when(activeAccountQuery.hasActiveAccounts(clientId)).thenReturn(false);
 
         var result = mvc.delete().uri("/api/v1/clients/{clientId}", clientId)
             .header(CorrelationIdFilter.HEADER, "corr-del-it-1")
@@ -200,8 +198,7 @@ class ClientDeletionIT {
         UUID clientId = UUID.randomUUID();
         persistClient(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID, ClientLifecycle.ACTIVE, VerificationStatus.APPROVED);
 
-        when(accountManagementPort.getAccountSummary(clientId, LEGAL_ENTITY_ID))
-            .thenReturn(new AccountSummary(clientId, 2));
+        when(activeAccountQuery.hasActiveAccounts(clientId)).thenReturn(true);
 
         var result = mvc.delete().uri("/api/v1/clients/{clientId}", clientId)
             .header("X-CRM-User-Initiated", "true")
@@ -223,8 +220,8 @@ class ClientDeletionIT {
         UUID clientId = UUID.randomUUID();
         persistClient(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID, ClientLifecycle.ACTIVE, VerificationStatus.APPROVED);
 
-        when(accountManagementPort.getAccountSummary(clientId, LEGAL_ENTITY_ID))
-            .thenThrow(new DependencyUnavailableException("Account Management"));
+        when(activeAccountQuery.hasActiveAccounts(clientId))
+            .thenThrow(new DependencyUnavailableException("Active account query"));
 
         var result = mvc.delete().uri("/api/v1/clients/{clientId}", clientId)
             .header("X-CRM-User-Initiated", "true")
@@ -244,8 +241,7 @@ class ClientDeletionIT {
         UUID clientId = UUID.randomUUID();
         persistClient(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID, ClientLifecycle.ACTIVE, VerificationStatus.APPROVED);
 
-        when(accountManagementPort.getAccountSummary(clientId, LEGAL_ENTITY_ID))
-            .thenReturn(new AccountSummary(clientId, 0));
+        when(activeAccountQuery.hasActiveAccounts(clientId)).thenReturn(false);
 
         // First delete -> 204
         var firstResult = mvc.delete().uri("/api/v1/clients/{clientId}", clientId)
@@ -334,10 +330,10 @@ class ClientDeletionIT {
         persistClient(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID, ClientLifecycle.ACTIVE, VerificationStatus.APPROVED);
         CountDownLatch deletionPastGuards = new CountDownLatch(1);
         CountDownLatch releaseDeletion = new CountDownLatch(1);
-        when(accountManagementPort.getAccountSummary(clientId, LEGAL_ENTITY_ID)).thenAnswer(invocation -> {
+        when(activeAccountQuery.hasActiveAccounts(clientId)).thenAnswer(invocation -> {
             deletionPastGuards.countDown();
             releaseDeletion.await(10, TimeUnit.SECONDS);
-            return new AccountSummary(clientId, 0);
+            return false;
         });
 
         CompletableFuture<HttpStatus> deletion = CompletableFuture.supplyAsync(() -> HttpStatus.valueOf(

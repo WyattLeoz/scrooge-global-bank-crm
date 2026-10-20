@@ -51,6 +51,17 @@ public class PromotionTransition {
     @Column(name = "remaining_assignment_count", nullable = false)
     private int remainingAssignmentCount;
 
+    @Column(name = "transfer_operation_id")
+    private UUID transferOperationId;
+    @Column(name = "transfer_target_agent_id")
+    private UUID transferTargetAgentId;
+    @Column(name = "transfer_actor_id")
+    private UUID transferActorId;
+    @Column(name = "transfer_correlation_id", length = 128)
+    private String transferCorrelationId;
+    @Column(name = "transferred_count")
+    private Integer transferredCount;
+
     /** For JPA only. */
     protected PromotionTransition() {
     }
@@ -82,11 +93,71 @@ public class PromotionTransition {
         updatedAt = Objects.requireNonNull(now, "now must not be null");
     }
 
+    public void beginTransfer(UUID target, UUID actor, String correlationId, Instant now) {
+        if (transferTargetAgentId != null) {
+            if (!transferTargetAgentId.equals(target)) throw new PromotionConflictException();
+            return;
+        }
+        if (status != PromotionTransitionStatus.PENDING && status != PromotionTransitionStatus.BLOCKED
+                && status != PromotionTransitionStatus.READY) throw new PromotionConflictException();
+        transferOperationId = UUID.randomUUID();
+        transferTargetAgentId = Objects.requireNonNull(target);
+        transferActorId = Objects.requireNonNull(actor);
+        transferCorrelationId = Objects.requireNonNull(correlationId);
+        status = PromotionTransitionStatus.TRANSFERRING;
+        updatedAt = now;
+    }
+
+    public void finishTransfer(int count, Instant now) {
+        if (status != PromotionTransitionStatus.TRANSFERRING || count <= 0) throw new PromotionConflictException();
+        transferredCount = count;
+        recordBlock(true, 0, now);
+    }
+
+    /** Only a definitive remote refusal can release an uncertain transfer reservation. */
+    public void rejectTransfer(Instant now) {
+        if (status != PromotionTransitionStatus.TRANSFERRING) throw new PromotionConflictException();
+        transferOperationId = null;
+        transferTargetAgentId = null;
+        transferActorId = null;
+        transferCorrelationId = null;
+        if (blockActive) recordBlock(true, remainingAssignmentCount, now);
+        else {
+            status = PromotionTransitionStatus.PENDING;
+            updatedAt = now;
+        }
+    }
+
+    public UUID transferOperationId() { return transferOperationId; }
+    public UUID transferTargetAgentId() { return transferTargetAgentId; }
+    public UUID transferActorId() { return transferActorId; }
+    public String transferCorrelationId() { return transferCorrelationId; }
+    public Integer transferredCount() { return transferredCount; }
+
+    public void beginCompletion(Instant now) {
+        if (status != PromotionTransitionStatus.READY && status != PromotionTransitionStatus.COMPLETING) {
+            throw new PromotionConflictException();
+        }
+        status = PromotionTransitionStatus.COMPLETING;
+        updatedAt = now;
+    }
+
+    public void beginCancellation(Instant now) {
+        if (status == PromotionTransitionStatus.COMPLETED || status == PromotionTransitionStatus.COMPLETING
+                || status == PromotionTransitionStatus.TRANSFERRING) {
+            throw new PromotionConflictException();
+        }
+        if (status != PromotionTransitionStatus.CANCELLED) {
+            status = PromotionTransitionStatus.CANCELLING;
+            updatedAt = now;
+        }
+    }
+
     public void complete(Instant now) {
         if (status == PromotionTransitionStatus.COMPLETED) {
             return;
         }
-        if (status != PromotionTransitionStatus.READY || !blockActive || remainingAssignmentCount != 0) {
+        if ((status != PromotionTransitionStatus.READY && status != PromotionTransitionStatus.COMPLETING) || !blockActive || remainingAssignmentCount != 0) {
             throw new IllegalStateException("promotion requires an active Client Service block with zero assignments");
         }
         completedAt = Objects.requireNonNull(now, "now must not be null");

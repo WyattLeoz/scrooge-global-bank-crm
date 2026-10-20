@@ -14,6 +14,7 @@ import com.scrooge.crm.usermanagement.domain.user.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.user.UserNotFoundException;
 import com.scrooge.crm.usermanagement.domain.user.UserNotPendingException;
 import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
+import com.scrooge.crm.usermanagement.domain.promotion.IneligibleTransferTargetException;
 import com.scrooge.crm.usermanagement.domain.user.UserStatusConflictException;
 import java.sql.SQLException;
 import java.util.UUID;
@@ -48,6 +49,15 @@ class GlobalExceptionHandlerTest {
         assertThat(problem.getStatus()).isEqualTo(403);
         assertThat(problem.getProperties()).containsEntry("code", "FORBIDDEN");
         assertThat(problem.getDetail()).doesNotContain("DELETE");
+    }
+
+    @Test
+    void anIneligibleReceivingAgentIsAConflictThatNamesNoCandidate() {
+        ProblemDetail problem = handler.handleIneligibleTransferTarget(new IneligibleTransferTargetException());
+
+        assertThat(problem.getStatus()).isEqualTo(409);
+        assertThat(problem.getProperties()).containsEntry("code", "INELIGIBLE_TRANSFER_TARGET");
+        assertThat(problem.getDetail()).doesNotContain(USER_ID.toString());
     }
 
     @Test
@@ -203,4 +213,15 @@ class GlobalExceptionHandlerTest {
     @SuppressWarnings("unused")
     private void headerProbe(String idempotencyKey) {
     }
+    @Test
+    void verificationSecretFailureIsAServiceOutageWithoutLeakingProviderDetails() {
+        ProblemDetail problem = handler.handleVerificationServiceUnavailable(
+                new com.scrooge.crm.usermanagement.domain.VerificationServiceUnavailableException(
+                        new RuntimeException("sensitive resource and provider context")));
+        assertThat(problem.getStatus()).isEqualTo(503);
+        assertThat(problem.getProperties()).containsEntry("code", "VERIFICATION_SERVICE_UNAVAILABLE");
+        assertThat(problem.getTitle()).isEqualTo("Email verification unavailable");
+        assertThat(problem.getDetail()).doesNotContain("sensitive", "resource", "provider context");
+    }
+
 }

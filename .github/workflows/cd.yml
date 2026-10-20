@@ -84,6 +84,34 @@ jobs:
         env:
           IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}-migration
         run: python3 scripts/deploy/image.py publish --image "$IMAGE"
+      - name: Enable ARM64 importer builds
+        if: matrix.service == 'client-management'
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up importer builder
+        if: matrix.service == 'client-management'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build transaction importer image
+        if: matrix.service == 'client-management'
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/client-management:${{ github.sha }}-importer
+        run: python3 scripts/deploy/image.py prepare --image "$IMAGE" --dockerfile services/client-management/dockerfiles/Dockerfile.importer --context services/client-management --platform linux/arm64
+
+      - name: Scan transaction importer image
+        if: matrix.service == 'client-management'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.ecr.outputs.registry }}/scrooge-crm/client-management:${{ github.sha }}-importer
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      - name: Publish transaction importer image
+        if: matrix.service == 'client-management'
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/client-management:${{ github.sha }}-importer
+        run: python3 scripts/deploy/image.py publish --image "$IMAGE"
   frontend:
     name: Build and publish frontend
     runs-on: ubuntu-24.04

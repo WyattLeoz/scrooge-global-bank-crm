@@ -1,0 +1,70 @@
+{
+  "_comment": "Phase 0 canonical Account request/response/problem examples frozen from account-management.yaml and the Account demo payloads.",
+  "createAccountRequest": {
+    "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+    "accountType": "Savings",
+    "accountStatus": "Pending",
+    "openingDate": "2026-09-12",
+    "initialDeposit": 1250.5,
+    "currency": "SGD",
+    "branchId": "SG-CBD-01"
+  },
+  "accountResponse": {
+    "accountId": "11111111-1111-4111-8111-111111111111",
+    "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+    "accountType": "Savings",
+    "accountStatus": "Pending",
+    "openingDate": "2026-09-12",
+    "initialDeposit": 1250.5,
+    "currency": "SGD",
+    "branchId": "SG-CBD-01",
+    "createdAt": "2026-09-19T03:00:00Z",
+    "recordVersion": 0
+  },
+  "accountPage": {
+    "items": [
+      {
+        "accountId": "11111111-1111-4111-8111-111111111111",
+        "clientId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        "accountType": "Savings",
+        "accountStatus": "Active",
+        "openingDate": "2026-09-12",
+        "initialDeposit": 1250.5,
+        "currency": "SGD",
+        "branchId": "SG-CBD-01",
+        "createdAt": "2026-09-19T03:00:00Z",
+        "recordVersion": 0
+      }
+    ],
+    "page": 0,
+    "size": 20,
+    "totalElements": 1,
+    "totalPages": 1
+  },
+  "problems": {
+    "idempotencyConflict": {
+      "type": "https://api.scrooge.example/problems/resource-conflict",
+      "title": "Conflict",
+      "status": 409,
+      "detail": "The idempotency key was reused with a different request",
+      "instance": "/api/v1/accounts",
+      "code": "resource-conflict"
+    },
+    "inaccessibleAccount": {
+      "type": "https://api.scrooge.example/problems/resource-not-found",
+      "title": "Not Found",
+      "status": 404,
+      "detail": "The requested resource was not found",
+      "instance": "/api/v1/accounts/11111111-1111-4111-8111-111111111111",
+      "code": "resource-not-found"
+    },
+    "dependencyUnavailable": {
+      "type": "https://api.scrooge.example/problems/dependency-unavailable",
+      "title": "Service Unavailable",
+      "status": 503,
+      "detail": "A required dependency is unavailable; no change was applied",
+      "instance": "/api/v1/accounts",
+      "code": "dependency-unavailable"
+    }
+  }
+}

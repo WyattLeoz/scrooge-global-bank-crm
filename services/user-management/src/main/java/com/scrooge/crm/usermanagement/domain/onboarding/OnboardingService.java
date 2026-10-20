@@ -140,6 +140,19 @@ public class OnboardingService {
             // The provider profile for this stable ID is not the token's identity.
             throw new ActorAuthorizationException(DenialReason.ACCOUNT_UNKNOWN);
         }
+        if (!profile.enabled() || profile.passwordChangeRequired()) {
+            throw new OnboardingIncompleteException(user.id());
+        }
+        if (!profile.totpActive()) {
+            // Managed login can register TOTP without persisting its active preference.
+            // Finalize only after checking the linked subject and password, then require
+            // a fresh provider read: a successful command alone never activates CRM.
+            profile = provider.activateRegisteredTotp(user.id())
+                    .orElseThrow(() -> new OnboardingIncompleteException(user.id()));
+            if (!profile.subject().equals(token.subject())) {
+                throw new ActorAuthorizationException(DenialReason.ACCOUNT_UNKNOWN);
+            }
+        }
         if (!profile.enabled() || profile.passwordChangeRequired() || !profile.totpActive()) {
             throw new OnboardingIncompleteException(user.id());
         }

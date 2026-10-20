@@ -161,7 +161,7 @@ public class SessionLifecycleService {
      * initiated the change. Advances the authentication cutoff in the same
      * transaction, so an issued token with no session row cannot sign in later.
      *
-     * <p>Required after a password change, a completed reset, an activated email
+     * <p>Required after a password change, an accepted administrator reset, a completed reset, an activated email
      * change, disabling, deletion and MFA recovery. The rows are locked for
      * update; a sign-in racing this call is ordered against it by the user row lock
      * that session establishment takes.

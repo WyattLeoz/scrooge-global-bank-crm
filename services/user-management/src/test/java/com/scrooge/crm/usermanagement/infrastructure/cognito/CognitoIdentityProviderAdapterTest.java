@@ -64,6 +64,42 @@ import software.amazon.awssdk.services.cognitoidentityprovider.model.UsernameExi
  */
 class CognitoIdentityProviderAdapterTest {
 
+    @Test
+    void registeredAuthenticatorActivationTargetsTheStableUserAndReadsBackActiveState() {
+        when(cognito.adminGetUser(any(AdminGetUserRequest.class))).thenReturn(AdminGetUserResponse.builder()
+                .userAttributes(AttributeType.builder().name("sub").value("subject-1").build())
+                .enabled(true).userStatus(UserStatusType.CONFIRMED).userMFASettingList("SOFTWARE_TOKEN_MFA").build());
+
+        assertThat(adapter.activateRegisteredTotp(USER)).contains(new IdentityProfile("subject-1", true, false, true));
+        var request = org.mockito.ArgumentCaptor.forClass(
+                software.amazon.awssdk.services.cognitoidentityprovider.model.AdminSetUserMfaPreferenceRequest.class);
+        verify(cognito).adminSetUserMFAPreference(request.capture());
+        assertThat(request.getValue().userPoolId()).isEqualTo(POOL);
+        assertThat(request.getValue().username()).isEqualTo(USER.toString());
+        assertThat(request.getValue().softwareTokenMfaSettings().enabled()).isTrue();
+        assertThat(request.getValue().softwareTokenMfaSettings().preferredMfa()).isTrue();
+        verify(cognito).adminGetUser(any(AdminGetUserRequest.class));
+    }
+
+    @Test
+    void missingAuthenticatorIsNotConvertedIntoSuccessfulEnrollment() {
+        when(cognito.adminSetUserMFAPreference(any(
+                software.amazon.awssdk.services.cognitoidentityprovider.model.AdminSetUserMfaPreferenceRequest.class)))
+                .thenThrow(software.amazon.awssdk.services.cognitoidentityprovider.model.InvalidParameterException.builder().build());
+        when(cognito.adminGetUser(any(AdminGetUserRequest.class))).thenReturn(AdminGetUserResponse.builder()
+                .userAttributes(AttributeType.builder().name("sub").value("subject-1").build())
+                .enabled(true).userStatus(UserStatusType.CONFIRMED).build());
+        assertThat(adapter.activateRegisteredTotp(USER)).contains(new IdentityProfile("subject-1", true, false, false));
+    }
+
+    @Test
+    void authenticatorActivationOutageIsReportedAsUnavailable() {
+        when(cognito.adminSetUserMFAPreference(any(
+                software.amazon.awssdk.services.cognitoidentityprovider.model.AdminSetUserMfaPreferenceRequest.class)))
+                .thenThrow(SdkClientException.builder().message("synthetic timeout").build());
+        assertThatThrownBy(() -> adapter.activateRegisteredTotp(USER)).isInstanceOf(IdentityProviderUnavailableException.class);
+    }
+
     private static final String POOL = "ap-southeast-1_TestPool";
     private static final UUID USER = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final String EMAIL = "ada@example.test";

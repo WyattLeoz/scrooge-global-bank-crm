@@ -47,6 +47,9 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 @ActiveProfiles("local")
 class CaseControllerTest {
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.scrooge.crm.clientrequest.infrastructure.security.StaffReadGuard staffReadGuard;
+
     private static final Instant NOW = Instant.parse("2026-09-18T10:00:00Z");
     private static final String VALID_CREATE = """
         {"category":"PERSONAL_DETAILS_CHANGE","clientName":"Tan Wei Ming","clientRef":"CLI-1001","details":"Moved house"}""";

@@ -28,12 +28,15 @@ function matchesFilter(item: QueueItem, filter: Filter): boolean {
 }
 
 export function QueuePage() {
-  const { getQueue, getClient, interactions } = useStore();
+  const { getQueue, getClient, interactions, clients, readOnly } = useStore();
   const [filter, setFilter] = useState<Filter>('All');
   const [recordFor, setRecordFor] = useState<{ clientId: string; campaignId?: string } | null>(null);
   const [expanded, setExpanded] = useState<string | null>('q-CLI-SG-92841');
 
-  const queue = useMemo(() => getQueue(AGENT_ID), [getQueue]);
+  const queue = useMemo(
+    () => (readOnly ? [...new Set(clients.map((c) => c.assignedAgentId))].flatMap((id) => getQueue(id)) : getQueue(AGENT_ID)),
+    [getQueue, clients, readOnly],
+  );
   const visible = queue.filter((i) => matchesFilter(i, filter));
 
   const callbacksDueToday = queue.filter((i) => i.kind === 'Callback' && i.dueAt?.slice(0, 10) === DEMO_NOW.slice(0, 10)).length;
@@ -137,13 +140,15 @@ export function QueuePage() {
                         <StateBadge state={client.state} />
                       </Td>
                       <Td className="text-right">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => setRecordFor({ clientId: client.id, campaignId: item.campaignId })}
-                        >
-                          Record
-                        </Button>
+                        {!readOnly && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setRecordFor({ clientId: client.id, campaignId: item.campaignId })}
+                          >
+                            Record
+                          </Button>
+                        )}
                       </Td>
                     </Tr>
                     {isExpanded && item.score && (
@@ -187,7 +192,7 @@ export function QueuePage() {
         </TableContainer>
       </div>
 
-      {recordFor && (
+      {!readOnly && recordFor && (
         <RecordInteraction clientId={recordFor.clientId} campaignId={recordFor.campaignId} onClose={() => setRecordFor(null)} />
       )}
     </AppShell>

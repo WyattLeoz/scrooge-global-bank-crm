@@ -52,6 +52,31 @@ class CaseLifecycleIT {
         return service.create(new CreateCaseCommand(RequestCategory.PERSONAL_DETAILS_CHANGE, "Tan Wei Ming", "CLI-1001", "Moved"), agent);
     }
 
+    @Autowired
+    com.scrooge.crm.clientrequest.domain.StaffReadScope originalStaffScope;
+
+    @Test
+    void administratorReadsAcrossAgentsOnlyForClientsVisibleInTheCurrentEntity() {
+        String visibleClient = java.util.UUID.randomUUID().toString();
+        String unavailableClient = java.util.UUID.randomUUID().toString();
+        var visible = service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Visible Client", visibleClient, "Read only"), "other-agent");
+        var hidden = service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Hidden Client", unavailableClient, "Hidden"), "other-agent");
+        var scope = org.mockito.Mockito.mock(com.scrooge.crm.clientrequest.domain.StaffReadScope.class);
+        org.mockito.Mockito.when(scope.isAdministrator()).thenReturn(true);
+        org.mockito.Mockito.when(scope.clientIds()).thenReturn(java.util.Set.of(visibleClient));
+        org.mockito.Mockito.when(scope.canReadClient(visibleClient)).thenReturn(true);
+        service.configureStaffReads(scope);
+        try {
+            var list = service.list("admin", null, null, false, 0, 20);
+            assertThat(list.getTotalElements()).isEqualTo(1);
+            assertThat(list.getContent().getFirst().requestCase().clientRef()).isEqualTo(visibleClient);
+            String number = visible.view().requestCase().caseNumber();
+            assertThat(service.get(number, "admin").view().requestCase().status()).isEqualTo(CaseStatus.NEW);
+            assertThatThrownBy(() -> service.get(hidden.view().requestCase().caseNumber(), "admin"))
+                .isInstanceOf(com.scrooge.crm.clientrequest.domain.CaseNotFoundException.class);
+        } finally { service.configureStaffReads(originalStaffScope); }
+    }
+
     @Test
     void agentCanTakeACaseThroughTheWholeCycle() {
         CaseDetail created = createCase("agent-1");

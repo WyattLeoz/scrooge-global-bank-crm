@@ -1,6 +1,6 @@
 package com.scrooge.crm.clientmanagement.infrastructure.config;
 
-import com.scrooge.crm.clientmanagement.domain.ClientProfilePolicy;
+import com.scrooge.crm.clientmanagement.domain.client.ClientProfilePolicy;
 import java.time.ZoneId;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

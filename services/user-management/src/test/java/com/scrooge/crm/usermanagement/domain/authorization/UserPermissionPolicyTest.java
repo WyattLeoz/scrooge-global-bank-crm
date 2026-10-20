@@ -42,6 +42,7 @@ import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.
 import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.RESEND_INVITATION;
 import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.START_MFA_RECOVERY;
 import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.START_PROMOTION;
+import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.TRANSFER_PROMOTION_CLIENTS;
 import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.UPDATE_USER_NAME;
 import static com.scrooge.crm.usermanagement.domain.authorization.UserOperation.VIEW_USER;
 import static java.util.Map.entry;
@@ -93,6 +94,7 @@ class UserPermissionPolicyTest {
             entry(COMPLETE_PROMOTION, Set.of("ROOT_ADMIN>AGENT")),
             entry(COMPLETE_PROMOTION_REPLAY, Set.of("ROOT_ADMIN>ADMIN")),
             entry(CANCEL_PROMOTION, Set.of("ROOT_ADMIN>AGENT")),
+            entry(TRANSFER_PROMOTION_CLIENTS, Set.of("ROOT_ADMIN>AGENT")),
             entry(REQUEST_EMAIL_CHANGE, Set.of("ROOT_ADMIN=self", "ROOT_ADMIN>ADMIN", "ROOT_ADMIN>AGENT", "ADMIN>AGENT")));
 
     static Stream<Arguments> targetedCases() {
@@ -172,7 +174,7 @@ class UserPermissionPolicyTest {
     @Test
     void noOrdinaryOperationDisablesDeletesResetsOrRecoversRoot() {
         for (UserOperation operation : List.of(DISABLE_USER, ENABLE_USER, DELETE_USER, INITIATE_PASSWORD_RESET,
-                START_MFA_RECOVERY, RESEND_INVITATION, START_PROMOTION, CANCEL_PROMOTION)) {
+                START_MFA_RECOVERY, RESEND_INVITATION, START_PROMOTION, CANCEL_PROMOTION, TRANSFER_PROMOTION_CLIENTS)) {
             assertThat(POLICY.permits(Role.ADMIN, ACTOR, operation, Role.ROOT_ADMIN, OTHER)).as("admin: %s", operation).isFalse();
             assertThat(POLICY.permits(Role.ROOT_ADMIN, ACTOR, operation, Role.ROOT_ADMIN, ACTOR)).as("root self: %s", operation).isFalse();
         }

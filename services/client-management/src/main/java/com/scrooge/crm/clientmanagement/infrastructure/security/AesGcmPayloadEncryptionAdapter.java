@@ -1,7 +1,7 @@
 package com.scrooge.crm.clientmanagement.infrastructure.security;
 
-import com.scrooge.crm.clientmanagement.domain.EncryptedPayload;
-import com.scrooge.crm.clientmanagement.domain.PayloadEncryptionPort;
+import com.scrooge.crm.clientmanagement.domain.shared.EncryptedPayload;
+import com.scrooge.crm.clientmanagement.domain.shared.PayloadEncryptionPort;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CryptoProperties;
 import java.nio.ByteBuffer;
 import java.security.GeneralSecurityException;

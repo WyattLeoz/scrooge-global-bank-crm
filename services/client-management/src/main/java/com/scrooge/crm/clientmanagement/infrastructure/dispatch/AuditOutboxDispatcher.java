@@ -1,13 +1,13 @@
 package com.scrooge.crm.clientmanagement.infrastructure.dispatch;
 
-import com.scrooge.crm.clientmanagement.domain.AuditAction;
-import com.scrooge.crm.clientmanagement.domain.AuditEvent;
-import com.scrooge.crm.clientmanagement.domain.AuditOutcome;
-import com.scrooge.crm.clientmanagement.domain.AuditStorePort;
-import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditEvent;
-import com.scrooge.crm.clientmanagement.domain.AuthorizationAuditOutcome;
-import com.scrooge.crm.clientmanagement.domain.EncryptedPayload;
-import com.scrooge.crm.clientmanagement.domain.PermanentAuditDeliveryException;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditAction;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditEvent;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditOutcome;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditStorePort;
+import com.scrooge.crm.clientmanagement.domain.audit.AuthorizationAuditEvent;
+import com.scrooge.crm.clientmanagement.domain.audit.AuthorizationAuditOutcome;
+import com.scrooge.crm.clientmanagement.domain.shared.EncryptedPayload;
+import com.scrooge.crm.clientmanagement.domain.audit.PermanentAuditDeliveryException;
 import com.scrooge.crm.clientmanagement.infrastructure.config.AuditDispatcherProperties;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;

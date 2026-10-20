@@ -19,12 +19,14 @@ import { CopyId, EmptyState, ErrorPanel, Notice, PageSkeleton } from '@/componen
 import { Pagination } from '@/components/ui/Pagination';
 import { Tabs } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/Toast';
+import { canWriteClients } from '@/lib/access';
 import { fieldErrorMap, isCode } from '@/lib/errors';
-import { formatDate, formatDateTime, formatSgd, shortId } from '@/lib/format';
+import { formatAmount, formatDate, formatDateTime, shortId } from '@/lib/format';
 import { isNricFormat, normalizeNric } from '@/lib/nric';
+import { TransactionPanel } from '@/pages/transactions/TransactionPanel';
 import { genderLabel } from './shared';
 
-type Tab = 'accounts' | 'profile' | 'activity';
+type Tab = 'accounts' | 'profile' | 'transactions' | 'activity';
 
 const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
   UNVERIFIED: 'Unverified',
@@ -46,6 +48,7 @@ function age(dob: string) {
 
 export function ClientDetailPage() {
   const { clientId = '' } = useParams();
+  const canWrite = canWriteClients(useCurrentUser().role);
   const [tab, setTab] = useState<Tab>('accounts');
   const [verifyOpen, setVerifyOpen] = useState(false);
 
@@ -90,29 +93,35 @@ export function ClientDetailPage() {
           },
         ]}
         actions={
-          <>
-            <ButtonLink to={`/app/clients/${c.clientId}/edit`} icon={<PencilLine className="size-3.5" />} className="hidden sm:inline-flex">
-              Edit client
-            </ButtonLink>
-            <ButtonLink to={`/app/cases?client=${c.clientId}`} className="hidden sm:inline-flex">
-              Analyse NRIC
-            </ButtonLink>
-            {approved ? (
+          canWrite && (
+            <>
               <ButtonLink
-                to={`/app/clients/${c.clientId}/accounts/new`}
-                variant="primary"
-                icon={<Plus className="size-3.5" />}
-                aria-disabled={!eligibleForAccounts}
-                className={eligibleForAccounts ? '' : 'pointer-events-none opacity-50'}
+                to={`/app/clients/${c.clientId}/edit`}
+                icon={<PencilLine className="size-3.5" />}
+                className="hidden sm:inline-flex"
               >
-                Open account
+                Edit client
               </ButtonLink>
-            ) : (
-              <Button variant="primary" icon={<ShieldCheck className="size-3.5" />} onClick={() => setVerifyOpen(true)}>
-                Verify client
-              </Button>
-            )}
-          </>
+              <ButtonLink to={`/app/cases?client=${c.clientId}`} className="hidden sm:inline-flex">
+                Analyse NRIC
+              </ButtonLink>
+              {approved ? (
+                <ButtonLink
+                  to={`/app/clients/${c.clientId}/accounts/new`}
+                  variant="primary"
+                  icon={<Plus className="size-3.5" />}
+                  aria-disabled={!eligibleForAccounts}
+                  className={eligibleForAccounts ? '' : 'pointer-events-none opacity-50'}
+                >
+                  Open account
+                </ButtonLink>
+              ) : (
+                <Button variant="primary" icon={<ShieldCheck className="size-3.5" />} onClick={() => setVerifyOpen(true)}>
+                  Verify client
+                </Button>
+              )}
+            </>
+          )
         }
       />
 
@@ -134,7 +143,12 @@ export function ClientDetailPage() {
         }
       />
 
-      {!approved && (
+      {!canWrite && (
+        <div className="mb-6">
+          <Notice>Read-only administrator access. Client changes are handled by the assigned Agent.</Notice>
+        </div>
+      )}
+      {canWrite && !approved && (
         <div className="mb-6">
           <Notice tone={rejected ? 'rose' : 'amber'} icon={<ShieldCheck className="size-4" />}>
             <p className="font-semibold">{rejected ? 'Identity verification rejected' : 'Onboarding verification outstanding'}</p>
@@ -181,8 +195,13 @@ export function ClientDetailPage() {
         </MetricCard>
 
         <MetricCard eyebrow="Record details" icon={<Building2 className="size-4" />}>
-          <p className="mb-3 text-[15px] font-semibold text-ink">Owned by you</p>
+          <p className="mb-3 text-[15px] font-semibold text-ink">{canWrite ? 'Owned by you' : 'Assigned Agent'}</p>
           <dl className="border-t border-line-subtle pt-2">
+            {!canWrite && (
+              <DataRow label="Agent ID">
+                <CopyId id={c.owningAgentId} />
+              </DataRow>
+            )}
             <DataRow label="Created">
               <span className="font-mono text-xs tnum">{formatDateTime(c.createdAt)}</span>
             </DataRow>
@@ -200,23 +219,35 @@ export function ClientDetailPage() {
         options={[
           { value: 'accounts', label: 'Accounts', count: accountCount },
           { value: 'profile', label: 'Profile' },
+          { value: 'transactions', label: 'Transactions' },
           { value: 'activity', label: 'Activity' },
         ]}
       />
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="mt-4">
-        {tab === 'accounts' && <AccountsPanel client={c} accounts={accounts} eligible={eligibleForAccounts} />}
-        {tab === 'profile' && <ProfilePanel client={c} />}
+        {tab === 'accounts' && <AccountsPanel client={c} accounts={accounts} eligible={eligibleForAccounts} canWrite={canWrite} />}
+        {tab === 'profile' && <ProfilePanel client={c} canWrite={canWrite} />}
+        {tab === 'transactions' && <TransactionPanel scope={{ kind: 'client', id: c.clientId }} />}
         {tab === 'activity' && <ActivityPanel clientId={c.clientId} />}
       </div>
 
-      <GovernanceCard client={c} accountCount={accountCount} />
+      {canWrite && <GovernanceCard client={c} accountCount={accountCount} />}
 
-      <VerifyDialog client={c} open={verifyOpen} onClose={() => setVerifyOpen(false)} />
+      {canWrite && <VerifyDialog client={c} open={verifyOpen} onClose={() => setVerifyOpen(false)} />}
     </>
   );
 }
 
-function AccountsPanel({ client, accounts, eligible }: { client: Client; accounts: UseQueryResult<AccountPage>; eligible: boolean }) {
+function AccountsPanel({
+  client,
+  accounts,
+  eligible,
+  canWrite,
+}: {
+  client: Client;
+  accounts: UseQueryResult<AccountPage>;
+  eligible: boolean;
+  canWrite: boolean;
+}) {
   const icon = (type: string) => {
     const t = type.toLowerCase();
     if (t.includes('saving')) return <PiggyBank className="size-4 text-ink-muted" aria-hidden />;
@@ -255,7 +286,7 @@ function AccountsPanel({ client, accounts, eligible }: { client: Client; account
       key: 'deposit',
       header: 'Initial Deposit',
       align: 'right',
-      cell: (a) => <span className="font-mono text-xs tnum">{formatSgd(a.initialDeposit)}</span>,
+      cell: (a) => <span className="font-mono text-xs tnum">{formatAmount(a.initialDeposit, a.currency)}</span>,
     },
     { key: 'opened', header: 'Opening Date', cell: (a) => <span className="font-mono text-xs tnum">{formatDate(a.openingDate)}</span> },
     {
@@ -265,7 +296,7 @@ function AccountsPanel({ client, accounts, eligible }: { client: Client; account
       hideOnCard: true,
       cell: (a) => (
         <ButtonLink to={`/app/accounts/${a.accountId}`} size="sm">
-          Manage <ArrowRight className="size-3" aria-hidden />
+          {canWrite ? 'Manage' : 'View'} <ArrowRight className="size-3" aria-hidden />
         </ButtonLink>
       ),
     },
@@ -288,14 +319,21 @@ function AccountsPanel({ client, accounts, eligible }: { client: Client; account
       )}
       cardAction={(a) => (
         <ButtonLink to={`/app/accounts/${a.accountId}`} size="sm">
-          Manage
+          {canWrite ? 'Manage' : 'View'}
         </ButtonLink>
       )}
       empty={
         <EmptyState
           title="No account records"
-          message={eligible ? 'Open the first account record for this client.' : 'Verify this client before opening accounts.'}
+          message={
+            !canWrite
+              ? 'No account records are available for this client.'
+              : eligible
+                ? 'Open the first account record for this client.'
+                : 'Verify this client before opening accounts.'
+          }
           action={
+            canWrite &&
             eligible && (
               <ButtonLink to={`/app/clients/${client.clientId}/accounts/new`} variant="primary" icon={<Plus className="size-3.5" />}>
                 Open account
@@ -318,7 +356,7 @@ function AccountsPanel({ client, accounts, eligible }: { client: Client; account
   );
 }
 
-function ProfilePanel({ client: c }: { client: Client }) {
+function ProfilePanel({ client: c, canWrite }: { client: Client; canWrite: boolean }) {
   const rows: Array<[string, string, boolean?]> = [
     ['First name', c.firstName],
     ['Last name', c.lastName],
@@ -344,11 +382,13 @@ function ProfilePanel({ client: c }: { client: Client }) {
           </div>
         ))}
       </dl>
-      <div className="mt-4 flex justify-end">
-        <ButtonLink to={`/app/clients/${c.clientId}/edit`} size="sm" icon={<PencilLine className="size-3" />}>
-          Edit profile
-        </ButtonLink>
-      </div>
+      {canWrite && (
+        <div className="mt-4 flex justify-end">
+          <ButtonLink to={`/app/clients/${c.clientId}/edit`} size="sm" icon={<PencilLine className="size-3" />}>
+            Edit profile
+          </ButtonLink>
+        </div>
+      )}
     </Card>
   );
 }

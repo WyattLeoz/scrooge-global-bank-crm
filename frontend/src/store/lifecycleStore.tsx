@@ -1,3 +1,4 @@
+import { useCurrentUser } from '../auth/session';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { Campaign, CampaignStats, Client, Interaction, Outcome, QueueItem, Score, StateTransition } from '../lifecycleTypes';
 import { applyOutcome, outreachBlock } from './rules';
@@ -215,7 +216,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 export function useStore() {
   const store = useContext(StoreContext);
   if (!store) throw new Error('StoreProvider missing');
-  return store;
+  const readOnly = useCurrentUser().role !== 'AGENT';
+  return {
+    ...store,
+    readOnly,
+    recordInteraction: (input: RecordInteractionInput) => {
+      if (readOnly) throw new Error('Administrator outreach access is read-only.');
+      return store.recordInteraction(input);
+    },
+    createCampaign: (input: Omit<Campaign, 'id'>) => {
+      if (readOnly) throw new Error('Administrator outreach access is read-only.');
+      return store.createCampaign(input);
+    },
+  };
 }
 export function formatDateTime(iso: string) {
   return new Date(iso).toLocaleString('en-SG', {

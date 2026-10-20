@@ -5,28 +5,30 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 
-import com.scrooge.crm.clientmanagement.domain.AccessTokenIdentity;
-import com.scrooge.crm.clientmanagement.domain.AuthorizationDecision;
-import com.scrooge.crm.clientmanagement.domain.Client;
-import com.scrooge.crm.clientmanagement.domain.ClientId;
-import com.scrooge.crm.clientmanagement.domain.ClientLifecycle;
-import com.scrooge.crm.clientmanagement.domain.ClientProfile;
-import com.scrooge.crm.clientmanagement.domain.ClientRepository;
-import com.scrooge.crm.clientmanagement.domain.CurrentUserAuthorizationPort;
-import com.scrooge.crm.clientmanagement.domain.EmailAddress;
-import com.scrooge.crm.clientmanagement.domain.Gender;
-import com.scrooge.crm.clientmanagement.domain.PersonName;
-import com.scrooge.crm.clientmanagement.domain.PhoneNumber;
-import com.scrooge.crm.clientmanagement.domain.PostalAddress;
-import com.scrooge.crm.clientmanagement.domain.UserAccountStatus;
-import com.scrooge.crm.clientmanagement.domain.UserRole;
-import com.scrooge.crm.clientmanagement.domain.VerificationStatus;
+import com.scrooge.crm.clientmanagement.domain.security.AccessTokenIdentity;
+import com.scrooge.crm.clientmanagement.domain.security.AuthorizationDecision;
+import com.scrooge.crm.clientmanagement.domain.client.Client;
+import com.scrooge.crm.clientmanagement.domain.client.ClientId;
+import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycle;
+import com.scrooge.crm.clientmanagement.domain.client.ClientProfile;
+import com.scrooge.crm.clientmanagement.domain.client.ClientRepository;
+import com.scrooge.crm.clientmanagement.domain.security.CurrentUserAuthorizationPort;
+import com.scrooge.crm.clientmanagement.domain.client.EmailAddress;
+import com.scrooge.crm.clientmanagement.domain.client.Gender;
+import com.scrooge.crm.clientmanagement.domain.client.PersonName;
+import com.scrooge.crm.clientmanagement.domain.client.PhoneNumber;
+import com.scrooge.crm.clientmanagement.domain.client.PostalAddress;
+import com.scrooge.crm.clientmanagement.domain.security.UserAccountStatus;
+import com.scrooge.crm.clientmanagement.domain.security.UserRole;
+import com.scrooge.crm.clientmanagement.domain.client.VerificationStatus;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -185,27 +187,31 @@ class ClientRetrievalIT {
         assertThat(count("audit_outbox")).isZero();
     }
 
-    @Test
-    void adminUserIsDeniedAtLiveAuthorizationCheckWith403() {
+    @ParameterizedTest
+    @EnumSource(value = UserRole.class, names = {"ADMIN", "ROOT_ADMIN"})
+    void administratorReadsAnotherAgentsClientWithReadAudit(UserRole role) {
         when(authorizationPort.check(any())).thenReturn(new AuthorizationDecision(
             true,
             AGENT_USER_ID,
-            UserRole.ADMIN,
+            role,
             UserAccountStatus.ACTIVE,
             null,
             Instant.parse("2026-09-18T06:00:00Z")
         ));
 
         UUID clientId = UUID.randomUUID();
-        persistClient(clientId, AGENT_USER_ID.toString(), LEGAL_ENTITY_ID, ClientLifecycle.ACTIVE, VerificationStatus.APPROVED);
+        persistClient(clientId, OTHER_AGENT_USER_ID.toString(), LEGAL_ENTITY_ID, ClientLifecycle.ACTIVE, VerificationStatus.APPROVED);
 
         var result = mvc.get().uri("/api/v1/clients/" + clientId)
             .with(agentAuth("admin-user", "client-management/clients.read"))
             .exchange();
 
-        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
-        assertThat(count("authorization_audit_event")).isEqualTo(1);
-        assertThat(count("authorization_audit_outbox")).isEqualTo(1);
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson().extractingPath("$.clientId").asString().isEqualTo(clientId.toString());
+        assertThat(count("audit_event")).isEqualTo(1);
+        assertThat(count("audit_outbox")).isEqualTo(1);
+        assertThat(count("authorization_audit_event")).isZero();
+        assertThat(count("authorization_audit_outbox")).isZero();
     }
 
     @Test

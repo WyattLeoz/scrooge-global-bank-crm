@@ -93,6 +93,21 @@ class DocumentReviewServiceTest {
                 item.occurredAt(), item.title(), item.sourceUrl(), NOW);
     }
 
+    @Test
+    void administratorCanReadSavedDocumentsAndSourcesOnlyForAnAccessibleClient() {
+        var scope = mock(com.scrooge.crm.meetingcopilot.domain.access.StaffReadScope.class);
+        when(scope.isAdministrator()).thenReturn(true);
+        when(scope.canReadClient(CLIENT.toString())).thenReturn(true);
+        var service = service(mock(ChatCompletionPort.class));
+        service.configureStaffReads(scope);
+        var document = savedDocument();
+        UUID admin = UUID.randomUUID();
+        assertThat(service.get(admin, document.id())).isSameAs(document);
+        assertThat(service.sources(admin, document.id())).hasSize(2);
+        when(scope.canReadClient(CLIENT.toString())).thenReturn(false);
+        assertThatThrownBy(() -> service.get(admin, document.id())).isInstanceOf(AccessDeniedException.class);
+    }
+
     // --- E.1: regenerate runs the same citation policy as a chat reply ----------------------------------
 
     @Test

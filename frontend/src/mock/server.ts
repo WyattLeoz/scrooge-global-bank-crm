@@ -1,3 +1,4 @@
+import type { TransactionResponse } from '@/api/schema';
 import type { TransportRequest, TransportResponse } from '@/api/http';
 import type { AuditEvent, AuditOutcome, Client, ClientAuditRecord, ClientProfile, CrmUser, SourceService } from '@/api/types';
 import { isNricFormat, maskNric, nricMismatch } from '@/lib/nric';
@@ -44,6 +45,23 @@ function load(): MockDb {
       const stored = JSON.parse(raw) as MockDb;
       // Add Feature 5 state to older demos without resetting the team's clients or sessions.
       const seed = createSeed();
+      // Upgrade saved demos without resetting client edits, sessions, or deleted accounts.
+      stored.transactions ??= [];
+      const transactionIds = new Set(stored.transactions.map((transaction) => transaction.transactionId));
+      stored.transactions.push(
+        ...seed.transactions.filter(
+          (transaction) =>
+            !transactionIds.has(transaction.transactionId) &&
+            stored.accounts.some(
+              (account) => account.accountId === transaction.accountId && account.clientId === transaction.clientId && !account.deleted,
+            ) &&
+            stored.clients.some((client) => client.clientId === transaction.clientId && client.lifecycle !== 'DELETED'),
+        ),
+      );
+      for (const account of stored.accounts) {
+        if (stored.transactions.some((transaction) => transaction.accountId === account.accountId)) account.hasTransactionReferences = true;
+      }
+
       const seededMeetings = seed.meetings;
       stored.meetings ??= seededMeetings;
       // Bring older saved demos up to date: add prep for clients they lack, backfill the client-specific
@@ -204,6 +222,11 @@ function requireAdmin(user: CrmUser) {
   if (!isAdmin(user)) throw new Problem(403, 'FORBIDDEN', 'Not permitted', 'Only administrators can perform this action.');
 }
 
+function requireClientReader(user: CrmUser) {
+  if (!['AGENT', 'ADMIN', 'ROOT_ADMIN'].includes(user.role))
+    throw new Problem(403, 'forbidden', 'Not permitted', 'Client access is not permitted.');
+}
+
 function requireAgent(user: CrmUser) {
   if (user.role !== 'AGENT')
     throw new Problem(403, 'operation-forbidden', 'Not permitted', 'Client and account work is limited to Agents.');
@@ -320,9 +343,14 @@ function ensureUniqueContact(profile: ClientProfile, exceptId?: string) {
   }
 }
 
-function ownedClient(actor: CrmUser, clientId: string): Client {
+function accessibleClient(actor: CrmUser, clientId: string): Client {
   const client = db.clients.find((c) => c.clientId === clientId);
-  if (!client || client.lifecycle === 'DELETED' || client.owningAgentId !== actor.id || client.legalEntityId !== LEGAL_ENTITY) {
+  if (
+    !client ||
+    client.lifecycle === 'DELETED' ||
+    (actor.role === 'AGENT' && client.owningAgentId !== actor.id) ||
+    client.legalEntityId !== LEGAL_ENTITY
+  ) {
     throw new Problem(404, 'client-not-found', 'Client unavailable', 'This client record is unavailable.');
   }
   return client;
@@ -661,14 +689,16 @@ route('GET', '/api/v1/audit-events/:id', (req, [id]) => {
 
 route('GET', '/api/v1/clients', (req, _p, q) => {
   const actor = authenticate(req);
-  requireAgent(actor);
+  requireClientReader(actor);
   const lifecycle = q.get('lifecycle');
   const verification = q.get('verificationStatus');
   const search = (q.get('search') ?? '').trim().toLowerCase();
   if (lifecycle === 'DELETED') throw new Problem(400, 'invalid-request', 'Invalid filter', 'Deleted clients cannot be listed.');
   if (search.length > 100) throw new Problem(400, 'invalid-request', 'Search too long', 'Search is limited to 100 characters.');
   const items = db.clients
-    .filter((c) => c.owningAgentId === actor.id && c.lifecycle !== 'DELETED')
+    .filter(
+      (c) => c.legalEntityId === LEGAL_ENTITY && (actor.role !== 'AGENT' || c.owningAgentId === actor.id) && c.lifecycle !== 'DELETED',
+    )
     .filter((c) => !lifecycle || c.lifecycle === lifecycle)
     .filter((c) => !verification || c.verificationStatus === verification)
     .filter(
@@ -716,8 +746,8 @@ route('POST', '/api/v1/clients', (req) => {
 
 route('GET', '/api/v1/clients/:id', (req, [id]) => {
   const actor = authenticate(req);
-  requireAgent(actor);
-  const client = ownedClient(actor, id);
+  requireClientReader(actor);
+  const client = accessibleClient(actor, id);
   audit(
     'CLIENT_MANAGEMENT',
     actor,
@@ -733,7 +763,7 @@ route('GET', '/api/v1/clients/:id', (req, [id]) => {
 route('PUT', '/api/v1/clients/:id', (req, [id]) => {
   const actor = authenticate(req);
   requireAgent(actor);
-  const client = ownedClient(actor, id);
+  const client = accessibleClient(actor, id);
   const body = req.body as Partial<ClientProfile> & { recordVersion?: number };
   checkVersion(client, body.recordVersion);
   const profile = validateClient(body);
@@ -759,7 +789,7 @@ route('PUT', '/api/v1/clients/:id', (req, [id]) => {
 route('POST', '/api/v1/clients/:id/verify', (req, [id]) => {
   const actor = authenticate(req);
   requireAgent(actor);
-  const client = ownedClient(actor, id);
+  const client = accessibleClient(actor, id);
   const { nric = '', profileVersion } = (req.body ?? {}) as { nric?: string; profileVersion?: number };
   if (!isNricFormat(nric))
     throw new Problem(400, 'validation-error', 'Request validation failed', undefined, [
@@ -803,7 +833,7 @@ route('POST', '/api/v1/clients/:id/verify', (req, [id]) => {
 route('DELETE', '/api/v1/clients/:id', (req, [id]) => {
   const actor = authenticate(req);
   requireAgent(actor);
-  const client = ownedClient(actor, id);
+  const client = accessibleClient(actor, id);
   if (client.lifecycle !== 'ACTIVE')
     throw new Problem(409, 'resource-conflict', 'Client not active', 'Only active clients can be deleted.');
   const linked = activeAccounts(id).length;
@@ -844,8 +874,8 @@ const activityDescription: Record<string, string> = {
 
 route('GET', '/api/v1/clients/:id/activity', (req, [id], q) => {
   const actor = authenticate(req);
-  requireAgent(actor);
-  ownedClient(actor, id);
+  requireClientReader(actor);
+  accessibleClient(actor, id);
   const items = db.audit
     .filter((e) => e.sourceService === 'CLIENT_MANAGEMENT' && e.clientId === id && activityAction[e.action])
     .map((e) => {
@@ -873,12 +903,109 @@ route('GET', '/api/v1/audit-records/:id', (req, [id]) => {
   return ok(record);
 });
 
+// ---------- Transaction history ----------
+
+function transactionUnavailable(): never {
+  throw new Problem(404, 'resource-unavailable', 'Transaction unavailable', 'The requested transaction resource is not available.');
+}
+
+function authorizeTransactionClient(req: TransportRequest, clientId: string) {
+  const actor = authenticate(req);
+  requireClientReader(actor);
+  try {
+    accessibleClient(actor, clientId);
+  } catch {
+    transactionUnavailable();
+  }
+}
+
+function transactionPage(items: TransactionResponse[], query: URLSearchParams) {
+  const invalid = (detail: string): never => {
+    throw new Problem(400, 'invalid-request', 'Invalid transaction query', detail);
+  };
+  const p = Number(query.get('page') ?? 0);
+  const size = Number(query.get('size') ?? 50);
+  if (!Number.isInteger(p) || p < 0) invalid('Page must be a nonnegative integer.');
+  if (!Number.isInteger(size) || size < 1 || size > 100) invalid('Page size must be between 1 and 100.');
+  const status = query.get('status');
+  const type = query.get('type');
+  if (status && !['COMPLETED', 'PENDING', 'FAILED'].includes(status)) invalid('Unsupported transaction status.');
+  if (type && !['DEPOSIT', 'WITHDRAWAL'].includes(type)) invalid('Unsupported transaction type.');
+  const [field, direction = 'desc', ...extra] = (query.get('sort') || 'occurredAt,desc').split(',').map((value) => value.trim());
+  if (field !== 'occurredAt' || (direction && !['asc', 'desc'].includes(direction.toLowerCase())) || extra.length)
+    invalid('Sort must use occurredAt,asc or occurredAt,desc.');
+  const from = query.has('from') ? Date.parse(query.get('from')!) : -Infinity;
+  const to = query.has('to') ? Date.parse(query.get('to')!) : Infinity;
+  if (Number.isNaN(from) || Number.isNaN(to) || to < from) invalid('Provide a valid date range.');
+  const transactionId = query.get('transactionId');
+  if (transactionId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(transactionId))
+    invalid('Transaction ID must be a UUID.');
+  const filtered = items
+    .filter(
+      (transaction) =>
+        (!status || transaction.status === status) &&
+        (!type || transaction.type === type) &&
+        (!transactionId || transaction.transactionId.toLowerCase() === transactionId.toLowerCase()) &&
+        Date.parse(transaction.occurredAt) >= from &&
+        Date.parse(transaction.occurredAt) <= to,
+    )
+    .sort((left, right) => {
+      const order = Date.parse(left.occurredAt) - Date.parse(right.occurredAt) || left.transactionId.localeCompare(right.transactionId);
+      return direction.toLowerCase() === 'asc' ? order : -order;
+    });
+  const totalPages = Math.ceil(filtered.length / size);
+  return ok({
+    items: filtered.slice(p * size, (p + 1) * size),
+    page: {
+      page: p,
+      size,
+      totalElements: filtered.length,
+      totalPages,
+      hasNext: p + 1 < totalPages,
+      hasPrevious: p > 0,
+    },
+  });
+}
+
+route('GET', '/api/v1/clients/:id/transactions', (req, [id], query) => {
+  authorizeTransactionClient(req, id);
+  return transactionPage(
+    db.transactions.filter((transaction) => transaction.clientId === id),
+    query,
+  );
+});
+
+route('GET', '/api/v1/accounts/:id/transactions', (req, [id], query) => {
+  const actor = authenticate(req);
+  requireClientReader(actor);
+  // Soft-deleted accounts retain readable history while their client remains accessible.
+  const account = db.accounts.find((candidate) => candidate.accountId === id);
+  if (!account) transactionUnavailable();
+  authorizeTransactionClient(req, account.clientId);
+  return transactionPage(
+    db.transactions.filter((transaction) => transaction.accountId === id && transaction.clientId === account.clientId),
+    query,
+  );
+});
+
+route('GET', '/api/v1/transactions/:id', (req, [id]) => {
+  requireClientReader(authenticate(req));
+  const transaction = db.transactions.find((candidate) => candidate.transactionId === id);
+  if (!transaction) transactionUnavailable();
+  authorizeTransactionClient(req, transaction.clientId);
+  const account = db.accounts.find(
+    (candidate) => candidate.accountId === transaction.accountId && candidate.clientId === transaction.clientId,
+  );
+  if (!account) transactionUnavailable();
+  return ok(transaction);
+});
+
 // ---------- Account Management ----------
 
 route('GET', '/api/v1/clients/:id/accounts', (req, [id], q) => {
   const actor = authenticate(req);
-  requireAgent(actor);
-  ownedClient(actor, id);
+  requireClientReader(actor);
+  accessibleClient(actor, id);
   const items = activeAccounts(id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .map(publicAccount);
@@ -888,11 +1015,11 @@ route('GET', '/api/v1/clients/:id/accounts', (req, [id], q) => {
 
 route('GET', '/api/v1/accounts/:id', (req, [id]) => {
   const actor = authenticate(req);
-  requireAgent(actor);
+  requireClientReader(actor);
   const account = db.accounts.find((a) => a.accountId === id && !a.deleted);
   if (!account) throw new Problem(404, 'resource-unavailable', 'Account unavailable', 'This account record is unavailable.');
   try {
-    ownedClient(actor, account.clientId);
+    accessibleClient(actor, account.clientId);
   } catch {
     throw new Problem(404, 'resource-unavailable', 'Account unavailable', 'This account record is unavailable.');
   }
@@ -920,7 +1047,7 @@ route('POST', '/api/v1/accounts', (req) => {
 
     let client: Client;
     try {
-      client = ownedClient(actor, String(body.clientId));
+      client = accessibleClient(actor, String(body.clientId));
     } catch {
       throw new Problem(404, 'resource-unavailable', 'Client unavailable', 'This client record is unavailable.');
     }
@@ -968,7 +1095,7 @@ route('DELETE', '/api/v1/accounts/:id', (req, [id]) => {
       account &&
       (() => {
         try {
-          ownedClient(actor, account.clientId);
+          accessibleClient(actor, account.clientId);
           return true;
         } catch {
           return false;
@@ -1014,10 +1141,16 @@ function findMeeting(id: string): MockMeeting {
   return meeting;
 }
 
-function requireOwnMeeting(user: CrmUser, meeting: MockMeeting) {
-  requireAgent(user);
+function requireOwnMeeting(user: CrmUser, meeting: MockMeeting, readOnly = false) {
+  if (readOnly) requireClientReader(user);
+  else requireAgent(user);
   const client = db.clients.find((c) => c.clientId === meeting.clientId);
-  if (meeting.agentId !== user.id || !client || client.lifecycle === 'DELETED' || client.owningAgentId !== user.id)
+  if (
+    !client ||
+    client.lifecycle === 'DELETED' ||
+    client.legalEntityId !== LEGAL_ENTITY ||
+    (user.role === 'AGENT' && (meeting.agentId !== user.id || client.owningAgentId !== user.id))
+  )
     throw new Problem(403, 'FORBIDDEN', 'Not permitted', 'You are not authorized for this client.');
 }
 
@@ -1126,7 +1259,7 @@ function toDocumentResponse(d: MockGeneratedDocument) {
 function findDocument(req: TransportRequest, id: string): MockGeneratedDocument {
   const document = db.generatedDocuments.find((d) => d.id === id);
   if (!document) throw new Problem(404, 'not-found', 'Document not found');
-  requireOwnMeeting(authenticate(req), findMeeting(document.meetingId));
+  requireOwnMeeting(authenticate(req), findMeeting(document.meetingId), req.method === 'GET');
   return document;
 }
 
@@ -1258,12 +1391,18 @@ function clientContext(client: Client): MockContextItem[] {
 
 route('GET', '/api/v1/meetings', (req) => {
   const user = authenticate(req);
-  requireAgent(user);
+  requireClientReader(user);
   const items = db.meetings
     .filter(
       (m) =>
-        m.agentId === user.id &&
-        db.clients.some((c) => c.clientId === m.clientId && c.owningAgentId === user.id && c.lifecycle !== 'DELETED') &&
+        (user.role !== 'AGENT' || m.agentId === user.id) &&
+        db.clients.some(
+          (c) =>
+            c.clientId === m.clientId &&
+            (user.role !== 'AGENT' || c.owningAgentId === user.id) &&
+            c.legalEntityId === LEGAL_ENTITY &&
+            c.lifecycle !== 'DELETED',
+        ) &&
         (m.prepOnly === true || new Date(m.scheduledStart).getTime() > Date.now()),
     )
     // Scheduled meetings first by time, then prep workspaces that have no scheduled time.
@@ -1306,7 +1445,7 @@ route('POST', '/api/v1/meetings', (req) => {
 route('GET', '/api/v1/meetings/:id', (req, [id]) => {
   const user = authenticate(req);
   const meeting = findMeeting(id);
-  requireOwnMeeting(user, meeting);
+  requireOwnMeeting(user, meeting, req.method === 'GET');
   const readiness = db.generatedDocuments
     .filter((d) => d.meetingId === meeting.id)
     .map((d) => ({ documentId: d.id, kind: d.kind, status: d.status, version: d.version }));
@@ -1316,7 +1455,7 @@ route('GET', '/api/v1/meetings/:id', (req, [id]) => {
 route('GET', '/api/v1/meetings/:id/context-snapshots/latest', (req, [id]) => {
   const user = authenticate(req);
   const meeting = findMeeting(id);
-  requireOwnMeeting(user, meeting);
+  requireOwnMeeting(user, meeting, req.method === 'GET');
   return ok(meetingSnapshotResponse(meeting));
 });
 
@@ -1324,7 +1463,7 @@ route('GET', '/api/v1/meetings/:id/context-snapshots/latest', (req, [id]) => {
 function ownMeeting(req: TransportRequest, id: string): MockMeeting {
   const user = authenticate(req);
   const meeting = findMeeting(id);
-  requireOwnMeeting(user, meeting);
+  requireOwnMeeting(user, meeting, req.method === 'GET');
   return meeting;
 }
 
@@ -1445,7 +1584,7 @@ route('POST', '/api/v1/meetings/:id/conversation/messages', (req, [id]) => {
 route('POST', '/api/v1/meetings/:id/conversation/messages/:id/save-as-document', (req, [meetingId, messageId]) => {
   const user = authenticate(req);
   const meeting = findMeeting(meetingId);
-  requireOwnMeeting(user, meeting);
+  requireOwnMeeting(user, meeting, req.method === 'GET');
   const message = db.chats
     .filter((c) => c.meetingId === meeting.id)
     .flatMap((c) => c.messages)
@@ -1548,6 +1687,7 @@ route('GET', '/api/v1/documents/:id/sources', (req, [id]) => {
 
 // Browser demo has no PDF renderer; do not download a placeholder instead of the document.
 route('GET', '/api/v1/documents/:id/export.pdf', (req, [id]) => {
+  requireAgent(authenticate(req));
   authenticate(req);
   findDocument(req, id);
   throw new Problem(

@@ -25,6 +25,11 @@ public class CaseService {
     private static final Set<CaseStatus> CLOSED = EnumSet.of(CaseStatus.REJECTED, CaseStatus.COMPLETED);
     private static final int MAX_NOTE = 1000;
 
+    private com.scrooge.crm.clientrequest.domain.StaffReadScope staffReads = com.scrooge.crm.clientrequest.domain.StaffReadScope.NONE;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void configureStaffReads(com.scrooge.crm.clientrequest.domain.StaffReadScope scope) { this.staffReads = scope; }
+
     private final RequestCaseRepository cases;
     private final CaseFlagRepository flags;
     private final CaseEventRepository events;
@@ -129,7 +134,9 @@ public class CaseService {
     @Transactional(readOnly = true)
     public Page<CaseView> list(String agentId, CaseStatus status, RequestCategory category, boolean flaggedOnly, int page, int size) {
         PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "updatedAt"));
-        Page<RequestCase> found = cases.findAll(CaseSearchSpecification.forAgent(agentId, status, category, flaggedOnly), pageable);
+        Page<RequestCase> found = cases.findAll(staffReads.isAdministrator()
+            ? CaseSearchSpecification.forClients(staffReads.clientIds(), status, category)
+            : CaseSearchSpecification.forAgent(agentId, status, category, flaggedOnly), pageable);
         Set<UUID> flagged = flags.findByAgentIdAndCaseIdIn(agentId, found.map(RequestCase::id).getContent()).stream()
             .map(CaseFlag::caseId)
             .collect(Collectors.toSet());
@@ -297,9 +304,11 @@ public class CaseService {
 
     private RequestCase load(String caseNumber, String agentId) {
         RequestCase requestCase = cases.findByCaseNumber(caseNumber)
-            .filter(found -> found.assignedAgentId().equals(agentId))
+            .filter(found -> staffReads.isAdministrator() || found.assignedAgentId().equals(agentId))
             .orElseThrow(() -> new CaseNotFoundException(caseNumber));
-        requireClientAccess(agentId, requestCase.clientRef());
+        if (staffReads.isAdministrator()) {
+            if (!staffReads.canReadClient(requestCase.clientRef())) throw new CaseNotFoundException(caseNumber);
+        } else requireClientAccess(agentId, requestCase.clientRef());
         return requestCase;
     }
 
