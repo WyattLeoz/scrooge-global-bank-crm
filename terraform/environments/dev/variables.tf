@@ -131,3 +131,13 @@ variable "paused" {
   type        = bool
   default     = false
 }
+
+variable "core_banking_base_url" {
+  description = "Core banking API that transaction import reads; the placeholder keeps Client Management starting while import is off."
+  type        = string
+  default     = "https://core-banking-unconfigured.invalid"
+  validation {
+    condition     = can(regex("^https://[^/?#]+/?$", var.core_banking_base_url))
+    error_message = "core_banking_base_url must be an HTTPS origin with no path, as Client Management requires."
+  }
+}

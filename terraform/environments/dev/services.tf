@@ -47,6 +47,11 @@ locals {
     client-management = [
       {
         Effect = "Allow", Action = ["ses:SendEmail"], Resource = ["arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/*"]
+      },
+
+      {
+        # Business events (client and account changes) go to dev's own bus only.
+        Effect = "Allow", Action = ["events:PutEvents"], Resource = [aws_cloudwatch_event_bus.main.arn]
       }
 
     ]
@@ -129,6 +134,9 @@ locals {
       CRM_COGNITO_TOKEN_URI          = local.token_endpoint
       CRM_EMAIL_DISPATCHER_ENABLED   = "false"
       CRM_SES_REGION                 = var.aws_region
+      # Required at startup even while transaction import is off: the import service is always built.
+      CRM_CORE_BANKING_BASE_URL = var.core_banking_base_url
+      CRM_EVENTBRIDGE_BUS_NAME  = aws_cloudwatch_event_bus.main.name
     }
 
     meeting-copilot = {
