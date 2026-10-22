@@ -15,27 +15,21 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /** Proves a target natural-key collision rolls back every write made by the migration transaction. */
 @SpringBootTest
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
+@SharedDatabase
 class AccountMigrationUniqueCollisionIT {
 
     private static final String SECOND_EVENT_ID = "88888888-8888-8888-8888-888888888888";
 
-    @Container
-    @ServiceConnection
-    static final PostgreSQLContainer<?> TARGET = new PostgreSQLContainer<>("postgres:18.6-alpine");
 
-    @Container
-    static final PostgreSQLContainer<?> SOURCE = new PostgreSQLContainer<>("postgres:18.6-alpine");
+    static ScratchDatabase source;
 
     static String readonlyUrl;
 
@@ -47,9 +41,10 @@ class AccountMigrationUniqueCollisionIT {
 
     @BeforeAll
     static void seed() throws Exception {
-        readonlyUrl = seedSource(SOURCE);
+        source = ScratchDatabase.create("account_source");
+        readonlyUrl = seedSource(source);
         try (Connection admin = DriverManager.getConnection(
-                SOURCE.getJdbcUrl(), SOURCE.getUsername(), SOURCE.getPassword());
+                source.url(), source.username(), source.password());
              Statement statement = admin.createStatement()) {
             statement.execute("TRUNCATE bank_account, audit_outbox, reservation_commit_outbox");
             statement.execute("""

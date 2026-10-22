@@ -106,7 +106,9 @@ jobs:
 
       - name: Install dependencies
         working-directory: frontend
-        run: npm ci
+        # No audit request: npm's audit service has been timing out (5 minutes on every run), and
+        # its result never failed the build. Run `npm audit` separately to check advisories.
+        run: npm ci --no-audit --no-fund
 
       - name: Lint frontend
         working-directory: frontend

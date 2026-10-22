@@ -120,17 +120,12 @@ jobs:
         if: matrix.service == 'document-verification'
         working-directory: services/${{ matrix.service }}
         run: mvn --batch-mode --no-transfer-progress -DskipTests package
-      - name: Set up image builder
-        uses: docker/setup-buildx-action@v3
-      # Layers are cached per service, so an unchanged pom.xml reuses the dependency download.
+      # Plain build: a layer cache never helps here, because a pull request can only reuse caches
+      # saved on main and CI does not run on main, so every pull request would start cold and
+      # still pay to upload one.
       - name: Build service image
-        uses: docker/build-push-action@v6
-        with:
-          context: services/${{ matrix.service }}
-          tags: ${{ matrix.service }}:ci-${{ github.sha }}
-          load: true
-          cache-from: type=gha,scope=ci-${{ matrix.service }}
-          cache-to: type=gha,mode=max,scope=ci-${{ matrix.service }}
+        working-directory: services/${{ matrix.service }}
+        run: docker build --tag "${{ matrix.service }}:ci-${{ github.sha }}" .
       - name: Scan service image
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -153,7 +148,9 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install frontend dependencies
         working-directory: frontend
-        run: npm ci
+        # No audit request: npm's audit service has been timing out (5 minutes on every run), and
+        # its result never failed the build. Run `npm audit` separately to check advisories.
+        run: npm ci --no-audit --no-fund
       - name: Lint frontend
         working-directory: frontend
         run: npm run lint

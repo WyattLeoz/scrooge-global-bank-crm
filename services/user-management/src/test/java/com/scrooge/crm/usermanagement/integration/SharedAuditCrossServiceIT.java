@@ -19,21 +19,16 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestConstructor;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.localstack.LocalStackContainer;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
@@ -58,16 +53,11 @@ import tools.jackson.databind.ObjectMapper;
 @Import(SharedAuditCrossServiceIT.EmulatorConfiguration.class)
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @Testcontainers(disabledWithoutDocker = true)
-@DirtiesContext
+@SharedDatabase
 class SharedAuditCrossServiceIT {
 
     @Container
-    @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
-
-    @Container
-    static final LocalStackContainer LOCALSTACK =
-            new LocalStackContainer(DockerImageName.parse("localstack/localstack:4.9.2")).withServices("dynamodb");
+    static final DynamoDbLocal DYNAMODB = new DynamoDbLocal();
 
     private static final String TABLE = "crm-shared-audit-it";
     private static final Path CONTRACTS = Path.of("src/test/resources/contracts/audit");
@@ -89,8 +79,8 @@ class SharedAuditCrossServiceIT {
     @DynamicPropertySource
     static void auditStore(DynamicPropertyRegistry registry) {
         registry.add("crm.audit.table-name", () -> TABLE);
-        registry.add("crm.audit.region", LOCALSTACK::getRegion);
-        registry.add("crm.audit.endpoint-override", () -> LOCALSTACK.getEndpoint().toString());
+        registry.add("crm.audit.region", () -> DynamoDbLocal.REGION);
+        registry.add("crm.audit.endpoint-override", () -> DYNAMODB.endpoint().toString());
     }
 
     @Test
@@ -156,10 +146,10 @@ class SharedAuditCrossServiceIT {
         @Primary
         DynamoDbClient emulatorDynamoDbClient() {
             DynamoDbClient client = DynamoDbClient.builder()
-                    .endpointOverride(LOCALSTACK.getEndpoint())
-                    .region(Region.of(LOCALSTACK.getRegion()))
+                    .endpointOverride(DYNAMODB.endpoint())
+                    .region(Region.of(DynamoDbLocal.REGION))
                     .credentialsProvider(StaticCredentialsProvider.create(
-                            AwsBasicCredentials.create(LOCALSTACK.getAccessKey(), LOCALSTACK.getSecretKey())))
+                            AwsBasicCredentials.create(DynamoDbLocal.ACCESS_KEY, DynamoDbLocal.SECRET_KEY)))
                     .build();
             client.createTable(table -> table
                     .tableName(TABLE)

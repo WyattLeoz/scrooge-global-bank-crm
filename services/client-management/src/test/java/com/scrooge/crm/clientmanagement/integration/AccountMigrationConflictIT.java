@@ -18,11 +18,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
@@ -33,14 +30,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
+@SharedDatabase
 class AccountMigrationConflictIT {
 
-    @Container
-    @ServiceConnection
-    static final PostgreSQLContainer<?> TARGET = new PostgreSQLContainer<>("postgres:18.6-alpine");
 
-    @Container
-    static final PostgreSQLContainer<?> SOURCE = new PostgreSQLContainer<>("postgres:18.6-alpine");
+    static ScratchDatabase source;
 
     static String readonlyUrl;
 
@@ -55,7 +49,8 @@ class AccountMigrationConflictIT {
 
     @BeforeAll
     static void seed() throws Exception {
-        readonlyUrl = seedSource(SOURCE);
+        source = ScratchDatabase.create("account_source");
+        readonlyUrl = seedSource(source);
     }
 
     @Test

@@ -18,7 +18,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,9 +25,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Real PostgreSQL proof of the local-console Validation Workspace support: capability discovery, the
@@ -39,18 +36,15 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @AutoConfigureMockMvc
 @ActiveProfiles({ "test", "local-console" })
 @Testcontainers(disabledWithoutDocker = true)
+@SharedDatabase
 class LocalValidationWorkspaceIT {
 
     private static final String ENTITY = "SG-TEST-ENTITY";
 
-    @Container
-    @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6-alpine");
-
     /** The guard compares against the real database name, so point it at the Testcontainers database. */
     @DynamicPropertySource
     static void validationDatabaseName(DynamicPropertyRegistry registry) {
-        registry.add("crm.local-console.database", POSTGRES::getDatabaseName);
+        registry.add("crm.local-console.database", () -> SharedDatabase.Container.postgres().getDatabaseName());
     }
 
     @Autowired MockMvc mvc;
@@ -175,7 +169,7 @@ class LocalValidationWorkspaceIT {
         return new com.scrooge.crm.clientmanagement.infrastructure.localconsole.LocalDatabaseGuard(
             jdbc,
             new com.scrooge.crm.clientmanagement.infrastructure.localconsole.LocalConsoleProperties(
-                true, "local", POSTGRES.getDatabaseName(), "SYNTHETIC-DEMO-ONLY")
+                true, "local", SharedDatabase.Container.postgres().getDatabaseName(), "SYNTHETIC-DEMO-ONLY")
         );
     }
 }

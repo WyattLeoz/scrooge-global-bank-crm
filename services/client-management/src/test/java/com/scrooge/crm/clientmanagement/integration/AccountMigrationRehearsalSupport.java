@@ -15,7 +15,6 @@ import com.scrooge.crm.clientmanagement.infrastructure.consolidation.AccountMigr
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -23,7 +22,6 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.testcontainers.containers.PostgreSQLContainer;
 
 /**
  * Shared helpers for the Task 6.1 rehearsal integration tests. Each rehearsal scenario gets its own
@@ -99,16 +97,21 @@ final class AccountMigrationRehearsalSupport {
             """.formatted(table, predicate);
     }
 
-    /** Seeds the source container with the fixture schema and a dedicated read-only login. */
-    static String seedSource(PostgreSQLContainer<?> source) throws Exception {
-        try (Connection admin = DriverManager.getConnection(source.getJdbcUrl(), source.getUsername(), source.getPassword());
-             Statement statement = admin.createStatement()) {
+    /** Seeds the source database with the fixture schema and a dedicated read-only login. */
+    static String seedSource(ScratchDatabase source) throws Exception {
+        try (Connection admin = source.connect(); Statement statement = admin.createStatement()) {
             statement.execute(readFixture());
-            statement.execute("CREATE ROLE crm_account_migration_reader LOGIN PASSWORD 'readonly'");
+            // Roles belong to the whole server, which every source database shares.
+            statement.execute("""
+                DO $$ BEGIN
+                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crm_account_migration_reader') THEN
+                        CREATE ROLE crm_account_migration_reader LOGIN PASSWORD 'readonly';
+                    END IF;
+                END $$""");
             statement.execute("GRANT USAGE ON SCHEMA public TO crm_account_migration_reader");
             statement.execute("GRANT SELECT ON ALL TABLES IN SCHEMA public TO crm_account_migration_reader");
         }
-        return source.getJdbcUrl();
+        return source.url();
     }
 
     static AccountMigrationSource openSource(String readonlyUrl) {
@@ -117,9 +120,8 @@ final class AccountMigrationRehearsalSupport {
         return new AccountMigrationSourceFactory(properties).open();
     }
 
-    static JdbcTemplate admin(PostgreSQLContainer<?> container) {
-        return new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
-            container.getJdbcUrl(), container.getUsername(), container.getPassword()));
+    static JdbcTemplate admin(ScratchDatabase database) {
+        return database.jdbc();
     }
 
     static void ensureClient(ClientRepository clients) {

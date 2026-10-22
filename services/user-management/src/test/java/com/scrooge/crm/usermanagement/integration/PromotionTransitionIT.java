@@ -22,25 +22,19 @@ import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Proves the handover remains durable in PostgreSQL until Client Service reports zero assignments. */
 @SpringBootTest(properties = "spring.jpa.hibernate.ddl-auto=validate")
 @Import({AuditDispatchTestConfiguration.class, PromotionTransitionTestConfiguration.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @Testcontainers(disabledWithoutDocker = true)
+@SharedDatabase
 class PromotionTransitionIT {
-
-    @Container
-    @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     private com.scrooge.crm.usermanagement.domain.audit.AuditAppendService auditAppend;

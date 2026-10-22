@@ -27,29 +27,23 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Real HTTP/OAuth process and PostgreSQL proof of the synthetic source-to-import path. */
 @SpringBootTest
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
+@SharedDatabase
 class SyntheticSimulatorImportIT {
 
     private static final UUID CLIENT_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
     private static final UUID ACCOUNT_ID = UUID.fromString("22222222-2222-4222-8222-222222222222");
     private static final String ENTITY = "SG-TEST-ENTITY";
     private static Process simulator;
-
-    @Container
-    @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6-alpine");
 
     @DynamicPropertySource
     static void simulatorProperties(DynamicPropertyRegistry registry) throws IOException {

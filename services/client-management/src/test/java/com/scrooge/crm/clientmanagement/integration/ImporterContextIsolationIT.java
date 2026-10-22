@@ -18,11 +18,8 @@ import com.scrooge.crm.importer.CoreBankingImportApplication;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.ActiveProfiles;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
@@ -38,11 +35,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
     properties = "spring.flyway.enabled=true")
 @ActiveProfiles({"test", "importer"})
 @Testcontainers(disabledWithoutDocker = true)
+@SharedDatabase
 class ImporterContextIsolationIT {
-
-    @Container
-    @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6-alpine");
 
     @Autowired
     private ApplicationContext context;

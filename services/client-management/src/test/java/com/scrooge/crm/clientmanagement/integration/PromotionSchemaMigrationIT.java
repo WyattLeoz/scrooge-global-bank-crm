@@ -9,19 +9,16 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Proves the upgrade preserves V16 rows and validates the newly enforced relationships. */
 @Testcontainers(disabledWithoutDocker = true)
 class PromotionSchemaMigrationIT {
-    @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6-alpine");
-
     @Test
-    void upgradePreservesExistingBlocksAndCancelledAttempts() {
-        var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+    void upgradePreservesExistingBlocksAndCancelledAttempts() throws Exception {
+        // An empty database of its own: this test migrates step by step from version 16.
+        var database = ScratchDatabase.create("promotion_upgrade");
+        var source = new DriverManagerDataSource(database.url(), database.username(), database.password());
         var configuration = Flyway.configure().dataSource(source).defaultSchema("client_management")
                 .schemas("client_management").locations("classpath:db/migration/client-management");
         configuration.target("16").load().migrate();

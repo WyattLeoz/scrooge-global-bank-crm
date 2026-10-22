@@ -27,19 +27,14 @@ import org.springframework.data.domain.PageRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestConstructor;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.localstack.LocalStackContainer;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
@@ -71,18 +66,11 @@ import software.amazon.awssdk.services.dynamodb.model.ScalarAttributeType;
 @Import(DynamoDbAuditAdapterIT.TestAuditStoreConfiguration.class)
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @Testcontainers(disabledWithoutDocker = true)
-@DirtiesContext
+@SharedDatabase
 class DynamoDbAuditAdapterIT {
 
-    /** The application context needs its datasource and migrations even though no row is written. */
     @Container
-    @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
-
-    /** Pinned: later LocalStack images require an account token this build does not have. */
-    @Container
-    static final LocalStackContainer LOCALSTACK =
-            new LocalStackContainer(DockerImageName.parse("localstack/localstack:4.9.2")).withServices("dynamodb");
+    static final DynamoDbLocal DYNAMODB = new DynamoDbLocal();
 
     private static final String TABLE = "crm-audit-event-it";
     private static final SharedAuditOwnerProperties OWNER =
@@ -105,8 +93,8 @@ class DynamoDbAuditAdapterIT {
     @DynamicPropertySource
     static void auditStore(DynamicPropertyRegistry registry) {
         registry.add("crm.audit.table-name", () -> TABLE);
-        registry.add("crm.audit.region", LOCALSTACK::getRegion);
-        registry.add("crm.audit.endpoint-override", () -> LOCALSTACK.getEndpoint().toString());
+        registry.add("crm.audit.region", () -> DynamoDbLocal.REGION);
+        registry.add("crm.audit.endpoint-override", () -> DYNAMODB.endpoint().toString());
     }
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -127,10 +115,10 @@ class DynamoDbAuditAdapterIT {
         @Primary
         DynamoDbClient emulatorDynamoDbClient() {
             DynamoDbClient client = DynamoDbClient.builder()
-                    .endpointOverride(LOCALSTACK.getEndpoint())
-                    .region(Region.of(LOCALSTACK.getRegion()))
+                    .endpointOverride(DYNAMODB.endpoint())
+                    .region(Region.of(DynamoDbLocal.REGION))
                     .credentialsProvider(StaticCredentialsProvider.create(
-                            AwsBasicCredentials.create(LOCALSTACK.getAccessKey(), LOCALSTACK.getSecretKey())))
+                            AwsBasicCredentials.create(DynamoDbLocal.ACCESS_KEY, DynamoDbLocal.SECRET_KEY)))
                     .build();
             client.createTable(table -> table
                     .tableName(TABLE)
