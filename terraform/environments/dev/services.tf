@@ -135,8 +135,12 @@ locals {
       CRM_EMAIL_DISPATCHER_ENABLED   = "false"
       CRM_SES_REGION                 = var.aws_region
       # Required at startup even while transaction import is off: the import service is always built.
-      CRM_CORE_BANKING_BASE_URL = var.core_banking_base_url
-      CRM_EVENTBRIDGE_BUS_NAME  = aws_cloudwatch_event_bus.main.name
+      # The service defaults to the bare names of the former Account service; dev tokens carry the
+      # client-management resource server's scopes, as the frontend's hosted sign-in requests them.
+      CRM_COGNITO_SCOPE_ACCOUNTS_READ  = "client-management/accounts.read"
+      CRM_COGNITO_SCOPE_ACCOUNTS_WRITE = "client-management/accounts.write"
+      CRM_CORE_BANKING_BASE_URL        = var.core_banking_base_url
+      CRM_EVENTBRIDGE_BUS_NAME         = aws_cloudwatch_event_bus.main.name
     }
 
     meeting-copilot = {

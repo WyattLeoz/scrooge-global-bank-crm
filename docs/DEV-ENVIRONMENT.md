@@ -115,6 +115,7 @@ Every **Agent** account gets its own five fake Singapore clients, made by `scrip
 | 4 | same | S$320.00 still pending after 8 days |
 | 5 | Savings (pending) | A new, unverified client with no transactions |
 
+- Every Agent also gets six open cases in **Client requests** (one per planted problem, an address change and a general question), entered as if typed in by hand. They appear after that Agent's **first sign-in** plus the next deploy or resume, because cases belong to the sign-in identity. On these cases **Draft reply** works and **Copy reply** copies the text, since there is no Gmail thread to send in.
 - Every Agent's clients are independent; Agents invited by hand get theirs on the next deploy or resume.
 - Demo transactions have source `DEMO` and demo clients use `@example.com` emails, which never deliver. To test Gmail with a demo client, change its email to a mailbox you control.
 - An Agent that already has its demo clients is never seeded again, and nothing is overwritten.

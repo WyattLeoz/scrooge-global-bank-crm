@@ -1,4 +1,4 @@
-"""Dev-only demo data: fake Singapore clients, accounts and transactions for every Agent.
+"""Dev-only demo data: fake Singapore clients, accounts, transactions and cases for every Agent.
 
 Runs as an ECS task after staff seeding on dev Start, Resume and Deploy. Each Agent gets the
 same five clients' worth of data, with problems planted for dispute cases. An Agent that
@@ -185,6 +185,69 @@ def seed(connection, agent_ids, legal_entity, now):
     return seeded
 
 
+# The checklist the case service gives each category, in order (RequirementCode.forCategory); a test
+# checks this against the Java enum so the two cannot drift apart.
+REQUIREMENTS = {
+    "PERSONAL_DETAILS_CHANGE": ["NEW_DETAILS_STATED", "IDENTITY_DOCUMENT", "PROOF_OF_NEW_DETAILS"],
+    "TRANSACTION_DISPUTE": ["TRANSACTION_DETAILS", "STATEMENT", "DISPUTE_REASON", "CARD_STATUS"],
+    "GENERAL_ENQUIRY": [],
+}
+
+# One open case per planted problem, written as the client would, plus an address change and a question.
+CASES = [
+    ("duplicate-charge", 0, "TRANSACTION_DISPUTE", "Charged twice for one order",
+     "Hi, I was charged S$89.90 twice for the same online order about 10 days ago. Please check and reverse one of them."),
+    ("unrecognised-withdrawal", 1, "TRANSACTION_DISPUTE", "Withdrawal I did not make",
+     "There is a withdrawal of S$2,450.00 at about 2am last week that I did not make. My card is still with me."),
+    ("failed-then-charged", 2, "TRANSACTION_DISPUTE", "Failed payment but money deducted",
+     "My S$156.40 payment showed as failed a few days ago but the money still left my account. Why was I charged?"),
+    ("stuck-pending", 3, "TRANSACTION_DISPUTE", "Payment pending for over a week",
+     "A S$320.00 payment has been pending for over a week. When will it go through?"),
+    ("address-change", 0, "PERSONAL_DETAILS_CHANGE", "New address",
+     "I have moved to 25 Holland Grove Road, Singapore 278802. Please update my address."),
+    ("question", 4, "GENERAL_ENQUIRY", "Opening a joint account",
+     "Hello, what documents do I need to open a joint account with my spouse?"),
+]
+
+
+def seed_cases(connection, agents_with_subjects, now):
+    """Open demo cases for Agents who have signed in; returns how many cases were created.
+
+    The case service names an agent by their Cognito subject, which User Management records at first
+    sign-in, so an Agent who has not signed in yet gets cases on a later run. Each case is skipped if it
+    already exists, so a new kind added later still reaches Agents seeded before.
+    """
+    connection.execute("SET search_path TO client_request")
+    created = 0
+    for index, (agent_id, subject) in enumerate(agents_with_subjects):
+        if not subject:
+            continue
+        clients = agent_dataset(agent_id, index, now)[0]
+        for key, slot, category, title, details in CASES:
+            case_id = demo_id("case", agent_id, key)
+            if connection.execute("SELECT 1 FROM request_case WHERE id = %s", (case_id,)).fetchone():
+                continue
+            client = clients[slot]
+            name = f"{client['first_name']} {client['last_name']}"
+            with connection.transaction():
+                number = connection.execute("SELECT nextval('client_request.case_number_seq')").fetchone()[0]
+                connection.execute(
+                    "INSERT INTO request_case (id, case_number, category, client_name, client_ref, details, status, "
+                    "assigned_agent_id, version, created_at, updated_at, source, client_email, subject, category_needs_review) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, 'NEW', %s, 0, %s, %s, 'MANUAL', %s, %s, false)",
+                    (case_id, f"CASE-{now.year}-{number}", category, name, str(client["client_id"]), details,
+                     subject, now, now, client["email_normalized"], title))
+                connection.execute(
+                    "INSERT INTO case_event (id, case_id, event_type, actor_id, to_status, occurred_at) "
+                    "VALUES (%s, %s, 'CREATED', %s, 'NEW', %s)", (demo_id("case-event", case_id), case_id, subject, now))
+                for position, code in enumerate(REQUIREMENTS[category]):
+                    connection.execute(
+                        "INSERT INTO case_requirement (id, case_id, code, position, status) VALUES (%s, %s, %s, %s, 'PENDING')",
+                        (demo_id("requirement", case_id, code), case_id, code, position))
+            created += 1
+    return created
+
+
 def connect(database):
     return psycopg.connect(host=os.environ["DB_HOST"], port=os.environ.get("PGPORT", "5432"), dbname=database,
         user=os.environ["ADMIN_USERNAME"], password=os.environ["ADMIN_PASSWORD"],
@@ -192,10 +255,10 @@ def connect(database):
 
 
 def agents():
-    """Agent ids in a stable order, including invited Agents who have not signed in yet."""
+    """(id, Cognito subject) for every Agent in a stable order, including invited Agents not signed in yet."""
     with connect("user_management") as connection:
-        return [str(found) for (found,) in connection.execute(
-            "SELECT id FROM user_management.crm_user WHERE role = 'AGENT' AND status IN ('PENDING', 'ACTIVE') "
+        return [(str(found), subject) for (found, subject) in connection.execute(
+            "SELECT id, cognito_sub FROM user_management.crm_user WHERE role = 'AGENT' AND status IN ('PENDING', 'ACTIVE') "
             "ORDER BY created_at, id").fetchall()]
 
 
@@ -204,9 +267,14 @@ def main():
     if not found:
         print("No Agent accounts yet; nothing to seed.")
         return 0
+    now = datetime.now(timezone.utc)
     with connect("client_management") as connection:
-        seeded = seed(connection, found, os.environ.get("LEGAL_ENTITY_ID", "sg"), datetime.now(timezone.utc))
+        seeded = seed(connection, [agent for agent, _ in found], os.environ.get("LEGAL_ENTITY_ID", "sg"), now)
     print(f"Demo data: {seeded} Agent(s) seeded, {len(found) - seeded} already had it.")
+    with connect("client_request_case_management") as connection:
+        cases = seed_cases(connection, found, now)
+    waiting = sum(1 for _, subject in found if not subject)
+    print(f"Demo cases: {cases} created" + (f"; {waiting} Agent(s) get theirs after first sign-in." if waiting else "."))
     return 0
 
 

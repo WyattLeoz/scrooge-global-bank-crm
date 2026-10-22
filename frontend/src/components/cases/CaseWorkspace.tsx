@@ -469,13 +469,18 @@ export function ReplyCard({ detail, busy, run }: { detail: CaseDetail; busy: boo
     }
   }
 
-  if (c.source !== 'GMAIL' || !c.clientEmail) {
-    return (
-      <Card className="p-5">
-        <h2 className="text-sm font-semibold text-ink">Reply to client</h2>
-        <p className="mt-2 text-xs text-slate-500">This case was entered by hand, so there is no email thread to reply in.</p>
-      </Card>
-    );
+  // A case entered by hand has no email thread to send in, but a draft is still useful to copy.
+  const canSend = c.source === 'GMAIL' && !!c.clientEmail;
+  const [copied, setCopied] = useState(false);
+
+  async function copyReply() {
+    try {
+      await navigator.clipboard.writeText(body);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setDraftError('Could not copy; select the text and copy it instead.');
+    }
   }
 
   async function sendReply() {
@@ -497,7 +502,9 @@ export function ReplyCard({ detail, busy, run }: { detail: CaseDetail; busy: boo
     <Card className="p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold text-ink">Reply to client</h2>
-        <span className="text-xs text-slate-500">To {c.clientEmail}, in the same thread</span>
+        <span className="text-xs text-slate-500">
+          {canSend ? `To ${c.clientEmail}, in the same thread` : 'Entered by hand: no email thread to send in, so copy the reply'}
+        </span>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button size="sm" variant="secondary" disabled={busy || drafting} loading={drafting} onClick={() => void draftReply()}>
@@ -515,7 +522,8 @@ export function ReplyCard({ detail, busy, run }: { detail: CaseDetail; busy: boo
           <div className="font-medium text-ink">
             {draft.generatedBy === 'model' ? 'AI draft' : 'Template draft'}
             <span className="font-normal text-slate-500">
-              {draft.generatedBy === 'model' && draft.model ? ` · ${draft.model}` : ''} · nothing is sent until you press Send reply
+              {draft.generatedBy === 'model' && draft.model ? ` · ${draft.model}` : ''} ·{' '}
+              {canSend ? 'nothing is sent until you press Send reply' : 'nothing is sent from here'}
             </span>
           </div>
           {draft.warnings.length > 0 && (
@@ -548,16 +556,22 @@ export function ReplyCard({ detail, busy, run }: { detail: CaseDetail; busy: boo
         placeholder="Write your reply…"
         className="mt-3 w-full rounded-md border border-line px-3 py-2 text-[13px] focus:outline-none focus:ring-1 focus:ring-slate-900"
       />
-      {canMarkNeedsInfo && (
+      {canSend && canMarkNeedsInfo && (
         <label className="mt-2 flex items-center gap-2 text-xs text-slate-600">
           <input type="checkbox" checked={markNeedsInfo} onChange={(e) => setMarkNeedsInfo(e.target.checked)} />
           Also move the case to Needs information
         </label>
       )}
       <div className="mt-3 flex justify-end">
-        <Button variant="primary" disabled={busy || body.trim().length === 0} loading={busy} onClick={sendReply}>
-          <Send size={14} /> Send reply
-        </Button>
+        {canSend ? (
+          <Button variant="primary" disabled={busy || body.trim().length === 0} loading={busy} onClick={sendReply}>
+            <Send size={14} /> Send reply
+          </Button>
+        ) : (
+          <Button variant="secondary" disabled={body.trim().length === 0} onClick={() => void copyReply()}>
+            {copied ? 'Copied' : 'Copy reply'}
+          </Button>
+        )}
       </div>
     </Card>
   );

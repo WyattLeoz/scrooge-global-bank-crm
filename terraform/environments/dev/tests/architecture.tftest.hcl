@@ -128,7 +128,7 @@ run "case_service_gmail_is_opt_in" {
 run "staff_tokens_carry_client_management_scopes" {
   command = plan
   assert {
-    condition     = join(" ", module.cognito.pre_token_scopes) == "client-management/clients.read client-management/clients.write"
+    condition     = join(" ", module.cognito.pre_token_scopes) == "client-management/clients.read client-management/clients.write client-management/accounts.read client-management/accounts.write"
     error_message = "Staff sign-in tokens must carry the scopes Client Management requires."
   }
 }

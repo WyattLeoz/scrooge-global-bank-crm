@@ -96,6 +96,8 @@ def check(service):
                 raise AssertionError('Importer login unexpectedly has destructive or migration privileges')
     if service == 'client-management':
         check_demo_seed(database, store)
+    if service == 'client-request-case-management':
+        check_demo_cases(database, store)
     print(f'Passed fresh/repeated migration and application role isolation: {service}', flush=True)
 
 
@@ -119,6 +121,25 @@ def check_demo_seed(database, store):
         assert visible > 100, 'The application login cannot read the demo transactions'
     print(f'Passed demo seed: {counts[0]} clients, {counts[1]} accounts, {counts[2]} transactions', flush=True)
 
+
+
+def check_demo_cases(database, store):
+    """Demo cases land as the case service would create them, once, and only for signed-in Agents."""
+    from datetime import datetime, timezone
+    agents = [('3f2b8c1e-7a44-4c1d-9e0f-1a2b3c4d5e6f', 'cognito-subject-1'), ('9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d', None)]
+    now = datetime.now(timezone.utc)
+    with seed_demo.connect(database) as connection:
+        created = seed_demo.seed_cases(connection, agents, now)
+        assert created == len(seed_demo.CASES), f'Expected {len(seed_demo.CASES)} demo cases, got {created}'
+        assert seed_demo.seed_cases(connection, agents, now) == 0, 'Repeat demo seed created cases again'
+        requirements = connection.execute('SELECT count(*) FROM client_request.case_requirement').fetchone()[0]
+        assert requirements == sum(len(seed_demo.REQUIREMENTS[c[2]]) for c in seed_demo.CASES), 'Checklists missing'
+    with psycopg.connect(host=os.environ['DB_HOST'], port=os.environ.get('PGPORT', '5432'), dbname=database,
+                         user=store.values['app']['username'], password=store.values['app']['password'],
+                         sslmode='disable', autocommit=True) as connection:
+        owners = connection.execute('SELECT DISTINCT assigned_agent_id FROM client_request.request_case').fetchall()
+        assert owners == [('cognito-subject-1',)], f'Cases must belong to the signed-in Agent only: {owners}'
+    print(f'Passed demo cases: {created} cases, {requirements} checklist items', flush=True)
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()

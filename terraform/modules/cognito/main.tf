@@ -75,7 +75,9 @@ resource "aws_cognito_resource_server" "client" {
   name         = "Client Management"
   user_pool_id = aws_cognito_user_pool.main.id
   dynamic "scope" {
-    for_each = toset(["clients.read", "clients.write", "internal.access"])
+    # accounts.* guard Client Management's account and transaction routes (consolidated from the
+    # former Account service).
+    for_each = toset(["clients.read", "clients.write", "internal.access", "accounts.read", "accounts.write"])
     content {
       scope_name        = scope.value
       scope_description = scope.value

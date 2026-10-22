@@ -80,3 +80,23 @@ class AgentDatasetTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DemoCasesTest(unittest.TestCase):
+    ENUM = Path(__file__).resolve().parents[3] / (
+        "services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/RequirementCode.java")
+
+    def test_checklists_match_the_case_service(self):
+        found = {}
+        for code, category in re.findall(r"^\s+([A-Z_]+)\(RequestCategory\.([A-Z_]+),", self.ENUM.read_text(), re.M):
+            found.setdefault(category, []).append(code)
+        for category, codes in seed_demo.REQUIREMENTS.items():
+            self.assertEqual(codes, found.get(category, []), category)
+
+    def test_every_case_points_at_a_demo_client_and_a_known_category(self):
+        clients, _, _ = seed_demo.agent_dataset(AGENTS[0], 0, NOW)
+        for key, slot, category, title, details in seed_demo.CASES:
+            self.assertIn(category, seed_demo.REQUIREMENTS)
+            self.assertLess(slot, len(clients))
+            self.assertTrue(title and details)
+        self.assertEqual(len({key for key, *_ in seed_demo.CASES}), len(seed_demo.CASES))
