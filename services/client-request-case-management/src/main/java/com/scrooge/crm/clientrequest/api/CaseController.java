@@ -1,9 +1,11 @@
 package com.scrooge.crm.clientrequest.api;
 
+import com.scrooge.crm.clientrequest.api.dto.CaseContextResponse;
 import com.scrooge.crm.clientrequest.api.dto.CaseDetailResponse;
 import com.scrooge.crm.clientrequest.api.dto.CasePageResponse;
 import com.scrooge.crm.clientrequest.api.dto.ChangeStatusRequest;
 import com.scrooge.crm.clientrequest.api.dto.CreateCaseRequest;
+import com.scrooge.crm.clientrequest.api.dto.ReplyDraftResponse;
 import com.scrooge.crm.clientrequest.api.dto.ReplyRequest;
 import com.scrooge.crm.clientrequest.api.dto.UpdateCaseRequest;
 import com.scrooge.crm.clientrequest.api.dto.UpdateRequirementRequest;
@@ -13,6 +15,8 @@ import com.scrooge.crm.clientrequest.domain.CreateCaseCommand;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
 import com.scrooge.crm.clientrequest.domain.RequirementCode;
 import com.scrooge.crm.clientrequest.domain.UpdateCaseCommand;
+import com.scrooge.crm.clientrequest.domain.context.CaseContextService;
+import com.scrooge.crm.clientrequest.domain.drafting.ReplyDraftService;
 import com.scrooge.crm.clientrequest.domain.mailbox.CaseMailService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -44,10 +48,14 @@ public class CaseController {
 
     private final CaseService service;
     private final CaseMailService mail;
+    private final CaseContextService contexts;
+    private final ReplyDraftService drafts;
 
-    public CaseController(CaseService service, CaseMailService mail) {
+    public CaseController(CaseService service, CaseMailService mail, CaseContextService contexts, ReplyDraftService drafts) {
         this.service = service;
         this.mail = mail;
+        this.contexts = contexts;
+        this.drafts = drafts;
     }
 
     @PostMapping
@@ -107,6 +115,18 @@ public class CaseController {
     @PostMapping("/{caseNumber}/replies")
     CaseDetailResponse reply(@PathVariable String caseNumber, @Valid @RequestBody ReplyRequest request, Authentication caller) {
         return CaseDetailResponse.from(mail.reply(caseNumber, caller.getName(), request.body()));
+    }
+
+    /** The client's profile, accounts, recent transactions with rule-based findings, and other cases. */
+    @GetMapping("/{caseNumber}/client-context")
+    CaseContextResponse clientContext(@PathVariable String caseNumber, Authentication caller) {
+        return CaseContextResponse.from(contexts.contextFor(caseNumber, caller.getName()));
+    }
+
+    /** A suggested reply for the agent to edit and send; nothing is sent or stored. */
+    @PostMapping("/{caseNumber}/reply-draft")
+    ReplyDraftResponse replyDraft(@PathVariable String caseNumber, Authentication caller) {
+        return ReplyDraftResponse.from(drafts.draft(caseNumber, caller.getName()));
     }
 
     @PostMapping("/{caseNumber}/attachments/{attachmentId}/reading")

@@ -58,7 +58,7 @@ class BedrockLanguageModelAdapter implements LanguageModelPort {
     }
 
     @Override
-    public String complete(String systemPrompt, String userMessage) {
+    public String complete(String systemPrompt, String userMessage, int maxTokens, double temperature) {
         if (client == null) {
             throw new IllegalStateException("Bedrock is not configured");
         }
@@ -66,7 +66,7 @@ class BedrockLanguageModelAdapter implements LanguageModelPort {
             .modelId(properties.modelId())
             .system(SystemContentBlock.fromText(systemPrompt))
             .messages(Message.builder().role(ConversationRole.USER).content(ContentBlock.fromText(userMessage)).build())
-            .inferenceConfig(config -> config.temperature(0f).maxTokens(300)));
+            .inferenceConfig(config -> config.temperature((float) temperature).maxTokens(maxTokens)));
         if (response.output() == null || response.output().message() == null) {
             return null;
         }

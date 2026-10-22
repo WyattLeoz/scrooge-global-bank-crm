@@ -11,6 +11,7 @@ import {
   type CaseDetail,
   type CaseRequirement,
   type CaseSummary,
+  type ReplyDraft,
   type DocumentType,
   type RequirementStatus,
 } from '../../api/clientRequests';
@@ -440,31 +441,33 @@ export function EmailThreadCard({ detail }: { detail: CaseDetail }) {
   );
 }
 
-function missingDocumentsDraft(detail: CaseDetail) {
-  const missing = detail.requirements.filter((r) => r.status === 'PENDING');
-  const name = detail.requestCase.clientName.split(' ')[0] || detail.requestCase.clientName;
-  const lines = missing.map((r) => `- ${r.label}: ${r.guidance}`);
-  return [
-    `Dear ${name},`,
-    '',
-    `Thank you for your request (${detail.requestCase.caseNumber}). To proceed, please reply to this email with the following:`,
-    '',
-    ...lines,
-    '',
-    'Please do not send your full card number or any passwords by email.',
-    '',
-    'Kind regards,',
-  ].join('\n');
-}
-
 /** Reply to the client in their own email thread, from the agent's Gmail. */
 export function ReplyCard({ detail, busy, run }: { detail: CaseDetail; busy: boolean; run: Run }) {
   const api = useCasesApi();
   const c = detail.requestCase;
   const [body, setBody] = useState('');
   const [markNeedsInfo, setMarkNeedsInfo] = useState(false);
+  const [draft, setDraft] = useState<ReplyDraft | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
   const canMarkNeedsInfo = c.nextStatuses.includes('NEEDS_INFORMATION');
   const missing = detail.requirements.filter((r) => r.status === 'PENDING');
+
+  async function draftReply() {
+    if (body.trim() && !window.confirm('Replace what you have written with a new draft?')) return;
+    setDrafting(true);
+    setDraftError(null);
+    try {
+      const suggested = await api.replyDraft(c.caseNumber);
+      setDraft(suggested);
+      setBody(suggested.text);
+      setMarkNeedsInfo(canMarkNeedsInfo && missing.length > 0);
+    } catch (e) {
+      setDraftError(errorText(e));
+    } finally {
+      setDrafting(false);
+    }
+  }
 
   if (c.source !== 'GMAIL' || !c.clientEmail) {
     return (
@@ -480,6 +483,7 @@ export function ReplyCard({ detail, busy, run }: { detail: CaseDetail; busy: boo
     const sent = await run(() => api.reply(c.caseNumber, text), `Reply sent to ${c.clientEmail}`);
     if (!sent) return;
     setBody('');
+    setDraft(null);
     if (markNeedsInfo && canMarkNeedsInfo) {
       const reason = missing.length
         ? `Asked the client for: ${missing.map((r) => r.label).join(', ')}`
@@ -495,19 +499,45 @@ export function ReplyCard({ detail, busy, run }: { detail: CaseDetail; busy: boo
         <h2 className="text-sm font-semibold text-ink">Reply to client</h2>
         <span className="text-xs text-slate-500">To {c.clientEmail}, in the same thread</span>
       </div>
-      {missing.length > 0 && (
-        <Button
-          size="sm"
-          variant="secondary"
-          className="mt-3"
-          disabled={busy}
-          onClick={() => {
-            setBody(missingDocumentsDraft(detail));
-            setMarkNeedsInfo(canMarkNeedsInfo);
-          }}
-        >
-          Draft request for missing documents
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="secondary" disabled={busy || drafting} loading={drafting} onClick={() => void draftReply()}>
+          <Sparkles size={13} /> Draft reply
         </Button>
+        <span className="text-[11px] text-slate-500">Uses the email, the checklist and the client's records. Check it before sending.</span>
+      </div>
+      {draftError && (
+        <div className="mt-2">
+          <Notice tone="rose">{draftError}</Notice>
+        </div>
+      )}
+      {draft && (
+        <div className="mt-3 space-y-2 rounded-md border border-line bg-slate-50 p-3 text-xs">
+          <div className="font-medium text-ink">
+            {draft.generatedBy === 'model' ? 'AI draft' : 'Template draft'}
+            <span className="font-normal text-slate-500">
+              {draft.generatedBy === 'model' && draft.model ? ` · ${draft.model}` : ''} · nothing is sent until you press Send reply
+            </span>
+          </div>
+          {draft.warnings.length > 0 && (
+            <ul className="space-y-1">
+              {draft.warnings.map((w) => (
+                <li key={w} className="text-amber-800">
+                  ⚠ {w}
+                </li>
+              ))}
+            </ul>
+          )}
+          {draft.facts.length > 0 && (
+            <details>
+              <summary className="cursor-pointer text-slate-600">Based on {draft.facts.length} facts</summary>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-600">
+                {draft.facts.map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
       )}
       <textarea
         aria-label="Reply"

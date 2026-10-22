@@ -6,18 +6,14 @@ import com.scrooge.crm.clientrequest.domain.mailbox.ClientDirectoryPort;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
 import com.scrooge.crm.clientrequest.infrastructure.config.CrmProperties;
 import com.scrooge.crm.clientrequest.infrastructure.config.HttpClientConfig;
-import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
  * The agent's clients, read from Client Management with the agent's own bearer token, so only clients
@@ -33,22 +29,26 @@ class RestClientDirectoryAdapter implements ClientDirectoryPort {
 
     private final RestClient http;
     private final String baseUrl;
+    private final ClientManagementCredentials credentials;
 
-    RestClientDirectoryAdapter(@Qualifier(HttpClientConfig.OUTBOUND) RestClient http, CrmProperties properties) {
+    RestClientDirectoryAdapter(@Qualifier(HttpClientConfig.OUTBOUND) RestClient http, CrmProperties properties,
+                               ClientManagementCredentials credentials) {
         this.http = http;
         this.baseUrl = properties.clientManagementBaseUrl();
+        this.credentials = credentials;
     }
 
     @Override
     public List<ClientContact> myClients() {
-        String authorization = callerAuthorization();
+        var caller = credentials.forCaller().orElseThrow(() ->
+            new MailboxException.DirectoryUnavailable("Sign in again: no access token to read your clients with", null));
         List<ClientContact> clients = new ArrayList<>();
         for (int page = 0; page < MAX_PAGES; page++) {
             ClientPage result;
             try {
                 result = http.get()
                     .uri(baseUrl + "/api/v1/clients?page={page}&size={size}", page, PAGE_SIZE)
-                    .header(HttpHeaders.AUTHORIZATION, authorization)
+                    .headers(caller)
                     .header("X-CRM-User-Initiated", "true")
                     .retrieve().body(ClientPage.class);
             } catch (RestClientResponseException e) {
@@ -71,17 +71,6 @@ class RestClientDirectoryAdapter implements ClientDirectoryPort {
             }
         }
         return clients;
-    }
-
-    private static String callerAuthorization() {
-        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
-            HttpServletRequest request = attributes.getRequest();
-            String header = request.getHeader(HttpHeaders.AUTHORIZATION);
-            if (header != null && header.startsWith("Bearer ")) {
-                return header;
-            }
-        }
-        throw new MailboxException.DirectoryUnavailable("Sign in again: no access token to read your clients with", null);
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

@@ -9,6 +9,13 @@ spring:
         jwt:
           issuer-uri:
 
+crm:
+  client-request:
+    crm:
+      # Local testing only: with no bearer token, call Client Management as this local-console preset
+      # (e.g. agent.active-assigned). Client Management must run with its local-console profile.
+      local-identity: ${CRM_CLIENT_MANAGEMENT_LOCAL_IDENTITY:}
+
 springdoc:
   api-docs:
     enabled: true

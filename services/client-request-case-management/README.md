@@ -31,6 +31,8 @@ ESCALATED, REJECTED and NEEDS_INFORMATION require a written reason. APPROVED als
 | POST | `/{caseNumber}/replies` | `{body}`: reply to the client in their Gmail thread |
 | GET | `/{caseNumber}/attachments/{id}` | Download an attachment (streamed from Gmail) |
 | POST | `/{caseNumber}/attachments/{id}/reading` | Read (or re-read) the text in an attachment |
+| GET | `/{caseNumber}/client-context` | The client's profile, accounts, last 90 days of transactions with rule-based findings, and their other cases |
+| POST | `/{caseNumber}/reply-draft` | A suggested reply for the agent to edit; nothing is sent or stored |
 
 Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Google's redirect), `POST /disconnect`, `GET`/`PUT /preferences`, `POST /fetch`.
 
@@ -55,6 +57,23 @@ Setup: create a Google OAuth client (web application) with the Gmail API enabled
 ## Reading attachments
 
 With `CRM_DOCUMENTS_PROVIDER=textract` (on in dev; `none`, the default, reads nothing), every new attachment is read at fetch time with Amazon Textract `DetectDocumentText` in `CRM_DOCUMENTS_REGION`. Only JPEG, PNG, TIFF and single-page PDF files up to `CRM_DOCUMENTS_MAX_BYTES` (5 MB) are sent; the file is fetched from Gmail and sent as bytes, never stored. From the text the service guesses the document type (identity document, proof of address, statement, other), picks out NRIC/FIN (stored masked, e.g. `S****567D`), name, address, dates and amounts, and suggests the checklist item on that case it seems to satisfy. The agent decides: nothing is ticked automatically. A failed read (for example Textract throttling) can be retried from the case page. Tampering checks are not part of this.
+
+## Client context and reply drafts
+
+The case page's **Client** card reads Client Management live, with the agent's own token, so Client Management decides which clients the agent may see. Nothing is copied into this service.
+- **What it reads:** the profile, accounts and up to 300 transactions from the last 90 days, plus this client's other cases from our own database (an agent's own cases; all of them for an administrator).
+- **Findings, from fixed rules rather than a model:**
+  - transactions matching amounts the client wrote (S$89.90, SGD 1,234.50, $320, 2450.00);
+  - the same amount charged twice within 10 minutes;
+  - a failed payment followed by a completed one for the same amount within 30 minutes;
+  - a payment pending more than 5 days.
+- **When records can't be shown,** the status says why: `NOT_LINKED` (a typed-in client reference, not a client ID), `NOT_VISIBLE` (Client Management answers 403 or 404), or `UNAVAILABLE` (no answer).
+
+**Draft reply** builds a reply from the latest client email, the category, the checklist items still pending (in client-facing wording), the findings, up to 10 relevant transactions and earlier cases.
+- **Who writes it:** with `CRM_CLASSIFICATION_PROVIDER=bedrock` the same Bedrock model writes it (700 tokens, temperature 0.3), instructed to use only those facts and never promise a refund or outcome. Otherwise, or if the model fails, a template per category is used.
+- **Checks on every draft:** long numbers and NRICs are masked, and warnings are listed for anything to double-check. Only failure types are logged, never the prompt.
+
+**Local testing:** set `CRM_CLIENT_MANAGEMENT_LOCAL_IDENTITY=agent.active-assigned` (local profile only) and run Client Management with its `local-console` profile. Calls then use that preset's `X-CRM-Local-Identity` header instead of a token.
 
 ## Classification
 

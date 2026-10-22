@@ -152,6 +152,15 @@ public class CaseService {
         return detail(load(caseNumber, agentId), agentId);
     }
 
+    /** This client's other cases the caller may see, newest first: an agent's own, or all for an administrator. */
+    @Transactional(readOnly = true)
+    public List<RequestCase> otherCasesForClient(String caseNumber, String agentId) {
+        RequestCase requestCase = load(caseNumber, agentId);
+        return staffReads.isAdministrator()
+            ? cases.findTop10ByClientRefAndIdNotOrderByCreatedAtDesc(requestCase.clientRef(), requestCase.id())
+            : cases.findTop10ByClientRefAndAssignedAgentIdAndIdNotOrderByCreatedAtDesc(requestCase.clientRef(), agentId, requestCase.id());
+    }
+
     @Transactional
     public CaseDetail edit(String caseNumber, String agentId, UpdateCaseCommand command) {
         RequestCase requestCase = loadOpen(caseNumber, agentId);

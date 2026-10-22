@@ -1,6 +1,7 @@
 package com.scrooge.crm.clientrequest.domain;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -10,6 +11,10 @@ import org.springframework.data.jpa.repository.Query;
 public interface RequestCaseRepository extends JpaRepository<RequestCase, UUID>, JpaSpecificationExecutor<RequestCase> {
 
     Optional<RequestCase> findByCaseNumber(String caseNumber);
+
+    List<RequestCase> findTop10ByClientRefAndIdNotOrderByCreatedAtDesc(String clientRef, UUID id);
+
+    List<RequestCase> findTop10ByClientRefAndAssignedAgentIdAndIdNotOrderByCreatedAtDesc(String clientRef, String assignedAgentId, UUID id);
 
     /** The most recent case of this agent's in a Gmail thread that is not closed. */
     Optional<RequestCase> findFirstByAssignedAgentIdAndSourceThreadIdAndStatusNotInOrderByCreatedAtDesc(

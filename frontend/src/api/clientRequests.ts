@@ -130,6 +130,54 @@ export interface CaseDetail {
   attachments: CaseAttachment[];
 }
 
+export type ContextStatus = 'AVAILABLE' | 'NOT_LINKED' | 'NOT_VISIBLE' | 'UNAVAILABLE';
+export type ObservationKind = 'AMOUNT_MENTIONED' | 'POSSIBLE_DUPLICATE' | 'FAILED_THEN_CHARGED' | 'LONG_PENDING';
+
+/** The client beside a case, read live from Client Management as the signed-in agent. */
+export interface CaseClientContext {
+  status: ContextStatus;
+  /** Why records are missing, when status is not AVAILABLE. */
+  message: string | null;
+  client: {
+    clientId: string;
+    firstName: string | null;
+    lastName: string | null;
+    email: string | null;
+    phoneNumber: string | null;
+    address: string | null;
+    postalCode: string | null;
+    lifecycle: string | null;
+    verificationStatus: string | null;
+    clientSince: string | null;
+  } | null;
+  accounts: { accountId: string; accountType: string; accountStatus: string; openingDate: string | null; currency: string }[];
+  /** Found by rules over the records, not by a model. */
+  observations: { kind: ObservationKind; summary: string; transactionIds: string[] }[];
+  /** Transactions the observations point at, plus the most recent ones; newest first. */
+  transactions: {
+    transactionId: string;
+    accountId: string;
+    accountType: string | null;
+    type: 'DEPOSIT' | 'WITHDRAWAL' | string;
+    amount: number;
+    currency: string;
+    occurredAt: string;
+    status: string;
+    highlighted: boolean;
+  }[];
+  moreTransactions: boolean;
+  pastCases: { caseNumber: string; category: RequestCategory; status: CaseStatus; subject: string | null; createdAt: string }[];
+}
+
+/** A suggested reply for the agent to edit; nothing is sent or stored. */
+export interface ReplyDraft {
+  text: string;
+  generatedBy: 'model' | 'template';
+  model: string | null;
+  facts: string[];
+  warnings: string[];
+}
+
 export interface CasePage {
   items: CaseSummary[];
   page: { number: number; size: number; totalElements: number; totalPages: number };
@@ -256,6 +304,8 @@ export function createCasesApi(agentId: string) {
       code: string,
       body: { status: RequirementStatus; attachmentId?: string | null; note?: string },
     ) => call<CaseDetail>(agentId, `${cases(caseNumber)}/requirements/${encodeURIComponent(code)}`, { method: 'PUT', body }),
+    clientContext: (caseNumber: string) => call<CaseClientContext>(agentId, `${cases(caseNumber)}/client-context`),
+    replyDraft: (caseNumber: string) => call<ReplyDraft>(agentId, `${cases(caseNumber)}/reply-draft`, { method: 'POST' }),
     reply: (caseNumber: string, body: string) =>
       call<CaseDetail>(agentId, `${cases(caseNumber)}/replies`, { method: 'POST', body: { body } }),
     attachment: async (caseNumber: string, attachmentId: string) =>

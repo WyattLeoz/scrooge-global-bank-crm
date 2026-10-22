@@ -69,7 +69,9 @@ Then, signed in as an Agent:
 2. From that client mailbox, email the connected Gmail (e.g. "I moved house, please update my address", with a PDF).
 3. **Client requests → Connect Gmail** (allow reading and sending), then **Fetch from Gmail**.
 4. Open the new case: category, checklist, attachments, and **Reply to client**.
-5. Under **Attachments**, each image or one-page PDF shows what was read from it (document type, masked NRIC, address, dates, amounts). Click **Use for …** to tick the matching checklist item, or the search icon to read a file again. Multi-page PDFs and Word files are not read.
+5. The **Client** card shows the client's accounts, recent transactions and earlier cases. Problems are highlighted, such as a duplicate charge or a payment pending for days. Demo clients (section 5) have these planted.
+6. **Draft reply** fills the reply box with a suggested answer (AI when Bedrock is on, otherwise a template), with the facts it used and anything to check. Edit it before sending; nothing is sent until you press **Send reply**.
+7. Under **Attachments**, each image or one-page PDF shows what was read from it (document type, masked NRIC, address, dates, amounts). Click **Use for …** to tick the matching checklist item, or the search icon to read a file again. Multi-page PDFs and Word files are not read.
 
 ### Document checks: current plan (on hold)
 

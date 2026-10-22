@@ -9,6 +9,7 @@ import { Dialog } from '../components/ui/Dialog';
 import { ErrorPanel } from '../components/ui/misc';
 import { Badge } from '../components/ui/Badge';
 import { CaseForm } from '../components/cases/CaseForm';
+import { ClientContextCard } from '../components/cases/ClientContextCard';
 import { AttachmentsCard, ClassificationCard, EmailThreadCard, ReplyCard, RequirementsCard } from '../components/cases/CaseWorkspace';
 import { useToast } from '../api';
 import { CATEGORY_LABEL, REASON_REQUIRED, STATUS_LABEL, type CaseDetail, type CaseEvent, type CaseStatus } from '../api/clientRequests';
@@ -138,7 +139,7 @@ export function CaseWorkPage() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <ClassificationCard c={c} busy={busy} run={run} onChange={() => setEditing(true)} />
           <Card className="p-5">
             <h2 className="text-sm font-semibold text-ink">Request</h2>
@@ -163,6 +164,7 @@ export function CaseWorkPage() {
             )}
           </Card>
 
+          <ClientContextCard caseNumber={c.caseNumber} />
           <EmailThreadCard detail={detail} />
           <ReplyCard detail={detail} busy={busy} run={run} />
 

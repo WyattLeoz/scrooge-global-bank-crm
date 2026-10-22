@@ -34,7 +34,7 @@ class RequestClassifierTest {
         }
 
         @Override
-        public String complete(String systemPrompt, String userMessage) {
+        public String complete(String systemPrompt, String userMessage, int maxTokens, double temperature) {
             calls++;
             String next = answers.poll();
             if (next == null || next.equals("\u0000")) {
@@ -113,7 +113,7 @@ class RequestClassifierTest {
                 return "none";
             }
 
-            public String complete(String s, String u) {
+            public String complete(String s, String u, int maxTokens, double temperature) {
                 throw new AssertionError("must not be called");
             }
         };

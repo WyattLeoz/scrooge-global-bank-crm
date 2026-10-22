@@ -78,6 +78,19 @@ class CaseLifecycleIT {
     }
 
     @Test
+    void anAgentSeesOnlyTheirOwnOtherCasesForTheSameClient() {
+        String client = java.util.UUID.randomUUID().toString();
+        var first = service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Priya Nair", client, "Hours"), "agent-1");
+        var second = service.create(new CreateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, "Priya Nair", client, "Charge"), "agent-1");
+        service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Priya Nair", client, "Other agent"), "agent-2");
+        service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Someone Else", java.util.UUID.randomUUID().toString(), "x"), "agent-1");
+
+        var others = service.otherCasesForClient(second.view().requestCase().caseNumber(), "agent-1");
+
+        assertThat(others).extracting(c -> c.caseNumber()).containsExactly(first.view().requestCase().caseNumber());
+    }
+
+    @Test
     void agentCanTakeACaseThroughTheWholeCycle() {
         CaseDetail created = createCase("agent-1");
         String number = created.view().requestCase().caseNumber();

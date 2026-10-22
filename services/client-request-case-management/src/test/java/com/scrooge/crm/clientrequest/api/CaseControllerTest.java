@@ -20,6 +20,10 @@ import com.scrooge.crm.clientrequest.domain.RequestCase;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
 import com.scrooge.crm.clientrequest.domain.RequirementCode;
 import com.scrooge.crm.clientrequest.domain.RequirementStatus;
+import com.scrooge.crm.clientrequest.domain.context.CaseContext;
+import com.scrooge.crm.clientrequest.domain.context.CaseContextService;
+import com.scrooge.crm.clientrequest.domain.drafting.ReplyDraft;
+import com.scrooge.crm.clientrequest.domain.drafting.ReplyDraftService;
 import com.scrooge.crm.clientrequest.domain.mailbox.CaseMailService;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
 import com.scrooge.crm.clientrequest.infrastructure.security.LocalSecurityConfig;
@@ -62,6 +66,12 @@ class CaseControllerTest {
 
     @MockitoBean
     CaseMailService mail;
+
+    @MockitoBean
+    CaseContextService contexts;
+
+    @MockitoBean
+    ReplyDraftService drafts;
 
     @Test
     void createReturns401WithoutAnAgent() {
@@ -219,6 +229,29 @@ class CaseControllerTest {
             .hasStatusOk()
             .hasHeader("X-Content-Type-Options", "nosniff")
             .headers().satisfies(h -> assertThat(h.getFirst("Content-Disposition")).startsWith("attachment;"));
+    }
+
+    @Test
+    void clientContextExplainsWhyRecordsAreMissing() {
+        when(contexts.contextFor("CASE-2026-1001", "agent-1")).thenReturn(new CaseContext(CaseContext.Status.NOT_LINKED,
+            "Not a Client Management client", null, List.of(), List.of(), List.of()));
+
+        assertThat(mvc.get().uri("/api/v1/cases/CASE-2026-1001/client-context").header("X-Agent-Id", "agent-1"))
+            .hasStatusOk().bodyJson()
+            .hasPathSatisfying("$.status", v -> v.assertThat().isEqualTo("NOT_LINKED"))
+            .hasPathSatisfying("$.accounts", v -> v.assertThat().asList().isEmpty());
+    }
+
+    @Test
+    void replyDraftReturnsTheSuggestionWithoutSendingAnything() {
+        when(drafts.draft("CASE-2026-1001", "agent-1")).thenReturn(new ReplyDraft("Dear Wei Ming,", "template", null,
+            List.of("Still needed: Identity document"), List.of("Replace [Your name] with your name.")));
+
+        assertThat(mvc.post().uri("/api/v1/cases/CASE-2026-1001/reply-draft").header("X-Agent-Id", "agent-1"))
+            .hasStatusOk().bodyJson()
+            .hasPathSatisfying("$.text", v -> v.assertThat().isEqualTo("Dear Wei Ming,"))
+            .hasPathSatisfying("$.generatedBy", v -> v.assertThat().isEqualTo("template"));
+        verifyNoInteractions(mail);
     }
 
     private static CaseDetail detail(CaseStatus status) {
