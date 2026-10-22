@@ -51,6 +51,8 @@ export interface CaseSummary {
   classificationReason: string | null;
   categoryNeedsReview: boolean;
   requirementsOutstanding: boolean;
+  /** From the case service: Send reply can email the client in their thread; otherwise the reply is copied. */
+  replyByEmail: boolean;
 }
 
 export type CaseEventType =

@@ -220,6 +220,14 @@ public class RequestCase {
         return assignedAgentId;
     }
 
+    /**
+     * Whether a reply can go back by email, in the client's own thread: only a case opened from a
+     * client's email has one. A case entered by hand is answered outside the CRM.
+     */
+    public boolean repliesByEmail() {
+        return source == CaseSource.GMAIL && clientEmail != null && !clientEmail.isBlank();
+    }
+
     public CaseSource source() {
         return source;
     }

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
-import { Flag, Mail } from 'lucide-react';
+import { Flag } from 'lucide-react';
 import { CasePageFrame } from '../components/layout/AppShell';
 import { Eyebrow } from '../components/ui/Eyebrow';
 import { MetricCard } from '../components/ui/MetricCard';
 import { CaseStatusBadge } from '../components/ui/CaseStatusBadge';
+import { CaseSourceLabel } from '../components/cases/CaseWorkspace';
 import { TableContainer, THead, Th, Tr, Td } from '../components/ui/Table';
 import { Button, ButtonLink } from '../components/ui/Button';
 import { ErrorPanel } from '../components/ui/misc';
@@ -183,9 +184,9 @@ export function CaseInboxPage() {
                       <div className="text-xs text-slate-400">{c.clientEmail ?? c.clientRef}</div>
                     </Td>
                     <Td className="max-w-[260px]">
-                      <div className="flex items-center gap-1.5 text-sm text-ink">
-                        {c.source === 'GMAIL' && <Mail size={12} className="shrink-0 text-slate-400" aria-label="From Gmail" />}
-                        <span className="truncate">{c.subject || c.details}</span>
+                      <div className="truncate text-sm text-ink">{c.subject || c.details}</div>
+                      <div className="mt-0.5">
+                        <CaseSourceLabel c={c} />
                       </div>
                     </Td>
                     <Td>

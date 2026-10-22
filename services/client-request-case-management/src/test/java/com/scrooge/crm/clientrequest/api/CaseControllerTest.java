@@ -232,6 +232,16 @@ class CaseControllerTest {
     }
 
     @Test
+    void aCaseEnteredByHandSaysItCannotBeAnsweredByEmail() {
+        when(service.get("CASE-2026-1001", "agent-1")).thenReturn(detail(CaseStatus.NEW));
+
+        assertThat(mvc.get().uri("/api/v1/cases/CASE-2026-1001").header("X-Agent-Id", "agent-1"))
+            .hasStatusOk().bodyJson()
+            .hasPathSatisfying("$.requestCase.source", v -> v.assertThat().isEqualTo("MANUAL"))
+            .hasPathSatisfying("$.requestCase.replyByEmail", v -> v.assertThat().isEqualTo(false));
+    }
+
+    @Test
     void clientContextExplainsWhyRecordsAreMissing() {
         when(contexts.contextFor("CASE-2026-1001", "agent-1")).thenReturn(new CaseContext(CaseContext.Status.NOT_LINKED,
             "Not a Client Management client", null, List.of(), List.of(), List.of()));

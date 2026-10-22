@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Circle, Download, FileSearch, MinusCircle, Paperclip, Send, Sparkles } from 'lucide-react';
+import { CheckCircle2, Circle, Download, FileSearch, Mail, MinusCircle, Paperclip, PenLine, Send, Sparkles } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/misc';
@@ -16,6 +16,19 @@ import {
   type RequirementStatus,
 } from '../../api/clientRequests';
 import { formatCaseDate, useCasesApi } from '../../api/useCasesApi';
+
+/** Where a case came from, shown wherever cases are listed: email cases can be answered in the CRM. */
+export function CaseSourceLabel({ c }: { c: Pick<CaseSummary, 'source' | 'replyByEmail'> }) {
+  return c.source === 'GMAIL' ? (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800">
+      <Mail size={11} aria-hidden /> From email
+    </span>
+  ) : (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+      <PenLine size={11} aria-hidden /> Entered by hand
+    </span>
+  );
+}
 
 type Run = (action: () => Promise<CaseDetail>, message: string) => Promise<boolean>;
 
@@ -470,7 +483,7 @@ export function ReplyCard({ detail, busy, run }: { detail: CaseDetail; busy: boo
   }
 
   // A case entered by hand has no email thread to send in, but a draft is still useful to copy.
-  const canSend = c.source === 'GMAIL' && !!c.clientEmail;
+  const canSend = c.replyByEmail;
   const [copied, setCopied] = useState(false);
 
   async function copyReply() {

@@ -243,7 +243,7 @@ public class CaseService {
     @Transactional(readOnly = true)
     public ReplyTarget replyTarget(String caseNumber, String agentId) {
         RequestCase requestCase = load(caseNumber, agentId);
-        if (requestCase.source() != CaseSource.GMAIL || requestCase.clientEmail() == null) {
+        if (!requestCase.repliesByEmail()) {
             throw new CaseNotRepliableException(caseNumber);
         }
         CaseMessage last = messages.findFirstByCaseIdAndDirectionOrderByOccurredAtDesc(requestCase.id(), CaseMessage.Direction.INBOUND)

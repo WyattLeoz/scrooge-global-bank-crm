@@ -29,7 +29,9 @@ public record CaseResponse(
     Double classificationConfidence,
     String classificationReason,
     boolean categoryNeedsReview,
-    boolean requirementsOutstanding
+    boolean requirementsOutstanding,
+    /** True when Send reply can email the client in their thread; otherwise the agent copies the reply. */
+    boolean replyByEmail
 ) {
 
     public static CaseResponse from(CaseView view) {
@@ -55,7 +57,8 @@ public record CaseResponse(
             c.classificationConfidence(),
             c.classificationReason(),
             c.categoryNeedsReview(),
-            view.requirementsOutstanding()
+            view.requirementsOutstanding(),
+            c.repliesByEmail()
         );
     }
 }

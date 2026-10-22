@@ -10,7 +10,14 @@ import { ErrorPanel } from '../components/ui/misc';
 import { Badge } from '../components/ui/Badge';
 import { CaseForm } from '../components/cases/CaseForm';
 import { ClientContextCard } from '../components/cases/ClientContextCard';
-import { AttachmentsCard, ClassificationCard, EmailThreadCard, ReplyCard, RequirementsCard } from '../components/cases/CaseWorkspace';
+import {
+  AttachmentsCard,
+  CaseSourceLabel,
+  ClassificationCard,
+  EmailThreadCard,
+  ReplyCard,
+  RequirementsCard,
+} from '../components/cases/CaseWorkspace';
 import { useToast } from '../api';
 import { CATEGORY_LABEL, REASON_REQUIRED, STATUS_LABEL, type CaseDetail, type CaseEvent, type CaseStatus } from '../api/clientRequests';
 import { formatCaseDate, useCasesApi } from '../api/useCasesApi';
@@ -110,6 +117,7 @@ export function CaseWorkPage() {
         badges={
           <>
             <CaseStatusBadge status={STATUS_LABEL[c.status] as StatusLabel} />
+            <CaseSourceLabel c={c} />
             {c.flaggedByMe && <Badge tone="rose">Flagged by you</Badge>}
           </>
         }
