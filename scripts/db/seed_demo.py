@@ -1,0 +1,214 @@
+"""Dev-only demo data: fake Singapore clients, accounts and transactions for every Agent.
+
+Runs as an ECS task after staff seeding on dev Start, Resume and Deploy. Each Agent gets the
+same five clients' worth of data, with problems planted for dispute cases. An Agent that
+already has its demo data is skipped, so repeat runs change nothing. Transactions use
+source_system DEMO, and client emails use the reserved example.com domain, so demo rows are
+easy to tell from real ones. ECS injects the admin credentials, as for provision.py.
+"""
+import os
+import random
+import sys
+import uuid
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
+
+import psycopg
+
+NAMESPACE = uuid.UUID("5d3f0f8e-2c41-4f2a-9a57-6b1d1d3c0e11")
+SOURCE_SYSTEM = "DEMO"
+SGT = timezone(timedelta(hours=8))
+HISTORY_DAYS = 90
+
+NAMES = [
+    ("Wei Ming", "Tan", "MALE"), ("Mei Ling", "Lim", "FEMALE"), ("Arjun", "Pillai", "MALE"),
+    ("Hui Min", "Ng", "FEMALE"), ("Jun Jie", "Wong", "MALE"), ("Priya", "Nair", "FEMALE"),
+    ("Muhammad Faiz", "Ismail", "MALE"), ("Xin Yi", "Chua", "FEMALE"), ("Kumar", "Subramaniam", "MALE"),
+    ("Shu Fen", "Goh", "FEMALE"), ("Daniel", "Lee", "MALE"), ("Nur Aisyah", "Hamid", "FEMALE"),
+    ("Kai Wen", "Teo", "MALE"), ("Rachel", "Koh", "FEMALE"), ("Ravi", "Menon", "MALE"),
+]
+ADDRESSES = [
+    ("Blk 216 Ang Mo Kio Avenue 1 #08-112", "560216"), ("10 Tampines Central 1 #14-03", "529536"),
+    ("Blk 305 Bukit Batok Street 31 #05-221", "650305"), ("18 Marina Gardens Drive #22-07", "018953"),
+    ("Blk 642 Jurong West Street 61 #11-58", "640642"), ("25 Holland Grove Road", "278802"),
+    ("Blk 118 Bedok North Road #03-45", "460118"), ("8 Sengkang East Way #09-16", "548595"),
+]
+BRANCHES = ["SG-CBD-01", "SG-AMK-02", "SG-TPN-03", "SG-JUR-04"]
+
+# One planted problem per client slot, for dispute and enquiry cases.
+SCENARIOS = ["duplicate-charge", "unrecognised-withdrawal", "failed-then-charged", "stuck-pending", "new-client"]
+
+
+def demo_id(*parts):
+    return uuid.uuid5(NAMESPACE, ":".join(str(part) for part in parts))
+
+
+def money(value):
+    return Decimal(value).quantize(Decimal("0.01"))
+
+
+def agent_dataset(agent_id, agent_index, now):
+    """Rows for one Agent's demo clients. Pure: the same Agent and time give the same rows."""
+    agent = str(agent_id).lower()
+    # A hash of the whole id, so Agents whose ids share a prefix still get distinct emails.
+    suffix = demo_id("suffix", agent).hex[:8]
+    clients, accounts, transactions = [], [], []
+    for slot, scenario in enumerate(SCENARIOS):
+        rng = random.Random(f"{agent}:{slot}")
+        first, last, gender = NAMES[(agent_index * len(SCENARIOS) + slot) % len(NAMES)]
+        street, postal = ADDRESSES[rng.randrange(len(ADDRESSES))]
+        client_id = demo_id("client", agent, slot)
+        active = scenario != "new-client"
+        created = now - timedelta(days=rng.randint(400, 2200)) if active else now - timedelta(days=2)
+        clients.append(dict(
+            record_id=demo_id("record", agent, slot), client_id=client_id, owning_agent_id=agent,
+            first_name=first, last_name=last, gender=gender,
+            date_of_birth=date(rng.randint(1962, 2002), rng.randint(1, 12), rng.randint(1, 28)),
+            email_normalized=f"{first.replace(' ', '').lower()}.{last.lower()}.{suffix}@example.com",
+            phone_canonical=f"+65{8 + client_id.int % 2}{client_id.int % 10_000_000:07d}",
+            address=street, postal_code=postal,
+            lifecycle="ACTIVE" if active else "INACTIVE",
+            verification_status="APPROVED" if active else "UNVERIFIED",
+            verified_by=agent if active else None, verified_at=now if active else None,
+            verified_profile_version=0 if active else None, created_at=created, updated_at=now,
+        ))
+        savings = dict(account_id=demo_id("account", agent, slot, "savings"), client_id=client_id,
+                       account_type="Savings", account_status="Active" if active else "Pending",
+                       opening_date=created.astimezone(SGT).date(),
+                       initial_deposit=money(rng.randint(1000, 20000)) if active else money(0),
+                       branch_id=BRANCHES[rng.randrange(len(BRANCHES))], created_at=created)
+        accounts.append(savings)
+        if not active:
+            continue
+        checking = dict(savings, account_id=demo_id("account", agent, slot, "checking"),
+                        account_type="Checking", initial_deposit=money(500))
+        accounts.append(checking)
+        rows = everyday_activity(rng, savings, checking, now) + planted(scenario, rng, checking, now)
+        for number, row in enumerate(sorted(rows, key=lambda row: row["occurred_at"])):
+            transactions.append(dict(
+                row, transaction_id=demo_id("transaction", agent, slot, number), client_id=client_id,
+                bank_transaction_id=f"DEMO-{suffix}-{slot}-{number:04d}",
+                source_updated_at=None if row["status"] == "PENDING" else row["occurred_at"],
+                imported_at=now))
+    return clients, accounts, transactions
+
+
+def at(day, hour, minute):
+    return datetime.combine(day, time(hour, minute), SGT).astimezone(timezone.utc)
+
+
+def row(account, kind, amount, occurred_at, status="COMPLETED"):
+    return dict(account_id=account["account_id"], type=kind, amount=money(amount),
+                occurred_at=occurred_at, status=status)
+
+
+def everyday_activity(rng, savings, checking, now):
+    """Monthly salary and transfers into Savings, card-style spending from Checking."""
+    rows = []
+    today = now.astimezone(SGT).date()
+    salary = rng.randint(4200, 7800)
+    for day_offset in range(HISTORY_DAYS, 0, -1):
+        day = today - timedelta(days=day_offset)
+        if day.day == 25:
+            rows.append(row(savings, "DEPOSIT", salary, at(day, 9, 0)))
+            rows.append(row(savings, "WITHDRAWAL", 1500, at(day, 9, 5)))
+            rows.append(row(checking, "DEPOSIT", 1500, at(day, 9, 5)))
+        if day.day == 3:
+            rows.append(row(checking, "WITHDRAWAL", f"{rng.randint(85, 140)}.{rng.randint(0, 99):02d}", at(day, 7, 30)))
+        for _ in range(rng.choice([0, 0, 1, 1, 2])):
+            rows.append(row(checking, "WITHDRAWAL", f"{rng.randint(3, 180)}.{rng.randint(0, 99):02d}",
+                            at(day, rng.randint(8, 22), rng.randint(0, 59))))
+    # The last day's spending has not settled yet.
+    yesterday = today - timedelta(days=1)
+    rows.append(row(checking, "WITHDRAWAL", f"{rng.randint(5, 60)}.{rng.randint(0, 99):02d}", at(yesterday, 20, 15), "PENDING"))
+    return rows
+
+
+def planted(scenario, rng, checking, now):
+    today = now.astimezone(SGT).date()
+    if scenario == "duplicate-charge":
+        day = today - timedelta(days=10)
+        return [row(checking, "WITHDRAWAL", "89.90", at(day, 19, 42)), row(checking, "WITHDRAWAL", "89.90", at(day, 19, 43))]
+    if scenario == "unrecognised-withdrawal":
+        return [row(checking, "WITHDRAWAL", "2450.00", at(today - timedelta(days=6), 2, 13))]
+    if scenario == "failed-then-charged":
+        day = today - timedelta(days=4)
+        return [row(checking, "WITHDRAWAL", "156.40", at(day, 12, 5), "FAILED"),
+                row(checking, "WITHDRAWAL", "156.40", at(day, 12, 6))]
+    if scenario == "stuck-pending":
+        return [row(checking, "WITHDRAWAL", "320.00", at(today - timedelta(days=8), 15, 30), "PENDING")]
+    return []
+
+
+CLIENT_COLUMNS = ["record_id", "client_id", "legal_entity_id", "owning_agent_id", "first_name", "last_name",
+                  "date_of_birth", "gender", "email_normalized", "phone_canonical", "address", "city", "state",
+                  "country", "postal_code", "lifecycle", "verification_status", "verified_by", "verified_at",
+                  "verified_profile_version", "created_at", "updated_at"]
+ACCOUNT_COLUMNS = ["account_id", "client_id", "legal_entity_id", "account_type", "account_status", "opening_date",
+                   "initial_deposit", "currency", "branch_id", "created_at"]
+TRANSACTION_COLUMNS = ["transaction_id", "source_system", "bank_transaction_id", "client_id", "account_id",
+                       "legal_entity_id", "type", "amount", "currency", "occurred_at", "status",
+                       "source_updated_at", "imported_at"]
+
+
+def insert(table, columns):
+    return (f"INSERT INTO client_management.{table} ({', '.join(columns)}) "
+            f"VALUES ({', '.join('%(' + column + ')s' for column in columns)}) ON CONFLICT DO NOTHING")
+
+
+def seed(connection, agent_ids, legal_entity, now):
+    """Insert demo rows for Agents that have none yet; returns how many Agents were seeded."""
+    seeded = 0
+    # The tables' triggers name other tables without a schema, as the service's own sessions do.
+    connection.execute("SET search_path TO client_management")
+    for index, agent_id in enumerate(agent_ids):
+        clients, accounts, transactions = agent_dataset(agent_id, index, now)
+        if connection.execute("SELECT 1 FROM client_management.client WHERE legal_entity_id = %s AND client_id = %s",
+                              (legal_entity, clients[0]["client_id"])).fetchone():
+            continue
+        with connection.transaction():
+            created = set()
+            for client in clients:
+                values = dict(client, legal_entity_id=legal_entity, city="Singapore", state="Singapore", country="Singapore")
+                # A clash with an existing email or phone skips that client rather than failing the run.
+                if connection.execute(insert("client", CLIENT_COLUMNS) + " RETURNING client_id", values).fetchone():
+                    created.add(client["client_id"])
+            for account in accounts:
+                if account["client_id"] in created:
+                    connection.execute(insert("bank_account", ACCOUNT_COLUMNS), dict(account, legal_entity_id=legal_entity, currency="SGD"))
+            for transaction in transactions:
+                if transaction["client_id"] in created:
+                    connection.execute(insert("bank_transaction", TRANSACTION_COLUMNS),
+                                       dict(transaction, legal_entity_id=legal_entity, source_system=SOURCE_SYSTEM, currency="SGD"))
+        seeded += 1
+        print(f"Seeded demo clients for Agent {agent_id}", flush=True)
+    return seeded
+
+
+def connect(database):
+    return psycopg.connect(host=os.environ["DB_HOST"], port=os.environ.get("PGPORT", "5432"), dbname=database,
+        user=os.environ["ADMIN_USERNAME"], password=os.environ["ADMIN_PASSWORD"],
+        sslmode=os.environ.get("DB_SSLMODE", "require"), connect_timeout=15, autocommit=True)
+
+
+def agents():
+    """Agent ids in a stable order, including invited Agents who have not signed in yet."""
+    with connect("user_management") as connection:
+        return [str(found) for (found,) in connection.execute(
+            "SELECT id FROM user_management.crm_user WHERE role = 'AGENT' AND status IN ('PENDING', 'ACTIVE') "
+            "ORDER BY created_at, id").fetchall()]
+
+
+def main():
+    found = agents()
+    if not found:
+        print("No Agent accounts yet; nothing to seed.")
+        return 0
+    with connect("client_management") as connection:
+        seeded = seed(connection, found, os.environ.get("LEGAL_ENTITY_ID", "sg"), datetime.now(timezone.utc))
+    print(f"Demo data: {seeded} Agent(s) seeded, {len(found) - seeded} already had it.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

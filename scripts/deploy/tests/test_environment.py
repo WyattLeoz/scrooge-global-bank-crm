@@ -19,7 +19,7 @@ class DeliverySafetyTests(unittest.TestCase):
     def invoke_successful_delivery(self, operation):
         events = []
         deployment = dict(self.deployment, services=["user-management", "client-management"],
-                          provision_task="setup", bootstrap_root_task="bootstrap", previous_release_parameter="/dev/previous-release",
+                          provision_task="setup", bootstrap_root_task="bootstrap", seed_demo_task="seed", previous_release_parameter="/dev/previous-release",
                           migration_tasks={"user-management": "migrate-user", "client-management": "migrate-client"},
                           service_tasks={"user-management": "user:2", "client-management": "client:2"},
                           service_minimum_counts={"user-management": 2, "client-management": 2}, website="https://example.test")
@@ -51,15 +51,15 @@ class DeliverySafetyTests(unittest.TestCase):
     def test_start_bootstraps_after_migrations_before_activation(self):
         events = self.invoke_successful_delivery("start")
         tasks = [value for kind, value in events if kind == "task"]
-        self.assertEqual(tasks, ["setup", "migrate-user", "migrate-client", "bootstrap"])
-        self.assertLess(events.index(("task", "bootstrap")), events.index(("apply", True)))
+        self.assertEqual(tasks, ["setup", "migrate-user", "migrate-client", "bootstrap", "seed"])
+        self.assertLess(events.index(("task", "seed")), events.index(("apply", True)))
         self.assertLess(events.index(("healthy", True)), events.index(("frontend", True)))
         updates = [value for kind, value in events if kind == "service"]
         self.assertEqual([item["desiredCount"] for item in updates], [0, 0, 2, 2])
 
     def test_deploy_preserves_capacity_and_does_not_reprovision(self):
         events = self.invoke_successful_delivery("deploy")
-        self.assertEqual([value for kind, value in events if kind == "task"], ["migrate-user", "migrate-client"])
+        self.assertEqual([value for kind, value in events if kind == "task"], ["migrate-user", "migrate-client", "seed"])
         snapshot_index = next(index for index, (kind, value) in enumerate(events) if kind == "parameter" and value["Name"] == "/dev/previous-release")
         self.assertLess(snapshot_index, events.index(("task", "migrate-user")))
         for kind, value in events:
@@ -73,6 +73,18 @@ class DeliverySafetyTests(unittest.TestCase):
         variables = environment.release_variables(release)
         self.assertNotIn("ses_sender_identity", variables)
         self.assertNotIn("ses_test_recipient", variables)
+
+    def test_failed_demo_seed_only_warns(self):
+        with patch.object(environment, "run_task", side_effect=RuntimeError("Task failed")) as task, \
+                patch("builtins.print") as printed:
+            environment.seed_demo_data(self.ecs, dict(self.deployment, seed_demo_task="seed"))
+        task.assert_called_once()
+        self.assertIn("Demo data was not seeded", printed.call_args.args[0])
+
+    def test_environment_without_a_demo_seed_task_skips_it(self):
+        with patch.object(environment, "run_task") as task:
+            environment.seed_demo_data(self.ecs, self.deployment)
+        task.assert_not_called()
 
     def test_task_placement_failure_is_not_success(self):
         self.ecs.run_task.return_value = {"failures": [{"reason": "capacity"}]}
@@ -211,7 +223,7 @@ class SummaryTests(unittest.TestCase):
 
 class PauseResumeTests(unittest.TestCase):
     deployment = dict(cluster="dev", subnets=["subnet-a"], security_group="sg-app",
-                      services=["user-management", "client-management"], bootstrap_root_task="bootstrap",
+                      services=["user-management", "client-management"], bootstrap_root_task="bootstrap", seed_demo_task="seed",
                       migration_tasks={"user-management": "migrate-user", "client-management": "migrate-client"},
                       service_tasks={"user-management": "user:2", "client-management": "client:2"},
                       service_minimum_counts={"user-management": 2, "client-management": 2}, website="https://example.test")
@@ -249,8 +261,8 @@ class PauseResumeTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertIn(("apply", False, True, True), events)
         tasks = [e[1] for e in events if e[0] == "task"]
-        self.assertEqual(tasks, ["migrate-user", "migrate-client", "bootstrap"])
-        self.assertLess(events.index(("task", "bootstrap")), events.index(("service", 2)))
+        self.assertEqual(tasks, ["migrate-user", "migrate-client", "bootstrap", "seed"])
+        self.assertLess(events.index(("task", "seed")), events.index(("service", 2)))
         self.assertEqual(events[-1], ("status", "running"))
 
     def test_pause_and_resume_refuse_the_wrong_state(self):

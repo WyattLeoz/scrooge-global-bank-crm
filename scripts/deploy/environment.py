@@ -81,6 +81,17 @@ def run_task(ecs, deployment, task_definition):
         raise RuntimeError(f"Task {arn} failed; inspect its CloudWatch log stream")
 
 
+def seed_demo_data(ecs, deployment):
+    """Dev demo clients for every Agent. Optional: a failure warns and never blocks the environment."""
+    task = deployment.get("seed_demo_task")
+    if not task:
+        return
+    try:
+        run_task(ecs, deployment, task)
+    except Exception as error:  # A release whose tools image predates the seed lands here too.
+        print(f"::warning::Demo data was not seeded ({error}). Dev still works; the next deploy or resume retries.", flush=True)
+
+
 def wait_services(ecs, deployment):
     names = deployment["services"]
     if not names:
@@ -192,6 +203,7 @@ def resume(ssm, ecs, previous):
         run_task(ecs, deployment, definition)
     # Idempotent: invites only root or staff emails added to the lists while dev was paused.
     run_task(ecs, deployment, deployment["bootstrap_root_task"])
+    seed_demo_data(ecs, deployment)
     for name, definition in deployment["service_tasks"].items():
         ecs.update_service(cluster=deployment["cluster"], service=name, taskDefinition=definition,
                            forceNewDeployment=True, desiredCount=deployment["service_minimum_counts"][name])
@@ -337,6 +349,9 @@ def main():
         run_task(ecs, deployment, definition)
     if args.operation == "start":
         run_task(ecs, deployment, deployment["bootstrap_root_task"])
+    # Agents invited since the last run get their demo clients; others are skipped.
+    seed_demo_data(ecs, deployment)
+    if args.operation == "start":
         variables["start_services"] = True
         apply(variables)
     # Preserve live autoscaled capacity on deploy; Start explicitly restores the minimum.

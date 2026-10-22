@@ -173,3 +173,33 @@ resource "aws_ecs_task_definition" "bootstrap_root" {
     )
   })])
 }
+
+# Dev-only demo clients, accounts and transactions for every Agent (scripts/db/seed_demo.py).
+# Same image and administrator login as setup; it needs no AWS permissions of its own.
+resource "aws_ecs_task_definition" "seed_demo" {
+  family                   = "${local.name}-seed-demo"
+  cpu                      = 256
+  memory                   = 512
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  execution_role_arn       = aws_iam_role.execution.arn
+  container_definitions = jsonencode([{
+    name       = "seed-demo"
+    image      = "${data.aws_ecr_repository.database_tools.repository_url}:${var.tools_image_tag}"
+    essential  = true
+    entryPoint = ["python", "seed_demo.py"]
+    environment = [
+      { name = "DB_HOST", value = module.aurora.endpoint },
+      { name = "LEGAL_ENTITY_ID", value = "sg" },
+    ]
+    secrets = [for field in ["username", "password"] : {
+      name = "ADMIN_${upper(field)}", valueFrom = "${module.aurora.master_secret_arn}:${field}::"
+    }]
+    logConfiguration = {
+      logDriver = "awslogs", options = {
+        awslogs-group = aws_cloudwatch_log_group.task["database-tools"].name, awslogs-region = var.aws_region, awslogs-stream-prefix = "seed-demo"
+      }
+    }
+  }])
+  depends_on = [module.aurora]
+}

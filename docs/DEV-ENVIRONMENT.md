@@ -101,6 +101,24 @@ Two operator secrets in AWS Secrets Manager (`ap-southeast-1`) decide who is cre
 
 To add someone: AWS console → Secrets Manager → the secret → **Retrieve secret value → Edit** (plaintext), add them, save. It takes effect on the **next** `apply`; existing accounts are never changed. Anyone else can be invited by hand from **Team → Invite** at any time.
 
+### Demo clients and transactions
+
+Every **Agent** account gets its own five fake Singapore clients, made by `scripts/db/seed_demo.py` on `apply`, `resume` and every deploy, so Client requests always has data to work with:
+
+| Client | Accounts | Planted for testing |
+|---|---|---|
+| 1 | Savings, Checking, ~3 months of history | The same S$89.90 charged twice, a minute apart (duplicate charge) |
+| 2 | same | An S$2,450.00 withdrawal at 2:13 am (unrecognised transaction) |
+| 3 | same | S$156.40 marked failed, then charged anyway |
+| 4 | same | S$320.00 still pending after 8 days |
+| 5 | Savings (pending) | A new, unverified client with no transactions |
+
+- Every Agent's clients are independent; Agents invited by hand get theirs on the next deploy or resume.
+- Demo transactions have source `DEMO` and demo clients use `@example.com` emails, which never deliver. To test Gmail with a demo client, change its email to a mailbox you control.
+- An Agent that already has its demo clients is never seeded again, and nothing is overwritten.
+- Transactions have no merchant name; the bank model stores only type, amount, date and status.
+- If seeding fails, the run shows a warning and dev still starts. The next deploy or resume tries again.
+
 ## 6. Stop dev
 
 Tell the team first ("pausing dev in 10 minutes").
@@ -118,6 +136,7 @@ While dev is paused, merges to `main` are built but not deployed; `resume` start
 | The root and staff lists, Google OAuth client, email sender verification | Every account's password and authenticator (everyone repeats section 2) |
 | Container images, Terraform state, CI/CD | All data: clients, cases, Gmail connections, accounts invited by hand |
 | | The website address (it changes; update the Google redirect URI) |
+| Demo clients and transactions are created again on the next `apply` | |
 
 Pausing and resuming, or re-running `apply` **without** destroying, keeps everything: accounts, data and the address. Resume also invites anyone added to the root or staff lists while dev was paused.
 

@@ -7,6 +7,7 @@ import subprocess
 import psycopg
 from psycopg import sql
 import provision
+import seed_demo
 
 
 class LocalSecrets:
@@ -93,7 +94,30 @@ def check(service):
                 except psycopg.errors.InsufficientPrivilege:
                     continue
                 raise AssertionError('Importer login unexpectedly has destructive or migration privileges')
+    if service == 'client-management':
+        check_demo_seed(database, store)
     print(f'Passed fresh/repeated migration and application role isolation: {service}', flush=True)
+
+
+def check_demo_seed(database, store):
+    """The dev demo seed runs as the administrator, as in dev, and must satisfy every table rule."""
+    from datetime import datetime, timezone
+    agents = ['3f2b8c1e-7a44-4c1d-9e0f-1a2b3c4d5e6f', '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d']
+    now = datetime.now(timezone.utc)
+    with seed_demo.connect(database) as connection:
+        assert seed_demo.seed(connection, agents, 'sg', now) == 2, 'Demo seed did not seed both Agents'
+        counts = [connection.execute(f'SELECT count(*) FROM client_management.{table}').fetchone()[0]
+                  for table in ('client', 'bank_account', 'bank_transaction')]
+        assert seed_demo.seed(connection, agents, 'sg', now) == 0, 'Repeat demo seed seeded again'
+        assert counts == [connection.execute(f'SELECT count(*) FROM client_management.{table}').fetchone()[0]
+                          for table in ('client', 'bank_account', 'bank_transaction')], 'Repeat demo seed added rows'
+    with psycopg.connect(host=os.environ['DB_HOST'], port=os.environ.get('PGPORT', '5432'), dbname=database,
+                         user=store.values['app']['username'], password=store.values['app']['password'],
+                         sslmode='disable', autocommit=True) as connection:
+        visible = connection.execute('SELECT count(*) FROM client_management.bank_transaction WHERE source_system = %s',
+                                     (seed_demo.SOURCE_SYSTEM,)).fetchone()[0]
+        assert visible > 100, 'The application login cannot read the demo transactions'
+    print(f'Passed demo seed: {counts[0]} clients, {counts[1]} accounts, {counts[2]} transactions', flush=True)
 
 
 if __name__ == '__main__':

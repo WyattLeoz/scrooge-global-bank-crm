@@ -6,6 +6,7 @@ output "deployment" {
     security_group             = aws_security_group.application.id
     provision_task             = aws_ecs_task_definition.provision.arn
     bootstrap_root_task        = aws_ecs_task_definition.bootstrap_root.arn
+    seed_demo_task             = aws_ecs_task_definition.seed_demo.arn
     previous_release_parameter = aws_ssm_parameter.previous_release.name
     migration_tasks = {
       for name, task in aws_ecs_task_definition.migration : name => task.arn

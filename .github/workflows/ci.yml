@@ -45,9 +45,11 @@ jobs:
             frontend:
               - 'frontend/**'
               - '.github/workflows/ci.yml'
+            # Only what the service jobs themselves use. Deploy and database scripts have
+            # their own jobs below, which run on every change.
             shared:
               - 'services/user-management/src/test/resources/contracts/**'
-              - 'scripts/**'
+              - 'scripts/require-executed-its.py'
               - 'pom.xml'
               - '.github/workflows/ci.yml'
       - name: Build service matrix
@@ -59,7 +61,7 @@ jobs:
         run: |
           all_services='[
             {"service":"client-management","java":true},
-            {"service":"client-request-case-management","java":false},
+            {"service":"client-request-case-management","java":true},
             {"service":"document-verification","java":false},
             {"service":"engagement-outreach","java":false},
             {"service":"meeting-copilot","java":true},
@@ -118,9 +120,17 @@ jobs:
         if: matrix.service == 'document-verification'
         working-directory: services/${{ matrix.service }}
         run: mvn --batch-mode --no-transfer-progress -DskipTests package
+      - name: Set up image builder
+        uses: docker/setup-buildx-action@v3
+      # Layers are cached per service, so an unchanged pom.xml reuses the dependency download.
       - name: Build service image
-        working-directory: services/${{ matrix.service }}
-        run: docker build --tag "${{ matrix.service }}:ci-${{ github.sha }}" .
+        uses: docker/build-push-action@v6
+        with:
+          context: services/${{ matrix.service }}
+          tags: ${{ matrix.service }}:ci-${{ github.sha }}
+          load: true
+          cache-from: type=gha,scope=ci-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=ci-${{ matrix.service }}
       - name: Scan service image
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -164,6 +174,10 @@ jobs:
         run: |
           python3 -m pip install boto3
           python3 -m unittest discover -s scripts/deploy/tests -v
+      - name: Test dev demo data
+        run: |
+          python3 -m pip install -r scripts/db/requirements.txt
+          python3 -m unittest discover -s scripts/db/tests -v
 
   secrets:
     runs-on: ubuntu-24.04
