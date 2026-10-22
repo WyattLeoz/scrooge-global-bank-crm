@@ -148,10 +148,15 @@ locals {
       CRM_ACCOUNT_MANAGEMENT_BASE_URL        = "http://account-management-unavailable.crm.local:8080"
       CRM_COPILOT_OAUTH_REDIRECT_BASE_URL    = "https://${module.api_edge.domain_name}"
       CRM_COPILOT_FRONTEND_BASE_URL          = "https://${module.api_edge.domain_name}"
+      # Staff read guard: every request asks User Management for the caller's current role.
+      USER_MANAGEMENT_URL = "http://user-management.crm.local:8080"
     }
 
     client-request-case-management = {
-      SERVER_PORT                    = "8080"
+      SERVER_PORT = "8080"
+      # Staff read guard: every request asks User Management for the caller's current role. Unset, it
+      # defaulted to localhost and refused every signed-in request as "could not be authorized".
+      USER_MANAGEMENT_URL            = "http://user-management.crm.local:8080"
       SPRING_DATASOURCE_URL          = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_request_case_management?sslmode=require"
       CRM_COGNITO_ISSUER_URI         = local.issuer
       CRM_CLIENT_MANAGEMENT_BASE_URL = "http://client-management.crm.local:8080"
