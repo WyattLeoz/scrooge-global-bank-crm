@@ -2,8 +2,10 @@ package com.scrooge.crm.clientmanagement.infrastructure.config;
 
 import com.scrooge.crm.clientmanagement.domain.shared.LegalEntityContext;
 import java.net.http.HttpClient;
+import java.time.Duration;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -37,12 +39,21 @@ public class UserManagementConfig {
         return new InMemoryOAuth2AuthorizedClientService(registrations);
     }
 
+    /**
+     * The machine token comes from Cognito's public token endpoint, not User Management, so it does
+     * not get User Management's 250 ms budget: a new TLS connection to Cognito alone can take longer,
+     * and a failed fetch is not cached, so every protected request failed closed on it. Tokens are
+     * reused until they expire, so this wait is rare; User Management calls keep their own timeout.
+     */
     @Bean
     OAuth2AccessTokenResponseClient<OAuth2ClientCredentialsGrantRequest> clientCredentialsTokenResponseClient(
-        UserManagementProperties properties
+        @Value("${crm.user-management.token-timeout:5s}") Duration tokenTimeout
     ) {
+        if (tokenTimeout.isZero() || tokenTimeout.isNegative() || tokenTimeout.compareTo(Duration.ofSeconds(30)) > 0) {
+            throw new IllegalArgumentException("User Management token timeout must be between 1 ms and 30 s");
+        }
         RestClient tokenClient = RestClient.builder()
-            .requestFactory(requestFactory(properties))
+            .requestFactory(requestFactory(tokenTimeout))
             .configureMessageConverters(converters -> converters
                 .disableDefaults()
                 .addCustomConverter(new FormHttpMessageConverter())
@@ -82,17 +93,17 @@ public class UserManagementConfig {
         RestClient.Builder builder = builderProvider.getIfAvailable(RestClient::builder);
         return builder.clone()
             .baseUrl(properties.baseUrl().toString())
-            .requestFactory(requestFactory(properties))
+            .requestFactory(requestFactory(properties.timeout()))
             .requestInterceptor(oauth)
             .build();
     }
 
-    private JdkClientHttpRequestFactory requestFactory(UserManagementProperties properties) {
+    private JdkClientHttpRequestFactory requestFactory(Duration timeout) {
         HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(properties.timeout())
+            .connectTimeout(timeout)
             .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(properties.timeout());
+        requestFactory.setReadTimeout(timeout);
         return requestFactory;
     }
 }
