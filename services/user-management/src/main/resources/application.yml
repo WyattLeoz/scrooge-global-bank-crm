@@ -198,7 +198,6 @@ management:
       show-details: never
 
 server:
-  port: ${SERVER_PORT:8081}
   shutdown: graceful
 
 logging:
