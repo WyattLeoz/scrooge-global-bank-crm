@@ -24,8 +24,7 @@ record ReplyFacts(
     String addressAs,
     String subject,
     String latestClientEmail,
-    List<String> stillNeeded,
-    List<String> stillNeededLabels,
+    List<RequirementCode> stillNeeded,
     List<String> findings,
     List<String> transactions,
     List<String> pastCases
@@ -69,8 +68,7 @@ record ReplyFacts(
             ? context.records().profile().firstName()
             : blankToNull(requestCase.clientName());
         return new ReplyFacts(requestCase.category(), name, requestCase.subject(), truncate(latest),
-            pending.stream().map(ReplyFacts::askClientFor).toList(), pending.stream().map(RequirementCode::label).toList(),
-            findings, transactions, pastCases);
+            pending, findings, transactions, pastCases);
     }
 
     /**
@@ -98,7 +96,7 @@ record ReplyFacts(
     /** One line per fact, for the agent to check the draft against. */
     List<String> summary() {
         List<String> lines = new ArrayList<>();
-        stillNeededLabels.forEach(item -> lines.add("Still needed: " + item));
+        stillNeeded.forEach(code -> lines.add("Still needed: " + code.label()));
         lines.addAll(findings);
         if (!transactions.isEmpty()) {
             lines.add(transactions.size() + " recent or matching transactions");

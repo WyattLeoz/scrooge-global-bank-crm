@@ -55,7 +55,7 @@ public class ReplyDraftService {
             }
         }
         boolean fromModel = written != null && !written.isBlank();
-        ReplyWriter.Checked checked = ReplyWriter.check(fromModel ? written : ReplyWriter.template(facts));
+        ReplyWriter.Checked checked = ReplyWriter.check(fromModel ? ReplyWriter.withReminder(written, facts) : ReplyWriter.template(facts));
         warnings.addAll(checked.warnings());
         return new ReplyDraft(checked.text(), fromModel ? "model" : "template", fromModel ? model.modelId() : null,
             facts.summary(), warnings);
