@@ -33,24 +33,46 @@ public class ReplyDraftService {
         this.model = model;
     }
 
+    private String complete(String caseNumber, String prompt) {
+        try {
+            return model.complete(ReplyWriter.SYSTEM_PROMPT, prompt, MAX_TOKENS, TEMPERATURE);
+        } catch (RuntimeException e) {
+            // The prompt holds client data, so only the failure type is logged.
+            log.warn("Reply draft model call failed for {}: {}", caseNumber, e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
     public ReplyDraft draft(String caseNumber, String agentId) {
         CaseDetail detail = cases.get(caseNumber, agentId);
         CaseContext context = contexts.contextFor(detail, agentId);
         ReplyFacts facts = ReplyFacts.from(detail, context);
         List<String> warnings = new ArrayList<>();
-        if (context.status() != CaseContext.Status.AVAILABLE) {
+        // With Client Management down, the model restated the client's own claim as something the bank had
+        // seen ("we can see two charges"). This is rare, so the standard reply goes out instead.
+        boolean recordsDown = context.status() == CaseContext.Status.UNAVAILABLE;
+        if (recordsDown) {
+            warnings.add("Client records could not be loaded, so this is a standard reply. Try Draft reply again shortly "
+                + "for one based on the client's records.");
+        } else if (context.status() != CaseContext.Status.AVAILABLE) {
             warnings.add("Client records were not available, so the draft does not use them.");
         }
 
         String written = null;
-        if (model.isEnabled()) {
-            try {
-                written = model.complete(ReplyWriter.SYSTEM_PROMPT, ReplyWriter.prompt(facts), MAX_TOKENS, TEMPERATURE);
-            } catch (RuntimeException e) {
-                // The prompt holds client data, so only the failure type is logged.
-                log.warn("Reply draft model call failed for {}: {}", caseNumber, e.getClass().getSimpleName());
+        if (model.isEnabled() && !recordsDown) {
+            String prompt = ReplyWriter.prompt(facts);
+            written = complete(caseNumber, prompt);
+            String claim = written == null ? null : ReplyWriter.claimedOutcome(written);
+            if (claim != null) {
+                // Text in the email (a fake "attached document", say) can talk the model into saying a change was
+                // made. A rule in the prompt was not enough, so the draft is checked: one rewrite, then the template.
+                written = complete(caseNumber, prompt + ReplyWriter.withoutClaim(claim));
+                if (written != null && ReplyWriter.claimedOutcome(written) != null) {
+                    written = null;
+                    warnings.add("The AI draft said a change was made or an outcome was settled, so this is a standard reply.");
+                }
             }
-            if (written == null || written.isBlank()) {
+            if ((written == null || written.isBlank()) && claim == null) {
                 warnings.add("The AI draft was unavailable, so this is a standard template.");
             }
         }

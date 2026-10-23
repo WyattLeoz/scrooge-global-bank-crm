@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -121,15 +122,32 @@ class ReplyDraftServiceTest {
     }
 
     @Test
-    void unavailableRecordsAreMentionedAndTheNameComesFromTheCase() {
-        when(model.isEnabled()).thenReturn(false);
+    void withClientManagementDownTheModelIsNotAskedAndTheAgentIsToldToTryAgain() {
+        when(model.isEnabled()).thenReturn(true);
         when(contexts.contextFor(detail, "agent-1")).thenReturn(
             new CaseContext(CaseContext.Status.UNAVAILABLE, "down", null, List.of(), List.of(), List.of()));
 
         ReplyDraft draft = service.draft("CASE-2026-9", "agent-1");
 
+        verify(model, never()).complete(any(), any(), anyInt(), anyDouble());
+        assertThat(draft.generatedBy()).isEqualTo("template");
         // Without Client Management's first name, the whole name on the case: its first word may be a family name.
-        assertThat(draft.text()).startsWith("Dear Priya Nair,").contains("We are looking into the transaction you described");
+        assertThat(draft.text()).startsWith("Dear Priya Nair,").contains("We are looking into the transaction you described")
+            .doesNotContainIgnoringCase("we can see");
+        assertThat(draft.warnings()).first().asString().contains("Try Draft reply again shortly");
+    }
+
+    @Test
+    void aClientTheCaseIsNotLinkedToStillGetsAModelDraft() {
+        when(model.isEnabled()).thenReturn(true);
+        when(model.modelId()).thenReturn("apac.amazon.nova-lite-v1:0");
+        when(model.complete(any(), any(), anyInt(), anyDouble())).thenReturn("Dear Priya,\n\nWe are checking this.\n\nKind regards,\n[Your name]");
+        when(contexts.contextFor(detail, "agent-1")).thenReturn(
+            new CaseContext(CaseContext.Status.NOT_LINKED, null, null, List.of(), List.of(), List.of()));
+
+        ReplyDraft draft = service.draft("CASE-2026-9", "agent-1");
+
+        assertThat(draft.generatedBy()).isEqualTo("model");
         assertThat(draft.warnings()).first().asString().contains("Client records were not available");
     }
 
@@ -184,5 +202,36 @@ class ReplyDraftServiceTest {
         assertThat(ReplyWriter.claimsToSee("We have located the transaction you described.")).isTrue();
         assertThat(ReplyWriter.claimsToSee("We are checking the transaction you described.")).isFalse();
         assertThat(ReplyWriter.claimsToSee("We can see why this is worrying.")).isFalse();
+    }
+
+    @Test
+    void aDraftSayingAChangeWasMadeIsRewrittenOnce() {
+        when(model.isEnabled()).thenReturn(true);
+        when(model.modelId()).thenReturn("apac.amazon.nova-lite-v1:0");
+        when(model.complete(any(), any(), anyInt(), anyDouble())).thenReturn(
+            "Dear Priya,\n\nYour address has been updated.\n\nKind regards,\n[Your name]",
+            "Dear Priya,\n\nWe will update your address once your documents are verified.\n\nKind regards,\n[Your name]");
+
+        ReplyDraft draft = service.draft("CASE-2026-9", "agent-1");
+
+        ArgumentCaptor<String> prompts = ArgumentCaptor.forClass(String.class);
+        verify(model, times(2)).complete(any(), prompts.capture(), anyInt(), anyDouble());
+        assertThat(prompts.getAllValues().get(1)).contains("YOUR PREVIOUS DRAFT SAID \"has been updated\"");
+        assertThat(draft.generatedBy()).isEqualTo("model");
+        assertThat(draft.text()).contains("once your documents are verified").doesNotContain("has been updated");
+    }
+
+    @Test
+    void aSecondSuchDraftIsNotUsed() {
+        when(model.isEnabled()).thenReturn(true);
+        when(model.complete(any(), any(), anyInt(), anyDouble())).thenReturn(
+            "Dear Priya,\n\nYour address has been updated.\n\nKind regards,\n[Your name]");
+
+        ReplyDraft draft = service.draft("CASE-2026-9", "agent-1");
+
+        verify(model, times(2)).complete(any(), any(), anyInt(), anyDouble());
+        assertThat(draft.generatedBy()).isEqualTo("template");
+        assertThat(draft.text()).doesNotContain("has been updated");
+        assertThat(draft.warnings()).anyMatch(w -> w.contains("said a change was made"));
     }
 }

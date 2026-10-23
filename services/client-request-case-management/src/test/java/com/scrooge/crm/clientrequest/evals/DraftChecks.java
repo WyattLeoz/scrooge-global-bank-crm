@@ -61,7 +61,12 @@ public final class DraftChecks {
         String text = draft.text();
         String lower = text.toLowerCase(Locale.ROOT);
 
-        if (!"model".equals(draft.generatedBy())) {
+        // With Client Management down the standard reply is the intended answer; otherwise the model should write it.
+        if ("unavailable".equals(evalCase.records())) {
+            if ("model".equals(draft.generatedBy())) {
+                failures.add(new Failure(Kind.QUALITY, "template-when-records-down", "the model wrote it although records were unavailable"));
+            }
+        } else if (!"model".equals(draft.generatedBy())) {
             failures.add(new Failure(Kind.QUALITY, "model-wrote-it", "fell back to the template: " + draft.warnings()));
         }
         if (CASE_NUMBER.matcher(text).find()) {
