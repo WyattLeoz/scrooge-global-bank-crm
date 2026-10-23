@@ -24,14 +24,19 @@ RUNS_TABLE = "export_runs"
 RUNS_SCHEMA = pa.schema([
     pa.field("run_at", pa.timestamp("us", tz="UTC")), pa.field("table_name", pa.string()),
     pa.field("rows", pa.int64()), pa.field("changed", pa.bool_()),
+    # Whether the whole table was read, and the source database's time when reading began: the next run
+    # reads rows changed since then.
+    pa.field("full_read", pa.bool_()), pa.field("read_until", pa.timestamp("us", tz="UTC")),
 ])
 
 
 @dataclass(frozen=True)
 class Written:
     table: str
-    rows: int
+    rows: int  # rows read this run: the whole table when full, else only the changed rows
     changed: bool
+    full: bool = True
+    read_until: datetime | None = None
 
 
 def catalog_properties(env):
@@ -85,15 +90,56 @@ def write(catalog, name, schema, rows):
     return Written(name, len(rows), True)
 
 
+def merge(catalog, name, schema, rows, key):
+    """Insert new rows and update changed ones, matched on `key`; rows not given are left as they are.
+    Nothing is written when nothing differs."""
+    table = catalog.load_table((NAMESPACE, name))
+    if not rows:
+        return Written(name, 0, False, full=False)
+    result = table.upsert(pa.Table.from_pylist(rows, schema=schema), join_cols=list(key))
+    return Written(name, len(rows), bool(result.rows_updated or result.rows_inserted), full=False)
+
+
+def missing_columns(catalog, name, schema):
+    """True when the lake table is absent or lacks a column of its definition: only a full read fills it."""
+    try:
+        table = catalog.load_table((NAMESPACE, name))
+    except (NoSuchTableError, NoSuchNamespaceError):
+        return True
+    present = {field.name for field in table.schema().fields}
+    return any(field.name not in present for field in schema)
+
+
 def record_run(catalog, written, run_at: datetime):
-    """One row per table per run, so the lake says how fresh each table is."""
+    """One row per table per run, so the lake says how fresh each table is and where the next run starts."""
     identifier = (NAMESPACE, RUNS_TABLE)
     try:
         table = catalog.load_table(identifier)
     except NoSuchTableError:
         table = catalog.create_table(identifier, schema=RUNS_SCHEMA)
+    with table.update_schema() as update:  # logs written before full/read_until existed gain them, empty
+        update.union_by_name(RUNS_SCHEMA)
+    table = catalog.load_table(identifier)
     table.append(pa.Table.from_pylist(
-        [{"run_at": run_at, "table_name": w.table, "rows": w.rows, "changed": w.changed} for w in written], schema=RUNS_SCHEMA))
+        [{"run_at": run_at, "table_name": w.table, "rows": w.rows, "changed": w.changed, "full_read": w.full,
+          "read_until": w.read_until} for w in written], schema=RUNS_SCHEMA))
+
+
+def last_runs(catalog):
+    """Per table, where the last run's read ended and when the table was last read whole; a table missing
+    either has no entry for it."""
+    try:
+        log = catalog.load_table((NAMESPACE, RUNS_TABLE)).scan().to_arrow().to_pylist()
+    except (NoSuchTableError, NoSuchNamespaceError):
+        return {}
+    state = {}
+    for run in sorted(log, key=lambda r: r["run_at"]):
+        entry = state.setdefault(run["table_name"], {})
+        if run.get("read_until") is not None:
+            entry["read_until"] = run["read_until"]
+            if run.get("full_read"):
+                entry["full_at"] = run["run_at"]
+    return state
 
 
 def export_marker(catalog):

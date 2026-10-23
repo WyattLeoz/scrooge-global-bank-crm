@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pyarrow as pa
@@ -10,7 +10,7 @@ import pyarrow as pa
 import json
 from unittest.mock import patch
 
-from lake_exporter import agent, agent_eval, golden, lake, rubric, setup
+from lake_exporter import agent, agent_eval, export, golden, lake, rubric, setup
 from lake_exporter.export import transform
 from lake_exporter.pseudonym import Pseudonymizer, age_band, postal_sector, withhold_small_groups
 from lake_exporter.tables import TABLES, grants_sql
@@ -169,6 +169,99 @@ class Lake(unittest.TestCase):
         lake.record_run(self.catalog, [lake.write(self.catalog, "transactions", self.table.schema, self.rows)], NOW)
         runs = lake.query_engine(self.catalog).execute("SELECT table_name, rows, changed FROM export_runs ORDER BY changed DESC").fetchall()
         self.assertEqual(runs, [("transactions", 1, True), ("transactions", 1, False)])
+
+
+class ChangedRows(unittest.TestCase):
+    """Runs after the first read only changed rows of the big tables and merge them in; once a day, all."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.env = {"LAKE_DIR": self.dir.name, "LAKE_TOKEN_KEY": KEY}
+        self.source = raw_rows()
+        self.asked = []
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def read(self, env, since):
+        """The source databases: whole tables, or only rows stamped after `since`."""
+        self.asked.append(dict(since))
+        stamp = {"transactions": "imported_at", "cases": "updated_at", "case_events": "occurred_at", "document_readings": "read_at"}
+        raw = {}
+        for name, rows in self.source.items():
+            if since.get(name) is None:
+                raw[name] = rows
+            elif name in stamp:
+                raw[name] = [r for r in rows if r[stamp[name]] > since[name]]
+            else:  # emails and checklist items of cases changed since
+                changed = {c["id"] for c in self.source["cases"] if c["updated_at"] > since[name]}
+                raw[name] = [r for r in rows if r["case_id"] in changed]
+        return raw, {name: self.clock for name in self.source}
+
+    def export(self, at):
+        self.clock = at
+        return {w.table: w for w in export.run(self.env, at, read=self.read)}
+
+    def lake_rows(self, sql):
+        return lake.query_engine(lake.open_catalog(self.env)).execute(sql).fetchall()
+
+    def test_the_first_run_reads_everything_and_later_runs_only_what_changed(self):
+        first = self.export(NOW)
+        self.assertTrue(all(w.full and w.changed for w in first.values()))
+
+        later = NOW + timedelta(minutes=15)
+        self.source["transactions"][0] = dict(self.source["transactions"][0], status="FAILED", imported_at=later)
+        self.source["transactions"].append(dict(self.source["transactions"][0], transaction_id=uuid.uuid4(), status="COMPLETED",
+                                                amount=Decimal("12.4000"), imported_at=later))
+        second = self.export(later + timedelta(minutes=1))
+
+        asked = self.asked[-1]
+        self.assertEqual(asked["transactions"], NOW - export.OVERLAP)  # from where the last read began, less the overlap
+        self.assertIsNone(asked["clients"])  # read whole: withheld traits depend on every client
+        self.assertEqual((second["transactions"].rows, second["transactions"].full, second["transactions"].changed), (2, False, True))
+        self.assertFalse(second["cases"].changed)
+        self.assertEqual(self.lake_rows("SELECT status, amount FROM transactions ORDER BY amount"),
+                         [("COMPLETED", Decimal("12.4000")), ("FAILED", Decimal("89.9000"))])
+        self.assertEqual(self.lake_rows("SELECT count(*) FROM cases"), [(1,)])
+
+    def test_a_case_change_brings_its_emails_and_checklist_with_it(self):
+        self.export(NOW)
+        later = NOW + timedelta(minutes=15)
+        case = self.source["cases"][0]["id"]
+        self.source["cases"][0] = dict(self.source["cases"][0], status="IN_REVIEW", updated_at=later)
+        self.source["case_messages"].append({"id": uuid.uuid4(), "case_id": case, "direction": "INBOUND", "sent_by": None,
+                                             "occurred_at": NOW - timedelta(days=3)})  # an old email fetched late
+        self.source["case_requirements"][0] = dict(self.source["case_requirements"][0], status="RECEIVED", updated_at=later)
+        self.export(later + timedelta(minutes=1))
+        self.assertEqual(self.lake_rows("SELECT status FROM cases"), [("IN_REVIEW",)])
+        self.assertEqual(self.lake_rows("SELECT count(*) FROM case_messages"), [(2,)])
+        self.assertEqual(self.lake_rows("SELECT status FROM case_requirements"), [("RECEIVED",)])
+
+    def test_once_a_day_every_table_is_read_whole_which_also_drops_rows_deleted_at_the_source(self):
+        self.export(NOW)
+        self.source["transactions"] = []
+        self.assertFalse(self.export(NOW + timedelta(hours=1))["transactions"].full)
+        self.assertEqual(self.lake_rows("SELECT count(*) FROM transactions"), [(1,)])  # a deletion is not a change
+        daily = self.export(NOW + timedelta(hours=25))
+        self.assertTrue(all(w.full for w in daily.values()))
+        self.assertEqual(self.lake_rows("SELECT count(*) FROM transactions"), [(0,)])
+
+    def test_a_table_missing_a_column_of_its_definition_is_read_whole(self):
+        self.export(NOW)
+        transactions = next(t for t in TABLES if t.name == "transactions")
+        catalog = lake.open_catalog(self.env)
+        self.assertFalse(lake.missing_columns(catalog, "transactions", transactions.schema))
+        self.assertTrue(lake.missing_columns(catalog, "transactions", transactions.schema.append(pa.field("new_column", pa.string()))))
+        self.assertTrue(lake.missing_columns(catalog, "no_such_table", transactions.schema))
+
+    def test_the_export_log_says_what_each_run_read(self):
+        self.export(NOW)
+        self.export(NOW + timedelta(minutes=15))
+        log = self.lake_rows("SELECT full_read, rows, changed FROM export_runs WHERE table_name = 'transactions' ORDER BY run_at")
+        # The second run re-reads the row stamped within the overlap, finds it the same, and writes nothing.
+        self.assertEqual(log, [(True, 1, True), (False, 1, False)])
+        self.assertEqual(len(lake.snapshots(lake.open_catalog(self.env), "transactions")), 1)
+        self.assertEqual(lake.last_runs(lake.open_catalog(self.env))["transactions"]["full_at"], NOW)
 
 
 class OnAws(unittest.TestCase):

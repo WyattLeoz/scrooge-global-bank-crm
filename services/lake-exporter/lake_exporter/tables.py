@@ -45,6 +45,11 @@ class LakeTable:
     schema: pa.Schema
     transform: Callable[[dict, Context], dict]
     description: str
+    # For the big tables: the lake columns that identify a row, and `sql` limited to rows changed since
+    # %(since)s, so most runs read only those and merge them in by key. Without them the table is read
+    # whole every run: small tables, and clients, whose withheld traits depend on every client.
+    key: tuple = ()
+    changed: str = ""
 
 
 def _agents(row, ctx):
@@ -150,7 +155,12 @@ TABLES = [
         _schema(("transaction", pa.string()), ("account", pa.string()), ("client", pa.string()), ("source_system", pa.string()),
                 ("type", pa.string()), ("amount", MONEY), ("currency", pa.string()), ("occurred_at", TIMESTAMP),
                 ("status", pa.string()), ("source_updated_at", TIMESTAMP), ("imported_at", TIMESTAMP)),
-        _transactions, "Imported bank transactions, without the bank's own reference."),
+        _transactions, "Imported bank transactions, without the bank's own reference.",
+        # Client Management sets imported_at when it imports a transaction and again when it applies an update.
+        key=("transaction",),
+        changed="SELECT transaction_id, client_id, account_id, source_system, type, amount, currency, occurred_at, status, "
+                "source_updated_at, imported_at FROM client_management.bank_transaction WHERE imported_at > %(since)s "
+                "ORDER BY transaction_id"),
     LakeTable("cases", CASES,
         {"client_request.request_case": ("id", "case_number", "category", "status", "source", "client_ref", "assigned_agent_id",
                                          "classified_by", "classification_confidence", "category_needs_review", "received_at",
@@ -163,26 +173,43 @@ TABLES = [
                 ("classified_by", pa.string()), ("classification_confidence", pa.decimal128(3, 2)),
                 ("category_needs_review", pa.bool_()), ("received_at", TIMESTAMP), ("created_at", TIMESTAMP),
                 ("updated_at", TIMESTAMP)),
-        _cases, "Client requests, without the client's name, email, subject or text."),
+        _cases, "Client requests, without the client's name, email, subject or text.",
+        # Every change to a case, its checklist or its emails moves updated_at.
+        key=("case",),
+        changed="SELECT id, case_number, category, status, source, client_ref, assigned_agent_id, classified_by, "
+                "classification_confidence, category_needs_review, received_at, created_at, updated_at "
+                "FROM client_request.request_case WHERE updated_at > %(since)s ORDER BY id"),
     LakeTable("case_events", CASES,
         {"client_request.case_event": ("id", "case_id", "event_type", "actor_id", "from_status", "to_status", "occurred_at")},
         "SELECT id, case_id, event_type, actor_id, from_status, to_status, occurred_at FROM client_request.case_event ORDER BY id",
         _schema(("event", pa.string()), ("case", pa.string()), ("event_type", pa.string()), ("actor", pa.string()),
                 ("from_status", pa.string()), ("to_status", pa.string()), ("occurred_at", TIMESTAMP)),
-        _case_events, "Each case's timeline, without notes."),
+        _case_events, "Each case's timeline, without notes.",
+        # Events are only added, stamped when they are written.
+        key=("event",),
+        changed="SELECT id, case_id, event_type, actor_id, from_status, to_status, occurred_at FROM client_request.case_event "
+                "WHERE occurred_at > %(since)s ORDER BY id"),
     LakeTable("case_messages", CASES,
         {"client_request.case_message": ("id", "case_id", "direction", "sent_by", "occurred_at")},
         "SELECT id, case_id, direction, sent_by, occurred_at FROM client_request.case_message ORDER BY id",
         _schema(("message", pa.string()), ("case", pa.string()), ("direction", pa.string()), ("sent_by", pa.string()),
                 ("occurred_at", TIMESTAMP)),
-        _case_messages, "When emails went in and out, never their addresses, subjects or text."),
+        _case_messages, "When emails went in and out, never their addresses, subjects or text.",
+        # occurred_at is when the email was sent, which can be long before it was fetched; adding one moves
+        # its case's updated_at, so the emails of cases changed since are read.
+        key=("message",),
+        changed="SELECT id, case_id, direction, sent_by, occurred_at FROM client_request.case_message WHERE case_id IN "
+                "(SELECT id FROM client_request.request_case WHERE updated_at > %(since)s) ORDER BY id"),
     LakeTable("case_requirements", CASES,
         {"client_request.case_requirement": ("case_id", "code", "position", "status", "attachment_id", "updated_by", "updated_at")},
         "SELECT case_id, code, position, status, attachment_id, updated_by, updated_at FROM client_request.case_requirement "
         "ORDER BY case_id, position",
         _schema(("case", pa.string()), ("code", pa.string()), ("position", pa.int32()), ("status", pa.string()),
                 ("has_attachment", pa.bool_()), ("updated_by", pa.string()), ("updated_at", TIMESTAMP)),
-        _case_requirements, "Checklist items and their state, without notes."),
+        _case_requirements, "Checklist items and their state, without notes.",
+        key=("case", "code"),
+        changed="SELECT case_id, code, position, status, attachment_id, updated_by, updated_at FROM client_request.case_requirement "
+                "WHERE case_id IN (SELECT id FROM client_request.request_case WHERE updated_at > %(since)s) ORDER BY case_id, position"),
     LakeTable("document_readings", CASES,
         {"client_request.attachment_reading": ("attachment_id", "status", "document_type", "suggested_requirement", "read_at"),
          "client_request.case_attachment": ("id", "case_id", "mime_type", "size_bytes")},
@@ -192,7 +219,12 @@ TABLES = [
         _schema(("attachment", pa.string()), ("case", pa.string()), ("mime_type", pa.string()), ("size_bytes", pa.int64()),
                 ("status", pa.string()), ("document_type", pa.string()), ("suggested_requirement", pa.string()),
                 ("read_at", TIMESTAMP)),
-        _document_readings, "What kind of document each attachment was, never its file name or the text read from it."),
+        _document_readings, "What kind of document each attachment was, never its file name or the text read from it.",
+        # A reading is stamped each time the attachment is read or read again.
+        key=("attachment",),
+        changed="SELECT r.attachment_id, a.case_id, a.mime_type, a.size_bytes, r.status, r.document_type, r.suggested_requirement, "
+                "r.read_at FROM client_request.attachment_reading r JOIN client_request.case_attachment a ON a.id = r.attachment_id "
+                "WHERE r.read_at > %(since)s ORDER BY r.attachment_id"),
 ]
 
 READER_ROLE = "crm_lake_reader"

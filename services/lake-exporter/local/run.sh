@@ -44,7 +44,7 @@ lake() {
   user=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["username"])' "$STATE/reader.json")
   password=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["password"])' "$STATE/reader.json")
   docker run --rm --network "$NET" --user 0 -v "$LAKE":/lake \
-    -e LAKE_DIR=/lake -e LAKE_TOKEN_KEY="$TOKEN_KEY" \
+    -e LAKE_DIR=/lake -e LAKE_TOKEN_KEY="$TOKEN_KEY" -e LAKE_FULL_REFRESH_HOURS="${FULL_REFRESH_HOURS:-24}" \
     -e LAKE_DB_HOST="$PG" -e LAKE_DB_USER="$user" -e LAKE_DB_PASSWORD="$password" -e LAKE_DB_SSLMODE=disable \
     -e VERIFY_DB_HOST="$PG" -e VERIFY_DB_USER=postgres -e VERIFY_DB_PASSWORD="$ADMIN_PASSWORD" -e VERIFY_DB_SSLMODE=disable \
     crm-lake-exporter:local "$@"
@@ -88,12 +88,16 @@ lake export
 step "Verify: the same questions asked of the databases and the lake"
 lake verify
 
-step "Export again with nothing changed"
+step "Export again with nothing changed: the big tables read only changed rows, and none have"
 lake export
 
-step "A new transaction and a rejected case, then export and verify"
+step "A new transaction and a rejected case, then export (changed rows only) and verify"
 admin change
 lake export
+lake verify
+
+step "The daily full read, forced: every table read whole, then verify again"
+FULL_REFRESH_HOURS=0 lake export
 lake verify
 
 step "Ask the lake"
@@ -101,4 +105,4 @@ lake query "SELECT c.category, count(*) AS cases, count(*) FILTER (WHERE c.statu
 round(avg(date_diff('hour', c.created_at, e.last)) / 24, 1) AS avg_days_to_last_update \
 FROM cases c JOIN (SELECT \"case\", max(occurred_at) AS last FROM case_events GROUP BY 1) e ON e.\"case\" = c.\"case\" \
 GROUP BY 1 ORDER BY 1"
-lake query "SELECT table_name, count(*) AS runs, count(*) FILTER (WHERE changed) AS written FROM export_runs GROUP BY 1 ORDER BY 1"
+lake query "SELECT table_name, count(*) AS runs, count(*) FILTER (WHERE changed) AS written, count(*) FILTER (WHERE full_read) AS read_whole FROM export_runs GROUP BY 1 ORDER BY 1"

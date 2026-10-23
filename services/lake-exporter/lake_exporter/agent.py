@@ -223,7 +223,8 @@ def describe_step(sql, purpose):
 
 def schema_text():
     return "\n".join(f"- {t.name}: {', '.join(t.schema.names)}. {t.description}" for t in TABLES) + \
-        "\n- export_runs: run_at, table_name, rows, changed. When each table was last exported."
+        "\n- export_runs: run_at, table_name, rows, changed, full_read, read_until. When each table was last exported; " \
+        "rows is what that run read: the whole table when full_read, otherwise only rows that had changed."
 
 
 def _plain(value):

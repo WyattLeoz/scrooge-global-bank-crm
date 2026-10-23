@@ -38,6 +38,15 @@ Phases 2 and 3 of the case management feature:
 
 - The lake is [Apache Iceberg](https://iceberg.apache.org/) tables: a SQLite catalog and folder locally, an **S3 Tables** bucket on AWS.
 - A run writes a table only if its content changed, as a new snapshot, so earlier versions stay readable.
+- **Most runs read only what changed.** The big tables (transactions, cases, case events, emails, checklist items, document readings) are read whole once a day. In between, each run reads only rows changed since the last run began, and merges them in by key:
+  - transactions by `imported_at`, which Client Management sets when it imports or updates one;
+  - cases by `updated_at`, and each changed case's emails and checklist with it;
+  - case events by when they were written;
+  - readings by `read_at`.
+
+  Each read goes back 10 more minutes than needed, so a write still in flight at the last run isn't missed; re-reading a row that hasn't changed writes nothing. The daily full read also drops rows deleted at the source, which a changed-rows read can't see. A table whose definition gains a column is read whole at once.
+- **Read whole every run:** agents and accounts, which are small and have no "changed" time, and clients, because whether a client's traits are withheld depends on every other client.
+- `export_runs` records each run per table: rows read, whether anything was written, `full_read`, and `read_until` (the source database's time when the read began, where the next run starts).
 - Tables: `agents`, `clients`, `accounts`, `transactions`, `cases`, `case_events`, `case_messages` (when, not what), `case_requirements`, `document_readings` (document type, not content), and `export_runs`.
 
 ## Run everything locally
@@ -59,7 +68,8 @@ The script also runs these checks:
 - the exporter login is refused names, message text and writes;
 - `verify` asks eight questions of both the databases and the lake: all must match, and no client's name, email, phone, address or id may appear in the lake;
 - the smallest group sharing traits is at least 5;
-- after a change, only the changed tables are rewritten.
+- after a change, only the changed rows are read and merged in, and the lake still matches the databases;
+- a forced full read (`LAKE_FULL_REFRESH_HOURS=0`) matches as well.
 
 The lake stays in `services/lake-exporter/.lake-local/`.
 
@@ -84,7 +94,7 @@ docker run --rm -v "$PWD/services/lake-exporter/.lake-local":/lake -e LAKE_DIR=/
 docker run --rm --env-file /tmp/aws.env -v "$PWD/services/lake-exporter/.lake-local":/lake -e LAKE_DIR=/lake crm-lake-exporter:local ask "Which agents have the most open cases?"
 ```
 
-**Unit tests** (75, no AWS needed):
+**Unit tests** (80, no AWS needed):
 
 ```bash
 cd services/lake-exporter && docker build -q -t crm-lake-exporter:local . && docker run --rm -e PYTHONPATH=/w:/w/tests -v "$PWD":/w -w /w --entrypoint python crm-lake-exporter:local -m unittest discover -s tests
@@ -233,6 +243,7 @@ docker run --rm -v "$PWD/services/lake-exporter/evals":/e:ro crm-lake-exporter:l
 |---|---|
 | `LAKE_DB_HOST`, `LAKE_DB_PORT`, `LAKE_DB_USER`, `LAKE_DB_PASSWORD`, `LAKE_DB_SSLMODE` | The read-only exporter login (`require` TLS by default) |
 | `LAKE_TOKEN_KEY` | At least 32 characters; on dev it lives in Secrets Manager. Changing it changes every token |
+| `LAKE_FULL_REFRESH_HOURS` | How often the big tables are read whole (24); between those runs only changed rows are read |
 | `LAKE_MIN_GROUP` | Fewest clients that may share a gender, age band and postal sector (default 5) |
 | `LAKE_DIR` | Local catalog and data folder (default `lake-data`) |
 | `LAKE_TABLE_BUCKET_ARN` | Use this S3 Tables bucket, signing requests with the task's AWS role (dev) |
@@ -265,6 +276,8 @@ The first apply on dev also proved what offline checks could not: the account ma
 
 ## Not done
 
-- **Every table is re-read on each export.** That takes seconds at demo scale; at bank scale, transactions would be read by watermark or change data capture.
+- **Clients are still read whole every run**, because withholding a client's traits needs every client. At bank scale the group sizes would be counted in the database instead.
+- **The "changed since" queries scan their table in the source database.** At bank scale they need indexes: `client_management.bank_transaction (imported_at)` is Client Management's to add; the case service's `case_event (occurred_at)` and `request_case (updated_at)` would be ours.
+- **A full read rewrites the big tables once a day** even when nothing changed, because a merge doesn't record a content fingerprint to compare with.
 - **Drafts and judge scores** from Draft reply are not in the lake, because the case service does not store drafts.
 - **The eval labels are Claude's**, clearly marked; a person relabelling them turns the judge's agreement figure into a human one.

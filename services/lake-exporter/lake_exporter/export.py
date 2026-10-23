@@ -1,5 +1,12 @@
-"""One export run: read each source table with the read-only login, tokenise, write to the lake."""
-from datetime import datetime, timezone
+"""One export run: read each source table with the read-only login, tokenise, write to the lake.
+
+The big tables are read in full once a day (LAKE_FULL_REFRESH_HOURS, default 24) and otherwise only for
+rows changed since the last run began, less a few minutes in case a write was still in flight, which are
+merged in by key. The daily full read also removes rows deleted at the source, which a changed-rows read
+cannot see. A table whose definition gained a column is read in full at once.
+"""
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
 import psycopg
 from psycopg.rows import dict_row
@@ -7,8 +14,10 @@ from psycopg.rows import dict_row
 from . import lake
 from .pseudonym import Pseudonymizer, withhold_small_groups
 
-MIN_GROUP = 5
 from .tables import TABLES, Context
+
+MIN_GROUP = 5
+OVERLAP = timedelta(minutes=10)
 
 
 def connect(database, env, prefix="LAKE_DB"):
@@ -19,15 +28,34 @@ def connect(database, env, prefix="LAKE_DB"):
         connect_timeout=15, row_factory=dict_row, options="-c default_transaction_read_only=on -c TimeZone=UTC")
 
 
-def read_sources(env):
-    """Raw rows per lake table, one connection per database."""
-    raw = {}
+def plan(catalog, now, full_every):
+    """Per table, the time to read changes from, or None to read it whole."""
+    last = lake.last_runs(catalog)
+    since = {}
+    for table in TABLES:
+        state = last.get(table.name, {})
+        whole = (not table.changed or "read_until" not in state or "full_at" not in state
+                 or now - state["full_at"] >= full_every or lake.missing_columns(catalog, table.name, table.schema))
+        since[table.name] = None if whole else state["read_until"] - OVERLAP
+    return since
+
+
+def read_sources(env, since=None):
+    """Raw rows per lake table, one connection per database, and each database's time when reading began.
+    `since` maps a table to the time to read changes from; a table missing from it is read whole."""
+    since = since or {}
+    raw, began = {}, {}
     for database in dict.fromkeys(table.database for table in TABLES):
         with connect(database, env) as connection:
+            started = connection.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
             for table in TABLES:
                 if table.database == database:
-                    raw[table.name] = connection.execute(table.sql).fetchall()
-    return raw
+                    began[table.name] = started
+                    if since.get(table.name) is None:
+                        raw[table.name] = connection.execute(table.sql).fetchall()
+                    else:
+                        raw[table.name] = connection.execute(table.changed, {"since": since[table.name]}).fetchall()
+    return raw, began
 
 
 def transform(raw, key, today, min_group=MIN_GROUP):
@@ -39,10 +67,18 @@ def transform(raw, key, today, min_group=MIN_GROUP):
     return rows
 
 
-def run(env, now=None):
+def run(env, now=None, read=read_sources):
     now = now or datetime.now(timezone.utc)
-    rows = transform(read_sources(env), env["LAKE_TOKEN_KEY"], now.date(), int(env.get("LAKE_MIN_GROUP", MIN_GROUP)))
     catalog = lake.open_catalog(env)
-    written = [lake.write(catalog, table.name, table.schema, rows[table.name]) for table in TABLES]
+    since = plan(catalog, now, timedelta(hours=float(env.get("LAKE_FULL_REFRESH_HOURS", "24"))))
+    raw, began = read(env, since)
+    rows = transform(raw, env["LAKE_TOKEN_KEY"], now.date(), int(env.get("LAKE_MIN_GROUP", MIN_GROUP)))
+    written = []
+    for table in TABLES:
+        if since[table.name] is None:
+            done = lake.write(catalog, table.name, table.schema, rows[table.name])
+        else:
+            done = lake.merge(catalog, table.name, table.schema, rows[table.name], table.key)
+        written.append(replace(done, full=since[table.name] is None, read_until=began[table.name]))
     lake.record_run(catalog, written, now)
     return written

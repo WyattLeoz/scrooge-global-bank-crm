@@ -18,7 +18,8 @@ def main(argv):
     env = dict(os.environ)
     if command == "export":
         for written in export.run(env):
-            print(f"{written.table:<18} {written.rows:>6} rows  {'written' if written.changed else 'unchanged'}")
+            read = "rows" if written.full else "changed rows"
+            print(f"{written.table:<18} {written.rows:>6} {read:<12} {'written' if written.changed else 'unchanged'}")
         return 0
     if command == "serve":
         from . import server
