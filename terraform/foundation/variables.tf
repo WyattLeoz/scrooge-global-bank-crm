@@ -31,7 +31,6 @@ variable "repository_names" {
     "document-verification",
     "engagement-outreach",
     "lake-exporter",
-    "meeting-copilot",
     "user-management",
   ]
 }

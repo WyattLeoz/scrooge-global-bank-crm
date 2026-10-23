@@ -25,7 +25,6 @@ class LocalSecrets:
 SCHEMAS = {
     'user-management': 'user_management',
     'client-management': 'client_management',
-    'meeting-copilot': 'public',
     'document-verification': 'public',
     'client-request-case-management': 'client_request',
 }

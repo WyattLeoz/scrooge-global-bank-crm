@@ -23,6 +23,7 @@ class DeliverySafetyTests(unittest.TestCase):
                           migration_tasks={"user-management": "migrate-user", "client-management": "migrate-client"},
                           service_tasks={"user-management": "user:2", "client-management": "client:2"},
                           service_minimum_counts={"user-management": 2, "client-management": 2}, website="https://example.test")
+        # A release recorded before Meeting Copilot was removed still carries its flag, which is ignored.
         release = {"images": {}, "tools": "old", "frontend": "old", "copilot": False,
                    "model": False, "model_image": "", "model_key": "", "ses_sender_identity": "example.test"}
         with ExitStack() as stack:
@@ -67,7 +68,7 @@ class DeliverySafetyTests(unittest.TestCase):
                 self.assertNotIn("desiredCount", value)
 
     def test_existing_release_email_fields_are_ignored(self):
-        release = dict(images={}, tools="old", frontend="old", copilot=False, model=False,
+        release = dict(images={}, tools="old", frontend="old", model=False,
                        model_image="", model_key="", ses_sender_identity="example.test",
                        ses_test_recipient="root@example.test")
         variables = environment.release_variables(release)
@@ -130,7 +131,7 @@ class DeliverySafetyTests(unittest.TestCase):
 
     def test_only_enabled_services_require_images(self):
         ecr = MagicMock()
-        names = environment.enabled_services({"enable_copilot": False, "enable_model_endpoint": True})
+        names = environment.enabled_services({"enable_model_endpoint": True})
         environment.require_images(ecr, "a" * 40, names)
         repositories = [call.kwargs["repositoryName"] for call in ecr.describe_images.call_args_list]
         self.assertEqual(repositories, ["scrooge-crm/user-management", "scrooge-crm/client-management",
@@ -170,7 +171,7 @@ class DeliverySafetyTests(unittest.TestCase):
     @patch.object(environment.boto3, "Session")
     def test_migration_failure_never_switches_services_or_frontend(self, session, parameter, terraform, images, apply, task, frontend):
         parameter.side_effect = ["running", json.dumps({"images": {}, "tools": "old", "frontend": "old",
-            "copilot": False, "model": False, "model_image": "", "model_key": "", "ses_sender_identity": "example.test", "ses_test_recipient": ""})]
+            "model": False, "model_image": "", "model_key": "", "ses_sender_identity": "example.test", "ses_test_recipient": ""})]
         terraform.return_value = json.dumps({"migration_tasks": {"user-management": "migration:2"}, "previous_release_parameter": "/dev/previous-release"})
         session.return_value.client.return_value.describe_secret.return_value = {"VersionIdsToStages": {"version": ["AWSCURRENT"]}}
         with patch("sys.argv", ["environment.py", "deploy", "--revision", "a" * 40]), self.assertRaises(RuntimeError):
@@ -227,7 +228,7 @@ class PauseResumeTests(unittest.TestCase):
                       migration_tasks={"user-management": "migrate-user", "client-management": "migrate-client"},
                       service_tasks={"user-management": "user:2", "client-management": "client:2"},
                       service_minimum_counts={"user-management": 2, "client-management": 2}, website="https://example.test")
-    release = {"images": {}, "tools": "old", "frontend": "old", "copilot": False, "gmail": True,
+    release = {"images": {}, "tools": "old", "frontend": "old", "gmail": True,
                "model": False, "model_image": "", "model_key": ""}
 
     def run_operation(self, operation, status):
@@ -301,7 +302,7 @@ class LakeTests(unittest.TestCase):
         ecs.get_waiter.assert_not_called()
 
     def test_lake_follows_the_stored_release_and_its_image_is_required_only_when_on(self):
-        release = {"images": {}, "tools": "old", "frontend": "old", "copilot": False, "model": False, "model_image": "", "model_key": ""}
+        release = {"images": {}, "tools": "old", "frontend": "old", "model": False, "model_image": "", "model_key": ""}
         self.assertFalse(environment.release_variables(release)["enable_lake"])
         self.assertTrue(environment.release_variables(dict(release, lake=True))["enable_lake"])
         ecr = MagicMock()
@@ -314,7 +315,7 @@ class TransactionImportSafetyTests(unittest.TestCase):
         self.deployment = {"transaction_import": {"schedule_name": "crm-import", "oauth_secret_arn": "bank", "database_secret_arn": "db"}}
 
     def test_old_release_keeps_importer_disabled(self):
-        release = {"images": {}, "tools": "old", "frontend": "old", "copilot": False, "model": False, "model_image": "", "model_key": ""}
+        release = {"images": {}, "tools": "old", "frontend": "old", "model": False, "model_image": "", "model_key": ""}
         variables = environment.release_variables(release)
         self.assertFalse(variables["enable_transaction_import"])
         self.assertFalse(variables["import_schedule_enabled"])

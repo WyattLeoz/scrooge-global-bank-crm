@@ -6,7 +6,6 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
-  MessageSquare,
   RefreshCw,
   Settings,
   ShieldCheck,
@@ -61,7 +60,6 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
   if (isAgent || isAdmin) core.push({ to: '/app/cases/inbox', label: 'Client requests', icon: Inbox });
   if (isAgent || isAdmin) core.push({ to: '/app/clients', label: 'Clients', icon: Users, count: clients.data });
   if (isAgent || isAdmin) {
-    core.push({ to: '/app/meetings', label: 'Meeting prep', icon: MessageSquare });
     core.push({ to: '/app/outreach', label: 'Outreach queue', icon: ListChecks, preview: true });
     core.push({ to: '/app/outreach/clients', label: 'Outreach clients', icon: Users, preview: true });
     core.push({ to: '/app/outreach/campaigns', label: 'Campaigns', icon: Megaphone, preview: true });
@@ -290,14 +288,11 @@ export function AppShell() {
                 Workflow preview. Outreach and specialist handover actions use sample data; no messages are sent or real accounts changed.
               </div>
             )}
-            {readOnlyAdmin &&
-              (location.pathname.startsWith('/app/meetings') ||
-                location.pathname.startsWith('/app/cases') ||
-                location.pathname.startsWith('/app/outreach')) && (
-                <div role="note" className="mb-6 rounded-lg border border-line bg-slate-50 p-3 text-sm text-ink-secondary">
-                  Read-only administrator access. Actions are restricted to Agents.
-                </div>
-              )}
+            {readOnlyAdmin && (location.pathname.startsWith('/app/cases') || location.pathname.startsWith('/app/outreach')) && (
+              <div role="note" className="mb-6 rounded-lg border border-line bg-slate-50 p-3 text-sm text-ink-secondary">
+                Read-only administrator access. Actions are restricted to Agents.
+              </div>
+            )}
             <Outlet />
           </main>
           <ComplianceFooter />

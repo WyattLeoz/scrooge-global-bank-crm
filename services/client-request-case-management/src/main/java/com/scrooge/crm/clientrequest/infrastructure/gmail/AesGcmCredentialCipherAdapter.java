@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * AES-256-GCM, a fresh 96-bit nonce per encryption, the key id bound in as associated data. Output is
- * {@code base64(nonce || ciphertext || tag)}. Same scheme as Meeting Copilot. Without a key configured
+ * {@code base64(nonce || ciphertext || tag)}. Without a key configured
  * nothing can be sealed, and Gmail stays switched off.
  */
 @Component

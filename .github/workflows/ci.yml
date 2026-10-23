@@ -34,8 +34,6 @@ jobs:
               - 'services/user-management/**'
             client-management:
               - 'services/client-management/**'
-            meeting-copilot:
-              - 'services/meeting-copilot/**'
             client-request-case-management:
               - 'services/client-request-case-management/**'
             document-verification:
@@ -67,7 +65,6 @@ jobs:
             {"service":"document-verification","java":false},
             {"service":"engagement-outreach","java":false},
             {"service":"lake-exporter","java":false},
-            {"service":"meeting-copilot","java":true},
             {"service":"user-management","java":true}
           ]'
           if [ "$RUN_ALL" = "true" ]; then
@@ -207,7 +204,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [user-management, client-management, meeting-copilot, document-verification, client-request-case-management]
+        service: [user-management, client-management, document-verification, client-request-case-management]
     services:
       postgres:
         image: postgres:17

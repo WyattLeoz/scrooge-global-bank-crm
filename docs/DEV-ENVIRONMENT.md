@@ -44,7 +44,7 @@ The temporary password is valid for **7 days**. If it expires, any root admin ca
 |---|---|
 | **Root Admin** | Manage all staff (invite, disable, edit), audit log |
 | **Admin** | Manage Agents |
-| **Agent** | Use the CRM: clients, accounts, **Client requests**, Gmail fetch, meetings |
+| **Agent** | Use the CRM: clients, accounts, **Client requests**, Gmail fetch |
 
 Root and Admin accounts **cannot** use the CRM pages. To test client features, sign in with an **Agent** account. One email = one account, so use a plus-address for extra accounts: `yourname+agent@gmail.com` is a separate account whose emails still arrive in `yourname@gmail.com`.
 

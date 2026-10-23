@@ -28,11 +28,11 @@ run "default_disposable_environment" {
     error_message = "ALB must be private and expensive GPU inference opt-in."
   }
   assert {
-    condition     = length(aws_ecs_task_definition.migration) == 3 && length(aws_secretsmanager_secret.database) == 12
+    condition     = length(aws_ecs_task_definition.migration) == 3 && length(aws_secretsmanager_secret.database) == 10
     error_message = "Separate migrations and runtime/migrator secrets are required."
   }
   assert {
-    condition     = !contains(keys(data.aws_secretsmanager_secret.operator), "copilot") && !contains(keys(data.aws_secretsmanager_secret.operator), "gmail") && length(data.aws_ecr_repository.model) == 0 && length(module.service) == 3 && alltrue([for service in module.service : service.configuration.suspended])
+    condition     = !contains(keys(data.aws_secretsmanager_secret.operator), "gmail") && length(data.aws_ecr_repository.model) == 0 && length(module.service) == 3 && alltrue([for service in module.service : service.configuration.suspended])
     error_message = "Default provisioning must skip optional lookups and prevent premature autoscaling."
   }
 }
@@ -57,7 +57,6 @@ run "start_user_and_client_without_optional_images" {
 run "optional_workloads" {
   command = plan
   variables {
-    enable_copilot             = true
     enable_model_endpoint      = true
     enable_document_service    = true
     document_access_api_ready  = true
@@ -66,7 +65,6 @@ run "optional_workloads" {
     service_image_tags = {
       user-management                = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       client-management              = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-      meeting-copilot                = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       document-verification          = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       client-request-case-management = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
@@ -76,11 +74,11 @@ run "optional_workloads" {
     model_artifact_key = "models/verified.tar.gz"
   }
   assert {
-    condition     = length(module.service) == 5 && length(aws_sagemaker_endpoint.main) == 1 && alltrue([for service in module.service : service.configuration.desired_count == 2]) && alltrue([for service in module.service : service.configuration.min_capacity == 2 && service.configuration.max_capacity == 10])
+    condition     = length(module.service) == 4 && length(aws_sagemaker_endpoint.main) == 1 && alltrue([for service in module.service : service.configuration.desired_count == 2]) && alltrue([for service in module.service : service.configuration.min_capacity == 2 && service.configuration.max_capacity == 10])
     error_message = "Enabled workloads require two tasks and scaling capacity up to ten."
   }
   assert {
-    condition     = !contains(keys(local.service_environment["meeting-copilot"]), "CRM_TRANSACTION_TOKEN_URI")
+    condition     = !contains(keys(local.service_environment["client-management"]), "CRM_TRANSACTION_TOKEN_URI")
     error_message = "Absent transaction integration must stay disabled, without partial OAuth settings."
   }
 }

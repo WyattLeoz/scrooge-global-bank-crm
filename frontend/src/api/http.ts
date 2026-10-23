@@ -64,7 +64,6 @@ export interface TransportRequest {
   headers: Record<string, string>;
   body: unknown;
   signal?: AbortSignal;
-  responseType?: 'blob';
 }
 
 export interface TransportResponse {
@@ -148,16 +147,12 @@ async function fetchTransport(req: TransportRequest & { url: string }): Promise<
     signal: req.signal,
   });
   let body: unknown;
-  if (req.responseType === 'blob' && response.ok) {
-    body = await response.blob();
-  } else {
-    const text = await response.text();
-    if (text) {
-      try {
-        body = JSON.parse(text);
-      } catch {
-        body = undefined;
-      }
+  const text = await response.text();
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = undefined;
     }
   }
   const headers: Record<string, string> = {};
@@ -182,7 +177,7 @@ function parseProblem(response: TransportResponse, correlationId: string): ApiEr
   });
 }
 
-async function sendRequest(path: string, options: RequestOptions, mimeType?: string): Promise<unknown> {
+async function sendRequest(path: string, options: RequestOptions): Promise<unknown> {
   const method = options.method ?? 'GET';
   const correlationId = newId();
   // Branch clients use /v1; main's clients use /api/v1. Apply the runtime base once.
@@ -190,7 +185,7 @@ async function sendRequest(path: string, options: RequestOptions, mimeType?: str
   const url = buildUrl(getRuntimeConfig().apiBaseUrl, route, options.query);
   const mockPath = buildUrl('/api', route, options.query);
   const headers: Record<string, string> = {
-    Accept: mimeType ?? 'application/json, application/problem+json',
+    Accept: 'application/json, application/problem+json',
     'X-Correlation-ID': correlationId,
   };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -211,7 +206,6 @@ async function sendRequest(path: string, options: RequestOptions, mimeType?: str
       headers,
       body: options.body,
       signal: options.signal,
-      responseType: mimeType ? 'blob' : undefined,
     });
   } catch (error) {
     const aborted = error instanceof Error && error.name === 'AbortError';
@@ -238,10 +232,4 @@ async function sendRequest(path: string, options: RequestOptions, mimeType?: str
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   return (await sendRequest(path, options)) as T;
-}
-
-/** PDF exports use bytes while sharing JSON requests' authentication and error handling. */
-export async function requestBinary(path: string, mimeType: string, options: RequestOptions = {}): Promise<Blob> {
-  const body = await sendRequest(path, options, mimeType);
-  return body instanceof Blob ? body : new Blob([body as BlobPart], { type: mimeType });
 }

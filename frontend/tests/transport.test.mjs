@@ -6,7 +6,6 @@ import {
   configureTransport,
   onSessionInvalid,
   request,
-  requestBinary,
   subscribeLatency,
   setAccessToken,
   setTransport,
@@ -143,9 +142,9 @@ test('a 401 from a signed-in session notifies session-invalid listeners, an anon
 test('legacy API paths use the configured base once and keep the canonical mock path', async () => {
   configureTransport({ apiBaseUrl: 'https://crm.example/api' });
   respond(() => ({ status: 200, headers: {}, body: {} }));
-  await request('/api/v1/meetings', { query: { page: 0 } });
-  assert.equal(sent.url, 'https://crm.example/api/v1/meetings?page=0');
-  assert.equal(sent.path, '/api/v1/meetings?page=0');
+  await request('/api/v1/clients', { query: { page: 0 } });
+  assert.equal(sent.url, 'https://crm.example/api/v1/clients?page=0');
+  assert.equal(sent.path, '/api/v1/clients?page=0');
 });
 
 test('session probes do not invalidate access when they handle their own denial', async () => {
@@ -182,34 +181,6 @@ test('late unauthorized responses cannot invalidate a newer session or logout', 
   } finally {
     unsubscribe();
   }
-});
-
-test('binary downloads preserve bytes, cancellation, idempotency and anonymous headers', async () => {
-  const controller = new AbortController();
-  const pdf = '%PDF-1.4 test';
-  setAccessToken('private-token');
-  respond(() => ({ status: 200, headers: {}, body: pdf }));
-  const result = await requestBinary('/api/v1/documents/1/pdf', 'application/pdf', {
-    anonymous: true,
-    idempotencyKey: 'export-1',
-    signal: controller.signal,
-    query: { version: 2 },
-  });
-  assert.equal(await result.text(), pdf);
-  assert.equal(result.type, 'application/pdf');
-  assert.equal(sent.url, '/api/v1/documents/1/pdf?version=2');
-  assert.equal(sent.signal, controller.signal);
-  assert.equal(sent.headers.Accept, 'application/pdf');
-  assert.equal(sent.headers['Idempotency-Key'], 'export-1');
-  assert.equal(sent.headers.Authorization, undefined);
-});
-
-test('binary failures retain the server problem and correlation header', async () => {
-  respond(() => ({ status: 403, headers: { 'x-correlation-id': 'export-cid' }, body: { code: 'FORBIDDEN' } }));
-  await assert.rejects(
-    () => requestBinary('/api/v1/documents/1/pdf', 'application/pdf'),
-    (error) => error instanceof ApiError && error.code === 'FORBIDDEN' && error.correlationId === 'export-cid',
-  );
 });
 
 test('network failure publishes latency exactly once', async () => {

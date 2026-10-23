@@ -27,29 +27,26 @@ class StaffReadGuardTest {
     }
     @Test void bothAdministratorRolesCanBrowseOnlyStoredWorkspaceReads() throws Exception {
         for (String role : new String[] {"ADMIN", "ROOT_ADMIN"}) {
-            for (String path : new String[] {"/api/v1/cases", "/api/v1/cases/CASE-2026-1", "/api/v1/meetings",
-                "/api/v1/meetings/m1", "/api/v1/meetings/m1/chats", "/api/v1/meetings/m1/chats/c1/messages",
-                "/api/v1/meetings/m1/conversation/messages", "/api/v1/meetings/m1/context-snapshots/latest",
-                "/api/v1/documents/d1", "/api/v1/documents/d1/sources"})
+            for (String path : new String[] {"/api/v1/cases", "/api/v1/cases/CASE-2026-1"})
                 assertThat(call("GET", path, role).getStatus()).as(role + " " + path).isEqualTo(204);
             for (String method : new String[] {"POST", "PATCH", "PUT", "DELETE"})
-                assertThat(call(method, "/api/v1/meetings/m1/chats", role).getStatus()).isEqualTo(403);
-            for (String path : new String[] {"/api/v1/connectors", "/api/v1/connectors/google/callback",
-                "/api/v1/mailbox/status", "/api/v1/cases/CASE-1/attachments/a1", "/api/v1/documents/d1/export.pdf"})
+                assertThat(call(method, "/api/v1/cases/CASE-2026-1", role).getStatus()).isEqualTo(403);
+            for (String path : new String[] {"/api/v1/mailbox/status", "/api/v1/cases/CASE-1/attachments/a1",
+                "/api/v1/cases/CASE-1/client-context"})
                 assertThat(call("GET", path, role).getStatus()).isEqualTo(403);
         }
     }
     @Test void anAgentRetainsTheirExistingActionsButUnknownRolesFailClosed() throws Exception {
-        assertThat(call("POST", "/api/v1/meetings", "AGENT").getStatus()).isEqualTo(204);
+        assertThat(call("PATCH", "/api/v1/cases/CASE-2026-1", "AGENT").getStatus()).isEqualTo(204);
         assertThat(call("POST", "/api/v1/cases", "AGENT").getStatus()).isEqualTo(204);
         assertThat(call("GET", "/api/v1/cases", "UNKNOWN").getStatus()).isEqualTo(403);
     }
     @Test void aLiveLookupFailureDoesNotUseAnyPreviousRole() throws Exception {
-        assertThat(call("GET", "/api/v1/meetings", "ADMIN").getStatus()).isEqualTo(204);
+        assertThat(call("GET", "/api/v1/cases", "ADMIN").getStatus()).isEqualTo(204);
         when(directory.currentRole()).thenThrow(new IllegalStateException("unavailable"));
         var response = new MockHttpServletResponse();
         FilterChain chain = mock(FilterChain.class);
-        guard.filter().doFilter(new MockHttpServletRequest("GET", "/api/v1/meetings"), response, chain);
+        guard.filter().doFilter(new MockHttpServletRequest("GET", "/api/v1/cases"), response, chain);
         assertThat(response.getStatus()).isEqualTo(503);
         verifyNoInteractions(chain);
     }

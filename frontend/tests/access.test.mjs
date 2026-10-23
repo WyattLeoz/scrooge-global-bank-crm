@@ -76,7 +76,6 @@ test('sections follow the role matrix and never fall back to Agent access', () =
   assert.deepEqual(agentPaths, [
     '/app/cases/inbox',
     '/app/clients',
-    '/app/meetings',
     '/app/outreach',
     '/app/outreach/clients',
     '/app/outreach/campaigns',
@@ -89,7 +88,7 @@ test('sections follow the role matrix and never fall back to Agent access', () =
     assert.ok(paths.includes('/app/team'), `${role} sees Team`);
     assert.ok(paths.includes('/app/audit'), `${role} sees Audit`);
     assert.ok(paths.includes('/app/lake'), `${role} sees Ask the lake`);
-    for (const path of ['/app/cases/inbox', '/app/meetings', '/app/outreach', '/app/outreach/clients', '/app/outreach/campaigns'])
+    for (const path of ['/app/cases/inbox', '/app/outreach', '/app/outreach/clients', '/app/outreach/campaigns'])
       assert.ok(paths.includes(path), `${role} sees read-only ${path}`);
     assert.ok(paths.includes('/app/profile'));
     assert.ok(paths.includes('/app/security'));

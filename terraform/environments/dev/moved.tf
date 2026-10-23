@@ -209,11 +209,6 @@ moved {
 }
 
 moved {
-  from = aws_iam_role.service["meeting-copilot"]
-  to   = module.service["meeting-copilot"].aws_iam_role.service
-}
-
-moved {
   from = aws_iam_role.service["document-verification"]
   to   = module.service["document-verification"].aws_iam_role.service
 }
@@ -226,11 +221,6 @@ moved {
 moved {
   from = aws_iam_role_policy.service["client-management"]
   to   = module.service["client-management"].aws_iam_role_policy.service
-}
-
-moved {
-  from = aws_iam_role_policy.service["meeting-copilot"]
-  to   = module.service["meeting-copilot"].aws_iam_role_policy.service
 }
 
 moved {
@@ -249,11 +239,6 @@ moved {
 }
 
 moved {
-  from = aws_service_discovery_service.main["meeting-copilot"]
-  to   = module.service["meeting-copilot"].aws_service_discovery_service.main
-}
-
-moved {
   from = aws_service_discovery_service.main["document-verification"]
   to   = module.service["document-verification"].aws_service_discovery_service.main
 }
@@ -266,11 +251,6 @@ moved {
 moved {
   from = aws_ecs_task_definition.service["client-management"]
   to   = module.service["client-management"].aws_ecs_task_definition.service
-}
-
-moved {
-  from = aws_ecs_task_definition.service["meeting-copilot"]
-  to   = module.service["meeting-copilot"].aws_ecs_task_definition.service
 }
 
 moved {
@@ -289,11 +269,6 @@ moved {
 }
 
 moved {
-  from = aws_ecs_service.main["meeting-copilot"]
-  to   = module.service["meeting-copilot"].aws_ecs_service.main
-}
-
-moved {
   from = aws_ecs_service.main["document-verification"]
   to   = module.service["document-verification"].aws_ecs_service.main
 }
@@ -309,11 +284,6 @@ moved {
 }
 
 moved {
-  from = aws_appautoscaling_target.service["meeting-copilot"]
-  to   = module.service["meeting-copilot"].aws_appautoscaling_target.service
-}
-
-moved {
   from = aws_appautoscaling_target.service["document-verification"]
   to   = module.service["document-verification"].aws_appautoscaling_target.service
 }
@@ -326,11 +296,6 @@ moved {
 moved {
   from = aws_appautoscaling_policy.cpu["client-management"]
   to   = module.service["client-management"].aws_appautoscaling_policy.cpu
-}
-
-moved {
-  from = aws_appautoscaling_policy.cpu["meeting-copilot"]
-  to   = module.service["meeting-copilot"].aws_appautoscaling_policy.cpu
 }
 
 moved {

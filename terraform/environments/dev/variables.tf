@@ -60,12 +60,6 @@ variable "case_classification_model_id" {
   default     = "apac.amazon.nova-lite-v1:0"
 }
 
-variable "enable_copilot" {
-  description = "Start Copilot only after operator credentials are configured."
-  type        = bool
-  default     = false
-}
-
 variable "enable_document_service" {
   description = "Enable Document Verification only after its CRM access API is implemented and verified."
   type        = bool

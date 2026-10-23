@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * An agent's connection to their own Gmail: the OAuth handshake that creates it, the sealed refresh
- * token, and the short-lived access tokens minted from it. Same design as Meeting Copilot's connectors.
+ * token, and the short-lived access tokens minted from it.
  *
  * <p>The handshake needs three independent secrets to line up: the one-time {@code state} that travels
  * through Google, a binding value set as an HttpOnly cookie in the browser that started it, and a PKCE

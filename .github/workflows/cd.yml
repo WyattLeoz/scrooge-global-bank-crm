@@ -25,7 +25,6 @@ jobs:
             client-management,
             client-request-case-management,
             document-verification,
-            meeting-copilot,
             user-management,
             engagement-outreach,
             lake-exporter,

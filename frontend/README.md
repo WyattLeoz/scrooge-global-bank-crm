@@ -28,12 +28,12 @@ seed/reset buttons, raw request explorer, request inspector, or browser calls to
 
 | Role | Workspace access | Administration |
 | --- | --- | --- |
-| `AGENT` | Client requests, Clients, Meeting prep, Outreach queue, Outreach clients, Campaigns | No staff administration |
+| `AGENT` | Client requests, Clients, Outreach queue, Outreach clients, Campaigns | No staff administration |
 | `ADMIN` / `ROOT_ADMIN` | The same workspace pages with read-only access | Team and Audit log, subject to the existing role hierarchy |
 
 Overview remains role-specific. All roles have their own Profile and Security pages. Outreach pages
-remain fictional previews. Administrator case and meeting views display stored records; mailbox,
-connector, messaging, AI generation, document changes and outreach mutations remain Agent-only.
+remain fictional previews. Administrator case views display stored records; mailbox, messaging,
+AI generation, document changes and outreach mutations remain Agent-only.
 
 Roles are exclusive: Admin and Root cannot own clients or perform client business writes, and only a signed-in administrator sees the
 role selector, which appears once — in **Invite staff**, listing only the roles that administrator may
@@ -116,15 +116,14 @@ are separate and are not copied into those databases. For real local transaction
 | `CLIENT_MANAGEMENT_URL` | Consolidated Client Management: clients, accounts and transactions |
 | `CLIENT_REQUEST_URL` | Client Request / Case Management; main defaults to `http://localhost:8085` |
 | `ACCOUNT_MANAGEMENT_URL` | Optional account-only override; otherwise accounts use `CLIENT_MANAGEMENT_URL` |
-| `MEETING_COPILOT_URL` | Meeting Copilot; default `http://localhost:8084` |
 | `DOCUMENT_ANALYSIS_URL` | Document Verification; default `http://localhost:8080` |
 
 The development proxy routes same-origin API requests to the owning service. The branch's route
 mapping is in `scripts/service-routing.mjs`: identity/staff/audit/password-reset requests go to User
 Management, client/account/transaction requests go to Client Management, and `/actuator/**` goes to
-Client Management for local operations. Main additionally routes case/mailbox, meeting/connector,
-Copilot document and document-analysis requests. Vite preserves these specific routes ahead of the
-Client Management fallback.
+Client Management for local operations. Main additionally routes case/mailbox, lake and
+document-analysis requests. Vite preserves these specific routes ahead of the Client Management
+fallback.
 
 ## Runtime configuration
 
@@ -229,10 +228,6 @@ and the API contract. The synthetic marker and standalone approval actions have 
 
 ## Additional feature areas from main
 
-- **Meeting Copilot:** prep lists, chats, sources/citations, editable and versioned documents,
-  approval, PDF export and connectors. Backend endpoints are wired; live checks remain pending.
-  Gmail/Calendar use OAuth redirects; Google Docs export is disabled in gateway mode. Copilot's
-  transaction integration remains deferred independently of this branch's transaction screens.
 - **Client requests:** the inbox, case decisions and specialist handover are described as previews
   in the original frontend notes. Main now includes case-service API wiring; verify the current
   backend before relying on those older preview labels.

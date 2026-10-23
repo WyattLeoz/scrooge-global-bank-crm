@@ -12,10 +12,6 @@ locals {
       priority = 30, paths = ["/api/v1/clients", "/api/v1/clients/*"]
     }
 
-    meeting-copilot = {
-      priority = 40, paths = ["/api/v1/meetings*", "/api/v1/documents/*", "/api/v1/connectors*"]
-    }
-
     client-request-case-management = {
       priority = 50, paths = ["/api/v1/cases", "/api/v1/cases/*", "/api/v1/mailbox", "/api/v1/mailbox/*"]
     }
@@ -52,12 +48,6 @@ locals {
       {
         # Business events (client and account changes) go to dev's own bus only.
         Effect = "Allow", Action = ["events:PutEvents"], Resource = [aws_cloudwatch_event_bus.main.arn]
-      }
-
-    ]
-    meeting-copilot = [
-      {
-        Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = ["${aws_s3_bucket.private["documents"].arn}/copilot/*"]
       }
 
     ]
@@ -127,7 +117,7 @@ locals {
       CRM_CRYPTO_KEY_ID              = "dev-v1"
       CRM_COGNITO_ISSUER_URI         = local.issuer
       CRM_COGNITO_JWK_SET_URI        = "${local.issuer}/.well-known/jwks.json"
-      CRM_COGNITO_ALLOWED_CLIENT_IDS = join(",", [module.cognito.human_client.id, module.cognito.machine_client_ids["copilot-service"], module.cognito.machine_client_ids["transaction-service"]])
+      CRM_COGNITO_ALLOWED_CLIENT_IDS = join(",", [module.cognito.human_client.id, module.cognito.machine_client_ids["transaction-service"]])
       CRM_USER_MANAGEMENT_BASE_URL   = "http://user-management.crm.local:8080"
       CRM_LEGAL_ENTITY_ID            = "sg"
       CRM_USER_MANAGEMENT_CLIENT_ID  = module.cognito.machine_client_ids["client-service"]
@@ -141,19 +131,6 @@ locals {
       CRM_COGNITO_SCOPE_ACCOUNTS_WRITE = "client-management/accounts.write"
       CRM_CORE_BANKING_BASE_URL        = var.core_banking_base_url
       CRM_EVENTBRIDGE_BUS_NAME         = aws_cloudwatch_event_bus.main.name
-    }
-
-    meeting-copilot = {
-      CRM_DB_URL                             = "jdbc:postgresql://${module.aurora.endpoint}:5432/meeting_copilot?sslmode=require"
-      CRM_COPILOT_COGNITO_ISSUER_URI         = local.issuer
-      CRM_COPILOT_COGNITO_JWK_SET_URI        = "${local.issuer}/.well-known/jwks.json"
-      CRM_COPILOT_COGNITO_ALLOWED_CLIENT_IDS = module.cognito.human_client.id
-      CRM_CLIENT_MANAGEMENT_BASE_URL         = "http://client-management.crm.local:8080"
-      CRM_ACCOUNT_MANAGEMENT_BASE_URL        = "http://account-management-unavailable.crm.local:8080"
-      CRM_COPILOT_OAUTH_REDIRECT_BASE_URL    = "https://${module.api_edge.domain_name}"
-      CRM_COPILOT_FRONTEND_BASE_URL          = "https://${module.api_edge.domain_name}"
-      # Staff read guard: every request asks User Management for the caller's current role.
-      USER_MANAGEMENT_URL = "http://user-management.crm.local:8080"
     }
 
     client-request-case-management = {
@@ -205,10 +182,6 @@ locals {
       username = "DB_USERNAME", password = "DB_PASSWORD"
     }
 
-    meeting-copilot = {
-      username = "CRM_DB_USERNAME", password = "CRM_DB_PASSWORD"
-    }
-
     document-verification = {
       username = "DOCUMENT_DB_USER", password = "DOCUMENT_DB_PASSWORD"
     }
@@ -228,13 +201,6 @@ locals {
       CRM_CRYPTO_SECRET_KEY             = aws_secretsmanager_secret.runtime["client-crypto"].arn
       CRM_USER_MANAGEMENT_CLIENT_SECRET = "${aws_secretsmanager_secret.runtime["client-machine"].arn}:client_secret::"
     }
-
-    meeting-copilot = var.enable_copilot ? {
-      CRM_COPILOT_CREDENTIAL_ENCRYPTION_KEY = aws_secretsmanager_secret.runtime["copilot-crypto"].arn
-      CRM_COPILOT_AI_API_KEY                = "${data.aws_secretsmanager_secret.operator["copilot"].arn}:api_key::"
-      CRM_COPILOT_GOOGLE_CLIENT_ID          = "${data.aws_secretsmanager_secret.operator["copilot"].arn}:google_client_id::"
-      CRM_COPILOT_GOOGLE_CLIENT_SECRET      = "${data.aws_secretsmanager_secret.operator["copilot"].arn}:google_client_secret::"
-    } : {}
 
     client-request-case-management = merge({
       CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY = aws_secretsmanager_secret.runtime["case-crypto"].arn

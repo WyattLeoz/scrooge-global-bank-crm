@@ -1,10 +1,4 @@
-import {
-  AdminCaseInboxPage,
-  AdminCaseDetailPage,
-  AdminMeetingListPage,
-  AdminMeetingDetailPage,
-  AdminMeetingDocumentPage,
-} from '@/pages/admin/ReadOnlyWorkspaces';
+import { AdminCaseInboxPage, AdminCaseDetailPage } from '@/pages/admin/ReadOnlyWorkspaces';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import { Loader2, Lock, ShieldAlert } from 'lucide-react';
@@ -17,14 +11,6 @@ import { Card } from '@/components/ui/Card';
 import { roleLabel } from '@/lib/format';
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 import { ForgotPasswordPage, ResetPasswordPage } from '@/pages/auth/PasswordResetPages';
-const MeetingListPage = lazy(() => import('@/pages/meetings/MeetingListPage').then((module) => ({ default: module.MeetingListPage })));
-const MeetingChatPage = lazy(() => import('@/pages/meetings/MeetingChatPage').then((module) => ({ default: module.MeetingChatPage })));
-const MeetingDocumentPage = lazy(() =>
-  import('@/pages/meetings/MeetingDocumentPage').then((module) => ({ default: module.MeetingDocumentPage })),
-);
-const MeetingConnectorsPage = lazy(() =>
-  import('@/pages/meetings/MeetingConnectorsPage').then((module) => ({ default: module.MeetingConnectorsPage })),
-);
 const OverviewPage = lazy(() => import('@/pages/OverviewPage').then((module) => ({ default: module.OverviewPage })));
 const ClientRegistryPage = lazy(() =>
   import('@/pages/clients/ClientRegistryPage').then((module) => ({ default: module.ClientRegistryPage })),
@@ -253,38 +239,6 @@ export function App() {
                   }
                 >
                   <Route index element={<OverviewPage />} />
-                  <Route
-                    path="meetings"
-                    element={
-                      <RequireRole roles={clientReaders}>
-                        <StaffWorkspace agentPage={<MeetingListPage />} adminPage={<AdminMeetingListPage />} />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="meetings/connectors"
-                    element={
-                      <RequireRole roles={agent}>
-                        <MeetingConnectorsPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="meetings/:meetingId"
-                    element={
-                      <RequireRole roles={clientReaders}>
-                        <StaffWorkspace agentPage={<MeetingChatPage />} adminPage={<AdminMeetingDetailPage />} />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="meetings/:meetingId/documents/:documentId"
-                    element={
-                      <RequireRole roles={clientReaders}>
-                        <StaffWorkspace agentPage={<MeetingDocumentPage />} adminPage={<AdminMeetingDocumentPage />} />
-                      </RequireRole>
-                    }
-                  />
                   <Route
                     path="cases"
                     element={

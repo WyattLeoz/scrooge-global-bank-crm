@@ -22,7 +22,7 @@ data "aws_secretsmanager_secrets" "staff" {
 }
 
 data "aws_secretsmanager_secret" "operator" {
-  for_each = toset(concat(["root-email", "sender-address"], var.enable_copilot ? ["copilot"] : [], var.enable_case_gmail ? ["gmail"] : []))
+  for_each = toset(concat(["root-email", "sender-address"], var.enable_case_gmail ? ["gmail"] : []))
   name     = "${var.project_name}/operator/${each.key}"
 }
 

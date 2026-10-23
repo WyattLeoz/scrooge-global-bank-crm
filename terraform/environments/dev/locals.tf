@@ -4,7 +4,7 @@ locals {
     Project = var.project_name, Environment = "dev", ManagedBy = "Terraform"
   }
 
-  boundaries = toset(["user-management", "client-management", "meeting-copilot", "document-verification", "client-request-case-management", "engagement-outreach"])
+  boundaries = toset(["user-management", "client-management", "document-verification", "client-request-case-management", "engagement-outreach"])
   implemented = {
     user-management = {
       database = "user_management", schema = "user_management"
@@ -12,10 +12,6 @@ locals {
 
     client-management = {
       database = "client_management", schema = "client_management"
-    }
-
-    meeting-copilot = {
-      database = "meeting_copilot", schema = "public"
     }
 
     document-verification = {
@@ -29,7 +25,7 @@ locals {
   }
 
   active = {
-    for name, config in local.implemented : name => config if(name != "meeting-copilot" || var.enable_copilot) && (name != "document-verification" || var.enable_document_service)
+    for name, config in local.implemented : name => config if name != "document-verification" || var.enable_document_service
   }
 
   staff_secret_arn = try(one(data.aws_secretsmanager_secrets.staff.arns), null)
@@ -38,7 +34,6 @@ locals {
   token_endpoint = "https://${module.cognito.domain}.auth.${var.aws_region}.amazoncognito.com/oauth2/token"
   machine_scopes = {
     client-service      = ["user-management/authorization.check", "user-management/audit-events.write", "user-management/audit-events.read"]
-    copilot-service     = ["client-management/internal.access", "client-management/clients.read"]
     account-service     = ["user-management/authorization.check", "user-management/audit-events.write"]
     transaction-service = ["user-management/authorization.check", "client-management/internal.access"]
   }

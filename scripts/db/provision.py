@@ -92,7 +92,7 @@ def main():
         for name, client_id in json.loads(os.environ["MACHINE_CLIENTS"]).items():
             client = cognito.describe_user_pool_client(UserPoolId=os.environ["USER_POOL_ID"], ClientId=client_id)["UserPoolClient"]
             secret_store.put_secret_value(SecretId=runtime[name], SecretString=json.dumps({"client_secret": client["ClientSecret"]}))
-        for name in ("client-crypto", "copilot-crypto", "case-crypto", "verification"):
+        for name in ("client-crypto", "case-crypto", "verification"):
             metadata = secret_store.describe_secret(SecretId=runtime[name])
             if not any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
                 secret_store.put_secret_value(SecretId=runtime[name], SecretString=base64.b64encode(secrets.token_bytes(32)).decode())

@@ -12,7 +12,7 @@ import boto3
 
 ROOT = Path(__file__).resolve().parents[2]
 DEV = ROOT / "terraform/environments/dev"
-IMPLEMENTED = ("user-management", "client-management", "meeting-copilot", "document-verification", "client-request-case-management")
+IMPLEMENTED = ("user-management", "client-management", "document-verification", "client-request-case-management")
 STATUS = "/scrooge-crm-dev/status"
 RELEASE = "/scrooge-crm-dev/release"
 
@@ -40,7 +40,7 @@ def release_variables(release):
                 core_banking_token_uri=release.get("core_banking_token", "https://core-banking-unconfigured.invalid/oauth/token"),
                 core_banking_source_system=release.get("core_banking_source", "CORE-BANK"),
                 service_image_tags=release["images"], tools_image_tag=release["tools"],
-                frontend_revision=release["frontend"], enable_copilot=release["copilot"], enable_case_gmail=release.get("gmail", False),
+                frontend_revision=release["frontend"], enable_case_gmail=release.get("gmail", False),
                 enable_lake=release.get("lake", False),
                 paused=release.get("paused", False),
                 enable_model_endpoint=release["model"], model_image_digest=release["model_image"],
@@ -249,8 +249,6 @@ def resume(ssm, ecs, previous):
 
 def enabled_services(variables):
     names = ["user-management", "client-management", "client-request-case-management"]
-    if variables["enable_copilot"]:
-        names.append("meeting-copilot")
     if variables.get("enable_document_service", False):
         names.append("document-verification")
     return names
@@ -271,7 +269,6 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("operation", choices=("start", "deploy", "destroy", "destroy-plan", "plan", "pause", "resume"))
     parser.add_argument("--revision", default=os.environ.get("GITHUB_SHA", ""))
-    parser.add_argument("--enable-copilot", action="store_true")
     parser.add_argument("--enable-model", action="store_true")
     parser.add_argument("--enable-gmail", action="store_true")
     parser.add_argument("--enable-lake", action="store_true")
@@ -326,7 +323,7 @@ def main():
         if args.enable_model:
             args.model_image = args.model_image or read_parameter(ssm, "/scrooge-crm/operator/model/image-digest") or ""
             args.model_key = args.model_key or read_parameter(ssm, "/scrooge-crm/operator/model/artifact-key") or ""
-        variables = dict(enable_copilot=args.enable_copilot, enable_case_gmail=args.enable_gmail, enable_lake=args.enable_lake,
+        variables = dict(enable_case_gmail=args.enable_gmail, enable_lake=args.enable_lake,
                          enable_model_endpoint=args.enable_model,
                          model_image_digest=args.model_image, model_artifact_key=args.model_key,
                          legal_entity_id=os.environ.get("LEGAL_ENTITY_ID") or "sg",
@@ -360,7 +357,7 @@ def main():
         Key=f"builds/{args.revision}/index.html")
     # Verify mandatory operator metadata without retrieving secret values.
     store = session.client("secretsmanager")
-    for name in (["copilot"] if variables["enable_copilot"] else []) + (["gmail"] if variables.get("enable_case_gmail") else []):
+    for name in ["gmail"] if variables.get("enable_case_gmail") else []:
         metadata = store.describe_secret(SecretId=f"scrooge-crm/operator/{name}")
         if not any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
             raise RuntimeError(f"Populate operator/{name} through Secrets Manager before Start")

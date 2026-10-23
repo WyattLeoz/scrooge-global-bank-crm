@@ -17,8 +17,8 @@ import org.springframework.web.client.RestClientResponseException;
 
 /**
  * The agent's clients, read from Client Management with the agent's own bearer token, so only clients
- * that service lets this agent see can ever match an email. The same token forwarding Meeting Copilot
- * uses; there is no machine-to-machine client listing yet.
+ * that service lets this agent see can ever match an email. There is no machine-to-machine client
+ * listing yet.
  */
 @Component
 class RestClientDirectoryAdapter implements ClientDirectoryPort {

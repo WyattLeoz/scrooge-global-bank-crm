@@ -1,8 +1,8 @@
 # Code conventions
 
 The team's convention document, reproduced verbatim below. It was written for
-`services/user-management/`. **Feature 5 (`services/meeting-copilot/`) adopts it
-unchanged** unless the team agrees otherwise.
+`services/user-management/`. Other services adopt it unchanged unless the team
+agrees otherwise.
 
 Two things in the original are now out of date against the actual repo — noted
 inline and corrected in `AGENTS.md`:

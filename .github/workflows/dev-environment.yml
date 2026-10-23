@@ -17,10 +17,6 @@ on:
       confirmation:
         description: For Destroy type destroy-dev, destroy-foundation or destroy-security
         type: string
-      enable_copilot:
-        description: OPTIONAL - Enable Meeting Copilot (requires operator/copilot secret)
-        type: boolean
-        default: false
       enable_gmail:
         description: OPTIONAL - Give the case service Gmail access (requires operator/gmail secret)
         type: boolean
@@ -74,7 +70,6 @@ jobs:
           TARGET: ${{ inputs.target }}
           OPERATION: ${{ inputs.operation }}
           CONFIRMATION: ${{ inputs.confirmation }}
-          COPILOT: ${{ inputs.enable_copilot }}
           GMAIL: ${{ inputs.enable_gmail }}
           LAKE: ${{ inputs.enable_lake }}
           MODEL: ${{ inputs.enable_model }}

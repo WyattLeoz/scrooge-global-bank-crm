@@ -26,7 +26,6 @@ export function OverviewPage() {
             New client
           </ButtonLink>
           <ButtonLink to="/app/cases">Analyse NRIC</ButtonLink>
-          <ButtonLink to="/app/meetings">Meeting prep</ButtonLink>
         </div>
       )}
       {me.role === 'AGENT' ? <AgentOverview /> : <AdminOverview />}

@@ -37,7 +37,7 @@ class StaffReadScopeAdapterTest {
         server.verify();
     }
     @Test void administratorClientScopeIsPaginatedAndDeniedClientReadsStayDenied() {
-        var request = new MockHttpServletRequest("GET", "/api/v1/meetings");
+        var request = new MockHttpServletRequest("GET", "/api/v1/cases");
         request.setAttribute(StaffReadGuard.ROLE, "ADMIN");
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(
@@ -53,7 +53,7 @@ class StaffReadScopeAdapterTest {
         server.verify();
     }
     @Test void aRoleHeaderCannotCreateAnAdministratorReadScope() {
-        var request = new MockHttpServletRequest("GET", "/api/v1/meetings"); request.addHeader("X-Role", "ADMIN");
+        var request = new MockHttpServletRequest("GET", "/api/v1/cases"); request.addHeader("X-Role", "ADMIN");
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         assertThat(scope.isAdministrator()).isFalse();
         assertThat(scope.clientIds()).isEmpty();

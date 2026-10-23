@@ -18,7 +18,6 @@ export default defineConfig(({ command, mode }) => {
   // Accounts now belong to Client Management; retain an explicit override for other environments.
   const accountManagement = env.ACCOUNT_MANAGEMENT_URL || clientManagement;
   const documentAnalysis = env.DOCUMENT_ANALYSIS_URL ?? 'http://localhost:8080';
-  const meetingCopilot = env.MEETING_COPILOT_URL ?? 'http://localhost:8084';
   const lakeAgent = env.LAKE_AGENT_URL ?? 'http://localhost:8090';
 
   // Vite matches the full request URL, so a query string is also a valid prefix boundary.
@@ -28,8 +27,6 @@ export default defineConfig(({ command, mode }) => {
     '^/api/v1/clients/[^/]+/accounts(?:/|[?]|$)': { target: accountManagement, changeOrigin: true },
     '^/api/v1/accounts(?:/|[?]|$)': { target: accountManagement, changeOrigin: true },
     '^/api/v1/(cases|mailbox)(?:/|[?]|$)': { target: clientRequests, changeOrigin: true },
-    '^/api/v1/(meetings|connectors)(?:/|[?]|$)': { target: meetingCopilot, changeOrigin: true },
-    '^/api/v1/documents(?:/|[?]|$)': { target: meetingCopilot, changeOrigin: true },
     '^/api/v1/lake(?:/|[?]|$)': { target: lakeAgent, changeOrigin: true },
     '^/api/v1/password-reset(?:/|[?]|$)': { target: userManagement, changeOrigin: true },
   };

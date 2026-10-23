@@ -42,7 +42,6 @@ Each service is a Spring Boot 4.1 application with the same internal shape
 | --- | --- |
 | `services/client-management/` | Consolidated **Client, Account, and Transaction** service — client profiles, bank accounts, and read-only imported transaction history. See `services/client-management/docs/README.md`. |
 | `services/user-management/` | Identity, roles, sessions, agent→client authorization checks. OAuth2 **resource server** only — validates tokens, never issues them. Identity provider behind `IdentityProviderPort` (Cognito today, Keycloak permitted) — no AWS SDK type escapes `infrastructure/cognito/`. |
-| `services/meeting-copilot/` | **Feature 5** — Meeting Context AI Copilot, now a chat interface over the same context pipeline. See its spec doc. |
 
 Branches in flight: `microservice/account-mgmt`, `microservice/client-mgmt`,
 `microservice/transactions`. `microservice/user-mgmt` is merged to `main`.
@@ -64,9 +63,6 @@ Three, chosen to be distinct from each other:
 - **B** — RM copilot with agent orchestration and MCP tools
 - **C** — portfolio health and data quality (deliberately no AI)
 
-Feature 5 as scoped in `docs/features/feature-05-meeting-context-copilot.md` is
-the meeting-preparation slice of the copilot line of work.
-
 ## Shared platform decisions
 
 - **PostgreSQL** (Aurora Serverless v2) with **Flyway** migrations per service.
@@ -74,16 +70,12 @@ the meeting-preparation slice of the copilot line of work.
 - **Instants in UTC**, stored `TIMESTAMPTZ`, formatted only in the frontend.
 - **Audit is a domain concern**, written through a port, and must survive any
   successful business change. Operational logging is separate and may be lossy.
-- **MCP is an integration layer, not the innovation.** External sources (Gmail,
-  Calendar, Zoom) sit behind a connector gateway so the core workflow never
-  depends on a provider's details.
 
 ## Where to look
 
 | You want | Read |
 | --- | --- |
 | Coding rules | `AGENTS.md` |
-| Feature 5 scope, API, tests | `docs/features/feature-05-meeting-context-copilot.md` |
 | client-management specifics | `services/client-management/docs/README.md` |
 | user-management specifics | `services/user-management/CONVENTIONS.md` |
 | Commit format | `AGENTS.md` § Commits and branches |

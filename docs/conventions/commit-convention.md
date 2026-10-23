@@ -30,8 +30,8 @@ the team doc (qoomon/git-conventional-commits). This is the working subset.
 
 - Imperative, present tense — "add", not "added"/"adds". Think *"this commit will…"*.
 - **Do not** capitalise the first letter. **Do not** end with a period.
-- Scope is optional and project-defined. **Never use an issue identifier as a scope.**
-  Feature 5 work uses `meeting-copilot`.
+- Scope is optional and project-defined, usually the service or area (`cases`, `lake`,
+  `frontend`, `dev`). **Never use an issue identifier as a scope.**
 - Breaking change: `!` before the colon (`feat(api)!: remove status endpoint`),
   plus a `BREAKING CHANGE:` footer.
 - Footer may reference issues: `Closes #123`.
@@ -47,13 +47,13 @@ Merge branch '<branch name>'      ← default git merge message
 Revert "<reverted subject line>"  ← default git revert message
 ```
 
-## Examples from this feature
+## Examples
 
 ```
-feat(meeting-copilot): add context selection policy
-fix(meeting-copilot): prevent snapshot build before authorization check
-refactor(meeting-copilot): move source references into traceability package
-test(meeting-copilot): add deny case for cross-agent client access
-docs: record feature 5 api surface
-build(meeting-copilot): add archunit layering test
+feat(cases): client context and draft replies on the case page
+fix(lake): the agent picks up each new export
+refactor(client-management): move source references into a traceability package
+test(cases): add deny case for cross-agent client access
+docs(lake): how to run, check and deploy the lake and its agent
+build(lake): build, test, scan and publish the lake exporter image
 ```

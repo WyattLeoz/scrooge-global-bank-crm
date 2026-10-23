@@ -20,7 +20,6 @@ const SECURITY: NavSection = { to: '/app/security', label: 'Security' };
 const WORKSPACES: NavSection[] = [
   { to: '/app/cases/inbox', label: 'Client requests' },
   CLIENTS,
-  { to: '/app/meetings', label: 'Meeting prep' },
   { to: '/app/outreach', label: 'Outreach queue' },
   { to: '/app/outreach/clients', label: 'Outreach clients' },
   { to: '/app/outreach/campaigns', label: 'Campaigns' },
