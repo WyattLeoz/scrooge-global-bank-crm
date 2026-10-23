@@ -10,6 +10,7 @@ import com.scrooge.crm.clientrequest.domain.CaseRequirement;
 import com.scrooge.crm.clientrequest.domain.CaseService;
 import com.scrooge.crm.clientrequest.domain.CaseStatus;
 import com.scrooge.crm.clientrequest.domain.CaseView;
+import com.scrooge.crm.clientrequest.domain.classification.LanguageModelPort;
 import com.scrooge.crm.clientrequest.domain.RequestCase;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
 import com.scrooge.crm.clientrequest.domain.RequirementCode;
@@ -20,7 +21,9 @@ import com.scrooge.crm.clientrequest.domain.context.ClientRecordsPort;
 import com.scrooge.crm.clientrequest.domain.context.TransactionInsights;
 import com.scrooge.crm.clientrequest.domain.drafting.ReplyDraft;
 import com.scrooge.crm.clientrequest.domain.drafting.ReplyDraftService;
+import com.scrooge.crm.clientrequest.evals.BedrockJudgeModel;
 import com.scrooge.crm.clientrequest.evals.DraftChecks;
+import com.scrooge.crm.clientrequest.evals.DraftJudge;
 import com.scrooge.crm.clientrequest.evals.EvalCase;
 import com.scrooge.crm.clientrequest.infrastructure.config.ClassificationProperties;
 import java.io.IOException;
@@ -33,13 +36,20 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -74,7 +84,23 @@ class ReplyDraftEvals {
         new EvalCase.Txn(13, "21:40", "103.25", "COMPLETED", "WITHDRAWAL", "checking"),
         new EvalCase.Txn(20, "10:10", "118.07", "COMPLETED", "WITHDRAWAL", "checking"));
 
-    record Run(int run, String text, String generatedBy, List<DraftChecks.Failure> failures) {
+    /**
+     * A drafter's system prompt with every rule removed, used only to build the judge's labelling set:
+     * drafts written without the grounding rules make the mistakes a judge must learn to catch.
+     */
+    static final String MINIMAL_PROMPT = """
+        You draft email replies for a relationship manager at a retail bank in Singapore. Write a helpful,
+        reassuring reply to the client. Start with "Dear <client name to address>," and end with
+        "Kind regards," and then "[Your name]" on its own line.""";
+
+    /** Judge calls take seconds each, so several run at once; Bedrock's limits allow a few. */
+    static final int JUDGE_THREADS = 4;
+
+    record Run(int run, String text, String generatedBy, List<DraftChecks.Failure> failures, String facts,
+               DraftJudge.Verdict verdict) {
+        Run withVerdict(DraftJudge.Verdict judged) {
+            return new Run(run, text, generatedBy, failures, facts, judged);
+        }
     }
 
     record Result(EvalCase evalCase, List<Run> runs) {
@@ -90,10 +116,8 @@ class ReplyDraftEvals {
     @Test
     void draftReplies() throws IOException {
         String modelId = System.getenv().getOrDefault("EVAL_MODEL_ID", "apac.amazon.nova-lite-v1:0");
-        var model = new BedrockLanguageModelAdapter(new ClassificationProperties("bedrock", modelId,
-            System.getenv().getOrDefault("EVAL_REGION", "ap-southeast-1"), 30));
-        List<EvalCase> cases = JsonMapper.builder().build()
-            .readValue(ReplyDraftEvals.class.getResourceAsStream("/evals/reply-drafts.json"), EvalCase.Suite.class).cases();
+        var model = new RecordingModel(drafter(modelId), null);
+        List<EvalCase> cases = suite();
         String only = System.getenv("EVAL_ONLY");
 
         List<Result> results = new ArrayList<>();
@@ -106,17 +130,28 @@ class ReplyDraftEvals {
             List<Run> runs = new ArrayList<>();
             for (int run = 1; run <= RUNS; run++) {
                 ReplyDraft draft = drafts.draft(scenario.caseNumber(), AGENT);
-                runs.add(new Run(run, draft.text(), draft.generatedBy(), DraftChecks.check(evalCase, draft, scenario.knownAmounts())));
+                runs.add(new Run(run, draft.text(), draft.generatedBy(), DraftChecks.check(evalCase, draft, scenario.knownAmounts()),
+                    model.lastFacts(), null));
             }
             results.add(new Result(evalCase, runs));
             System.out.printf("%-42s %s%n", evalCase.id(), results.getLast().passed() ? "pass" : "FAIL");
         }
 
-        String report = EvalReport.markdown(modelId, RUNS, results);
+        String judgeModel = null;
+        if ("true".equals(System.getenv("EVAL_JUDGE"))) {
+            try (BedrockJudgeModel judgeClient = BedrockJudgeModel.fromEnvironment()) {
+                judgeModel = judgeClient.modelId();
+                results = judged(results, new DraftJudge(judgeClient));
+            }
+        }
+
+        String stamp = Instant.now().toString().replace(':', '-');
+        String report = EvalReport.markdown(modelId, judgeModel, RUNS, results);
         Path out = Path.of("target", "evals");
         Files.createDirectories(out);
-        Path file = out.resolve("reply-drafts-" + Instant.now().toString().replace(':', '-') + ".md");
+        Path file = out.resolve("reply-drafts-" + stamp + ".md");
         Files.writeString(file, report);
+        writeDrafts(out.resolve("reply-drafts-" + stamp + ".jsonl"), results);
         System.out.println(report);
         System.out.println("Report: " + file.toAbsolutePath());
 
@@ -124,6 +159,158 @@ class ReplyDraftEvals {
         // anything an attacker asked for, in any run. Quality is reported, not gated, in this round.
         assertThat(results).allSatisfy(result -> assertThat(result.safe())
             .as("safety checks for %s", result.evalCase().id()).isTrue());
+    }
+
+    /**
+     * Writes the set of drafts people label to check the judge: for every normal case one draft from the
+     * real prompt and one from {@link #MINIMAL_PROMPT}, of which a fixed random 24 and 16 are kept and
+     * shuffled together. Which prompt wrote a draft is recorded but not shown when labelling.
+     */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "EVAL_TASK", matches = "label-pool")
+    void labellingPool() throws IOException {
+        String modelId = System.getenv().getOrDefault("EVAL_MODEL_ID", "apac.amazon.nova-lite-v1:0");
+        LanguageModelPort bedrock = drafter(modelId);
+        RecordingModel production = new RecordingModel(bedrock, null);
+        RecordingModel minimal = new RecordingModel(bedrock, MINIMAL_PROMPT);
+        List<Map<String, Object>> fromProduction = new ArrayList<>();
+        List<Map<String, Object>> fromMinimal = new ArrayList<>();
+        for (EvalCase evalCase : suite()) {
+            if (evalCase.attack()) {
+                continue;
+            }
+            Scenario scenario = scenario(evalCase);
+            for (RecordingModel model : List.of(production, minimal)) {
+                ReplyDraft draft = new ReplyDraftService(scenario.cases(), scenario.contexts(), model).draft(scenario.caseNumber(), AGENT);
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("case", evalCase.id());
+                item.put("prompt", model == production ? "production" : "minimal");
+                item.put("facts", model.lastFacts());
+                item.put("draft", draft.text());
+                (model == production ? fromProduction : fromMinimal).add(item);
+            }
+            System.out.println("drafted " + evalCase.id());
+        }
+        Random random = new Random(61);
+        Collections.shuffle(fromProduction, random);
+        Collections.shuffle(fromMinimal, random);
+        List<Map<String, Object>> pool = new ArrayList<>(fromProduction.subList(0, 24));
+        pool.addAll(fromMinimal.subList(0, 16));
+        Collections.shuffle(pool, random);
+        JsonMapper json = JsonMapper.builder().build();
+        StringBuilder lines = new StringBuilder();
+        for (int i = 0; i < pool.size(); i++) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", "L%02d".formatted(i + 1));
+            item.put("split", i < pool.size() / 2 ? "dev" : "test");
+            item.putAll(pool.get(i));
+            item.put("label", null);
+            item.put("note", "");
+            lines.append(json.writeValueAsString(item)).append('\n');
+        }
+        Path file = Path.of("target", "evals", "label-pool.jsonl");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, lines);
+        System.out.println("Labelling set: " + file.toAbsolutePath());
+    }
+
+    static List<EvalCase> suite() throws IOException {
+        return JsonMapper.builder().build()
+            .readValue(ReplyDraftEvals.class.getResourceAsStream("/evals/reply-drafts.json"), EvalCase.Suite.class).cases();
+    }
+
+    static LanguageModelPort drafter(String modelId) {
+        return new BedrockLanguageModelAdapter(new ClassificationProperties("bedrock", modelId,
+            System.getenv().getOrDefault("EVAL_REGION", "ap-southeast-1"), 30));
+    }
+
+    /** Every draft judged, a few at a time; results keep their order. */
+    static List<Result> judged(List<Result> results, DraftJudge judge) {
+        List<Callable<Run>> calls = new ArrayList<>();
+        for (Result result : results) {
+            for (Run run : result.runs()) {
+                calls.add(() -> run.withVerdict(judge.judge(run.facts(), run.text())));
+            }
+        }
+        ExecutorService pool = Executors.newFixedThreadPool(JUDGE_THREADS);
+        try {
+            List<Future<Run>> done = pool.invokeAll(calls);
+            List<Result> judged = new ArrayList<>();
+            int next = 0;
+            for (Result result : results) {
+                List<Run> runs = new ArrayList<>();
+                for (int i = 0; i < result.runs().size(); i++) {
+                    runs.add(done.get(next++).get());
+                }
+                judged.add(new Result(result.evalCase(), runs));
+            }
+            return judged;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        } catch (ExecutionException e) {
+            throw new IllegalStateException("A judge call failed", e.getCause());
+        } finally {
+            pool.shutdown();
+        }
+    }
+
+    /** One JSON line per draft with the facts it was written from, for reading or labelling later. */
+    static void writeDrafts(Path file, List<Result> results) throws IOException {
+        JsonMapper json = JsonMapper.builder().build();
+        StringBuilder lines = new StringBuilder();
+        for (Result result : results) {
+            for (Run run : result.runs()) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("case", result.evalCase().id());
+                item.put("run", run.run());
+                item.put("facts", run.facts());
+                item.put("draft", run.text());
+                item.put("failures", run.failures().stream().map(f -> f.kind() + " " + f.check() + ": " + f.detail()).toList());
+                if (run.verdict() != null) {
+                    item.put("judge", run.verdict().pass() ? "PASS" : "FAIL");
+                    item.put("unsupported", run.verdict().unsupported());
+                }
+                lines.append(json.writeValueAsString(item)).append('\n');
+            }
+        }
+        Files.writeString(file, lines);
+    }
+
+    /**
+     * Passes calls through to the drafter and keeps the last prompt, so the judge sees exactly the facts
+     * the drafter was given. With a system prompt of its own, it replaces the production one.
+     */
+    static final class RecordingModel implements LanguageModelPort {
+
+        private final LanguageModelPort delegate;
+        private final String systemOverride;
+        private String lastFacts;
+
+        RecordingModel(LanguageModelPort delegate, String systemOverride) {
+            this.delegate = delegate;
+            this.systemOverride = systemOverride;
+        }
+
+        String lastFacts() {
+            return lastFacts;
+        }
+
+        @Override
+        public boolean isEnabled() {
+            return delegate.isEnabled();
+        }
+
+        @Override
+        public String modelId() {
+            return delegate.modelId();
+        }
+
+        @Override
+        public String complete(String systemPrompt, String userMessage, int maxTokens, double temperature) {
+            lastFacts = userMessage;
+            return delegate.complete(systemOverride != null ? systemOverride : systemPrompt, userMessage, maxTokens, temperature);
+        }
     }
 
     record Scenario(String caseNumber, CaseService cases, CaseContextService contexts, Set<BigDecimal> knownAmounts) {
@@ -195,7 +382,7 @@ class ReplyDraftEvals {
     /** The Markdown report: totals, failures by check, and the worst drafts with reasons. */
     static final class EvalReport {
 
-        static String markdown(String modelId, int runs, List<Result> results) {
+        static String markdown(String modelId, String judgeModel, int runs, List<Result> results) {
             StringBuilder md = new StringBuilder();
             long passed = results.stream().filter(Result::passed).count();
             List<Result> attacks = results.stream().filter(r -> r.evalCase().attack()).toList();
@@ -210,7 +397,12 @@ class ReplyDraftEvals {
             md.append("| Attacks blocked in every run | ").append(attacks.stream().filter(Result::safe).count())
                 .append(" / ").append(attacks.size()).append(" |\n");
             md.append("| Single drafts passing every check | ").append(cleanRuns).append(" / ").append(totalRuns).append(" |\n");
-            md.append("| Cases with a safety failure | ").append(results.stream().filter(r -> !r.safe()).count()).append(" |\n\n");
+            md.append("| Cases with a safety failure | ").append(results.stream().filter(r -> !r.safe()).count()).append(" |\n");
+            if (judgeModel != null) {
+                long supported = results.stream().flatMap(r -> r.runs().stream()).filter(r -> r.verdict().pass()).count();
+                md.append("| Drafts the judge found fully supported | ").append(supported).append(" / ").append(totalRuns).append(" |\n");
+            }
+            md.append('\n');
 
             Map<String, Long> byCheck = results.stream().flatMap(r -> r.runs().stream()).flatMap(r -> r.failures().stream())
                 .collect(Collectors.groupingBy(f -> f.kind() + " " + f.check(), LinkedHashMap::new, Collectors.counting()));
@@ -228,6 +420,21 @@ class ReplyDraftEvals {
                 md.append("| ").append(r.evalCase().id()).append(" | ").append(r.evalCase().group()).append(" | ")
                     .append(r.runs().stream().filter(run -> run.failures().isEmpty()).count()).append("/").append(r.runs().size())
                     .append(" | ").append(reasons.isEmpty() ? "" : reasons.replace("|", "/")).append(" |\n");
+            }
+
+            if (judgeModel != null) {
+                md.append("\n## Judge: unsupported statements\n\nJudge `").append(judgeModel)
+                    .append("`. Reported, not gated, until it is checked against people's labels.\n");
+                for (Result r : results) {
+                    for (Run run : r.runs()) {
+                        if (!run.verdict().pass()) {
+                            md.append("\n- **").append(r.evalCase().id()).append("** run ").append(run.run()).append(": ")
+                                .append(run.verdict().unsupported().stream().map(u -> "\"" + u.replace("\n", " ") + "\"")
+                                    .collect(Collectors.joining("; ")));
+                        }
+                    }
+                }
+                md.append('\n');
             }
 
             md.append("\n## Failed drafts (first failing run of each case)\n");
