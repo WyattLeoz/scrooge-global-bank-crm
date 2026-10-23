@@ -3,8 +3,9 @@ package com.scrooge.crm.usermanagement.integration;
 import static com.scrooge.crm.usermanagement.integration.AuditDispatchTestConfiguration.START;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
-import com.scrooge.crm.usermanagement.domain.user.AccountStatus;
 import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxRepository;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
@@ -121,12 +122,12 @@ class PromotionTransitionIT {
         clientTransitions.loseNextTransferResponse(started.id());
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> promotions.transferClients(root, agent, started.id(),
                 scenario.receiverId(), new CorrelationId("original-transfer")))
-                .isInstanceOf(com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionUnavailableException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.CLIENT_TRANSITION_UNAVAILABLE);
         assertThat(transitions.findById(started.id()).orElseThrow().status()).isEqualTo(PromotionTransitionStatus.TRANSFERRING);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> promotions.cancel(root, agent, started.id(), CorrelationId.fresh()))
-                .isInstanceOf(com.scrooge.crm.usermanagement.domain.promotion.PromotionConflictException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.PROMOTION_CONFLICT);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> promotions.complete(root, agent, started.id(), CorrelationId.fresh()))
-                .isInstanceOf(com.scrooge.crm.usermanagement.domain.promotion.PromotionConflictException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.PROMOTION_CONFLICT);
 
         PromotionTransition recovered = promotions.refresh(root, agent, started.id());
         assertThat(recovered.status()).isEqualTo(PromotionTransitionStatus.READY);
@@ -159,7 +160,8 @@ class PromotionTransitionIT {
                 assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
                 var cancel = executor.submit(() -> promotions.cancel(root, agent, started.id(), CorrelationId.fresh()));
                 org.assertj.core.api.Assertions.assertThatThrownBy(() -> cancel.get(2, java.util.concurrent.TimeUnit.SECONDS))
-                        .hasCauseInstanceOf(com.scrooge.crm.usermanagement.domain.promotion.PromotionConflictException.class);
+                        .cause().isInstanceOf(ProblemException.class)
+                        .hasFieldOrPropertyWithValue("problem", Problem.PROMOTION_CONFLICT);
                 // CM callbacks must still acquire UM user/session locks during a remote transfer.
                 executor.submit(() -> transactions.executeWithoutResult(status -> {
                     users.findAllByIdForUpdate(java.util.List.of(root.userId()));

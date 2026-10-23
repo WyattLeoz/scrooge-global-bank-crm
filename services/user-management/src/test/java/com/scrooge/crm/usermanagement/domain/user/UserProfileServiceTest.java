@@ -3,53 +3,20 @@ package com.scrooge.crm.usermanagement.domain.user;
 import com.scrooge.crm.usermanagement.domain.*;
 
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
-import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationSnapshot;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizedTarget;
 import com.scrooge.crm.usermanagement.domain.authorization.MutationAuthorizationService;
-import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
-import com.scrooge.crm.usermanagement.domain.authorization.UserPermissionPolicy;
 
-import com.scrooge.crm.usermanagement.domain.session.CrmSession;
-import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
-import com.scrooge.crm.usermanagement.domain.session.LogoutService;
-import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
-import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;
-import com.scrooge.crm.usermanagement.domain.session.SessionPolicy;
-import com.scrooge.crm.usermanagement.domain.session.SessionStatus;
-import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
-import com.scrooge.crm.usermanagement.domain.session.SessionValidity;
 
 import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
-import com.scrooge.crm.usermanagement.domain.audit.AuditAppendConflictException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditAppendService;
 import com.scrooge.crm.usermanagement.domain.audit.AuditChange;
 import com.scrooge.crm.usermanagement.domain.audit.AuditChangeSet;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDeliveryOutcome;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDenialReason;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchPolicy;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchResult;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchService;
-import com.scrooge.crm.usermanagement.domain.audit.AuditEvent;
-import com.scrooge.crm.usermanagement.domain.audit.AuditEventNotFoundException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditField;
 import com.scrooge.crm.usermanagement.domain.audit.AuditIdempotencyKey;
-import com.scrooge.crm.usermanagement.domain.audit.AuditOutbox;
-import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxClaimService;
-import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxRepository;
-import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxStatus;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutcome;
 import com.scrooge.crm.usermanagement.domain.audit.AuditPayload;
-import com.scrooge.crm.usermanagement.domain.audit.AuditPort;
-import com.scrooge.crm.usermanagement.domain.audit.AuditReadPort;
-import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
-import com.scrooge.crm.usermanagement.domain.audit.AuditReadService;
-import com.scrooge.crm.usermanagement.domain.audit.AuditRedriveService;
-import com.scrooge.crm.usermanagement.domain.audit.AuditSettlement;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -60,6 +27,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -135,10 +104,10 @@ class UserProfileServiceTest {
         CrmUser admin = active(Role.ADMIN);
         CrmUser otherAdmin = active(Role.ADMIN);
         when(authorization.authorize(any(), eq(UserOperation.UPDATE_USER_NAME), eq(otherAdmin.id())))
-                .thenThrow(new OperationNotPermittedException(UserOperation.UPDATE_USER_NAME));
+                .thenThrow(new ProblemException(Problem.FORBIDDEN, UserOperation.UPDATE_USER_NAME));
 
         assertThatThrownBy(() -> profiles.renameUser(signedIn(admin), otherAdmin.id(), new UserName("Eve", "X"), KEY, CORRELATION))
-                .isInstanceOf(OperationNotPermittedException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
         assertThat(otherAdmin.firstName()).isEqualTo("Ada");
         verifyNoInteractions(audit);
     }

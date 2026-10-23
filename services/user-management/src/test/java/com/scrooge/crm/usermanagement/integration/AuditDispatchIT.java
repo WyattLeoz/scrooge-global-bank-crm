@@ -4,6 +4,8 @@ import static com.scrooge.crm.usermanagement.integration.AuditDispatchTestConfig
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
 import com.scrooge.crm.usermanagement.domain.audit.AuditAppendService;
 import com.scrooge.crm.usermanagement.domain.audit.AuditDeliveryOutcome;
@@ -11,7 +13,6 @@ import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchPolicy;
 import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchResult;
 import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchService;
 import com.scrooge.crm.usermanagement.domain.audit.AuditEvent;
-import com.scrooge.crm.usermanagement.domain.audit.AuditEventNotFoundException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditIdempotencyKey;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutbox;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxClaimService;
@@ -309,6 +310,6 @@ class AuditDispatchIT {
     @Test
     void redrivingAnUnknownEventIsNotFound() {
         assertThatThrownBy(() -> redrive.redrive(UUID.randomUUID(), UUID.randomUUID(), "redrive-1",
-                CorrelationId.fresh())).isInstanceOf(AuditEventNotFoundException.class);
+                CorrelationId.fresh())).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.AUDIT_EVENT_NOT_FOUND);
     }
 }

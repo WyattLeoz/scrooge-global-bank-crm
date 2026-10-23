@@ -8,19 +8,18 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.user.CrmUser;
-import com.scrooge.crm.usermanagement.domain.user.EmailUnavailableException;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandKey;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandOutbox;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandType;
 import com.scrooge.crm.usermanagement.domain.user.NewUser;
-import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.session.LogoutService;
 import com.scrooge.crm.usermanagement.domain.user.Role;
-import com.scrooge.crm.usermanagement.domain.user.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.user.UserDirectoryService;
 import com.scrooge.crm.usermanagement.domain.user.UserInvitationService;
 import com.scrooge.crm.usermanagement.domain.user.UserLifecycleService;
@@ -31,11 +30,8 @@ import com.scrooge.crm.usermanagement.domain.promotion.PromotionTransition;
 import com.scrooge.crm.usermanagement.domain.credential.MfaRecoveryCompletionService;
 import com.scrooge.crm.usermanagement.domain.credential.PasswordChangeService;
 import com.scrooge.crm.usermanagement.domain.user.UserName;
-import com.scrooge.crm.usermanagement.domain.user.UserNotFoundException;
-import com.scrooge.crm.usermanagement.domain.user.UserNotPendingException;
 import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
 import com.scrooge.crm.usermanagement.domain.user.UserProfileService;
-import com.scrooge.crm.usermanagement.domain.user.UserStatusConflictException;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
 import java.util.List;
 import java.util.UUID;
@@ -160,7 +156,7 @@ class UserControllerTest {
 
     @Test
     void aDirectoryRefusalIsForbidden() {
-        when(directory.list(any(), anyInt(), anyInt())).thenThrow(new OperationNotPermittedException(UserOperation.LIST_USERS));
+        when(directory.list(any(), anyInt(), anyInt())).thenThrow(new ProblemException(Problem.FORBIDDEN, UserOperation.LIST_USERS));
 
         assertThat(mvc.get().uri("/api/v1/users").header(HttpHeaders.AUTHORIZATION, HumanCaller.BEARER))
                 .hasStatus(403).bodyJson().extractingPath("$.code").isEqualTo("FORBIDDEN");
@@ -184,7 +180,7 @@ class UserControllerTest {
     @Test
     void anUnknownOrDeletedUserIsNotFoundAndAMalformedIdIsABadRequest() {
         UUID missing = UUID.randomUUID();
-        when(directory.view(admin, missing)).thenThrow(new UserNotFoundException(missing));
+        when(directory.view(admin, missing)).thenThrow(new ProblemException(Problem.USER_NOT_FOUND, missing));
 
         assertThat(mvc.get().uri("/api/v1/users/" + missing).header(HttpHeaders.AUTHORIZATION, HumanCaller.BEARER))
                 .hasStatus(404).bodyJson().extractingPath("$.code").isEqualTo("USER_NOT_FOUND");
@@ -233,8 +229,8 @@ class UserControllerTest {
         UUID refused = UUID.randomUUID();
         UUID deleted = UUID.randomUUID();
         when(profiles.renameUser(any(), eq(refused), any(), any(), any()))
-                .thenThrow(new OperationNotPermittedException(UserOperation.UPDATE_USER_NAME));
-        when(profiles.renameUser(any(), eq(deleted), any(), any(), any())).thenThrow(new UserDeletedException(deleted));
+                .thenThrow(new ProblemException(Problem.FORBIDDEN, UserOperation.UPDATE_USER_NAME));
+        when(profiles.renameUser(any(), eq(deleted), any(), any(), any())).thenThrow(new ProblemException(Problem.USER_DELETED, deleted));
 
         assertThat(rename("/api/v1/users/" + refused, "key-1", NAME)).hasStatus(403);
         assertThat(rename("/api/v1/users/" + deleted, "key-2", NAME))
@@ -376,7 +372,7 @@ class UserControllerTest {
 
     @Test
     void aRefusedCreationIsForbidden() {
-        when(invitations.create(any(), any(), any(), any())).thenThrow(new OperationNotPermittedException(UserOperation.CREATE_USER));
+        when(invitations.create(any(), any(), any(), any())).thenThrow(new ProblemException(Problem.FORBIDDEN, UserOperation.CREATE_USER));
 
         assertThat(post("/api/v1/users", "key-1", NEW_AGENT.replace("AGENT", "ADMIN")))
                 .hasStatus(403).bodyJson().extractingPath("$.code").isEqualTo("FORBIDDEN");
@@ -384,7 +380,7 @@ class UserControllerTest {
 
     @Test
     void aReservedEmailConflictsWithoutEchoingTheAddress() {
-        when(invitations.create(any(), any(), any(), any())).thenThrow(new EmailUnavailableException());
+        when(invitations.create(any(), any(), any(), any())).thenThrow(new ProblemException(Problem.EMAIL_UNAVAILABLE));
 
         MvcTestResult response = post("/api/v1/users", "key-1", NEW_AGENT);
 
@@ -408,10 +404,10 @@ class UserControllerTest {
         UUID missing = UUID.randomUUID();
         UUID deleted = UUID.randomUUID();
         UUID onboarded = UUID.randomUUID();
-        when(invitations.resend(any(), eq(refused), any(), any())).thenThrow(new OperationNotPermittedException(UserOperation.RESEND_INVITATION));
-        when(invitations.resend(any(), eq(missing), any(), any())).thenThrow(new UserNotFoundException(missing));
-        when(invitations.resend(any(), eq(deleted), any(), any())).thenThrow(new UserDeletedException(deleted));
-        when(invitations.resend(any(), eq(onboarded), any(), any())).thenThrow(new UserNotPendingException(onboarded));
+        when(invitations.resend(any(), eq(refused), any(), any())).thenThrow(new ProblemException(Problem.FORBIDDEN, UserOperation.RESEND_INVITATION));
+        when(invitations.resend(any(), eq(missing), any(), any())).thenThrow(new ProblemException(Problem.USER_NOT_FOUND, missing));
+        when(invitations.resend(any(), eq(deleted), any(), any())).thenThrow(new ProblemException(Problem.USER_DELETED, deleted));
+        when(invitations.resend(any(), eq(onboarded), any(), any())).thenThrow(new ProblemException(Problem.USER_NOT_PENDING, onboarded));
 
         assertThat(post("/api/v1/users/" + refused + "/invitation-resends", "key-1", null)).hasStatus(403);
         assertThat(post("/api/v1/users/" + missing + "/invitation-resends", "key-1", null)).hasStatus(404);
@@ -487,12 +483,12 @@ class UserControllerTest {
         UUID missing = UUID.randomUUID();
         UUID deleted = UUID.randomUUID();
         UUID notActive = UUID.randomUUID();
-        when(lifecycle.disable(any(), eq(refused), any(), any())).thenThrow(new OperationNotPermittedException(UserOperation.DISABLE_USER));
-        when(lifecycle.disable(any(), eq(missing), any(), any())).thenThrow(new UserNotFoundException(missing));
-        when(lifecycle.disable(any(), eq(notActive), any(), any())).thenThrow(new UserStatusConflictException(notActive));
-        when(lifecycle.enable(any(), eq(deleted), any(), any())).thenThrow(new UserDeletedException(deleted));
-        when(lifecycle.delete(any(), eq(deleted), any(), any())).thenThrow(new UserDeletedException(deleted));
-        when(lifecycle.delete(any(), eq(refused), any(), any())).thenThrow(new OperationNotPermittedException(UserOperation.DELETE_USER));
+        when(lifecycle.disable(any(), eq(refused), any(), any())).thenThrow(new ProblemException(Problem.FORBIDDEN, UserOperation.DISABLE_USER));
+        when(lifecycle.disable(any(), eq(missing), any(), any())).thenThrow(new ProblemException(Problem.USER_NOT_FOUND, missing));
+        when(lifecycle.disable(any(), eq(notActive), any(), any())).thenThrow(new ProblemException(Problem.USER_STATUS_CONFLICT, notActive));
+        when(lifecycle.enable(any(), eq(deleted), any(), any())).thenThrow(new ProblemException(Problem.USER_DELETED, deleted));
+        when(lifecycle.delete(any(), eq(deleted), any(), any())).thenThrow(new ProblemException(Problem.USER_DELETED, deleted));
+        when(lifecycle.delete(any(), eq(refused), any(), any())).thenThrow(new ProblemException(Problem.FORBIDDEN, UserOperation.DELETE_USER));
 
         assertThat(post("/api/v1/users/" + refused + "/disable", "key-1", null))
                 .hasStatus(403).bodyJson().extractingPath("$.code").isEqualTo("FORBIDDEN");

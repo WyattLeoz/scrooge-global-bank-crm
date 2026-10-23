@@ -1,7 +1,5 @@
 package com.scrooge.crm.usermanagement.domain.notification;
 
-import com.scrooge.crm.usermanagement.domain.*;
-
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Objects;

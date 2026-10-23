@@ -3,6 +3,8 @@ package com.scrooge.crm.usermanagement.domain.audit;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
 import com.scrooge.crm.usermanagement.infrastructure.config.SharedAuditOwnerProperties;
 import java.util.UUID;
@@ -26,6 +28,6 @@ class ClientAuditReadServiceTest {
     @Test
     void otherMachineCallersCannotUseTheClientView() {
         assertThatThrownBy(() -> service.list(CallingService.ACCOUNT_SERVICE, UUID.randomUUID(), 0, 20))
-                .isInstanceOf(AuditCallerForbiddenException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
     }
 }

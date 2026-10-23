@@ -1,12 +1,13 @@
 package com.scrooge.crm.usermanagement.infrastructure.dynamodb;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditDeliveryOutcome;
 import com.scrooge.crm.usermanagement.domain.audit.AuditEvent;
 import com.scrooge.crm.usermanagement.domain.audit.AuditPort;
 import com.scrooge.crm.usermanagement.domain.audit.AuditReadPort;
 import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
 import com.scrooge.crm.usermanagement.domain.audit.AuditSourceService;
-import com.scrooge.crm.usermanagement.domain.audit.AuditReadUnavailableException;
 import com.scrooge.crm.usermanagement.domain.audit.CanonicalAuditEvent;
 import com.scrooge.crm.usermanagement.domain.audit.CanonicalAuditPayload;
 import com.scrooge.crm.usermanagement.domain.audit.CanonicalAuditStorePort;
@@ -203,7 +204,7 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
             }
             throw new IllegalStateException("unreachable audit page traversal state");
         } catch (SdkException unavailable) {
-            throw new AuditReadUnavailableException(unavailable);
+            throw new ProblemException(Problem.AUDIT_READ_UNAVAILABLE, unavailable);
         }
     }
 
@@ -223,7 +224,7 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
             }
             return Optional.empty();
         } catch (SdkException unavailable) {
-            throw new AuditReadUnavailableException(unavailable);
+            throw new ProblemException(Problem.AUDIT_READ_UNAVAILABLE, unavailable);
         }
     }
 
@@ -261,7 +262,7 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
             }
             throw new IllegalStateException("unreachable audit page traversal state");
         } catch (SdkException unavailable) {
-            throw new AuditReadUnavailableException(unavailable);
+            throw new ProblemException(Problem.AUDIT_READ_UNAVAILABLE, unavailable);
         }
     }
 

@@ -1,35 +1,15 @@
 package com.scrooge.crm.usermanagement.domain.authorization;
 
-import com.scrooge.crm.usermanagement.domain.user.AccountStatus;
 import com.scrooge.crm.usermanagement.domain.user.CredentialTransitionType;
-import com.scrooge.crm.usermanagement.domain.user.CrmEmailReservation;
-import com.scrooge.crm.usermanagement.domain.user.CrmEmailReservationRepository;
 import com.scrooge.crm.usermanagement.domain.user.CrmUser;
 import com.scrooge.crm.usermanagement.domain.user.CrmUserRepository;
-import com.scrooge.crm.usermanagement.domain.user.EmailUnavailableException;
-import com.scrooge.crm.usermanagement.domain.user.NewUser;
 import com.scrooge.crm.usermanagement.domain.user.Role;
-import com.scrooge.crm.usermanagement.domain.user.UserDeletedException;
-import com.scrooge.crm.usermanagement.domain.user.UserDirectoryService;
-import com.scrooge.crm.usermanagement.domain.user.UserInvitationService;
-import com.scrooge.crm.usermanagement.domain.user.UserLifecycleService;
-import com.scrooge.crm.usermanagement.domain.user.UserName;
-import com.scrooge.crm.usermanagement.domain.user.UserNotFoundException;
-import com.scrooge.crm.usermanagement.domain.user.UserNotPendingException;
-import com.scrooge.crm.usermanagement.domain.user.UserProfileService;
-import com.scrooge.crm.usermanagement.domain.user.UserStatusConflictException;
 
-import com.scrooge.crm.usermanagement.domain.*;
 import com.scrooge.crm.usermanagement.domain.session.CrmSession;
 import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
-import com.scrooge.crm.usermanagement.domain.session.LogoutService;
-import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
-import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;
 import com.scrooge.crm.usermanagement.domain.session.SessionPolicy;
-import com.scrooge.crm.usermanagement.domain.session.SessionStatus;
 import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
-import com.scrooge.crm.usermanagement.domain.session.SessionValidity;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
@@ -41,6 +21,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision.DenialReason;
 import java.time.Clock;
 import java.time.Duration;
@@ -148,7 +130,7 @@ class MutationAuthorizationServiceTest {
         locked(nowAnAgent, target);
 
         assertThatThrownBy(() -> service.authorize(enteredAsAdmin, UserOperation.DISABLE_USER, target.id()))
-                .isInstanceOf(OperationNotPermittedException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
     }
 
     @Test
@@ -249,7 +231,7 @@ class MutationAuthorizationServiceTest {
         locked(admin);
 
         assertThatThrownBy(() -> service.authorize(actor, UserOperation.DISABLE_USER, UUID.randomUUID()))
-                .isInstanceOf(UserNotFoundException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.USER_NOT_FOUND);
     }
 
     @Test
@@ -262,7 +244,7 @@ class MutationAuthorizationServiceTest {
         locked(admin, agent);
 
         assertThatThrownBy(() -> service.authorize(actor, UserOperation.ENABLE_USER, agent.id()))
-                .isInstanceOf(UserDeletedException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.USER_DELETED);
     }
 
     @Test
@@ -275,7 +257,7 @@ class MutationAuthorizationServiceTest {
         locked(agentActor, deletedAgent);
 
         assertThatThrownBy(() -> service.authorize(actor, UserOperation.ENABLE_USER, deletedAgent.id()))
-                .isInstanceOf(OperationNotPermittedException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
     }
 
     @Test
@@ -303,10 +285,10 @@ class MutationAuthorizationServiceTest {
         sessionOf(actor);
         locked(admin, root, deletedAdmin);
 
-        assertThatThrownBy(() -> service.authorizeDeletion(actor, root.id())).isInstanceOf(OperationNotPermittedException.class);
-        assertThatThrownBy(() -> service.authorizeDeletion(actor, admin.id())).isInstanceOf(OperationNotPermittedException.class);
-        assertThatThrownBy(() -> service.authorizeDeletion(actor, deletedAdmin.id())).isInstanceOf(OperationNotPermittedException.class);
-        assertThatThrownBy(() -> service.authorizeDeletion(actor, UUID.randomUUID())).isInstanceOf(UserNotFoundException.class);
+        assertThatThrownBy(() -> service.authorizeDeletion(actor, root.id())).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
+        assertThatThrownBy(() -> service.authorizeDeletion(actor, admin.id())).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
+        assertThatThrownBy(() -> service.authorizeDeletion(actor, deletedAdmin.id())).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
+        assertThatThrownBy(() -> service.authorizeDeletion(actor, UUID.randomUUID())).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.USER_NOT_FOUND);
     }
 
     @Test
@@ -329,7 +311,7 @@ class MutationAuthorizationServiceTest {
         locked(admin, otherAdmin);
 
         assertThatThrownBy(() -> service.authorize(actor, UserOperation.DISABLE_USER, otherAdmin.id()))
-                .isInstanceOf(OperationNotPermittedException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
     }
 
     @Test
@@ -365,8 +347,8 @@ class MutationAuthorizationServiceTest {
 
         assertThat(service.authorizeCreation(adminActor, Role.AGENT)).isSameAs(admin);
         assertThatThrownBy(() -> service.authorizeCreation(adminActor, Role.ADMIN))
-                .isInstanceOf(OperationNotPermittedException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
         assertThatThrownBy(() -> service.authorizeCreation(adminActor, Role.ROOT_ADMIN))
-                .isInstanceOf(OperationNotPermittedException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
     }
 }

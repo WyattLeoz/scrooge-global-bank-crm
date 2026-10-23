@@ -1,7 +1,5 @@
 package com.scrooge.crm.usermanagement.domain.notification;
 
-import com.scrooge.crm.usermanagement.domain.*;
-
 import java.util.Objects;
 
 /** A provider result carrying only a fixed diagnostic code, never provider message text. */

@@ -1,5 +1,7 @@
 package com.scrooge.crm.usermanagement.domain.audit;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -20,7 +22,7 @@ public class ClientAuditReadService {
 
     public Page<AuditReadRecord> list(CallingService caller, UUID clientId, int page, int size) {
         if (caller != CallingService.CLIENT_SERVICE) {
-            throw new AuditCallerForbiddenException();
+            throw new ProblemException(Problem.FORBIDDEN);
         }
         return audit.listClient(clientId, owner.legalEntityId(), PageRequest.of(page, size));
     }

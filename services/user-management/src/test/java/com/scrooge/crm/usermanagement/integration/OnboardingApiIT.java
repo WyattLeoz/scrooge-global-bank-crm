@@ -4,6 +4,8 @@ import static com.scrooge.crm.usermanagement.integration.AuditDispatchTestConfig
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.user.AccountStatus;
 import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
 import com.scrooge.crm.usermanagement.domain.audit.AuditIdempotencyKey;
@@ -13,7 +15,6 @@ import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
 import com.scrooge.crm.usermanagement.domain.user.CrmUser;
 import com.scrooge.crm.usermanagement.domain.user.CrmUserRepository;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.domain.InMemoryIdentityProvider;
 import com.scrooge.crm.usermanagement.domain.InMemoryIdentityProvider.Operation;
 import com.scrooge.crm.usermanagement.domain.onboarding.OnboardingService;
@@ -246,7 +247,7 @@ class OnboardingApiIT {
     void aProviderOutageFailsClosedAndARetryAfterItCompletes() {
         CrmUser invited = provisioned();
         profileOf(invited).completeOnboarding();
-        provider.scriptThrow(Operation.FIND_USER, invited.id(), new IdentityProviderUnavailableException("PROVIDER_UNREACHABLE"));
+        provider.scriptThrow(Operation.FIND_USER, invited.id(), new ProblemException(Problem.IDENTITY_PROVIDER_UNAVAILABLE, "PROVIDER_UNREACHABLE"));
         Token token = tokenFor(invited.cognitoSub());
 
         assertThat(complete(token, freshKey()))

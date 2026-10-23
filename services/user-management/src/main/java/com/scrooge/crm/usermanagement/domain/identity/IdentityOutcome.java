@@ -1,6 +1,5 @@
 package com.scrooge.crm.usermanagement.domain.identity;
 
-import com.scrooge.crm.usermanagement.domain.*;
 
 /**
  * What the identity provider did with one command.

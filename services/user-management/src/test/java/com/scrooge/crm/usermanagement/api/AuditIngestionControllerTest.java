@@ -6,13 +6,12 @@ import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.any;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.api.dto.EncryptedAuditPayloadRequest;
 import com.scrooge.crm.usermanagement.api.dto.IngestAuditEventRequest;
-import com.scrooge.crm.usermanagement.domain.audit.AuditCallerForbiddenException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditDeliveryOutcome;
-import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionConflictException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionService;
-import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionUnavailableException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutcome;
 import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -50,16 +49,16 @@ class AuditIngestionControllerTest {
     @Test
     void conflictUnavailableAndForbiddenPropagateToTheirHandlersAndAreCounted() {
         when(service.ingest(eq(CallingService.CLIENT_SERVICE), any()))
-                .thenThrow(new AuditIngestionConflictException(UUID.randomUUID()))
-                .thenThrow(new AuditIngestionUnavailableException())
-                .thenThrow(new AuditCallerForbiddenException());
+                .thenThrow(new ProblemException(Problem.AUDIT_EVENT_CONFLICT, UUID.randomUUID()))
+                .thenThrow(new ProblemException(Problem.AUDIT_INGESTION_UNAVAILABLE))
+                .thenThrow(new ProblemException(Problem.FORBIDDEN));
 
         assertThatThrownBy(() -> controller.ingest(CallingService.CLIENT_SERVICE, request()))
-                .isInstanceOf(AuditIngestionConflictException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.AUDIT_EVENT_CONFLICT);
         assertThatThrownBy(() -> controller.ingest(CallingService.CLIENT_SERVICE, request()))
-                .isInstanceOf(AuditIngestionUnavailableException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.AUDIT_INGESTION_UNAVAILABLE);
         assertThatThrownBy(() -> controller.ingest(CallingService.CLIENT_SERVICE, request()))
-                .isInstanceOf(AuditCallerForbiddenException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
 
         assertThat(count("CLIENT_SERVICE", "CONFLICTED")).isEqualTo(1);
         assertThat(count("CLIENT_SERVICE", "UNAVAILABLE")).isEqualTo(1);

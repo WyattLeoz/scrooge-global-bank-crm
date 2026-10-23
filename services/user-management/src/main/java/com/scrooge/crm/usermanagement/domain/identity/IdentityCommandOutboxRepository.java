@@ -1,7 +1,5 @@
 package com.scrooge.crm.usermanagement.domain.identity;
 
-import com.scrooge.crm.usermanagement.domain.*;
-
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;

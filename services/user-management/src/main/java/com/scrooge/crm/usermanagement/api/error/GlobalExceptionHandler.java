@@ -1,28 +1,8 @@
 package com.scrooge.crm.usermanagement.api.error;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
-import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionConflictException;
-import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionUnavailableException;
-import com.scrooge.crm.usermanagement.domain.audit.AuditReadUnavailableException;
-import com.scrooge.crm.usermanagement.domain.audit.AuditCallerForbiddenException;
-import com.scrooge.crm.usermanagement.domain.audit.AuditEventNotFoundException;
-import com.scrooge.crm.usermanagement.domain.user.EmailUnavailableException;
-import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeVerificationException;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
-import com.scrooge.crm.usermanagement.domain.onboarding.OnboardingIncompleteException;
-import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
-import com.scrooge.crm.usermanagement.domain.ReauthenticationRequiredException;
-import com.scrooge.crm.usermanagement.domain.VerificationServiceUnavailableException;
-import com.scrooge.crm.usermanagement.domain.promotion.PromotionConflictException;
-import com.scrooge.crm.usermanagement.domain.promotion.IneligibleTransferTargetException;
-import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionUnavailableException;
-import com.scrooge.crm.usermanagement.domain.credential.PasswordPolicyException;
-import com.scrooge.crm.usermanagement.domain.credential.MfaRecoveryIncompleteException;
-import com.scrooge.crm.usermanagement.domain.credential.ResetCodeInvalidException;
-import com.scrooge.crm.usermanagement.domain.user.UserDeletedException;
-import com.scrooge.crm.usermanagement.domain.user.UserNotFoundException;
-import com.scrooge.crm.usermanagement.domain.user.UserNotPendingException;
-import com.scrooge.crm.usermanagement.domain.user.UserStatusConflictException;
 import java.net.URI;
 import java.sql.SQLException;
 import java.util.List;
@@ -60,22 +40,11 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    private static final String PROBLEM_TYPE_PREFIX = "urn:crm:problem:";
     private static final URI VALIDATION = URI.create("urn:crm:problem:validation-failed");
     private static final URI CONFLICT = URI.create("urn:crm:problem:conflicting-state");
     private static final URI INTERNAL = URI.create("urn:crm:problem:internal-error");
-    private static final URI FORBIDDEN = URI.create("urn:crm:problem:forbidden");
-    private static final URI USER_NOT_FOUND = URI.create("urn:crm:problem:user-not-found");
-    private static final URI AUDIT_EVENT_NOT_FOUND = URI.create("urn:crm:problem:audit-event-not-found");
-    private static final URI USER_DELETED = URI.create("urn:crm:problem:user-deleted");
     private static final URI SESSION_INVALID = URI.create("urn:crm:problem:session-invalid");
-    private static final URI EMAIL_UNAVAILABLE = URI.create("urn:crm:problem:email-unavailable");
-    private static final URI USER_NOT_PENDING = URI.create("urn:crm:problem:user-not-pending");
-    private static final URI USER_STATUS_CONFLICT = URI.create("urn:crm:problem:user-status-conflict");
-    private static final URI ONBOARDING_INCOMPLETE = URI.create("urn:crm:problem:onboarding-incomplete");
-    private static final URI PROVIDER_UNAVAILABLE = URI.create("urn:crm:problem:identity-provider-unavailable");
-    private static final URI AUDIT_CONFLICT = URI.create("urn:crm:problem:audit-event-conflict");
-    private static final URI AUDIT_UNAVAILABLE = URI.create("urn:crm:problem:audit-store-unavailable");
-    private static final String NOT_PERMITTED_DETAIL = "The caller is not permitted to perform this operation.";
     private static final String INVALID_BODY_DETAIL = "request body is invalid";
 
     /**
@@ -172,59 +141,37 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
-    @ExceptionHandler(AuditIngestionConflictException.class)
-    public ProblemDetail handleAuditConflict(AuditIngestionConflictException ex) {
-        log.warn("conflicting shared audit event refused");
-        return problem(HttpStatus.CONFLICT, AUDIT_CONFLICT, "Audit event conflict", "AUDIT_EVENT_CONFLICT",
-                "A different audit event already uses this event identifier.");
-    }
-
-    @ExceptionHandler(AuditIngestionUnavailableException.class)
-    public ProblemDetail handleAuditUnavailable(AuditIngestionUnavailableException ex) {
-        log.warn("shared audit store unavailable");
-        return problem(HttpStatus.SERVICE_UNAVAILABLE, AUDIT_UNAVAILABLE, "Audit store unavailable",
-                "AUDIT_STORE_UNAVAILABLE", "The audit event could not be durably accepted.");
-    }
-
-    @ExceptionHandler(AuditReadUnavailableException.class)
-    public ProblemDetail handleAuditReadUnavailable(AuditReadUnavailableException ex) {
-        log.warn("shared audit read unavailable");
-        return problem(HttpStatus.SERVICE_UNAVAILABLE, AUDIT_UNAVAILABLE, "Audit store unavailable",
-                "AUDIT_STORE_UNAVAILABLE", "Audit history is temporarily unavailable. Please try again.");
-    }
-
-    @ExceptionHandler(AuditCallerForbiddenException.class)
-    public ProblemDetail handleAuditCallerForbidden(AuditCallerForbiddenException ex) {
-        return problem(HttpStatus.FORBIDDEN, FORBIDDEN, "Forbidden", "FORBIDDEN", NOT_PERMITTED_DETAIL);
-    }
-
-    /** Verification failures intentionally commit their attempt count, expiry, or reservation release. */
-    @ExceptionHandler(EmailChangeVerificationException.class)
-    public ProblemDetail handleEmailChangeVerification(EmailChangeVerificationException ex) {
-        return problem(HttpStatus.CONFLICT, CONFLICT, "Conflicting state", ex.code(),
-                "The verification could not be accepted.");
-    }
-
-    /** A root user must establish a fresh session before changing its own login email. */
-    @ExceptionHandler(ReauthenticationRequiredException.class)
-    public ResponseEntity<ProblemDetail> handleReauthenticationRequired(ReauthenticationRequiredException ex) {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
-                .body(problem(HttpStatus.UNAUTHORIZED, SESSION_INVALID, "Reauthentication required",
-                        "REAUTHENTICATION_REQUIRED", "Authenticate again before performing this operation."));
-    }
-
-    /** A password policy failure identifies the submitted replacement, not an account. */
-    @ExceptionHandler(PasswordPolicyException.class)
-    public ProblemDetail handlePasswordPolicy(PasswordPolicyException ex) {
-        return problem(HttpStatus.BAD_REQUEST, VALIDATION, "Invalid password", "PASSWORD_POLICY_REJECTED",
-                "The password does not meet the required policy.");
-    }
-
-    @ExceptionHandler(ResetCodeInvalidException.class)
-    public ProblemDetail handleResetCodeInvalid(ResetCodeInvalidException ex) {
-        return problem(HttpStatus.CONFLICT, CONFLICT, "Reset could not be completed", "RESET_CODE_INVALID",
-                "The reset code could not be accepted.");
+    /**
+     * Every refusal the domain names. The problem carries its own type, title, code and detail; this
+     * maps its kind to a status. A reauthentication refusal is 401 with a Bearer challenge, so the
+     * frontend signs the user in again.
+     *
+     * <p>The log gets the exception message - a problem name and at most a server-minted identifier
+     * or a fixed classification - and a cause's class only: a provider's message can contain
+     * resource identifiers.
+     */
+    @ExceptionHandler(ProblemException.class)
+    public ResponseEntity<ProblemDetail> handleProblem(ProblemException ex) {
+        Problem problem = ex.problem();
+        if (problem.kind() == Problem.Kind.UNAVAILABLE) {
+            log.warn("dependency unavailable: {}{}", ex.getMessage(),
+                    ex.getCause() == null ? "" : " cause=" + ex.getCause().getClass().getSimpleName());
+        } else {
+            log.info("request refused: {}", ex.getMessage());
+        }
+        HttpStatus status = switch (problem.kind()) {
+            case INVALID -> HttpStatus.BAD_REQUEST;
+            case REAUTHENTICATION_REQUIRED -> HttpStatus.UNAUTHORIZED;
+            case FORBIDDEN -> HttpStatus.FORBIDDEN;
+            case NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case CONFLICT -> HttpStatus.CONFLICT;
+            case UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+        };
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(status);
+        if (status == HttpStatus.UNAUTHORIZED) {
+            response.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+        }
+        return response.body(problem(status, problem));
     }
 
     /**
@@ -240,121 +187,6 @@ public class GlobalExceptionHandler {
         problem.setType(VALIDATION);
         problem.setTitle("Invalid request");
         return problem;
-    }
-
-    /**
-     * The actor's current role does not permit the operation on this target. Neither is named,
-     * so a refusal cannot be used to map what a caller may not do, or to whom.
-     */
-    @ExceptionHandler(OperationNotPermittedException.class)
-    public ProblemDetail handleNotPermitted(OperationNotPermittedException ex) {
-        log.info("operation refused by permission policy: {}", ex.operation());
-        return problem(HttpStatus.FORBIDDEN, FORBIDDEN, "Forbidden", "FORBIDDEN", NOT_PERMITTED_DETAIL);
-    }
-
-    /**
-     * An unknown user - and, on a normal read, a deleted one. Both produce this same problem, so a
-     * read never reveals that a deleted row exists.
-     */
-    @ExceptionHandler(UserNotFoundException.class)
-    public ProblemDetail handleUserNotFound(UserNotFoundException ex) {
-        return problem(HttpStatus.NOT_FOUND, USER_NOT_FOUND, "User not found", "USER_NOT_FOUND", "The user was not found.");
-    }
-
-    /** An audit event ID with no record; the detail never echoes the ID. */
-    @ExceptionHandler(AuditEventNotFoundException.class)
-    public ProblemDetail handleAuditEventNotFound(AuditEventNotFoundException ex) {
-        return problem(HttpStatus.NOT_FOUND, AUDIT_EVENT_NOT_FOUND, "Audit event not found", "AUDIT_EVENT_NOT_FOUND",
-                "The audit event was not found.");
-    }
-
-    /**
-     * A mutation on a soft-deleted user, which is never modified, restored or re-enabled. Reached
-     * only after the actor's permission to manage the target was confirmed.
-     */
-    @ExceptionHandler(UserDeletedException.class)
-    public ProblemDetail handleUserDeleted(UserDeletedException ex) {
-        return problem(HttpStatus.CONFLICT, USER_DELETED, "User deleted", "USER_DELETED", "The user has been deleted.");
-    }
-
-    /**
-     * The login email is reserved. Reached only after the actor was confirmed as an administrator
-     * allowed to create this role, so an Agent cannot use creation to probe which addresses exist.
-     */
-    @ExceptionHandler(EmailUnavailableException.class)
-    public ProblemDetail handleEmailUnavailable(EmailUnavailableException ex) {
-        return problem(HttpStatus.CONFLICT, EMAIL_UNAVAILABLE, "Email unavailable", "EMAIL_UNAVAILABLE",
-                "The email address cannot be assigned to a new user.");
-    }
-
-    /**
-     * The target's current status does not allow the lifecycle action: disabling a user who is not
-     * active, or enabling one who is not disabled. Reached only after the actor was confirmed to manage
-     * the target, and the status itself is still not named.
-     */
-    @ExceptionHandler(UserStatusConflictException.class)
-    public ProblemDetail handleUserStatusConflict(UserStatusConflictException ex) {
-        return problem(HttpStatus.CONFLICT, USER_STATUS_CONFLICT, "User status conflict", "USER_STATUS_CONFLICT",
-                "The user's current status does not allow this operation.");
-    }
-
-    @ExceptionHandler(UserNotPendingException.class)
-    public ProblemDetail handleUserNotPending(UserNotPendingException ex) {
-        return problem(HttpStatus.CONFLICT, USER_NOT_PENDING, "User not pending", "USER_NOT_PENDING",
-                "The user has no pending invitation.");
-    }
-
-    /** The caller has not finished password setup and authenticator enrolment; they stay pending. */
-    @ExceptionHandler(OnboardingIncompleteException.class)
-    public ProblemDetail handleOnboardingIncomplete(OnboardingIncompleteException ex) {
-        return problem(HttpStatus.CONFLICT, ONBOARDING_INCOMPLETE, "Onboarding incomplete", "ONBOARDING_INCOMPLETE",
-                "Password setup and authenticator enrolment are not both complete.");
-    }
-
-    /** Recovery guidance uses fixed classifications rather than provider error text. */
-    @ExceptionHandler(MfaRecoveryIncompleteException.class)
-    public ProblemDetail handleMfaRecoveryIncomplete(MfaRecoveryIncompleteException ex) {
-        return problem(HttpStatus.CONFLICT, URI.create("urn:crm:problem:mfa-recovery-incomplete"),
-                "Recovery could not be confirmed", ex.code(),
-                "Recovery could not yet be confirmed. Follow the recovery screen for the next step.");
-    }
-
-    @ExceptionHandler(ClientTransitionUnavailableException.class)
-    public ProblemDetail handleClientTransitionUnavailable(ClientTransitionUnavailableException ex) {
-        return problem(HttpStatus.SERVICE_UNAVAILABLE, URI.create("urn:crm:problem:client-transition-unavailable"),
-                "Handover service unavailable", "CLIENT_TRANSITION_UNAVAILABLE",
-                "The handover service could not confirm the transition. Its saved progress is preserved; refresh or retry when available.");
-    }
-
-    @ExceptionHandler(PromotionConflictException.class)
-    public ProblemDetail handlePromotionConflict(PromotionConflictException ex) {
-        return problem(HttpStatus.CONFLICT, CONFLICT, "Handover cannot proceed", "PROMOTION_CONFLICT",
-                "Refresh the promotion status. Handover must be ready before completion, and completion cannot race cancellation.");
-    }
-
-    /** The receiving Agent is decided here, where the directory lives, not after the handover call. */
-    @ExceptionHandler(IneligibleTransferTargetException.class)
-    public ProblemDetail handleIneligibleTransferTarget(IneligibleTransferTargetException ex) {
-        return problem(HttpStatus.CONFLICT, URI.create("urn:crm:problem:ineligible-transfer-target"),
-                "Receiving Agent not eligible", "INELIGIBLE_TRANSFER_TARGET",
-                "Choose a different Agent who is active and not the account being promoted.");
-    }
-
-    @ExceptionHandler(VerificationServiceUnavailableException.class)
-    public ProblemDetail handleVerificationServiceUnavailable(VerificationServiceUnavailableException ex) {
-        // Provider messages can contain resource identifiers. Log only the failure classification.
-        log.warn("verification secret unavailable: {}", ex.getCause() == null ? "MISSING_VALUE" : ex.getCause().getClass().getSimpleName());
-        return problem(HttpStatus.SERVICE_UNAVAILABLE, URI.create("urn:crm:problem:verification-service-unavailable"),
-                "Email verification unavailable", "VERIFICATION_SERVICE_UNAVAILABLE",
-                "Email verification is unavailable. Contact your administrator to check the verification service before retrying.");
-    }
-
-    /** Provider-dependent flows remain blocked when the identity state cannot be read. */
-    @ExceptionHandler(IdentityProviderUnavailableException.class)
-    public ProblemDetail handleIdentityProviderUnavailable(IdentityProviderUnavailableException ex) {
-        log.warn("identity provider unavailable: {}", ex.getMessage());
-        return problem(HttpStatus.SERVICE_UNAVAILABLE, PROVIDER_UNAVAILABLE, "Identity provider unavailable",
-                "IDENTITY_PROVIDER_UNAVAILABLE", "The request could not be verified. Try again.");
     }
 
     /** PostgreSQL's SQLState for a unique-constraint violation. */
@@ -398,8 +230,12 @@ public class GlobalExceptionHandler {
                     .body(problem(HttpStatus.UNAUTHORIZED, SESSION_INVALID, "Session invalid", "SESSION_INVALID",
                             "A valid CRM session is required."));
         }
-        return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .body(problem(HttpStatus.FORBIDDEN, FORBIDDEN, "Forbidden", "FORBIDDEN", NOT_PERMITTED_DETAIL));
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(problem(HttpStatus.FORBIDDEN, Problem.FORBIDDEN));
+    }
+
+    private static ProblemDetail problem(HttpStatus status, Problem problem) {
+        return problem(status, URI.create(PROBLEM_TYPE_PREFIX + problem.type()), problem.title(), problem.code(),
+                problem.detail());
     }
 
     private static ProblemDetail problem(HttpStatus status, URI type, String title, String code, String detail) {

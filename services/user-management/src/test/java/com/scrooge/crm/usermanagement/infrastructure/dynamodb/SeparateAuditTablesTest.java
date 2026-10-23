@@ -7,6 +7,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditDeliveryOutcome;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutcome;
 import com.scrooge.crm.usermanagement.domain.audit.AuditSourceService;
@@ -126,7 +128,7 @@ class SeparateAuditTablesTest {
             return QueryResponse.builder().items(List.of()).build();
         });
         assertThatThrownBy(() -> adapter.list(PageRequest.of(0, 10)))
-                .isInstanceOf(IllegalStateException.class).hasMessage("audit store unavailable");
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.AUDIT_READ_UNAVAILABLE);
     }
 
     @Test

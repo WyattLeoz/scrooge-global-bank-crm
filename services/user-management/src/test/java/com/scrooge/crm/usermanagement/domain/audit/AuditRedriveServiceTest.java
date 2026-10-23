@@ -1,26 +1,6 @@
 package com.scrooge.crm.usermanagement.domain.audit;
 
 import com.scrooge.crm.usermanagement.domain.*;
-import com.scrooge.crm.usermanagement.domain.authorization.Actor;
-import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationSnapshot;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizedTarget;
-import com.scrooge.crm.usermanagement.domain.authorization.MutationAuthorizationService;
-import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
-import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
-import com.scrooge.crm.usermanagement.domain.authorization.UserPermissionPolicy;
-import com.scrooge.crm.usermanagement.domain.session.CrmSession;
-import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
-import com.scrooge.crm.usermanagement.domain.session.LogoutService;
-import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
-import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
-import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;
-import com.scrooge.crm.usermanagement.domain.session.SessionPolicy;
-import com.scrooge.crm.usermanagement.domain.session.SessionStatus;
-import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
-import com.scrooge.crm.usermanagement.domain.session.SessionValidity;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -31,6 +11,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -111,7 +93,7 @@ class AuditRedriveServiceTest {
         when(outbox.findByEventIdForUpdate(unknown)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> redrive.redrive(unknown, ACTOR_ID, "redrive-1", CORRELATION))
-                .isInstanceOf(AuditEventNotFoundException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.AUDIT_EVENT_NOT_FOUND);
         verifyNoInteractions(auditAppend);
     }
 }

@@ -1,26 +1,10 @@
 package com.scrooge.crm.usermanagement.domain.audit;
 
-import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
-import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationSnapshot;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizedTarget;
-import com.scrooge.crm.usermanagement.domain.authorization.MutationAuthorizationService;
-import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
 import com.scrooge.crm.usermanagement.domain.authorization.UserPermissionPolicy;
-import com.scrooge.crm.usermanagement.domain.session.CrmSession;
-import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
-import com.scrooge.crm.usermanagement.domain.session.LogoutService;
-import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
-import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
-import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;
-import com.scrooge.crm.usermanagement.domain.session.SessionPolicy;
-import com.scrooge.crm.usermanagement.domain.session.SessionStatus;
-import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
-import com.scrooge.crm.usermanagement.domain.session.SessionValidity;
 
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -38,6 +22,6 @@ public class AuditReadService {
     private final UserPermissionPolicy permissions;
     public AuditReadService(AuditReadPort audit, UserPermissionPolicy permissions) { this.audit = audit; this.permissions = permissions; }
     public Page<AuditReadRecord> list(Actor actor, int page, int size) { authorize(actor); return audit.list(PageRequest.of(page, size, ORDER)); }
-    public AuditReadRecord get(Actor actor, UUID id) { authorize(actor); return audit.findById(id).orElseThrow(() -> new AuditEventNotFoundException(id)); }
-    private void authorize(Actor actor) { if (!permissions.permits(actor.role(), UserOperation.VIEW_AUDIT_EVENTS)) throw new OperationNotPermittedException(UserOperation.VIEW_AUDIT_EVENTS); }
+    public AuditReadRecord get(Actor actor, UUID id) { authorize(actor); return audit.findById(id).orElseThrow(() -> new ProblemException(Problem.AUDIT_EVENT_NOT_FOUND, id)); }
+    private void authorize(Actor actor) { if (!permissions.permits(actor.role(), UserOperation.VIEW_AUDIT_EVENTS)) throw new ProblemException(Problem.FORBIDDEN, UserOperation.VIEW_AUDIT_EVENTS); }
 }

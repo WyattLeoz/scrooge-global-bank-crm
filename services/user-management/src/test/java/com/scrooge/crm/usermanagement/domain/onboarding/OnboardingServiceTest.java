@@ -2,81 +2,19 @@ package com.scrooge.crm.usermanagement.domain.onboarding;
 
 import com.scrooge.crm.usermanagement.domain.*;
 import com.scrooge.crm.usermanagement.domain.user.AccountStatus;
-import com.scrooge.crm.usermanagement.domain.user.CredentialTransitionType;
-import com.scrooge.crm.usermanagement.domain.user.CrmEmailReservation;
-import com.scrooge.crm.usermanagement.domain.user.CrmEmailReservationRepository;
 import com.scrooge.crm.usermanagement.domain.user.CrmUser;
 import com.scrooge.crm.usermanagement.domain.user.CrmUserRepository;
-import com.scrooge.crm.usermanagement.domain.user.EmailUnavailableException;
-import com.scrooge.crm.usermanagement.domain.user.NewUser;
 import com.scrooge.crm.usermanagement.domain.user.Role;
-import com.scrooge.crm.usermanagement.domain.user.UserDeletedException;
-import com.scrooge.crm.usermanagement.domain.user.UserDirectoryService;
-import com.scrooge.crm.usermanagement.domain.user.UserInvitationService;
-import com.scrooge.crm.usermanagement.domain.user.UserLifecycleService;
-import com.scrooge.crm.usermanagement.domain.user.UserName;
-import com.scrooge.crm.usermanagement.domain.user.UserNotFoundException;
-import com.scrooge.crm.usermanagement.domain.user.UserNotPendingException;
-import com.scrooge.crm.usermanagement.domain.user.UserProfileService;
-import com.scrooge.crm.usermanagement.domain.user.UserStatusConflictException;
 
-import com.scrooge.crm.usermanagement.domain.user.AccountStatus;
-import com.scrooge.crm.usermanagement.domain.user.CredentialTransitionType;
-import com.scrooge.crm.usermanagement.domain.user.CrmEmailReservation;
-import com.scrooge.crm.usermanagement.domain.user.CrmEmailReservationRepository;
-import com.scrooge.crm.usermanagement.domain.user.CrmUser;
-import com.scrooge.crm.usermanagement.domain.user.CrmUserRepository;
-import com.scrooge.crm.usermanagement.domain.user.EmailUnavailableException;
-import com.scrooge.crm.usermanagement.domain.user.NewUser;
-import com.scrooge.crm.usermanagement.domain.user.Role;
-import com.scrooge.crm.usermanagement.domain.user.UserDeletedException;
-import com.scrooge.crm.usermanagement.domain.user.UserDirectoryService;
-import com.scrooge.crm.usermanagement.domain.user.UserInvitationService;
-import com.scrooge.crm.usermanagement.domain.user.UserLifecycleService;
-import com.scrooge.crm.usermanagement.domain.user.UserName;
-import com.scrooge.crm.usermanagement.domain.user.UserNotFoundException;
-import com.scrooge.crm.usermanagement.domain.user.UserNotPendingException;
-import com.scrooge.crm.usermanagement.domain.user.UserProfileService;
-import com.scrooge.crm.usermanagement.domain.user.UserStatusConflictException;
-
-import com.scrooge.crm.usermanagement.domain.authorization.Actor;
 import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationSnapshot;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizedTarget;
-import com.scrooge.crm.usermanagement.domain.authorization.MutationAuthorizationService;
-import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
-import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
-import com.scrooge.crm.usermanagement.domain.authorization.UserPermissionPolicy;
 
-import com.scrooge.crm.usermanagement.domain.session.CrmSession;
-import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
-import com.scrooge.crm.usermanagement.domain.session.LogoutService;
 import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
-import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;
-import com.scrooge.crm.usermanagement.domain.session.SessionPolicy;
-import com.scrooge.crm.usermanagement.domain.session.SessionStatus;
-import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
-import com.scrooge.crm.usermanagement.domain.session.SessionValidity;
 
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandClaimService;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandDispatchService;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandKey;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandOutbox;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandOutboxRepository;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandPolicy;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandResult;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandService;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandSettlement;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandStatus;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandType;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityDispatchResult;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityOutcome;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProfile;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderPort;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -86,6 +24,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision.DenialReason;
 import com.scrooge.crm.usermanagement.domain.InMemoryIdentityProvider.Operation;
 import java.time.Duration;
@@ -129,7 +69,7 @@ class OnboardingServiceTest {
         when(remote.activateRegisteredTotp(user.id())).thenReturn(Optional.of(incomplete));
 
         assertThatThrownBy(() -> new OnboardingService(users, remote, activation, checks)
-                .complete(token("sub-finalize"), KEY, CORRELATION)).isInstanceOf(OnboardingIncompleteException.class);
+                .complete(token("sub-finalize"), KEY, CORRELATION)).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.ONBOARDING_INCOMPLETE);
         verifyNoInteractions(activation);
     }
 
@@ -141,7 +81,7 @@ class OnboardingServiceTest {
         when(remote.findUser(user.id())).thenReturn(Optional.of(
                 new IdentityProfile("sub-finalize", true, true, false)));
         assertThatThrownBy(() -> service.complete(token("sub-finalize"), KEY, CORRELATION))
-                .isInstanceOf(OnboardingIncompleteException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.ONBOARDING_INCOMPLETE);
         org.mockito.Mockito.verify(remote, org.mockito.Mockito.never()).activateRegisteredTotp(user.id());
 
         when(remote.findUser(user.id())).thenReturn(Optional.of(
@@ -201,7 +141,7 @@ class OnboardingServiceTest {
         for (String subject : List.of("sub-password-only", "sub-totp-only", "sub-no-profile", "sub-disabled")) {
             assertThatThrownBy(() -> onboarding.complete(token(subject), KEY, CORRELATION))
                     .as(subject)
-                    .isInstanceOf(OnboardingIncompleteException.class);
+                    .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.ONBOARDING_INCOMPLETE);
         }
         verifyNoInteractions(activation, checks);
     }
@@ -221,10 +161,10 @@ class OnboardingServiceTest {
     void aProviderOutageFailsClosedAndActivatesNothing() {
         CrmUser user = pending("sub-1");
         provider.holdProfile(user.id(), "sub-1").completeOnboarding();
-        provider.scriptThrow(Operation.FIND_USER, user.id(), new IdentityProviderUnavailableException("PROVIDER_UNREACHABLE"));
+        provider.scriptThrow(Operation.FIND_USER, user.id(), new ProblemException(Problem.IDENTITY_PROVIDER_UNAVAILABLE, "PROVIDER_UNREACHABLE"));
 
         assertThatThrownBy(() -> onboarding.complete(token("sub-1"), KEY, CORRELATION))
-                .isInstanceOf(IdentityProviderUnavailableException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.IDENTITY_PROVIDER_UNAVAILABLE);
         verifyNoInteractions(activation);
     }
 

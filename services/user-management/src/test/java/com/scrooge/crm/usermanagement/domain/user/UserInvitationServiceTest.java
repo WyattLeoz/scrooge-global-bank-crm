@@ -3,70 +3,29 @@ package com.scrooge.crm.usermanagement.domain.user;
 import com.scrooge.crm.usermanagement.domain.*;
 
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
-import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationSnapshot;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizedTarget;
 import com.scrooge.crm.usermanagement.domain.authorization.MutationAuthorizationService;
-import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
-import com.scrooge.crm.usermanagement.domain.authorization.UserPermissionPolicy;
 
-import com.scrooge.crm.usermanagement.domain.session.CrmSession;
-import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
-import com.scrooge.crm.usermanagement.domain.session.LogoutService;
-import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
-import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;
-import com.scrooge.crm.usermanagement.domain.session.SessionPolicy;
-import com.scrooge.crm.usermanagement.domain.session.SessionStatus;
-import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
-import com.scrooge.crm.usermanagement.domain.session.SessionValidity;
 
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandClaimService;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandDispatchService;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandKey;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandOutbox;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandOutboxRepository;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandPolicy;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandResult;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandService;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandSettlement;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandStatus;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandType;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityDispatchResult;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityOutcome;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityProfile;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderPort;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 
 import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
-import com.scrooge.crm.usermanagement.domain.audit.AuditAppendConflictException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditAppendService;
 import com.scrooge.crm.usermanagement.domain.audit.AuditChange;
 import com.scrooge.crm.usermanagement.domain.audit.AuditChangeSet;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDeliveryOutcome;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDenialReason;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchPolicy;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchResult;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchService;
 import com.scrooge.crm.usermanagement.domain.audit.AuditEvent;
-import com.scrooge.crm.usermanagement.domain.audit.AuditEventNotFoundException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditField;
 import com.scrooge.crm.usermanagement.domain.audit.AuditIdempotencyKey;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutbox;
-import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxClaimService;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxRepository;
-import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxStatus;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutcome;
 import com.scrooge.crm.usermanagement.domain.audit.AuditPayload;
-import com.scrooge.crm.usermanagement.domain.audit.AuditPort;
-import com.scrooge.crm.usermanagement.domain.audit.AuditReadPort;
-import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
-import com.scrooge.crm.usermanagement.domain.audit.AuditReadService;
-import com.scrooge.crm.usermanagement.domain.audit.AuditRedriveService;
-import com.scrooge.crm.usermanagement.domain.audit.AuditSettlement;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -78,6 +37,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -179,11 +140,11 @@ class UserInvitationServiceTest {
     void aRefusedCreationLooksUpNoEmailAndChangesNothing() {
         CrmUser admin = active(Role.ADMIN);
         when(authorization.authorizeCreation(any(), any()))
-                .thenThrow(new OperationNotPermittedException(UserOperation.CREATE_USER));
+                .thenThrow(new ProblemException(Problem.FORBIDDEN, UserOperation.CREATE_USER));
         NewUser newAdmin = new NewUser(new UserName("Eve", "Admin"), "eve@example.test", Role.ADMIN);
 
         assertThatThrownBy(() -> invitations.create(signedIn(admin), newAdmin, KEY, CORRELATION))
-                .isInstanceOf(OperationNotPermittedException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
         verifyNoInteractions(users, auditOutbox, identityCommands, audit);
     }
 
@@ -195,7 +156,7 @@ class UserInvitationServiceTest {
         when(users.existsByEmailNormalized("grace@example.test")).thenReturn(true);
 
         assertThatThrownBy(() -> invitations.create(actor, NEW_AGENT, KEY, CORRELATION))
-                .isInstanceOf(EmailUnavailableException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.EMAIL_UNAVAILABLE);
         verify(users, never()).saveAndFlush(any());
         verifyNoInteractions(identityCommands, audit);
     }
@@ -256,7 +217,7 @@ class UserInvitationServiceTest {
                 .thenReturn(new AuthorizedTarget(admin, onboarded));
 
         assertThatThrownBy(() -> invitations.resend(signedIn(admin), onboarded.id(), KEY, CORRELATION))
-                .isInstanceOf(UserNotPendingException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.USER_NOT_PENDING);
         verifyNoInteractions(audit, identityCommands);
     }
 
@@ -279,10 +240,10 @@ class UserInvitationServiceTest {
         CrmUser admin = active(Role.ADMIN);
         UUID otherAdmin = UUID.randomUUID();
         when(authorization.authorize(any(), eq(UserOperation.RESEND_INVITATION), eq(otherAdmin)))
-                .thenThrow(new OperationNotPermittedException(UserOperation.RESEND_INVITATION));
+                .thenThrow(new ProblemException(Problem.FORBIDDEN, UserOperation.RESEND_INVITATION));
 
         assertThatThrownBy(() -> invitations.resend(signedIn(admin), otherAdmin, KEY, CORRELATION))
-                .isInstanceOf(OperationNotPermittedException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
         verifyNoInteractions(identityCommandOutbox, audit, identityCommands);
     }
 }

@@ -6,11 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 
-import com.scrooge.crm.usermanagement.domain.user.AccountStatus;
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
 import com.scrooge.crm.usermanagement.domain.credential.AdminPasswordResetService;
 import com.scrooge.crm.usermanagement.domain.credential.PasswordResetCompletionService;
-import com.scrooge.crm.usermanagement.domain.credential.ResetCodeInvalidException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxRepository;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
@@ -26,8 +26,6 @@ import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandType;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandDispatchService;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandResult;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderPort;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
-import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.credential.PasswordChangeService;
 import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
@@ -99,7 +97,7 @@ class PasswordWorkflowIT {
                 .thenReturn(CredentialOperationResult.transientFailure("PROVIDER_UNAVAILABLE"));
 
         assertThatThrownBy(() -> passwords.change(original, "replacement-password", CorrelationId.fresh()))
-                .isInstanceOf(IdentityProviderUnavailableException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.IDENTITY_PROVIDER_UNAVAILABLE);
 
         CrmUser blocked = users.findById(user.id()).orElseThrow();
         assertThat(blocked.credentialTransitionId()).isNotNull();
@@ -121,7 +119,7 @@ class PasswordWorkflowIT {
 
         assertThatThrownBy(() -> adminResets.initiate(new Actor(actor.id(), actor.role(),
                 establishSession(actor, START.minusSeconds(60))), target.id(), "reset-" + UUID.randomUUID(), CorrelationId.fresh()))
-                .isInstanceOf(OperationNotPermittedException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
 
         assertThat(commands.findAll().stream().noneMatch(command -> command.userId().equals(target.id())
                 && command.commandType() == IdentityCommandType.RESET_PASSWORD)).isTrue();
@@ -169,7 +167,7 @@ class PasswordWorkflowIT {
                 .thenReturn(CredentialOperationResult.resetCodeInvalid());
 
         assertThatThrownBy(() -> resetCompletions.complete(agent.email(), "bad-code", "replacement-password", CorrelationId.fresh()))
-                .isInstanceOf(ResetCodeInvalidException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.RESET_CODE_INVALID);
 
         assertThat(users.findById(agent.id()).orElseThrow().credentialTransitionId()).isNull();
         assertThat(audits.findAll().stream().noneMatch(audit -> agent.id().equals(audit.targetUserId())

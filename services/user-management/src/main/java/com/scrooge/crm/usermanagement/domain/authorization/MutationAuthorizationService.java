@@ -1,34 +1,16 @@
 package com.scrooge.crm.usermanagement.domain.authorization;
 
-import com.scrooge.crm.usermanagement.domain.user.AccountStatus;
-import com.scrooge.crm.usermanagement.domain.user.CredentialTransitionType;
-import com.scrooge.crm.usermanagement.domain.user.CrmEmailReservation;
-import com.scrooge.crm.usermanagement.domain.user.CrmEmailReservationRepository;
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.user.CrmUser;
 import com.scrooge.crm.usermanagement.domain.user.CrmUserRepository;
-import com.scrooge.crm.usermanagement.domain.user.EmailUnavailableException;
-import com.scrooge.crm.usermanagement.domain.user.NewUser;
 import com.scrooge.crm.usermanagement.domain.user.Role;
-import com.scrooge.crm.usermanagement.domain.user.UserDeletedException;
-import com.scrooge.crm.usermanagement.domain.user.UserDirectoryService;
-import com.scrooge.crm.usermanagement.domain.user.UserInvitationService;
-import com.scrooge.crm.usermanagement.domain.user.UserLifecycleService;
-import com.scrooge.crm.usermanagement.domain.user.UserName;
-import com.scrooge.crm.usermanagement.domain.user.UserNotFoundException;
-import com.scrooge.crm.usermanagement.domain.user.UserNotPendingException;
-import com.scrooge.crm.usermanagement.domain.user.UserProfileService;
-import com.scrooge.crm.usermanagement.domain.user.UserStatusConflictException;
 
-import com.scrooge.crm.usermanagement.domain.*;
 import com.scrooge.crm.usermanagement.domain.session.CrmSession;
 import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
-import com.scrooge.crm.usermanagement.domain.session.LogoutService;
-import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
-import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;
 import com.scrooge.crm.usermanagement.domain.session.SessionPolicy;
 import com.scrooge.crm.usermanagement.domain.session.SessionStatus;
-import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
 import com.scrooge.crm.usermanagement.domain.session.SessionValidity;
 
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision.DenialReason;
@@ -93,15 +75,15 @@ public class MutationAuthorizationService {
      * Rechecks an operation on another user and returns both rows, locked.
      *
      * @throws ActorAuthorizationException if the actor no longer holds authorised access
-     * @throws UserNotFoundException if no user has {@code targetUserId}
-     * @throws OperationNotPermittedException if the actor's current role does not permit it
-     * @throws UserDeletedException if the actor may manage the target but it is deleted
+     * @throws ProblemException {@link Problem#USER_NOT_FOUND} if no user has {@code targetUserId}
+     * @throws ProblemException {@link Problem#FORBIDDEN} if the actor's current role does not permit it
+     * @throws ProblemException {@link Problem#USER_DELETED} if the actor may manage the target but it is deleted
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public AuthorizedTarget authorize(Actor actor, UserOperation operation, UUID targetUserId) {
         AuthorizedTarget authorized = lockAndPermit(actor, operation, targetUserId);
         if (authorized.target().status().isTerminal()) {
-            throw new UserDeletedException(targetUserId);
+            throw new ProblemException(Problem.USER_DELETED, targetUserId);
         }
         return authorized;
     }
@@ -126,12 +108,12 @@ public class MutationAuthorizationService {
 
         List<CrmUser> locked = lockUsers(actor.userId(), targetUserId);
         CrmUser actingUser = recheckActor(actor, locked);
-        CrmUser target = find(locked, targetUserId).orElseThrow(() -> new UserNotFoundException(targetUserId));
+        CrmUser target = find(locked, targetUserId).orElseThrow(() -> new ProblemException(Problem.USER_NOT_FOUND, targetUserId));
 
         // Permission before target state, so an actor who may not manage the target cannot use
         // the conflict to learn that it is deleted.
         if (!permissions.permits(actingUser.role(), actingUser.id(), operation, target.role(), target.id())) {
-            throw new OperationNotPermittedException(operation);
+            throw new ProblemException(Problem.FORBIDDEN, operation);
         }
         return new AuthorizedTarget(actingUser, target);
     }
@@ -142,7 +124,7 @@ public class MutationAuthorizationService {
         requireTargetKind(operation, UserOperation.TargetKind.SELF);
         CrmUser actingUser = recheckActor(actor, lockUsers(actor.userId()));
         if (!permissions.permits(actingUser.role(), operation)) {
-            throw new OperationNotPermittedException(operation);
+            throw new ProblemException(Problem.FORBIDDEN, operation);
         }
         return actingUser;
     }
@@ -186,7 +168,7 @@ public class MutationAuthorizationService {
             throw new ActorAuthorizationException(DenialReason.CREDENTIAL_TRANSITION_ACTIVE);
         }
         if (!permissions.permits(actingUser.role(), UserOperation.LOG_OUT)) {
-            throw new OperationNotPermittedException(UserOperation.LOG_OUT);
+            throw new ProblemException(Problem.FORBIDDEN, UserOperation.LOG_OUT);
         }
         return session;
     }
@@ -196,7 +178,7 @@ public class MutationAuthorizationService {
     public CrmUser authorizeCreation(Actor actor, Role requestedRole) {
         CrmUser actingUser = recheckActor(actor, lockUsers(actor.userId()));
         if (!permissions.permitsCreating(actingUser.role(), requestedRole)) {
-            throw new OperationNotPermittedException(UserOperation.CREATE_USER);
+            throw new ProblemException(Problem.FORBIDDEN, UserOperation.CREATE_USER);
         }
         return actingUser;
     }

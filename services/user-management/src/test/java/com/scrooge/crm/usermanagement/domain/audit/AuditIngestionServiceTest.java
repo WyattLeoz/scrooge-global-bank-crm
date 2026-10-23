@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
 import com.scrooge.crm.usermanagement.infrastructure.config.SharedAuditOwnerProperties;
 import java.time.Instant;
@@ -69,12 +71,12 @@ class AuditIngestionServiceTest {
     @Test
     void rejectsWrongLegalEntityOversizedCiphertextAndTransactionCaller() {
         assertThatThrownBy(() -> service.ingest(CallingService.ACCOUNT_SERVICE, accountRequest("OTHER")))
-                .isInstanceOf(AuditCallerForbiddenException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
         AuditIngestionCommand oversized = clientRequest(new byte[5]);
         assertThatIllegalArgumentException().isThrownBy(
                 () -> service.ingest(CallingService.CLIENT_SERVICE, oversized));
         assertThatThrownBy(() -> service.ingest(CallingService.TRANSACTION_SERVICE, accountRequest("SG")))
-                .isInstanceOf(AuditCallerForbiddenException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
     }
 
     @Test
@@ -85,11 +87,11 @@ class AuditIngestionServiceTest {
 
         nextOutcome = AuditDeliveryOutcome.CONFLICTED;
         assertThatThrownBy(() -> service.ingest(CallingService.ACCOUNT_SERVICE, accountRequest("SG")))
-                .isInstanceOf(AuditIngestionConflictException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.AUDIT_EVENT_CONFLICT);
 
         nextOutcome = AuditDeliveryOutcome.UNAVAILABLE;
         assertThatThrownBy(() -> service.ingest(CallingService.ACCOUNT_SERVICE, accountRequest("SG")))
-                .isInstanceOf(AuditIngestionUnavailableException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.AUDIT_INGESTION_UNAVAILABLE);
     }
 
     private AuditIngestionCommand accountRequest(String legalEntity) {

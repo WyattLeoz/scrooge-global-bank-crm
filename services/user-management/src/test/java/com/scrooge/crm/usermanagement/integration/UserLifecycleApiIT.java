@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.jayway.jsonpath.JsonPath;
 import com.scrooge.crm.usermanagement.domain.user.AccountStatus;
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
@@ -30,7 +32,6 @@ import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
-import com.scrooge.crm.usermanagement.domain.user.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.user.UserLifecycleService;
 import com.scrooge.crm.usermanagement.integration.AuditDispatchTestConfiguration.AdvancingClock;
 import java.time.Duration;
@@ -533,7 +534,7 @@ class UserLifecycleApiIT {
                 assertThatThrownBy(() -> second.get(10, TimeUnit.SECONDS))
                         .isInstanceOf(ExecutionException.class)
                         .cause()
-                        .isInstanceOf(UserDeletedException.class);
+                        .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.USER_DELETED);
             } finally {
                 commit.countDown();
             }

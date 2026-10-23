@@ -1,10 +1,11 @@
 package com.scrooge.crm.usermanagement.infrastructure.cognito;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandResult;
 import com.scrooge.crm.usermanagement.domain.credential.CredentialOperationResult;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProfile;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderPort;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.infrastructure.config.IdentityProperties;
 import com.scrooge.crm.usermanagement.infrastructure.security.ServiceAuthProperties;
 import java.util.List;
@@ -254,10 +255,10 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
             return Optional.empty();
         } catch (SdkException failure) {
             log.warn("Cognito profile read failed for user {}: {}", userId, failure.getClass().getSimpleName());
-            throw new IdentityProviderUnavailableException(PROVIDER_UNREACHABLE);
+            throw new ProblemException(Problem.IDENTITY_PROVIDER_UNAVAILABLE, PROVIDER_UNREACHABLE);
         }
         String subject = subjectOf(response.userAttributes())
-                .orElseThrow(() -> new IdentityProviderUnavailableException(SUBJECT_NOT_RETURNED));
+                .orElseThrow(() -> new ProblemException(Problem.IDENTITY_PROVIDER_UNAVAILABLE, SUBJECT_NOT_RETURNED));
         return Optional.of(new IdentityProfile(
                 subject,
                 Boolean.TRUE.equals(response.enabled()),
@@ -293,7 +294,7 @@ public class CognitoIdentityProviderAdapter implements IdentityProviderPort {
             return findUser(userId);
         } catch (SdkException failure) {
             log.warn("Cognito authenticator activation failed for user {}: {}", userId, failure.getClass().getSimpleName());
-            throw new IdentityProviderUnavailableException(PROVIDER_UNREACHABLE);
+            throw new ProblemException(Problem.IDENTITY_PROVIDER_UNAVAILABLE, PROVIDER_UNREACHABLE);
         }
         return findUser(userId);
     }

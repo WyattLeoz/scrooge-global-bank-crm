@@ -1,78 +1,26 @@
 package com.scrooge.crm.usermanagement.domain.promotion;
 
-import com.scrooge.crm.usermanagement.domain.user.AccountStatus;
-import com.scrooge.crm.usermanagement.domain.user.CredentialTransitionType;
-import com.scrooge.crm.usermanagement.domain.user.CrmEmailReservation;
-import com.scrooge.crm.usermanagement.domain.user.CrmEmailReservationRepository;
 import com.scrooge.crm.usermanagement.domain.user.CrmUser;
-import com.scrooge.crm.usermanagement.domain.user.CrmUserRepository;
-import com.scrooge.crm.usermanagement.domain.user.EmailUnavailableException;
-import com.scrooge.crm.usermanagement.domain.user.NewUser;
 import com.scrooge.crm.usermanagement.domain.user.Role;
-import com.scrooge.crm.usermanagement.domain.user.UserDeletedException;
 import com.scrooge.crm.usermanagement.domain.user.UserDirectoryService;
-import com.scrooge.crm.usermanagement.domain.user.UserInvitationService;
-import com.scrooge.crm.usermanagement.domain.user.UserLifecycleService;
-import com.scrooge.crm.usermanagement.domain.user.UserName;
-import com.scrooge.crm.usermanagement.domain.user.UserNotFoundException;
-import com.scrooge.crm.usermanagement.domain.user.UserNotPendingException;
-import com.scrooge.crm.usermanagement.domain.user.UserProfileService;
-import com.scrooge.crm.usermanagement.domain.user.UserStatusConflictException;
 
 import com.scrooge.crm.usermanagement.domain.*;
 import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransferResult;
 import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionPort;
 import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionState;
-import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionUnavailableException;
 
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
-import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationSnapshot;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizedTarget;
 import com.scrooge.crm.usermanagement.domain.authorization.MutationAuthorizationService;
-import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
-import com.scrooge.crm.usermanagement.domain.authorization.UserPermissionPolicy;
 
-import com.scrooge.crm.usermanagement.domain.session.CrmSession;
-import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
-import com.scrooge.crm.usermanagement.domain.session.LogoutService;
-import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
-import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;
-import com.scrooge.crm.usermanagement.domain.session.SessionPolicy;
-import com.scrooge.crm.usermanagement.domain.session.SessionStatus;
-import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
-import com.scrooge.crm.usermanagement.domain.session.SessionValidity;
 
 import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
-import com.scrooge.crm.usermanagement.domain.audit.AuditAppendConflictException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditAppendService;
-import com.scrooge.crm.usermanagement.domain.audit.AuditChange;
-import com.scrooge.crm.usermanagement.domain.audit.AuditChangeSet;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDeliveryOutcome;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDenialReason;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchPolicy;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchResult;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchService;
-import com.scrooge.crm.usermanagement.domain.audit.AuditEvent;
-import com.scrooge.crm.usermanagement.domain.audit.AuditEventNotFoundException;
-import com.scrooge.crm.usermanagement.domain.audit.AuditField;
 import com.scrooge.crm.usermanagement.domain.audit.AuditIdempotencyKey;
-import com.scrooge.crm.usermanagement.domain.audit.AuditOutbox;
-import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxClaimService;
-import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxRepository;
-import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxStatus;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutcome;
 import com.scrooge.crm.usermanagement.domain.audit.AuditPayload;
-import com.scrooge.crm.usermanagement.domain.audit.AuditPort;
-import com.scrooge.crm.usermanagement.domain.audit.AuditReadPort;
-import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
-import com.scrooge.crm.usermanagement.domain.audit.AuditReadService;
-import com.scrooge.crm.usermanagement.domain.audit.AuditRedriveService;
-import com.scrooge.crm.usermanagement.domain.audit.AuditSettlement;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -83,6 +31,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -130,10 +80,10 @@ class PromotionServiceTest {
         });
         when(transitions.findByIdForUpdate(any(UUID.class))).thenAnswer(invocation -> Optional.of(persisted.get()));
         when(clientTransitions.blockAssignments(any(UUID.class), eq(agent.id())))
-                .thenThrow(new ClientTransitionUnavailableException("CLIENT_TRANSITION_UNAVAILABLE"));
+                .thenThrow(new ProblemException(Problem.CLIENT_TRANSITION_UNAVAILABLE));
 
         assertThatThrownBy(() -> promotions.start(actor, agent.id(), "promotion-1", CORRELATION))
-                .isInstanceOf(ClientTransitionUnavailableException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.CLIENT_TRANSITION_UNAVAILABLE);
 
         assertThat(persisted.get().status()).isEqualTo(PromotionTransitionStatus.PENDING);
         assertThat(agent.role()).isEqualTo(Role.AGENT);
@@ -176,8 +126,7 @@ class PromotionServiceTest {
         when(transitions.findByIdForUpdate(transition.id())).thenReturn(Optional.of(transition));
 
         assertThatThrownBy(() -> promotions.cancel(actor, agent.id(), transition.id(), CORRELATION))
-                .isInstanceOf(PromotionConflictException.class)
-                .hasMessage("Promotion state does not allow this action");
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.PROMOTION_CONFLICT);
 
         verifyNoInteractions(clientTransitions, audit);
     }
@@ -222,9 +171,9 @@ class PromotionServiceTest {
         when(directory.view(actor, root.id())).thenReturn(root);
 
         assertThatThrownBy(() -> promotions.transferClients(actor, agent.id(), transition.id(), agent.id(), CORRELATION))
-                .isInstanceOf(IneligibleTransferTargetException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.INELIGIBLE_TRANSFER_TARGET);
         assertThatThrownBy(() -> promotions.transferClients(actor, agent.id(), transition.id(), root.id(), CORRELATION))
-                .isInstanceOf(IneligibleTransferTargetException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.INELIGIBLE_TRANSFER_TARGET);
 
         verifyNoInteractions(clientTransitions, audit);
         assertThat(transition.status()).isEqualTo(PromotionTransitionStatus.BLOCKED);
@@ -243,18 +192,18 @@ class PromotionServiceTest {
         when(transitions.findByIdForUpdate(transition.id())).thenReturn(Optional.of(transition));
         when(directory.view(actor, receiver.id())).thenReturn(receiver);
         when(clientTransitions.transferAssignments(eq(transition.id()), eq(agent.id()), eq(receiver.id()), any(UUID.class), eq(CORRELATION)))
-                .thenThrow(new ClientTransitionUnavailableException("CLIENT_TRANSITION_UNAVAILABLE"));
+                .thenThrow(new ProblemException(Problem.CLIENT_TRANSITION_UNAVAILABLE));
 
         assertThatThrownBy(() -> promotions.transferClients(actor, agent.id(), transition.id(), receiver.id(), CORRELATION))
-                .isInstanceOf(ClientTransitionUnavailableException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.CLIENT_TRANSITION_UNAVAILABLE);
 
         assertThat(transition.status()).isEqualTo(PromotionTransitionStatus.TRANSFERRING);
         assertThat(transition.remainingAssignmentCount()).isEqualTo(1);
         assertThat(transition.transferTargetAgentId()).isEqualTo(receiver.id());
         assertThatThrownBy(() -> promotions.cancel(actor, agent.id(), transition.id(), CORRELATION))
-                .isInstanceOf(PromotionConflictException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.PROMOTION_CONFLICT);
         assertThatThrownBy(() -> promotions.transferClients(actor, agent.id(), transition.id(), root.id(), CORRELATION))
-                .isInstanceOf(PromotionConflictException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.PROMOTION_CONFLICT);
         verifyNoInteractions(audit);
 
         // CM committed before the response was lost. Its durable receipt returns the original result.
@@ -285,7 +234,7 @@ class PromotionServiceTest {
         when(directory.view(actor, receiver.id())).thenReturn(receiver);
 
         assertThatThrownBy(() -> promotions.transferClients(actor, agent.id(), transition.id(), receiver.id(), CORRELATION))
-                .isInstanceOf(PromotionConflictException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.PROMOTION_CONFLICT);
 
         verifyNoInteractions(clientTransitions, audit);
     }
@@ -324,7 +273,7 @@ class PromotionServiceTest {
         when(clientTransitions.transferAssignments(eq(transition.id()), eq(agent.id()), eq(receiver.id()), any(UUID.class), eq(CORRELATION)))
                 .thenThrow(new com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransferRejectedException());
         assertThatThrownBy(() -> promotions.transferClients(actor, agent.id(), transition.id(), receiver.id(), CORRELATION))
-                .isInstanceOf(ClientTransitionUnavailableException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.CLIENT_TRANSITION_UNAVAILABLE);
         assertThat(transition.status()).isEqualTo(PromotionTransitionStatus.BLOCKED);
         assertThat(transition.transferTargetAgentId()).isNull();
         transition.beginCancellation(NOW);

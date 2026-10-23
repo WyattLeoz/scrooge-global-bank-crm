@@ -3,9 +3,10 @@ package com.scrooge.crm.usermanagement.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.api.AuditIngestionController;
 import com.scrooge.crm.usermanagement.api.dto.IngestAuditEventRequest;
-import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionConflictException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditReadPort;
 import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
 import com.scrooge.crm.usermanagement.domain.audit.AuditSourceService;
@@ -108,7 +109,7 @@ class SharedAuditCrossServiceIT {
                 account.action(), account.outcome(), account.reasonCode(), account.occurredAt(),
                 account.encryptedPayload());
         assertThatThrownBy(() -> ingestion.ingest(CallingService.ACCOUNT_SERVICE, tampered))
-                .isInstanceOf(AuditIngestionConflictException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.AUDIT_EVENT_CONFLICT);
 
         List<AuditReadRecord> combined = reads.list(PageRequest.of(0, 20)).getContent();
         assertThat(combined).extracting(AuditReadRecord::eventId)

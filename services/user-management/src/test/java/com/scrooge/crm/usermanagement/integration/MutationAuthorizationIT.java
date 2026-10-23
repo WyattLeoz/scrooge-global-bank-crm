@@ -4,6 +4,8 @@ import static com.scrooge.crm.usermanagement.integration.AuditDispatchTestConfig
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.user.AccountStatus;
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
 import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
@@ -15,14 +17,11 @@ import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
 import com.scrooge.crm.usermanagement.domain.user.CrmUser;
 import com.scrooge.crm.usermanagement.domain.user.CrmUserRepository;
 import com.scrooge.crm.usermanagement.domain.authorization.MutationAuthorizationService;
-import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;
 import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
-import com.scrooge.crm.usermanagement.domain.user.UserDeletedException;
-import com.scrooge.crm.usermanagement.domain.user.UserNotFoundException;
 import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
 import com.scrooge.crm.usermanagement.integration.AuditDispatchTestConfiguration.AdvancingClock;
 import java.time.Duration;
@@ -201,7 +200,7 @@ class MutationAuthorizationIT {
         Actor admin = signedIn(user(Role.ADMIN));
         CrmUser otherAdmin = user(Role.ADMIN);
 
-        assertThatThrownBy(() -> disable(admin, otherAdmin.id())).isInstanceOf(OperationNotPermittedException.class);
+        assertThatThrownBy(() -> disable(admin, otherAdmin.id())).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
         assertThat(statusOf(otherAdmin)).isEqualTo(AccountStatus.ACTIVE);
     }
 
@@ -212,8 +211,8 @@ class MutationAuthorizationIT {
         transactions.executeWithoutResult(status ->
                 users.findById(deletedAgent.id()).orElseThrow().softDelete(clock.instant()));
 
-        assertThatThrownBy(() -> disable(admin, UUID.randomUUID())).isInstanceOf(UserNotFoundException.class);
-        assertThatThrownBy(() -> disable(admin, deletedAgent.id())).isInstanceOf(UserDeletedException.class);
+        assertThatThrownBy(() -> disable(admin, UUID.randomUUID())).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.USER_NOT_FOUND);
+        assertThatThrownBy(() -> disable(admin, deletedAgent.id())).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.USER_DELETED);
         assertThat(statusOf(deletedAgent)).isEqualTo(AccountStatus.DELETED);
     }
 

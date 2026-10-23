@@ -3,70 +3,32 @@ package com.scrooge.crm.usermanagement.domain.user;
 import com.scrooge.crm.usermanagement.domain.*;
 
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
-import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationSnapshot;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizedTarget;
 import com.scrooge.crm.usermanagement.domain.authorization.MutationAuthorizationService;
-import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
-import com.scrooge.crm.usermanagement.domain.authorization.UserPermissionPolicy;
 
-import com.scrooge.crm.usermanagement.domain.session.CrmSession;
-import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
-import com.scrooge.crm.usermanagement.domain.session.LogoutService;
-import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;
-import com.scrooge.crm.usermanagement.domain.session.SessionPolicy;
-import com.scrooge.crm.usermanagement.domain.session.SessionStatus;
 import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
-import com.scrooge.crm.usermanagement.domain.session.SessionValidity;
 
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandClaimService;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandDispatchService;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandKey;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandOutbox;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandOutboxRepository;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandPolicy;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandResult;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandService;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandSettlement;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandStatus;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandType;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityDispatchResult;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityOutcome;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityProfile;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderPort;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 
 import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
 import com.scrooge.crm.usermanagement.domain.audit.AuditAppendConflictException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditAppendService;
 import com.scrooge.crm.usermanagement.domain.audit.AuditChange;
 import com.scrooge.crm.usermanagement.domain.audit.AuditChangeSet;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDeliveryOutcome;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDenialReason;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchPolicy;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchResult;
-import com.scrooge.crm.usermanagement.domain.audit.AuditDispatchService;
 import com.scrooge.crm.usermanagement.domain.audit.AuditEvent;
-import com.scrooge.crm.usermanagement.domain.audit.AuditEventNotFoundException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditField;
 import com.scrooge.crm.usermanagement.domain.audit.AuditIdempotencyKey;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutbox;
-import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxClaimService;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxRepository;
-import com.scrooge.crm.usermanagement.domain.audit.AuditOutboxStatus;
 import com.scrooge.crm.usermanagement.domain.audit.AuditOutcome;
 import com.scrooge.crm.usermanagement.domain.audit.AuditPayload;
-import com.scrooge.crm.usermanagement.domain.audit.AuditPort;
-import com.scrooge.crm.usermanagement.domain.audit.AuditReadPort;
-import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
-import com.scrooge.crm.usermanagement.domain.audit.AuditReadService;
-import com.scrooge.crm.usermanagement.domain.audit.AuditRedriveService;
-import com.scrooge.crm.usermanagement.domain.audit.AuditSettlement;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -79,6 +41,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -195,7 +159,7 @@ class UserLifecycleServiceTest {
 
             assertThatThrownBy(() -> lifecycle.disable(signedIn(admin), target.id(), KEY, CORRELATION))
                     .as(before.name())
-                    .isInstanceOf(UserStatusConflictException.class);
+                    .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.USER_STATUS_CONFLICT);
             assertThat(target.status()).isEqualTo(before);
         }
         verifyNoInteractions(sessions, identityCommands, audit);
@@ -238,7 +202,7 @@ class UserLifecycleServiceTest {
 
             assertThatThrownBy(() -> lifecycle.enable(signedIn(admin), target.id(), KEY, CORRELATION))
                     .as(before.name())
-                    .isInstanceOf(UserStatusConflictException.class);
+                    .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.USER_STATUS_CONFLICT);
             assertThat(target.status()).isEqualTo(before);
         }
         verifyNoInteractions(sessions, identityCommands, audit);
@@ -361,7 +325,7 @@ class UserLifecycleServiceTest {
         when(authorization.authorizeDeletion(any(), eq(agent.id()))).thenReturn(new AuthorizedTarget(admin, agent));
 
         assertThatThrownBy(() -> lifecycle.delete(signedIn(admin), agent.id(), KEY, CORRELATION))
-                .isInstanceOf(UserDeletedException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.USER_DELETED);
 
         verifyNoInteractions(sessions, identityCommands, audit);
     }
@@ -370,12 +334,12 @@ class UserLifecycleServiceTest {
     void aRefusedLifecycleActionLooksNothingUpAndRecordsNothing() {
         CrmUser admin = active(Role.ADMIN);
         UUID target = UUID.randomUUID();
-        when(authorization.authorize(any(), any(), eq(target))).thenThrow(new OperationNotPermittedException(UserOperation.DISABLE_USER));
-        when(authorization.authorizeDeletion(any(), eq(target))).thenThrow(new OperationNotPermittedException(UserOperation.DELETE_USER));
+        when(authorization.authorize(any(), any(), eq(target))).thenThrow(new ProblemException(Problem.FORBIDDEN, UserOperation.DISABLE_USER));
+        when(authorization.authorizeDeletion(any(), eq(target))).thenThrow(new ProblemException(Problem.FORBIDDEN, UserOperation.DELETE_USER));
 
-        assertThatThrownBy(() -> lifecycle.disable(signedIn(admin), target, KEY, CORRELATION)).isInstanceOf(OperationNotPermittedException.class);
-        assertThatThrownBy(() -> lifecycle.enable(signedIn(admin), target, KEY, CORRELATION)).isInstanceOf(OperationNotPermittedException.class);
-        assertThatThrownBy(() -> lifecycle.delete(signedIn(admin), target, KEY, CORRELATION)).isInstanceOf(OperationNotPermittedException.class);
+        assertThatThrownBy(() -> lifecycle.disable(signedIn(admin), target, KEY, CORRELATION)).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
+        assertThatThrownBy(() -> lifecycle.enable(signedIn(admin), target, KEY, CORRELATION)).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
+        assertThatThrownBy(() -> lifecycle.delete(signedIn(admin), target, KEY, CORRELATION)).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
 
         verifyNoInteractions(sessions, identityCommands, identityCommandOutbox, audit, auditOutbox);
     }

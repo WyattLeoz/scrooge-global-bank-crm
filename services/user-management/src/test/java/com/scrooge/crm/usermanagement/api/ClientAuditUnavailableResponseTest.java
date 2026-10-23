@@ -6,8 +6,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.api.error.GlobalExceptionHandler;
-import com.scrooge.crm.usermanagement.domain.audit.AuditReadUnavailableException;
 import com.scrooge.crm.usermanagement.domain.audit.ClientAuditReadService;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -20,7 +21,7 @@ class ClientAuditUnavailableResponseTest {
         var clientId = UUID.randomUUID();
         var read = mock(ClientAuditReadService.class);
         when(read.list(null, clientId, 0, 20)).thenThrow(
-                new AuditReadUnavailableException(new IllegalStateException("private-provider-detail")));
+                new ProblemException(Problem.AUDIT_READ_UNAVAILABLE, new IllegalStateException("private-provider-detail")));
         var mvc = MockMvcBuilders.standaloneSetup(new ClientAuditReadController(read))
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
                 .setControllerAdvice(new GlobalExceptionHandler())

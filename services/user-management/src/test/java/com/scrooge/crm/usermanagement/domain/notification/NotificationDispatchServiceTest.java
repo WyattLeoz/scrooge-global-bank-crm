@@ -1,7 +1,5 @@
 package com.scrooge.crm.usermanagement.domain.notification;
 
-import com.scrooge.crm.usermanagement.domain.*;
-
 import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeCodes;
 import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeRequest;
 import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeRequestRepository;

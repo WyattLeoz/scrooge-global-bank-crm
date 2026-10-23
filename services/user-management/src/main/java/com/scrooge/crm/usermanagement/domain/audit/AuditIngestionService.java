@@ -1,5 +1,7 @@
 package com.scrooge.crm.usermanagement.domain.audit;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
 import org.springframework.stereotype.Service;
 
@@ -21,7 +23,7 @@ public class AuditIngestionService {
             throw new IllegalArgumentException("unsupported audit schema version");
         }
         if (!owner.legalEntityId().equals(request.legalEntityId())) {
-            throw new AuditCallerForbiddenException();
+            throw new ProblemException(Problem.FORBIDDEN);
         }
 
         CanonicalAuditPayload payload = payloadOf(request.encryptedKeyId(), request.encryptedCiphertext(),
@@ -34,10 +36,10 @@ public class AuditIngestionService {
 
         AuditDeliveryOutcome outcome = store.deliver(event);
         if (outcome == AuditDeliveryOutcome.CONFLICTED) {
-            throw new AuditIngestionConflictException(event.eventId());
+            throw new ProblemException(Problem.AUDIT_EVENT_CONFLICT, event.eventId());
         }
         if (outcome == AuditDeliveryOutcome.UNAVAILABLE) {
-            throw new AuditIngestionUnavailableException();
+            throw new ProblemException(Problem.AUDIT_INGESTION_UNAVAILABLE);
         }
         return outcome;
     }

@@ -1,15 +1,8 @@
 package com.scrooge.crm.usermanagement.domain.user;
 
-import com.scrooge.crm.usermanagement.domain.*;
-
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
-import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationSnapshot;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizedTarget;
-import com.scrooge.crm.usermanagement.domain.authorization.MutationAuthorizationService;
-import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
 import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
 import com.scrooge.crm.usermanagement.domain.authorization.UserPermissionPolicy;
 
@@ -28,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Permission is decided before any lookup, so a caller who may not read another user cannot
  * tell an existing ID from an unknown one. A deleted user is filtered by the repository query and
- * surfaces as the same {@link UserNotFoundException} as an unknown ID.
+ * surfaces as the same {@link Problem#USER_NOT_FOUND} as an unknown ID.
  */
 @Service
 @Transactional(readOnly = true)
@@ -48,23 +41,23 @@ public class UserDirectoryService {
     /** A page of non-deleted users, disabled ones included with their status. */
     public Page<CrmUser> list(Actor actor, int page, int size) {
         if (!permissions.permits(actor.role(), UserOperation.LIST_USERS)) {
-            throw new OperationNotPermittedException(UserOperation.LIST_USERS);
+            throw new ProblemException(Problem.FORBIDDEN, UserOperation.LIST_USERS);
         }
         return users.findDirectory(PageRequest.of(page, size, DIRECTORY_ORDER));
     }
 
     public CrmUser view(Actor actor, UUID userId) {
         if (!permissions.permitsViewing(actor.role(), actor.userId(), userId)) {
-            throw new OperationNotPermittedException(UserOperation.VIEW_USER);
+            throw new ProblemException(Problem.FORBIDDEN, UserOperation.VIEW_USER);
         }
-        return users.findInDirectoryById(userId).orElseThrow(() -> new UserNotFoundException(userId));
+        return users.findInDirectoryById(userId).orElseThrow(() -> new ProblemException(Problem.USER_NOT_FOUND, userId));
     }
 
     /** Not found only if the account was deleted after this request's entry check. */
     public CrmUser viewOwnProfile(Actor actor) {
         if (!permissions.permits(actor.role(), UserOperation.VIEW_OWN_PROFILE)) {
-            throw new OperationNotPermittedException(UserOperation.VIEW_OWN_PROFILE);
+            throw new ProblemException(Problem.FORBIDDEN, UserOperation.VIEW_OWN_PROFILE);
         }
-        return users.findInDirectoryById(actor.userId()).orElseThrow(() -> new UserNotFoundException(actor.userId()));
+        return users.findInDirectoryById(actor.userId()).orElseThrow(() -> new ProblemException(Problem.USER_NOT_FOUND, actor.userId()));
     }
 }

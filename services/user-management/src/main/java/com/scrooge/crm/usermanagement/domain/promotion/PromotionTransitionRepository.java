@@ -1,7 +1,5 @@
 package com.scrooge.crm.usermanagement.domain.promotion;
 
-import com.scrooge.crm.usermanagement.domain.*;
-
 import java.util.Optional;
 import java.util.UUID;
 import jakarta.persistence.LockModeType;

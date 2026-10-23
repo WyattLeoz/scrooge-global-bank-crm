@@ -10,7 +10,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
-import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionUnavailableException;
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -73,7 +74,7 @@ class HttpClientTransitionAdapterTest {
                         """.formatted(UUID.randomUUID(), AGENT), MediaType.APPLICATION_JSON));
 
         assertThatThrownBy(() -> adapter.transferAssignments(TRANSITION, AGENT, TARGET, OPERATION, new com.scrooge.crm.usermanagement.domain.CorrelationId("transfer-correlation")))
-                .isInstanceOf(ClientTransitionUnavailableException.class)
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.CLIENT_TRANSITION_UNAVAILABLE)
                 .hasMessage("CLIENT_TRANSITION_UNAVAILABLE");
         server.verify();
     }
@@ -88,7 +89,7 @@ class HttpClientTransitionAdapterTest {
                         {"transitionId":"%s","agentUserId":"%s","blockActive":true,"remainingAssignmentCount":0}
                         """.formatted(TRANSITION, TARGET), MediaType.APPLICATION_JSON));
         assertThatThrownBy(() -> adapter.findTransition(TRANSITION, AGENT))
-                .isInstanceOf(ClientTransitionUnavailableException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.CLIENT_TRANSITION_UNAVAILABLE);
         server.verify();
     }
 
@@ -162,9 +163,9 @@ class HttpClientTransitionAdapterTest {
                         """.formatted(TRANSITION, UUID.randomUUID()), MediaType.APPLICATION_JSON));
 
         assertThatThrownBy(() -> adapter.findTransition(TRANSITION, AGENT))
-                .isInstanceOf(ClientTransitionUnavailableException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.CLIENT_TRANSITION_UNAVAILABLE);
         assertThatThrownBy(() -> adapter.blockAssignments(TRANSITION, AGENT))
-                .isInstanceOf(ClientTransitionUnavailableException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.CLIENT_TRANSITION_UNAVAILABLE);
         server.verify();
     }
 
@@ -180,7 +181,7 @@ class HttpClientTransitionAdapterTest {
                         """.formatted(TRANSITION, AGENT), MediaType.APPLICATION_JSON));
 
         assertThatThrownBy(() -> adapter.blockAssignments(TRANSITION, AGENT))
-                .isInstanceOf(ClientTransitionUnavailableException.class)
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.CLIENT_TRANSITION_UNAVAILABLE)
                 .hasMessage("CLIENT_TRANSITION_UNAVAILABLE");
         server.verify();
     }
@@ -195,7 +196,7 @@ class HttpClientTransitionAdapterTest {
                 .andRespond(withServerError());
 
         assertThatThrownBy(() -> adapter.blockAssignments(TRANSITION, AGENT))
-                .isInstanceOf(ClientTransitionUnavailableException.class)
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.CLIENT_TRANSITION_UNAVAILABLE)
                 .hasMessage("CLIENT_TRANSITION_UNAVAILABLE");
         server.verify();
     }
@@ -226,7 +227,7 @@ class HttpClientTransitionAdapterTest {
                 var adapter = new HttpClientTransitionAdapter(URI.create("http://127.0.0.1:" + server.getAddress().getPort()));
 
                 assertThatThrownBy(() -> adapter.blockAssignments(TRANSITION, AGENT))
-                        .isInstanceOf(ClientTransitionUnavailableException.class);
+                        .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.CLIENT_TRANSITION_UNAVAILABLE);
             } finally {
                 SecurityContextHolder.clearContext();
             }

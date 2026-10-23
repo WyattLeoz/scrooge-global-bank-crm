@@ -7,6 +7,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.infrastructure.config.VerificationProperties;
 import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
@@ -38,8 +40,8 @@ class SecretsManagerVerificationSecretAdapterTest {
         SecretsManagerVerificationSecretAdapter adapter = new SecretsManagerVerificationSecretAdapter(
                 client, new VerificationProperties("secret-id", "us-east-1"));
         assertThatThrownBy(adapter::verificationSecret)
-                .isInstanceOf(com.scrooge.crm.usermanagement.domain.VerificationServiceUnavailableException.class)
-                .hasMessage("VERIFICATION_SECRET_UNAVAILABLE");
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.VERIFICATION_SERVICE_UNAVAILABLE)
+                .hasMessage("VERIFICATION_SERVICE_UNAVAILABLE");
     }
 
     @Test
@@ -51,7 +53,7 @@ class SecretsManagerVerificationSecretAdapterTest {
         SecretsManagerVerificationSecretAdapter adapter = new SecretsManagerVerificationSecretAdapter(
                 client, new VerificationProperties("secret-id", "us-east-1"));
         assertThatThrownBy(adapter::verificationSecret)
-                .isInstanceOf(com.scrooge.crm.usermanagement.domain.VerificationServiceUnavailableException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.VERIFICATION_SERVICE_UNAVAILABLE);
         assertThat(adapter.verificationSecret()).isEqualTo("replacement-test-value".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         verify(client, times(2)).getSecretValue(org.mockito.ArgumentMatchers.any(GetSecretValueRequest.class));
     }

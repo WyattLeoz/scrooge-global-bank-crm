@@ -1,7 +1,5 @@
 package com.scrooge.crm.usermanagement.domain.notification;
 
-import com.scrooge.crm.usermanagement.domain.*;
-
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;

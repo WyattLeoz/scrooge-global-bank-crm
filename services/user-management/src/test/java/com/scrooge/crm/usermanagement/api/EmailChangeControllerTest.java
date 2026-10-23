@@ -7,12 +7,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeRequest;
 import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeRequestService;
 import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeVerificationService;
-import com.scrooge.crm.usermanagement.domain.emailchange.EmailChangeStatus;
 import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import com.scrooge.crm.usermanagement.infrastructure.security.SecurityConfig;
@@ -106,7 +107,7 @@ class EmailChangeControllerTest {
     void unavailableVerificationSecretReturnsAnActionableServiceError() {
         UUID targetId = UUID.randomUUID();
         when(requests.request(eq(admin), eq(targetId), eq("new@bank.com"), eq("key-1"), any()))
-                .thenThrow(new com.scrooge.crm.usermanagement.domain.VerificationServiceUnavailableException());
+                .thenThrow(new ProblemException(Problem.VERIFICATION_SERVICE_UNAVAILABLE));
         assertThat(mvc.post().uri("/api/v1/users/" + targetId + "/email-change-requests")
                 .header(HttpHeaders.AUTHORIZATION, HumanCaller.BEARER).header("Idempotency-Key", "key-1")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"new@bank.com\"}"))

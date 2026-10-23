@@ -1,28 +1,9 @@
 package com.scrooge.crm.usermanagement.domain.user;
 
-import com.scrooge.crm.usermanagement.domain.*;
-
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
-import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationSnapshot;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizedTarget;
-import com.scrooge.crm.usermanagement.domain.authorization.MutationAuthorizationService;
-import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
-import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
 import com.scrooge.crm.usermanagement.domain.authorization.UserPermissionPolicy;
 
-import com.scrooge.crm.usermanagement.domain.session.CrmSession;
-import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
-import com.scrooge.crm.usermanagement.domain.session.LogoutService;
-import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
-import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;
-import com.scrooge.crm.usermanagement.domain.session.SessionPolicy;
-import com.scrooge.crm.usermanagement.domain.session.SessionStatus;
-import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
-import com.scrooge.crm.usermanagement.domain.session.SessionValidity;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -33,6 +14,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -87,7 +70,7 @@ class UserDirectoryServiceTest {
 
     @Test
     void anAgentCannotListTheDirectory() {
-        assertThatThrownBy(() -> directory.list(actor(Role.AGENT), 0, 20)).isInstanceOf(OperationNotPermittedException.class);
+        assertThatThrownBy(() -> directory.list(actor(Role.AGENT), 0, 20)).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
         verifyNoInteractions(users);
     }
 
@@ -105,13 +88,13 @@ class UserDirectoryServiceTest {
         UUID missing = UUID.randomUUID();
         when(users.findInDirectoryById(missing)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> directory.view(actor(Role.ADMIN), missing)).isInstanceOf(UserNotFoundException.class);
+        assertThatThrownBy(() -> directory.view(actor(Role.ADMIN), missing)).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.USER_NOT_FOUND);
     }
 
     @Test
     void anAgentReadingAnotherUserIsRefusedWithoutTheTargetBeingLookedUp() {
         assertThatThrownBy(() -> directory.view(actor(Role.AGENT), UUID.randomUUID()))
-                .isInstanceOf(OperationNotPermittedException.class);
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
         verifyNoInteractions(users);
     }
 
@@ -130,6 +113,6 @@ class UserDirectoryServiceTest {
         Actor admin = actor(Role.ADMIN);
         when(users.findInDirectoryById(admin.userId())).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> directory.viewOwnProfile(admin)).isInstanceOf(UserNotFoundException.class);
+        assertThatThrownBy(() -> directory.viewOwnProfile(admin)).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.USER_NOT_FOUND);
     }
 }

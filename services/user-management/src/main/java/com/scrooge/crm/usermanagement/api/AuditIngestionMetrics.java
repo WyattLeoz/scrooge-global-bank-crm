@@ -1,9 +1,7 @@
 package com.scrooge.crm.usermanagement.api;
 
-import com.scrooge.crm.usermanagement.domain.audit.AuditCallerForbiddenException;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditDeliveryOutcome;
-import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionConflictException;
-import com.scrooge.crm.usermanagement.domain.audit.AuditIngestionUnavailableException;
 import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;
@@ -31,18 +29,23 @@ class AuditIngestionMetrics {
             AuditDeliveryOutcome outcome = ingestion.get();
             count(caller, outcome.name());
             return outcome;
-        } catch (AuditIngestionConflictException conflict) {
-            count(caller, "CONFLICTED");
-            log.error("Audit ingestion integrity conflict source={} eventId={}; stored event preserved", caller, eventId);
-            throw conflict;
-        } catch (AuditIngestionUnavailableException unavailable) {
-            count(caller, "UNAVAILABLE");
-            log.warn("Audit ingestion store unavailable source={} eventId={}", caller, eventId);
-            throw unavailable;
-        } catch (AuditCallerForbiddenException forbidden) {
-            count(caller, "FORBIDDEN");
-            log.warn("Audit ingestion forbidden source={} eventId={}", caller, eventId);
-            throw forbidden;
+        } catch (ProblemException refused) {
+            switch (refused.problem()) {
+                case AUDIT_EVENT_CONFLICT -> {
+                    count(caller, "CONFLICTED");
+                    log.error("Audit ingestion integrity conflict source={} eventId={}; stored event preserved", caller, eventId);
+                }
+                case AUDIT_INGESTION_UNAVAILABLE -> {
+                    count(caller, "UNAVAILABLE");
+                    log.warn("Audit ingestion store unavailable source={} eventId={}", caller, eventId);
+                }
+                case FORBIDDEN -> {
+                    count(caller, "FORBIDDEN");
+                    log.warn("Audit ingestion forbidden source={} eventId={}", caller, eventId);
+                }
+                default -> { }
+            }
+            throw refused;
         } catch (IllegalArgumentException rejected) {
             count(caller, "REJECTED");
             log.warn("Audit ingestion rejected an invalid event source={} eventId={}", caller, eventId);

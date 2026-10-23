@@ -1,7 +1,8 @@
 package com.scrooge.crm.usermanagement.infrastructure.secretsmanager;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.VerificationSecretPort;
-import com.scrooge.crm.usermanagement.domain.VerificationServiceUnavailableException;
 import software.amazon.awssdk.core.exception.SdkException;
 import com.scrooge.crm.usermanagement.infrastructure.config.VerificationProperties;
 import java.nio.charset.StandardCharsets;
@@ -31,11 +32,11 @@ public class SecretsManagerVerificationSecretAdapter implements VerificationSecr
                     try {
                         String secret = secrets.getSecretValue(GetSecretValueRequest.builder().secretId(secretId).build()).secretString();
                         if (secret == null || secret.isBlank()) {
-                            throw new VerificationServiceUnavailableException();
+                            throw new ProblemException(Problem.VERIFICATION_SERVICE_UNAVAILABLE);
                         }
                         cached = value = secret.getBytes(StandardCharsets.UTF_8);
                     } catch (SdkException unavailable) {
-                        throw new VerificationServiceUnavailableException(unavailable);
+                        throw new ProblemException(Problem.VERIFICATION_SERVICE_UNAVAILABLE, unavailable);
                     }
                 }
             }

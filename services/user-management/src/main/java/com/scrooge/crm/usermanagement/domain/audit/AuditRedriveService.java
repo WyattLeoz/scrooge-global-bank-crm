@@ -1,26 +1,8 @@
 package com.scrooge.crm.usermanagement.domain.audit;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.*;
-import com.scrooge.crm.usermanagement.domain.authorization.Actor;
-import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationSnapshot;
-import com.scrooge.crm.usermanagement.domain.authorization.AuthorizedTarget;
-import com.scrooge.crm.usermanagement.domain.authorization.MutationAuthorizationService;
-import com.scrooge.crm.usermanagement.domain.authorization.OperationNotPermittedException;
-import com.scrooge.crm.usermanagement.domain.authorization.UserOperation;
-import com.scrooge.crm.usermanagement.domain.authorization.UserPermissionPolicy;
-import com.scrooge.crm.usermanagement.domain.session.CrmSession;
-import com.scrooge.crm.usermanagement.domain.session.CrmSessionRepository;
-import com.scrooge.crm.usermanagement.domain.session.LogoutService;
-import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
-import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
-import com.scrooge.crm.usermanagement.domain.session.SessionLifecycleService;
-import com.scrooge.crm.usermanagement.domain.session.SessionPolicy;
-import com.scrooge.crm.usermanagement.domain.session.SessionStatus;
-import com.scrooge.crm.usermanagement.domain.session.SessionTerminationReason;
-import com.scrooge.crm.usermanagement.domain.session.SessionValidity;
 
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
@@ -68,7 +50,7 @@ public class AuditRedriveService {
      *
      * @param requestKey the natural key of the redrive request, so a replayed request converges
      * @return false when the event was not FAILED - a no-op, which emits no audit event
-     * @throws AuditEventNotFoundException when no outbox record carries {@code eventId}
+     * @throws ProblemException {@link Problem#AUDIT_EVENT_NOT_FOUND} when no outbox record carries {@code eventId}
      */
     @Transactional
     public boolean redrive(UUID eventId, UUID actorUserId, String requestKey, CorrelationId correlationId) {
@@ -78,7 +60,7 @@ public class AuditRedriveService {
         Objects.requireNonNull(correlationId, "correlationId must not be null");
 
         AuditOutbox record = outbox.findByEventIdForUpdate(eventId)
-                .orElseThrow(() -> new AuditEventNotFoundException(eventId));
+                .orElseThrow(() -> new ProblemException(Problem.AUDIT_EVENT_NOT_FOUND, eventId));
 
         int exhaustedAttempts = record.attemptCount();
         if (!record.reopenForRedrive(clock.instant().truncatedTo(ChronoUnit.MICROS))) {

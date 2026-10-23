@@ -1,7 +1,7 @@
 package com.scrooge.crm.usermanagement.domain.promotion;
 
-import com.scrooge.crm.usermanagement.domain.*;
-
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -95,11 +95,11 @@ public class PromotionTransition {
 
     public void beginTransfer(UUID target, UUID actor, String correlationId, Instant now) {
         if (transferTargetAgentId != null) {
-            if (!transferTargetAgentId.equals(target)) throw new PromotionConflictException();
+            if (!transferTargetAgentId.equals(target)) throw new ProblemException(Problem.PROMOTION_CONFLICT);
             return;
         }
         if (status != PromotionTransitionStatus.PENDING && status != PromotionTransitionStatus.BLOCKED
-                && status != PromotionTransitionStatus.READY) throw new PromotionConflictException();
+                && status != PromotionTransitionStatus.READY) throw new ProblemException(Problem.PROMOTION_CONFLICT);
         transferOperationId = UUID.randomUUID();
         transferTargetAgentId = Objects.requireNonNull(target);
         transferActorId = Objects.requireNonNull(actor);
@@ -109,14 +109,14 @@ public class PromotionTransition {
     }
 
     public void finishTransfer(int count, Instant now) {
-        if (status != PromotionTransitionStatus.TRANSFERRING || count <= 0) throw new PromotionConflictException();
+        if (status != PromotionTransitionStatus.TRANSFERRING || count <= 0) throw new ProblemException(Problem.PROMOTION_CONFLICT);
         transferredCount = count;
         recordBlock(true, 0, now);
     }
 
     /** Only a definitive remote refusal can release an uncertain transfer reservation. */
     public void rejectTransfer(Instant now) {
-        if (status != PromotionTransitionStatus.TRANSFERRING) throw new PromotionConflictException();
+        if (status != PromotionTransitionStatus.TRANSFERRING) throw new ProblemException(Problem.PROMOTION_CONFLICT);
         transferOperationId = null;
         transferTargetAgentId = null;
         transferActorId = null;
@@ -136,7 +136,7 @@ public class PromotionTransition {
 
     public void beginCompletion(Instant now) {
         if (status != PromotionTransitionStatus.READY && status != PromotionTransitionStatus.COMPLETING) {
-            throw new PromotionConflictException();
+            throw new ProblemException(Problem.PROMOTION_CONFLICT);
         }
         status = PromotionTransitionStatus.COMPLETING;
         updatedAt = now;
@@ -145,7 +145,7 @@ public class PromotionTransition {
     public void beginCancellation(Instant now) {
         if (status == PromotionTransitionStatus.COMPLETED || status == PromotionTransitionStatus.COMPLETING
                 || status == PromotionTransitionStatus.TRANSFERRING) {
-            throw new PromotionConflictException();
+            throw new ProblemException(Problem.PROMOTION_CONFLICT);
         }
         if (status != PromotionTransitionStatus.CANCELLED) {
             status = PromotionTransitionStatus.CANCELLING;

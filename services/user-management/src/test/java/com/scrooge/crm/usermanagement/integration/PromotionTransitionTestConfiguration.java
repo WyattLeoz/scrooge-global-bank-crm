@@ -1,5 +1,7 @@
 package com.scrooge.crm.usermanagement.integration;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransferResult;
 import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionPort;
 import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionState;
@@ -46,7 +48,7 @@ class PromotionTransitionTestConfiguration {
                 return new ClientTransferResult(transferred, current.remainingAssignmentCount());
             });
             if (loseResponses.remove(transitionId)) {
-                throw new com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionUnavailableException("CLIENT_TRANSITION_UNAVAILABLE");
+                throw new ProblemException(Problem.CLIENT_TRANSITION_UNAVAILABLE);
             }
             return receipt;
         }

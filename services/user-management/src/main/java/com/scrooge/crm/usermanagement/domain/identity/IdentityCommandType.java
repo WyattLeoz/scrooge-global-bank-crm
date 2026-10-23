@@ -1,6 +1,5 @@
 package com.scrooge.crm.usermanagement.domain.identity;
 
-import com.scrooge.crm.usermanagement.domain.*;
 
 /**
  * The identity-provider changes User Management makes after its own local commit.

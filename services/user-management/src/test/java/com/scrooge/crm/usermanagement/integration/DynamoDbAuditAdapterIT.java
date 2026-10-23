@@ -2,6 +2,8 @@ package com.scrooge.crm.usermanagement.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.audit.AuditAction;
 import com.scrooge.crm.usermanagement.domain.audit.AuditChange;
 import com.scrooge.crm.usermanagement.domain.audit.AuditChangeSet;
@@ -305,10 +307,10 @@ class DynamoDbAuditAdapterIT {
         AuditReadPort misconfigured = new DynamoDbAuditAdapter(dynamoDb, absentTable, OWNER);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> misconfigured.list(PageRequest.of(0, 20)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("audit store unavailable");
+                .isInstanceOf(ProblemException.class)
+                .hasFieldOrPropertyWithValue("problem", Problem.AUDIT_READ_UNAVAILABLE);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> misconfigured.findById(UUID.randomUUID()))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("audit store unavailable");
+                .isInstanceOf(ProblemException.class)
+                .hasFieldOrPropertyWithValue("problem", Problem.AUDIT_READ_UNAVAILABLE);
     }
 }

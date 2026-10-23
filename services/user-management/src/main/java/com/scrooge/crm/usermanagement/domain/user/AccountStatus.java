@@ -1,6 +1,5 @@
 package com.scrooge.crm.usermanagement.domain.user;
 
-import com.scrooge.crm.usermanagement.domain.*;
 
 /**
  * Lifecycle state of a CRM user account.

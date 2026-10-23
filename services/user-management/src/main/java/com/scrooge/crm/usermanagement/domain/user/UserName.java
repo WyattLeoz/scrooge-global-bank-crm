@@ -1,6 +1,5 @@
 package com.scrooge.crm.usermanagement.domain.user;
 
-import com.scrooge.crm.usermanagement.domain.*;
 
 /**
  * A user's first and last name as one value, so the two cannot be swapped at a call site.

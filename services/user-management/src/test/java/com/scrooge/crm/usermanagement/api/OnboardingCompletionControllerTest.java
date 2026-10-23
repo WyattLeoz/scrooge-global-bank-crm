@@ -7,13 +7,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.authorization.ActorAuthorizationException;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision.DenialReason;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.user.CrmUser;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
-import com.scrooge.crm.usermanagement.domain.onboarding.OnboardingIncompleteException;
 import com.scrooge.crm.usermanagement.domain.onboarding.OnboardingService;
 import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
@@ -87,9 +87,9 @@ class OnboardingCompletionControllerTest {
 
     @Test
     void incompleteSetupConflictsAndAProviderOutageIsUnavailable() {
-        when(onboarding.complete(any(), eq("incomplete"), any())).thenThrow(new OnboardingIncompleteException(HumanCaller.USER_ID));
+        when(onboarding.complete(any(), eq("incomplete"), any())).thenThrow(new ProblemException(Problem.ONBOARDING_INCOMPLETE, HumanCaller.USER_ID));
         when(onboarding.complete(any(), eq("outage"), any()))
-                .thenThrow(new IdentityProviderUnavailableException("PROVIDER_UNREACHABLE"));
+                .thenThrow(new ProblemException(Problem.IDENTITY_PROVIDER_UNAVAILABLE, "PROVIDER_UNREACHABLE"));
 
         assertThat(complete("incomplete")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("ONBOARDING_INCOMPLETE");
         assertThat(complete("outage")).hasStatus(503).bodyJson().extractingPath("$.code").isEqualTo("IDENTITY_PROVIDER_UNAVAILABLE");

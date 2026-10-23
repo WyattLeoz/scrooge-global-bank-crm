@@ -1,5 +1,7 @@
 package com.scrooge.crm.usermanagement.infrastructure.client;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransferRejectedException;
 import org.springframework.web.client.HttpClientErrorException;
@@ -7,7 +9,6 @@ import org.springframework.web.client.HttpClientErrorException;
 import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransferResult;
 import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionPort;
 import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionState;
-import com.scrooge.crm.usermanagement.domain.clienttransition.ClientTransitionUnavailableException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -104,8 +105,8 @@ public class HttpClientTransitionAdapter implements ClientTransitionPort {
         return new ClientTransitionState(response.blockActive(), response.remainingAssignmentCount());
     }
 
-    private static ClientTransitionUnavailableException unavailable() {
-        return new ClientTransitionUnavailableException("CLIENT_TRANSITION_UNAVAILABLE");
+    private static ProblemException unavailable() {
+        return new ProblemException(Problem.CLIENT_TRANSITION_UNAVAILABLE);
     }
 
     record BlockRequest(UUID agentUserId) {}

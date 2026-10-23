@@ -1,6 +1,7 @@
 package com.scrooge.crm.usermanagement.domain.identity;
 
-import com.scrooge.crm.usermanagement.domain.*;
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.credential.CredentialOperationResult;
 
 import java.util.Optional;
@@ -71,7 +72,7 @@ public interface IdentityProviderPort {
      * A synchronous read of the profile, for onboarding completion.
      *
      * @return empty when the provider holds no profile for this user
-     * @throws IdentityProviderUnavailableException when the provider cannot answer
+     * @throws ProblemException {@link Problem#IDENTITY_PROVIDER_UNAVAILABLE} when the provider cannot answer
      */
     Optional<IdentityProfile> findUser(UUID userId);
 

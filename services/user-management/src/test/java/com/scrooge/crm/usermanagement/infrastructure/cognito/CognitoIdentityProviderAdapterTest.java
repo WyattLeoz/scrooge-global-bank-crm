@@ -8,10 +8,11 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.usermanagement.domain.Problem;
+import com.scrooge.crm.usermanagement.domain.ProblemException;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandResult;
 import com.scrooge.crm.usermanagement.domain.credential.CredentialOperationResult;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProfile;
-import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderUnavailableException;
 import com.scrooge.crm.usermanagement.infrastructure.config.IdentityProperties;
 import com.scrooge.crm.usermanagement.infrastructure.security.ServiceAuthProperties;
 import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
@@ -97,7 +98,7 @@ class CognitoIdentityProviderAdapterTest {
         when(cognito.adminSetUserMFAPreference(any(
                 software.amazon.awssdk.services.cognitoidentityprovider.model.AdminSetUserMfaPreferenceRequest.class)))
                 .thenThrow(SdkClientException.builder().message("synthetic timeout").build());
-        assertThatThrownBy(() -> adapter.activateRegisteredTotp(USER)).isInstanceOf(IdentityProviderUnavailableException.class);
+        assertThatThrownBy(() -> adapter.activateRegisteredTotp(USER)).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.IDENTITY_PROVIDER_UNAVAILABLE);
     }
 
     private static final String POOL = "ap-southeast-1_TestPool";
@@ -361,6 +362,6 @@ class CognitoIdentityProviderAdapterTest {
                 .thenThrow(SdkClientException.builder().message("timeout").build());
 
         assertThat(adapter.findUser(USER)).isEmpty();
-        assertThatThrownBy(() -> adapter.findUser(USER)).isInstanceOf(IdentityProviderUnavailableException.class);
+        assertThatThrownBy(() -> adapter.findUser(USER)).isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.IDENTITY_PROVIDER_UNAVAILABLE);
     }
 }
