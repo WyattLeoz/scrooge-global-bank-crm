@@ -1,5 +1,74 @@
 # Scrooge CRM
 
+A CRM for a retail bank's relationship managers. Three roles sign in: **Agents** look after their own clients, **Admins** manage staff and see across clients read-only, and the **Root Admin** sets up the admins. It runs on AWS (ECS Fargate, Aurora PostgreSQL, Cognito, Bedrock), with a React frontend.
+
+## Features
+
+Everything below runs on the shared dev environment unless it is marked as a preview.
+
+### Staff and sign-in ([User Management](services/user-management))
+
+- **Sign-in with Cognito and an authenticator app.** Password reset and MFA recovery are included.
+- **Team** (Admins and the Root Admin):
+  - invite staff, resend invitations;
+  - disable, enable and delete accounts;
+  - reset a password, change an email, recover MFA;
+  - promote an Agent to Admin, handing their clients to other agents first.
+- **Profile and Security:** each person's own name, password and sign-in settings.
+- **Every request checks access afresh.** Other services ask User Management, for each request, whether the person may act.
+- **Audit log:** every change across the CRM, searchable by Admins.
+
+### Clients, accounts and transactions ([Client Management](services/client-management/docs/README.md))
+
+- **Clients:** Agents create and edit their own clients, record a manual identity review, and soft-delete. Admins see all clients in their legal entity, read-only.
+- **Bank accounts** for each client, with their lifecycle.
+- **Transactions** imported every hour from the core banking system, read-only.
+- Every change goes to the audit log, and each legal entity's data is kept apart.
+
+### Client requests ([case service](services/client-request-case-management))
+
+- **Requests come in two ways:**
+  - **from Gmail:** each Agent connects their own Gmail, and an email from one of their clients becomes a case, with its attachments;
+  - **by hand:** an Agent enters a request themselves.
+- **Sorting:** AI (Amazon Nova Lite) puts each email into one of three categories: dispute, change of details or general enquiry. Keyword rules take over if the model is off. An unsure category is marked for the Agent to confirm.
+- **Checklist per category:** what's needed before approval, such as an ID document and proof of address for a change of details, or a statement and the reason for a dispute.
+- **Client context:** the client's accounts and recent transactions from Client Management, with findings worked out by fixed rules: a double charge, a failed-then-charged payment, an amount the client mentioned.
+- **Draft reply:** AI writes a reply from the case's facts.
+  - Checks in code stop it promising refunds, inventing amounts, revealing internal numbers, or saying a change was made.
+  - When client records are unavailable, the Agent gets a standard reply instead.
+  - The Agent edits the draft and sends it in the client's Gmail thread.
+- **Priority rules:** each Agent orders their cases with their own rules, ranked 1, 2, 3…, such as "stolen cards first, then any client waiting over a day".
+  - The Inbox shows each case's rule and why, and can be filtered and sorted by priority.
+  - AI can draft rules from the Agent's own words. Nothing applies until the Agent checks and saves them, and AI never ranks a case itself.
+- **Workflow:** seven statuses with fixed allowed moves, reasons required where they matter, private flags, and a full timeline of every change.
+- **Who sees what:** Agents see only their own cases. Admins see all cases for clients in their legal entity, read-only.
+
+### Data lake and Ask the lake ([lake exporter](services/lake-exporter))
+
+- **The lake** is a de-identified copy of the CRM's data, refreshed every 15 minutes:
+  - names, contact details and message text are never copied;
+  - identifiers become keyed codes;
+  - a client's gender, age band and postal area are blanked when too few clients share them.
+
+  Most exports read only the rows that changed, with a full read once a day. The lake can also be queried with SQL in Amazon Athena.
+- **Ask the lake** (Admins): ask a question in plain English, such as "disputes per week" or "which clients were charged twice". AI (Kimi K3) writes and runs read-only SQL.
+  - The answer shows every query it ran.
+  - Every number in an answer is checked against those query results before you see it.
+  - Good answers can be kept as tests for the eval.
+
+### Evals for the AI features
+
+Each AI feature is tested against the real model over a fixed set of cases ([docs/EVALS.md](docs/EVALS.md)):
+- **Draft reply:** safety checks, reworded emails, prompt-injection attacks, and a judge model checked against reference labels.
+- **Classification:** 123 labelled emails, with the hard rule that a dispute is never filed as a general enquiry.
+- **Ask the lake:** answer checks run several times per question, and a rubric judge.
+
+Draft reply's and classification's safety checks run in CI on every pull request that changes them.
+
+### Previews and not built yet
+
+- **Outreach queue, Outreach clients, Campaigns and Specialist review** are workflow previews in the frontend, with sample data. Nothing is sent and no accounts change. The [Engagement & Outreach](services/engagement-outreach) service behind them has not been built.
+
 ## Dev environment
 
 Start, sign in to, test on and stop the shared AWS dev environment: **[docs/DEV-ENVIRONMENT.md](docs/DEV-ENVIRONMENT.md)**.
@@ -7,7 +76,13 @@ Start, sign in to, test on and stop the shared AWS dev environment: **[docs/DEV-
 ## Services
 
 - [User Management](services/user-management) — CRM users, sessions, authorization checks and the shared audit store.
-- [Client Management](services/client-management/docs/README.md) — the consolidated application that owns **client profiles, bank accounts, and imported transaction history** in one deployable service and one database. It provides client CRM and lifecycle (create, read, update, soft-delete, agent ownership, and agent-only identity verification), bank-account records and lifecycle, and read-only transaction history imported hourly from an external core-banking source by a scheduled worker. Every protected request is authorized per client with a fresh User Management decision, audit is delivered as sanitized records through the shared User Management audit store, and all data is isolated per legal entity. It replaces the former standalone Account Management service and the planned standalone Transaction service.
+- [Client Management](services/client-management/docs/README.md) — clients, their bank accounts, and transactions imported from core banking.
+- [Client Request & Case Management](services/client-request-case-management) — client requests as cases: Gmail intake, classification, checklists, client context, Draft reply, priority rules.
+- [Lake exporter](services/lake-exporter) — the de-identified data lake and the Ask the lake agent (Python).
+- [Engagement & Outreach](services/engagement-outreach) — reserved; not built yet.
+- [Frontend](frontend) — the React CRM for Agents and Admins.
+
+Infrastructure is Terraform under [terraform/](terraform); delivery scripts are under [scripts/](scripts).
 
 Build and test everything from the repository root (Java 25 and Docker required):
 
