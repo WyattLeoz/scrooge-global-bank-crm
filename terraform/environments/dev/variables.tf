@@ -36,6 +36,12 @@ variable "enable_lake" {
   default     = false
 }
 
+variable "enable_transaction_simulator" {
+  description = "Run the synthetic core-banking transaction source (services/client-management/simulator) and have Client Management import its new transactions every minute for the seeded demo clients. Needs the core-banking-simulator repository from the foundation."
+  type        = bool
+  default     = false
+}
+
 variable "enable_case_gmail" {
   description = "Give the case service Gmail OAuth credentials; requires the operator/gmail secret."
   type        = bool

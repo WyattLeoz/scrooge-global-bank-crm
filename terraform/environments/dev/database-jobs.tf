@@ -184,15 +184,20 @@ resource "aws_ecs_task_definition" "seed_demo" {
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
   execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = var.enable_transaction_simulator ? aws_iam_role.seed_demo["enabled"].arn : null
   container_definitions = jsonencode([{
     name       = "seed-demo"
     image      = "${data.aws_ecr_repository.database_tools.repository_url}:${var.tools_image_tag}"
     essential  = true
     entryPoint = ["python", "seed_demo.py"]
-    environment = [
+    environment = concat([
       { name = "DB_HOST", value = module.aurora.endpoint },
       { name = "LEGAL_ENTITY_ID", value = "sg" },
-    ]
+      ], var.enable_transaction_simulator ? [
+      { name = "SIMULATOR_ROSTER_SECRET_ID", value = aws_secretsmanager_secret.runtime["core-banking-roster"].arn },
+      { name = "SIMULATOR_OAUTH_SECRET_ID", value = aws_secretsmanager_secret.runtime["core-banking-oauth"].arn },
+      { name = "AWS_REGION", value = var.aws_region },
+    ] : [])
     secrets = [for field in ["username", "password"] : {
       name = "ADMIN_${upper(field)}", valueFrom = "${module.aurora.master_secret_arn}:${field}::"
     }]

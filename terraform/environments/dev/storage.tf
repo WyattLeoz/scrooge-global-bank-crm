@@ -154,7 +154,21 @@ resource "aws_secretsmanager_secret" "database" {
 }
 
 resource "aws_secretsmanager_secret" "runtime" {
-  for_each                = toset(["client-machine", "client-crypto", "verification", "case-crypto", "outreach-machine", "outreach-audit"])
+  for_each                = toset(concat(["client-machine", "client-crypto", "verification", "case-crypto", "outreach-machine", "outreach-audit"], var.enable_transaction_simulator ? ["core-banking-oauth", "core-banking-roster"] : []))
   name                    = "${local.name}/runtime/${each.key}"
   recovery_window_in_days = 0
+}
+
+# Placeholders only, so tasks start before the seed task writes the real values: it generates the
+# simulator's OAuth secret and publishes the roster of seeded accounts. Terraform never overwrites them.
+resource "aws_secretsmanager_secret_version" "simulator" {
+  for_each = var.enable_transaction_simulator ? {
+    core-banking-oauth  = jsonencode({ client_id = "core-banking-client", client_secret = "pending-seed" })
+    core-banking-roster = jsonencode({ legalEntityId = "sg", accounts = [] })
+  } : {}
+  secret_id     = aws_secretsmanager_secret.runtime[each.key].id
+  secret_string = each.value
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
 }

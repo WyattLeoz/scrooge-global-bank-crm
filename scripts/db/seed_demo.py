@@ -6,6 +6,7 @@ already has its demo data is skipped, so repeat runs change nothing. Transaction
 source_system DEMO, and client emails use the reserved example.com domain, so demo rows are
 easy to tell from real ones. ECS injects the admin credentials, as for provision.py.
 """
+import json
 import os
 import random
 import sys
@@ -248,6 +249,42 @@ def seed_cases(connection, agents_with_subjects, now):
     return created
 
 
+def roster(connection, legal_entity):
+    """Active demo accounts with a seeded history, for the simulator to emit new transactions on."""
+    rows = connection.execute(
+        "SELECT DISTINCT a.client_id, a.account_id FROM client_management.bank_account a "
+        "JOIN client_management.bank_transaction t ON t.account_id = a.account_id AND t.client_id = a.client_id "
+        "WHERE a.legal_entity_id = %s AND a.deleted_at IS NULL AND a.account_status = 'Active' "
+        "AND t.source_system = %s ORDER BY a.account_id", (legal_entity, SOURCE_SYSTEM)).fetchall()
+    return {"legalEntityId": legal_entity,
+            "accounts": [{"clientId": str(client), "accountId": str(account)} for client, account in rows]}
+
+
+def publish_roster(document, secret_id):
+    """Store the roster where the simulator reads it. Skipped when no secret is configured."""
+    if not secret_id:
+        return False
+    import boto3
+    boto3.client("secretsmanager", region_name=os.environ.get("AWS_REGION")).put_secret_value(
+        SecretId=secret_id, SecretString=json.dumps(document, separators=(",", ":")))
+    return True
+
+
+def ensure_oauth_secret(secret_id):
+    """Give the simulator and Client Management one shared client secret, replacing Terraform's placeholder once."""
+    if not secret_id:
+        return False
+    import boto3
+    import secrets
+    client = boto3.client("secretsmanager", region_name=os.environ.get("AWS_REGION"))
+    current = json.loads(client.get_secret_value(SecretId=secret_id)["SecretString"])
+    if current.get("client_secret") != "pending-seed":
+        return False
+    client.put_secret_value(SecretId=secret_id, SecretString=json.dumps(
+        {"client_id": current["client_id"], "client_secret": secrets.token_urlsafe(32)}))
+    return True
+
+
 def connect(database):
     return psycopg.connect(host=os.environ["DB_HOST"], port=os.environ.get("PGPORT", "5432"), dbname=database,
         user=os.environ["ADMIN_USERNAME"], password=os.environ["ADMIN_PASSWORD"],
@@ -270,7 +307,15 @@ def main():
     now = datetime.now(timezone.utc)
     with connect("client_management") as connection:
         seeded = seed(connection, [agent for agent, _ in found], os.environ.get("LEGAL_ENTITY_ID", "sg"), now)
+        document = roster(connection, os.environ.get("LEGAL_ENTITY_ID", "sg"))
     print(f"Demo data: {seeded} Agent(s) seeded, {len(found) - seeded} already had it.")
+    try:
+        if ensure_oauth_secret(os.environ.get("SIMULATOR_OAUTH_SECRET_ID")):
+            print("Simulator credentials generated.")
+        if publish_roster(document, os.environ.get("SIMULATOR_ROSTER_SECRET_ID")):
+            print(f"Simulator roster: {len(document['accounts'])} account(s) published.")
+    except Exception as error:  # The demo data is already in place; the simulator just keeps its last roster.
+        print(f"Warning: the simulator roster was not published ({error}).", flush=True)
     with connect("client_request_case_management") as connection:
         cases = seed_cases(connection, found, now)
     waiting = sum(1 for _, subject in found if not subject)

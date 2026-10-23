@@ -9,6 +9,7 @@ output "deployment" {
     seed_demo_task             = aws_ecs_task_definition.seed_demo.arn
     lake_setup_task            = var.enable_lake ? aws_ecs_task_definition.lake_setup["enabled"].arn : null
     lake_agent_service         = var.enable_lake ? aws_ecs_service.lake_agent["enabled"].name : null
+    simulator_service          = var.enable_transaction_simulator ? aws_ecs_service.simulator["enabled"].name : null
     previous_release_parameter = aws_ssm_parameter.previous_release.name
     migration_tasks = {
       for name, task in aws_ecs_task_definition.migration : name => task.arn

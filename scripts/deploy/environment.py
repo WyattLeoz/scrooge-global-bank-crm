@@ -38,6 +38,7 @@ def release_variables(release):
                 service_image_tags=release["images"], tools_image_tag=release["tools"],
                 frontend_revision=release["frontend"], enable_case_gmail=release.get("gmail", False),
                 enable_lake=release.get("lake", False),
+                enable_transaction_simulator=release.get("transaction_simulator", False),
                 enable_outreach_sync=release.get("outreach_sync", False),
                 paused=release.get("paused", False))
 
@@ -94,6 +95,13 @@ def seed_demo_data(ecs, deployment):
         run_task(ecs, deployment, task)
     except Exception as error:  # A release whose tools image predates the seed lands here too.
         print(f"::warning::Demo data was not seeded ({error}). Dev still works; the next deploy or resume retries.", flush=True)
+        return
+    service = deployment.get("simulator_service")
+    if service:
+        try:  # The seed has just written the simulator's credentials and roster; its tasks read them at start.
+            ecs.update_service(cluster=deployment["cluster"], service=service, forceNewDeployment=True)
+        except Exception as error:
+            print(f"::warning::The transaction simulator was not restarted ({error}).", flush=True)
 
 
 def wait_services(ecs, deployment):
@@ -216,13 +224,15 @@ def enabled_services(variables):
     return list(IMPLEMENTED)
 
 
-def require_images(ecr, revision, services, include_lake=False):
+def require_images(ecr, revision, services, include_lake=False, include_simulator=False):
     for service in services:
         ecr.describe_images(repositoryName=f"scrooge-crm/{service}",
                             imageIds=[{"imageTag": revision}, {"imageTag": revision + "-migration"}])
     ecr.describe_images(repositoryName="scrooge-crm/database-tools", imageIds=[{"imageTag": revision}])
     if include_lake:
         ecr.describe_images(repositoryName="scrooge-crm/lake-exporter", imageIds=[{"imageTag": revision}])
+    if include_simulator:
+        ecr.describe_images(repositoryName="scrooge-crm/core-banking-simulator", imageIds=[{"imageTag": revision}])
 
 
 def main():
@@ -231,6 +241,7 @@ def main():
     parser.add_argument("--revision", default=os.environ.get("GITHUB_SHA", ""))
     parser.add_argument("--enable-gmail", action="store_true")
     parser.add_argument("--enable-lake", action="store_true")
+    parser.add_argument("--enable-transaction-simulator", action="store_true")
     parser.add_argument("--enable-outreach-sync", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--confirm", default="")
     args = parser.parse_args()
@@ -280,6 +291,7 @@ def main():
         variables = release_variables(json.loads(previous))
     else:
         variables = dict(enable_case_gmail=args.enable_gmail, enable_lake=args.enable_lake,
+                         enable_transaction_simulator=args.enable_transaction_simulator,
                          enable_outreach_sync=bool(args.enable_outreach_sync),
                          legal_entity_id=os.environ.get("LEGAL_ENTITY_ID") or "sg",
                          core_banking_base_url=os.environ.get("CORE_BANKING_BASE_URL") or "https://core-banking-unconfigured.invalid")
@@ -293,7 +305,8 @@ def main():
     if args.operation == "plan":
         terraform("plan", "-input=false", "-no-color", variables=variables)
         return 0
-    require_images(session.client("ecr"), args.revision, enabled_services(variables), include_lake=variables.get("enable_lake", False))
+    require_images(session.client("ecr"), args.revision, enabled_services(variables), include_lake=variables.get("enable_lake", False),
+                   include_simulator=variables.get("enable_transaction_simulator", False))
     session.client("s3").head_object(
         Bucket="scrooge-crm-123456789012-frontend-artifacts",
         Key=f"builds/{args.revision}/index.html")

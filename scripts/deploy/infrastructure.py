@@ -78,7 +78,7 @@ def main():
         return 0
     command = [sys.executable, str(ROOT / "scripts/deploy/environment.py"), "start" if operation == "apply" else operation,
                "--confirm", os.environ.get("CONFIRMATION", "")]
-    for variable, flag in (("GMAIL", "--enable-gmail"), ("LAKE", "--enable-lake")):
+    for variable, flag in (("GMAIL", "--enable-gmail"), ("LAKE", "--enable-lake"), ("SIMULATOR", "--enable-transaction-simulator")):
         if os.environ.get(variable) == "true":
             command.append(flag)
     if os.environ.get("OUTREACH_SYNC") in {"true", "false"}:

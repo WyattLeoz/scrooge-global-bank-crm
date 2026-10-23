@@ -1,10 +1,12 @@
 import importlib.util
+import json
 import re
 import unittest
 import uuid
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 spec = importlib.util.spec_from_file_location("seed_demo", Path(__file__).resolve().parents[1] / "seed_demo.py")
 seed_demo = importlib.util.module_from_spec(spec)
@@ -100,3 +102,45 @@ class DemoCasesTest(unittest.TestCase):
             self.assertLess(slot, len(clients))
             self.assertTrue(title and details)
         self.assertEqual(len({key for key, *_ in seed_demo.CASES}), len(seed_demo.CASES))
+
+
+class RosterTest(unittest.TestCase):
+    class Connection:
+        def __init__(self, rows):
+            self.rows, self.queries = rows, []
+
+        def execute(self, query, parameters):
+            self.queries.append((query, parameters))
+            return self
+
+        def fetchall(self):
+            return self.rows
+
+    def test_roster_lists_active_demo_accounts_as_strings(self):
+        client, account = uuid.UUID(int=1), uuid.UUID(int=2)
+        connection = self.Connection([(client, account)])
+        document = seed_demo.roster(connection, "sg")
+        self.assertEqual(document, {"legalEntityId": "sg", "accounts": [{"clientId": str(client), "accountId": str(account)}]})
+        self.assertEqual(connection.queries[0][1], ("sg", "DEMO"))
+        self.assertIn("deleted_at IS NULL", connection.queries[0][0])
+
+    def test_publishing_is_skipped_without_a_secret(self):
+        self.assertFalse(seed_demo.publish_roster({"legalEntityId": "sg", "accounts": []}, None))
+        self.assertFalse(seed_demo.publish_roster({"legalEntityId": "sg", "accounts": []}, ""))
+
+    def test_oauth_secret_is_generated_once_and_only_over_the_placeholder(self):
+        client = MagicMock()
+        client.get_secret_value.return_value = {"SecretString": '{"client_id":"core-banking-client","client_secret":"pending-seed"}'}
+        with patch("boto3.client", return_value=client):
+            self.assertTrue(seed_demo.ensure_oauth_secret("arn:oauth"))
+            stored = json.loads(client.put_secret_value.call_args.kwargs["SecretString"])
+            self.assertEqual(stored["client_id"], "core-banking-client")
+            self.assertNotEqual(stored["client_secret"], "pending-seed")
+            client.get_secret_value.return_value = {"SecretString": json.dumps(stored)}
+            client.put_secret_value.reset_mock()
+            self.assertFalse(seed_demo.ensure_oauth_secret("arn:oauth"))
+            client.put_secret_value.assert_not_called()
+
+    def test_oauth_secret_is_skipped_without_a_secret(self):
+        self.assertFalse(seed_demo.ensure_oauth_secret(None))
+

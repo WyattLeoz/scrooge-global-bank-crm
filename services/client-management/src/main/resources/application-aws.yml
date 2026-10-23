@@ -28,13 +28,27 @@ spring:
             client-secret: unavailable-account-service
             authorization-grant-type: client_credentials
             scope: account-management/internal.access
+          # Used only by the import trigger, and only when CRM_IMPORT_TRIGGER_ENABLED is true. The
+          # placeholders keep the service starting where no core-banking source is configured.
+          core-banking-changes:
+            provider: core-banking
+            client-id: ${CRM_CORE_BANKING_CLIENT_ID:unconfigured}
+            client-secret: ${CRM_CORE_BANKING_CLIENT_SECRET:unconfigured}
+            client-authentication-method: client_secret_basic
+            authorization-grant-type: client_credentials
+            scope: core-banking/transactions.read
         provider:
           cognito-machine:
             token-uri: ${CRM_COGNITO_TOKEN_URI}
+          core-banking:
+            token-uri: ${CRM_CORE_BANKING_BASE_URL}/oauth/token
 crm:
   user-management:
     # Temporary private dev connection; retain strict HTTPS/loopback defaults elsewhere.
     allowed-private-http-base-url: http://user-management.crm.local:8080
+  core-banking:
+    # The dev simulator is reachable only inside the private network, so it is plain HTTP.
+    allowed-private-http-base-url: ${CRM_CORE_BANKING_BASE_URL}
   account-management:
     # No Account Management workload exists in shared dev. Fail closed locally.
     base-url: http://127.0.0.1:8082

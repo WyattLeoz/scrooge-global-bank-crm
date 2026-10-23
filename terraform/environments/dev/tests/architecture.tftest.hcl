@@ -233,3 +233,46 @@ run "lake_schedule_is_off_while_paused" {
     error_message = "A paused environment runs no lake agent."
   }
 }
+
+run "simulator_is_absent_by_default" {
+  command = plan
+  assert {
+    condition     = length(aws_ecs_service.simulator) == 0 && length(aws_secretsmanager_secret.runtime) == 6 && output.deployment.simulator_service == null && local.core_banking_url == var.core_banking_base_url && !contains(keys(local.service_environment["client-management"]), "CRM_IMPORT_TRIGGER_ENABLED")
+    error_message = "Without enable_transaction_simulator there is no simulator, no extra secret and no import timer."
+  }
+}
+
+run "simulator_feeds_client_management_over_private_http" {
+  command = plan
+  variables {
+    enable_transaction_simulator = true
+    start_services               = true
+    tools_image_tag              = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    service_image_tags = {
+      user-management                = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      client-management              = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      client-request-case-management = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      engagement-outreach            = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+  assert {
+    condition     = aws_ecs_service.simulator["enabled"].desired_count == 1 && length(aws_service_discovery_service.simulator) == 1 && local.service_environment["client-management"].CRM_CORE_BANKING_BASE_URL == "http://core-banking-simulator.crm.local:8080" && local.service_environment["client-management"].CRM_IMPORT_TRIGGER_ENABLED == "true"
+    error_message = "Client Management must import from the private simulator on a timer."
+  }
+  assert {
+    condition     = contains(keys(local.extra_secrets["client-management"]), "CRM_CORE_BANKING_CLIENT_SECRET") && length(aws_secretsmanager_secret.runtime) == 8
+    error_message = "Client Management must receive the shared simulator credentials."
+  }
+}
+
+run "simulator_is_off_while_paused" {
+  command = plan
+  variables {
+    enable_transaction_simulator = true
+    paused                       = true
+  }
+  assert {
+    condition     = aws_ecs_service.simulator["enabled"].desired_count == 0
+    error_message = "A paused environment runs no simulator."
+  }
+}

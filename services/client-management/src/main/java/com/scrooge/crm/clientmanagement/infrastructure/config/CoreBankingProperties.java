@@ -18,19 +18,31 @@ public record CoreBankingProperties(
     String sourceSystem,
     int pageSize,
     int maxPageSize,
-    Integer maxPagesPerRun
+    Integer maxPagesPerRun,
+    URI allowedPrivateHttpBaseUrl
 ) {
 
     private static final int DEFAULT_PAGE_SIZE = 100;
     private static final int DEFAULT_MAX_PAGE_SIZE = 500;
     private static final int DEFAULT_MAX_PAGES_PER_RUN = 200;
 
+    /** Strict form with no private HTTP exception, as used outside the shared dev environment. */
+    public CoreBankingProperties(
+        URI baseUrl, Duration timeout, String legalEntityId, String sourceSystem, int pageSize,
+        int maxPageSize, Integer maxPagesPerRun
+    ) {
+        this(baseUrl, timeout, legalEntityId, sourceSystem, pageSize, maxPageSize, maxPagesPerRun, null);
+    }
+
+    @org.springframework.boot.context.properties.bind.ConstructorBinding
     public CoreBankingProperties {
         if (baseUrl == null || !baseUrl.isAbsolute() || baseUrl.getHost() == null
             || baseUrl.getUserInfo() != null || baseUrl.getQuery() != null || baseUrl.getFragment() != null
-            || !("https".equalsIgnoreCase(baseUrl.getScheme()) || isLoopbackHttp(baseUrl))
+            || !("https".equalsIgnoreCase(baseUrl.getScheme()) || isLoopbackHttp(baseUrl)
+                || ("http".equalsIgnoreCase(baseUrl.getScheme()) && baseUrl.equals(allowedPrivateHttpBaseUrl)))
             || (baseUrl.getPath() != null && !baseUrl.getPath().isBlank() && !"/".equals(baseUrl.getPath()))) {
-            throw new IllegalArgumentException("Core banking base URL must be HTTPS or loopback HTTP without a path");
+            throw new IllegalArgumentException(
+                "Core banking base URL must be HTTPS, loopback HTTP, or the explicitly allowed private HTTP URL without a path");
         }
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             throw new IllegalArgumentException("Core banking timeout must be a positive duration");

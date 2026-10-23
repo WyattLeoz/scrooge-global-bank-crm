@@ -82,6 +82,20 @@ class DeliverySafetyTests(unittest.TestCase):
         task.assert_called_once()
         self.assertIn("Demo data was not seeded", printed.call_args.args[0])
 
+    def test_simulator_restarts_after_a_successful_seed(self):
+        with patch.object(environment, "run_task"):
+            environment.seed_demo_data(self.ecs, dict(self.deployment, seed_demo_task="seed", simulator_service="core-banking-simulator"))
+        self.ecs.update_service.assert_called_once_with(cluster="dev", service="core-banking-simulator", forceNewDeployment=True)
+
+    def test_simulator_is_left_alone_when_the_seed_fails(self):
+        with patch.object(environment, "run_task", side_effect=RuntimeError("Task failed")), patch("builtins.print"):
+            environment.seed_demo_data(self.ecs, dict(self.deployment, seed_demo_task="seed", simulator_service="core-banking-simulator"))
+        self.ecs.update_service.assert_not_called()
+
+    def test_release_records_the_simulator_flag(self):
+        self.assertTrue(environment.release_variables({"images": {}, "tools": "t", "frontend": "f", "transaction_simulator": True})["enable_transaction_simulator"])
+        self.assertFalse(environment.release_variables({"images": {}, "tools": "t", "frontend": "f"})["enable_transaction_simulator"])
+
     def test_environment_without_a_demo_seed_task_skips_it(self):
         with patch.object(environment, "run_task") as task:
             environment.seed_demo_data(self.ecs, self.deployment)

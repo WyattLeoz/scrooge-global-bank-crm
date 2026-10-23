@@ -99,6 +99,30 @@ class CoreBankingConfigurationTest {
             .doesNotThrowAnyException();
     }
 
+    @Test
+    void privateHttpIsAcceptedOnlyForTheExactlyAllowedUrl() {
+        URI allowed = URI.create("http://core-banking-simulator.crm.local:8080");
+        assertThatCode(() -> new CoreBankingProperties(allowed, Duration.ofSeconds(2), "SG", "CORE-BANK", 100, 500,
+            null, allowed)).doesNotThrowAnyException();
+        assertThatIllegalArgumentException().isThrownBy(() -> new CoreBankingProperties(
+            URI.create("http://other.crm.local:8080"), Duration.ofSeconds(2), "SG", "CORE-BANK", 100, 500, null, allowed));
+        assertThatIllegalArgumentException().isThrownBy(() -> new CoreBankingProperties(
+            URI.create("http://core-banking-simulator.crm.local:8080/changes"), Duration.ofSeconds(2), "SG", "CORE-BANK",
+            100, 500, null, allowed));
+    }
+
+    @Test
+    void awsProfileAllowsOnlyTheSimulatorAndRegistersTheMachineClient() throws IOException {
+        assertThat(property("application-aws.yml", "crm.core-banking.allowed-private-http-base-url"))
+            .isEqualTo("${CRM_CORE_BANKING_BASE_URL}");
+        assertThat(property("application-aws.yml", "spring.security.oauth2.client.registration.core-banking-changes.client-id"))
+            .isEqualTo("${CRM_CORE_BANKING_CLIENT_ID:unconfigured}");
+        assertThat(property("application-aws.yml", "spring.security.oauth2.client.registration.core-banking-changes.client-secret"))
+            .isEqualTo("${CRM_CORE_BANKING_CLIENT_SECRET:unconfigured}");
+        assertThat(property("application-aws.yml", "spring.security.oauth2.client.provider.core-banking.token-uri"))
+            .isEqualTo("${CRM_CORE_BANKING_BASE_URL}/oauth/token");
+    }
+
     private static CoreBankingProperties properties(
         String baseUrl, Duration timeout, String legalEntityId, String sourceSystem, int pageSize, int maxPageSize
     ) {

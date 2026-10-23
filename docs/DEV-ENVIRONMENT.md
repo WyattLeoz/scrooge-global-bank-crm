@@ -109,6 +109,10 @@ Every **Agent** account gets its own five fake Singapore clients, made by `scrip
 - Transactions have no merchant name; the bank model stores only type, amount, date and status.
 - If seeding fails, the run shows a warning and dev still starts. The next deploy or resume tries again.
 
+### Live transactions (optional)
+
+Tick **enable_transaction_simulator** on `apply` (apply the foundation first, which creates the `core-banking-simulator` repository). It starts a small mock bank service, `core-banking-simulator.crm.local`, and Client Management imports its new transactions every minute. Only the demo clients above get them, as `SIM-...` transactions from source `CORE-BANK`, mixed with the seeded `DEMO` ones. The seed task publishes the client list and generates the shared credentials. Expect a few new transactions per minute on each Agent's demo accounts. It is off by default, runs one small task and is removed by `pause` and `destroy` like the rest of dev.
+
 ## 6. Stop dev
 
 Tell the team first ("pausing dev in 10 minutes").

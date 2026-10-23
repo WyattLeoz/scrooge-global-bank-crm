@@ -1,6 +1,6 @@
 # Secret values are populated by operators/runtime tasks, never Terraform.
 resource "aws_ecr_repository" "tools" {
-  for_each             = toset(["database-tools"])
+  for_each             = toset(["database-tools", "core-banking-simulator"])
   name                 = "${var.project_name}/${each.key}"
   image_tag_mutability = "IMMUTABLE"
   force_delete         = false

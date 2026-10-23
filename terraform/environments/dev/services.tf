@@ -121,7 +121,7 @@ locals {
       NOTIFICATION_DISPATCHER_ENABLED       = "true"
     })
 
-    client-management = {
+    client-management = merge({
       SPRING_PROFILES_ACTIVE         = "aws"
       DB_URL                         = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_management?sslmode=require"
       CRM_CRYPTO_KEY_ID              = "dev-v1"
@@ -140,9 +140,12 @@ locals {
       # client-management resource server's scopes, as the frontend's hosted sign-in requests them.
       CRM_COGNITO_SCOPE_ACCOUNTS_READ  = "client-management/accounts.read"
       CRM_COGNITO_SCOPE_ACCOUNTS_WRITE = "client-management/accounts.write"
-      CRM_CORE_BANKING_BASE_URL        = var.core_banking_base_url
+      CRM_CORE_BANKING_BASE_URL        = local.core_banking_url
       CRM_EVENTBRIDGE_BUS_NAME         = aws_cloudwatch_event_bus.main.name
-    }
+      }, var.enable_transaction_simulator ? {
+      CRM_IMPORT_TRIGGER_ENABLED     = "true"
+      CRM_IMPORT_TRIGGER_INTERVAL_MS = local.simulator_interval
+    } : {})
 
     client-request-case-management = {
       SERVER_PORT = "8080"
@@ -194,10 +197,13 @@ locals {
       NOTIFICATION_SENDER_ADDRESS = data.aws_secretsmanager_secret.operator["sender-address"].arn
     }
 
-    client-management = {
+    client-management = merge({
       CRM_CRYPTO_SECRET_KEY             = aws_secretsmanager_secret.runtime["client-crypto"].arn
       CRM_USER_MANAGEMENT_CLIENT_SECRET = "${aws_secretsmanager_secret.runtime["client-machine"].arn}:client_secret::"
-    }
+      }, var.enable_transaction_simulator ? {
+      CRM_CORE_BANKING_CLIENT_ID     = "${aws_secretsmanager_secret.runtime["core-banking-oauth"].arn}:client_id::"
+      CRM_CORE_BANKING_CLIENT_SECRET = "${aws_secretsmanager_secret.runtime["core-banking-oauth"].arn}:client_secret::"
+    } : {})
 
     client-request-case-management = merge({
       CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY = aws_secretsmanager_secret.runtime["case-crypto"].arn
