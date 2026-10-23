@@ -186,6 +186,7 @@ Latest Kimi K3 runs (23 October, 32 answers each, about 2 minutes with four ques
 How the suite got here:
 
 - **The double-charge question** failed 1 run in 2. Kimi paired transactions on token order plus time order, but tokens are random hashes, so it dropped any pair whose later transaction had the "smaller" token. A glossary line explaining this took it to 5/5.
+- **Column totals.** The prompt said to query any total, so the agent ran a second query just to add up a column it already had. The number check accepts a column total, so the prompt now lets the agent add one up itself. On the full suite (2 runs): every case still passes; queries per answer fell from 1.53 to 1.22 (49 to 39); answers sent back by the number check fell from 5 to 2.
 - **The graders were wrong seven times**, each found by reading the failures:
   - numbers taken from the question;
   - column totals;
