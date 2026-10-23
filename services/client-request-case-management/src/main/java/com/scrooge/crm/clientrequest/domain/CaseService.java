@@ -45,6 +45,7 @@ public class CaseService {
     private final CaseRequirementRepository requirements;
     private final CaseMessageRepository messages;
     private final CaseAttachmentRepository attachments;
+    private final ReplyDraftUseRepository draftUses;
     private final com.scrooge.crm.clientrequest.domain.documents.AttachmentReadingRepository readings;
     private final CaseTransitionPolicy policy;
     private final AgentClientAccessPort clientAccess;
@@ -58,6 +59,7 @@ public class CaseService {
         CaseRequirementRepository requirements,
         CaseMessageRepository messages,
         CaseAttachmentRepository attachments,
+        ReplyDraftUseRepository draftUses,
         com.scrooge.crm.clientrequest.domain.documents.AttachmentReadingRepository readings,
         AgentClientAccessPort clientAccess,
         PriorityService priorities,
@@ -69,6 +71,7 @@ public class CaseService {
         this.requirements = requirements;
         this.messages = messages;
         this.attachments = attachments;
+        this.draftUses = draftUses;
         this.readings = readings;
         this.policy = new CaseTransitionPolicy();
         this.clientAccess = clientAccess;
@@ -325,12 +328,23 @@ public class CaseService {
         return new ReplyTarget(requestCase.clientEmail(), truncate(subject, 500), requestCase.sourceThreadId(), last.rfcMessageId());
     }
 
-    /** Records a reply that has already been sent. */
+    /** Records one use of Draft reply, for measuring how often it is used and how much agents change it. */
+    @Transactional
+    public void recordDraft(String caseNumber, String agentId, String generatedBy, String model, String fallback, int warningCount,
+                            String text) {
+        RequestCase requestCase = load(caseNumber, agentId);
+        draftUses.save(new ReplyDraftUse(requestCase.id(), agentId, generatedBy, model, fallback, warningCount, text, clock.instant()));
+    }
+
+    /** Records a reply that has already been sent, and how much it changed the agent's latest unsent draft, if any. */
     @Transactional
     public CaseDetail recordReply(String caseNumber, String agentId, ReplyTarget target, SentMail sent, String body) {
         RequestCase requestCase = load(caseNumber, agentId);
         Instant now = clock.instant();
-        messages.save(CaseMessage.outbound(requestCase.id(), sent.gmailMessageId(), sent.fromAddress(), target.to(), target.subject(), body, now, agentId));
+        CaseMessage reply = messages.save(
+            CaseMessage.outbound(requestCase.id(), sent.gmailMessageId(), sent.fromAddress(), target.to(), target.subject(), body, now, agentId));
+        draftUses.findFirstByCaseIdAndAgentIdAndSentAtIsNullOrderByDraftedAtDesc(requestCase.id(), agentId)
+            .ifPresent(draft -> draft.sent(reply.id(), body, now));
         requestCase.touch(now);
         events.save(new CaseEvent(requestCase.id(), CaseEventType.REPLY_SENT, agentId, null, null, "Reply sent to " + target.to(), now));
         return detail(requestCase, agentId);

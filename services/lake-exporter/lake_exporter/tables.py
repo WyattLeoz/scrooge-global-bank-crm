@@ -115,6 +115,14 @@ def _document_readings(row, ctx):
             "read_at": row["read_at"]}
 
 
+def _reply_drafts(row, ctx):
+    return {"draft": ctx.tokens.token("reply-draft", row["id"]), "case": ctx.tokens.token("case", row["case_id"]),
+            "agent": ctx.agent(row["agent_id"]), "generated_by": row["generated_by"], "model": row["model"],
+            "fallback": row["fallback"], "warning_count": row["warning_count"], "drafted_at": row["drafted_at"],
+            "sent": row["sent_at"] is not None, "sent_at": row["sent_at"], "changed_percent": row["changed_percent"],
+            "reply_message": ctx.tokens.token("case-message", row["reply_message_id"]) if row["reply_message_id"] else None}
+
+
 def _schema(*fields):
     return pa.schema([pa.field(name, kind) for name, kind in fields])
 
@@ -226,6 +234,22 @@ TABLES = [
                 "r.read_at FROM client_request.attachment_reading r JOIN client_request.case_attachment a ON a.id = r.attachment_id "
                 "WHERE r.read_at > %(since)s ORDER BY r.attachment_id"),
 ]
+
+# Draft reply's use. The draft's text stays in the case service: this login is never granted it.
+TABLES.append(LakeTable("reply_drafts", CASES,
+    {"client_request.reply_draft_use": ("id", "case_id", "agent_id", "generated_by", "model", "fallback", "warning_count",
+                                        "drafted_at", "reply_message_id", "sent_at", "changed_percent")},
+    "SELECT id, case_id, agent_id, generated_by, model, fallback, warning_count, drafted_at, reply_message_id, sent_at, "
+    "changed_percent FROM client_request.reply_draft_use ORDER BY id",
+    _schema(("draft", pa.string()), ("case", pa.string()), ("agent", pa.string()), ("generated_by", pa.string()),
+            ("model", pa.string()), ("fallback", pa.string()), ("warning_count", pa.int32()), ("drafted_at", TIMESTAMP),
+            ("sent", pa.bool_()), ("sent_at", TIMESTAMP), ("changed_percent", pa.int32()), ("reply_message", pa.string())),
+    _reply_drafts, "Each use of Draft reply: who wrote it (model or template, and why the template), whether a reply was "
+                   "sent after it and how much of it the agent changed, never its text.",
+    # A draft is written once, then updated once when a reply is sent.
+    key=("draft",),
+    changed="SELECT id, case_id, agent_id, generated_by, model, fallback, warning_count, drafted_at, reply_message_id, sent_at, "
+            "changed_percent FROM client_request.reply_draft_use WHERE drafted_at > %(since)s OR sent_at > %(since)s ORDER BY id"))
 
 READER_ROLE = "crm_lake_reader"
 

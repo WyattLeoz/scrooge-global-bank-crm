@@ -47,7 +47,7 @@ Phases 2 and 3 of the case management feature:
   Each read goes back 10 more minutes than needed, so a write still in flight at the last run isn't missed; re-reading a row that hasn't changed writes nothing. The daily full read also drops rows deleted at the source, which a changed-rows read can't see. A table whose definition gains a column is read whole at once.
 - **Read whole every run:** agents and accounts, which are small and have no "changed" time, and clients, because whether a client's traits are withheld depends on every other client.
 - `export_runs` records each run per table: rows read, whether anything was written, `full_read`, and `read_until` (the source database's time when the read began, where the next run starts).
-- Tables: `agents`, `clients`, `accounts`, `transactions`, `cases`, `case_events`, `case_messages` (when, not what), `case_requirements`, `document_readings` (document type, not content), and `export_runs`.
+- Tables: `agents`, `clients`, `accounts`, `transactions`, `cases`, `case_events`, `case_messages` (when, not what), `case_requirements`, `document_readings` (document type, not content), `reply_drafts` (each use of Draft reply and how much the agent changed it, never its text), and `export_runs`.
 
 ## Run everything locally
 
@@ -94,7 +94,7 @@ docker run --rm -v "$PWD/services/lake-exporter/.lake-local":/lake -e LAKE_DIR=/
 docker run --rm --env-file /tmp/aws.env -v "$PWD/services/lake-exporter/.lake-local":/lake -e LAKE_DIR=/lake crm-lake-exporter:local ask "Which agents have the most open cases?"
 ```
 
-**Unit tests** (80, no AWS needed):
+**Unit tests** (81, no AWS needed):
 
 ```bash
 cd services/lake-exporter && docker build -q -t crm-lake-exporter:local . && docker run --rm -e PYTHONPATH=/w:/w/tests -v "$PWD":/w -w /w --entrypoint python crm-lake-exporter:local -m unittest discover -s tests
@@ -279,5 +279,5 @@ The first apply on dev also proved what offline checks could not: the account ma
 - **Clients are still read whole every run**, because withholding a client's traits needs every client. At bank scale the group sizes would be counted in the database instead.
 - **The "changed since" queries scan their table in the source database.** At bank scale they need indexes: `client_management.bank_transaction (imported_at)` is Client Management's to add; the case service's `case_event (occurred_at)` and `request_case (updated_at)` would be ours.
 - **A full read rewrites the big tables once a day** even when nothing changed, because a merge doesn't record a content fingerprint to compare with.
-- **Drafts and judge scores** from Draft reply are not in the lake, because the case service does not store drafts.
+- **Judge scores** for real drafts are not in the lake: judging a draft needs its text, which the lake never holds. They stay in the evals.
 - **The eval labels are Claude's**, clearly marked; a person relabelling them turns the judge's agreement figure into a human one.

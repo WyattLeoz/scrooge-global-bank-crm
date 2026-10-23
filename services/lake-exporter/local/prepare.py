@@ -126,7 +126,11 @@ def change():
         connection.execute(
             "INSERT INTO client_request.case_event (id, case_id, event_type, actor_id, from_status, to_status, note, occurred_at) "
             "VALUES (%s, %s, 'STATUS_CHANGED', %s, %s, 'REJECTED', 'Duplicate of another case.', %s)", (uuid.uuid4(), case_id, agent, status, NOW))
-    print("Added one transaction and rejected one case")
+        connection.execute(
+            "INSERT INTO client_request.reply_draft_use (id, case_id, agent_id, generated_by, model, fallback, warning_count, draft_text, "
+            "drafted_at) VALUES (%s, %s, %s, 'model', 'apac.amazon.nova-lite-v1:0', NULL, 1, 'Dear client, we are looking into it.', %s)",
+            (uuid.uuid4(), case_id, agent, NOW))
+    print("Added one transaction, rejected one case and recorded one Draft reply use")
 
 
 if __name__ == "__main__":

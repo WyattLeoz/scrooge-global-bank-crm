@@ -59,6 +59,7 @@ public class ReplyDraftService {
         }
 
         String written = null;
+        String fallback = recordsDown ? "records-unavailable" : model.isEnabled() ? null : "model-off";
         if (model.isEnabled() && !recordsDown) {
             String prompt = ReplyWriter.prompt(facts);
             written = complete(caseNumber, prompt);
@@ -69,11 +70,15 @@ public class ReplyDraftService {
                 written = complete(caseNumber, prompt + ReplyWriter.withoutClaim(claim));
                 if (written != null && ReplyWriter.claimedOutcome(written) != null) {
                     written = null;
+                    fallback = "claimed-outcome";
                     warnings.add("The AI draft said a change was made or an outcome was settled, so this is a standard reply.");
                 }
             }
             if ((written == null || written.isBlank()) && claim == null) {
                 warnings.add("The AI draft was unavailable, so this is a standard template.");
+                fallback = "model-failed";
+            } else if (written == null || written.isBlank()) {
+                fallback = fallback == null ? "model-failed" : fallback;
             }
         }
         boolean fromModel = written != null && !written.isBlank();
@@ -84,7 +89,10 @@ public class ReplyDraftService {
             warnings.add("Says the bank can see a transaction, but nothing in the client's records matched. Check this before "
                 + "sending.");
         }
-        return new ReplyDraft(checked.text(), fromModel ? "model" : "template", fromModel ? model.modelId() : null,
-            facts.summary(), warnings);
+        ReplyDraft draft = new ReplyDraft(checked.text(), fromModel ? "model" : "template", fromModel ? model.modelId() : null,
+            facts.summary(), warnings, fromModel ? null : fallback);
+        // Recorded so the lake can show how often Draft reply is used and how much agents change it.
+        cases.recordDraft(caseNumber, agentId, draft.generatedBy(), draft.model(), draft.fallback(), draft.warnings().size(), draft.text());
+        return draft;
     }
 }

@@ -227,6 +227,36 @@ class CaseLifecycleIT {
         assertThat(priorities.reset(agent).custom()).isFalse();
     }
 
+    @Autowired
+    com.scrooge.crm.clientrequest.domain.ReplyDraftUseRepository draftUses;
+
+    @Test
+    void aSentReplyRecordsHowMuchItChangedTheAgentsLatestDraft() {
+        String agent = "agent-drafts";
+        String number = service.openFromEmail(mail("gm-draft-1", "thread-draft", "Charged twice", "Charged twice for one order", List.of()),
+            new ClientContact("client-draft", "Lim Mei Ling", "mei@example.com"),
+            new Classification(RequestCategory.TRANSACTION_DISPUTE, 0.9, "Duplicate", "test-model", false), agent);
+        service.recordDraft(number, agent, "template", null, "model-failed", 1, "Dear Mei Ling, we are checking the charge.");
+        service.recordDraft(number, agent, "model", "test-model", null, 0, "Dear Mei Ling, we are looking into the double charge now.");
+        var target = service.replyTarget(number, agent);
+        service.recordReply(number, agent, target, new CaseService.SentMail("gm-sent-1", "agent@bank.example"),
+            "Dear Mei Ling, we are looking into the double charge today.");
+
+        UUID caseId = service.get(number, agent).view().requestCase().id();
+        var uses = draftUses.findByCaseIdOrderByDraftedAtAsc(caseId);
+        assertThat(uses).hasSize(2);
+        assertThat(uses.get(0).sentAt()).isNull();  // the earlier draft was not the one used
+        assertThat(uses.get(1).sentAt()).isNotNull();
+        assertThat(uses.get(1).changedPercent()).isEqualTo(9);  // one word of eleven replaced
+        assertThat(uses.get(1).replyMessageId()).isEqualTo(service.get(number, agent).messages().getLast().id());
+
+        // A later reply with no new draft changes nothing; another agent cannot record a draft on this case.
+        service.recordReply(number, agent, target, new CaseService.SentMail("gm-sent-2", "agent@bank.example"), "One more thing.");
+        assertThat(draftUses.findByCaseIdOrderByDraftedAtAsc(caseId).get(1).changedPercent()).isEqualTo(9);
+        assertThatThrownBy(() -> service.recordDraft(number, "agent-other", "model", "m", null, 0, "x"))
+            .isInstanceOf(com.scrooge.crm.clientrequest.domain.CaseNotFoundException.class);
+    }
+
     @Test
     void aReplyIsOnlyPossibleOnACaseOpenedFromEmail() {
         String number = createCase("agent-1").view().requestCase().caseNumber();

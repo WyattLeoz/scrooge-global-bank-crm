@@ -14,3 +14,8 @@
 - Tokens are keyed hashes, so their order is random and says nothing about time. To pair rows (two
   transactions, two events), use occurred_at for order and a different-token test such as a.x <> b.x,
   never token order combined with time order.
+- reply_drafts holds each time an agent used Draft reply. generated_by is model (the AI wrote it) or template
+  (the standard reply); fallback says why the template was used: records-unavailable, model-off, model-failed or
+  claimed-outcome. sent is true when the agent sent a reply after it, and changed_percent (0 to 100) is how much
+  of the draft they changed by words: 0 means sent as written. Unsent drafts have no changed_percent.
+- A reply sent with no draft is an OUTBOUND case_messages row that no reply_drafts.reply_message points to.

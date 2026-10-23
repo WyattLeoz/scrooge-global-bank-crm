@@ -25,13 +25,14 @@ SUB = "cognito-subject-1"
 # Columns that hold a person's identity or free text, which no lake table may read.
 PERSONAL = {"first_name", "last_name", "email_normalized", "phone_canonical", "address", "client_name", "client_email",
             "details", "subject", "body_text", "from_address", "to_address", "note", "fields_json", "excerpt", "filename",
-            "bank_transaction_id", "email", "refresh_token_enc"}
+            "bank_transaction_id", "email", "refresh_token_enc", "draft_text"}
 
 
 def raw_rows():
     """One source row per table, shaped as psycopg returns them."""
     at = NOW
     case_id = uuid.uuid4()
+    message_id = uuid.uuid4()
     return {
         "agents": [{"id": AGENT, "cognito_sub": SUB, "role": "AGENT", "status": "ACTIVE", "created_at": at, "deleted_at": None}],
         "clients": [{"client_id": CLIENT, "legal_entity_id": "sg", "owning_agent_id": str(AGENT), "gender": "FEMALE",
@@ -49,11 +50,14 @@ def raw_rows():
                    "created_at": at, "updated_at": at}],
         "case_events": [{"id": uuid.uuid4(), "case_id": case_id, "event_type": "CREATED", "actor_id": SUB, "from_status": None,
                          "to_status": "NEW", "occurred_at": at}],
-        "case_messages": [{"id": uuid.uuid4(), "case_id": case_id, "direction": "INBOUND", "sent_by": None, "occurred_at": at}],
+        "case_messages": [{"id": message_id, "case_id": case_id, "direction": "OUTBOUND", "sent_by": SUB, "occurred_at": at}],
         "case_requirements": [{"case_id": case_id, "code": "STATEMENT", "position": 1, "status": "PENDING", "attachment_id": None,
                                "updated_by": None, "updated_at": None}],
         "document_readings": [{"attachment_id": uuid.uuid4(), "case_id": case_id, "mime_type": "application/pdf", "size_bytes": 1024,
                                "status": "READ", "document_type": "STATEMENT", "suggested_requirement": "STATEMENT", "read_at": at}],
+        "reply_drafts": [{"id": uuid.uuid4(), "case_id": case_id, "agent_id": SUB, "generated_by": "model", "model": "nova-lite",
+                          "fallback": None, "warning_count": 1, "drafted_at": at, "reply_message_id": message_id, "sent_at": at,
+                          "changed_percent": 12}],
     }
 
 
@@ -169,6 +173,21 @@ class Lake(unittest.TestCase):
         lake.record_run(self.catalog, [lake.write(self.catalog, "transactions", self.table.schema, self.rows)], NOW)
         runs = lake.query_engine(self.catalog).execute("SELECT table_name, rows, changed FROM export_runs ORDER BY changed DESC").fetchall()
         self.assertEqual(runs, [("transactions", 1, True), ("transactions", 1, False)])
+
+
+class ReplyDrafts(unittest.TestCase):
+
+    def test_a_draft_joins_the_reply_sent_after_it_and_carries_no_text(self):
+        rows = transform(raw_rows(), KEY, NOW.date())
+        draft = rows["reply_drafts"][0]
+        self.assertEqual(draft["reply_message"], rows["case_messages"][0]["message"])
+        self.assertEqual(draft["agent"], rows["agents"][0]["agent"])
+        self.assertEqual((draft["sent"], draft["changed_percent"]), (True, 12))
+        reads = next(t for t in TABLES if t.name == "reply_drafts").reads["client_request.reply_draft_use"]
+        self.assertNotIn("draft_text", reads)
+        unsent = transform(dict(raw_rows(), reply_drafts=[dict(raw_rows()["reply_drafts"][0], sent_at=None, reply_message_id=None,
+                                                                changed_percent=None)]), KEY, NOW.date())["reply_drafts"][0]
+        self.assertEqual((unsent["sent"], unsent["reply_message"]), (False, None))
 
 
 class ChangedRows(unittest.TestCase):

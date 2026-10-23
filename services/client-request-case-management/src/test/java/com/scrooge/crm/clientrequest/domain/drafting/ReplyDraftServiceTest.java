@@ -87,6 +87,8 @@ class ReplyDraftServiceTest {
             .doesNotContain(ReplyFacts.askClientFor(RequirementCode.TRANSACTION_DETAILS));
         assertThat(draft.generatedBy()).isEqualTo("model");
         assertThat(draft.model()).isEqualTo("apac.amazon.nova-lite-v1:0");
+        assertThat(draft.fallback()).isNull();
+        verify(cases).recordDraft("CASE-2026-9", "agent-1", "model", "apac.amazon.nova-lite-v1:0", null, draft.warnings().size(), draft.text());
         assertThat(draft.text()).contains("****3456").doesNotContain("9012")
             .contains("will get a refund.\n\nPlease do not send your full card number or any passwords by email.\n\nKind regards,");
         assertThat(draft.warnings()).anyMatch(w -> w.contains("masked")).anyMatch(w -> w.contains("refund")).anyMatch(w -> w.contains("[Your name]"));
@@ -102,6 +104,7 @@ class ReplyDraftServiceTest {
         verify(model, never()).complete(any(), any(), anyInt(), anyDouble());
         assertThat(draft.generatedBy()).isEqualTo("template");
         assertThat(draft.model()).isNull();
+        assertThat(draft.fallback()).isEqualTo("model-off");
         assertThat(draft.text()).startsWith("Dear Priya,")
             .contains("We have located the transaction you described", "- The statement showing the transaction",
                 "Please do not send your full card number or any passwords by email.")
@@ -118,6 +121,7 @@ class ReplyDraftServiceTest {
         ReplyDraft draft = service.draft("CASE-2026-9", "agent-1");
 
         assertThat(draft.generatedBy()).isEqualTo("template");
+        assertThat(draft.fallback()).isEqualTo("model-failed");
         assertThat(draft.warnings()).first().asString().contains("standard template");
     }
 
@@ -135,6 +139,8 @@ class ReplyDraftServiceTest {
         assertThat(draft.text()).startsWith("Dear Priya Nair,").contains("We are looking into the transaction you described")
             .doesNotContainIgnoringCase("we can see");
         assertThat(draft.warnings()).first().asString().contains("Try Draft reply again shortly");
+        assertThat(draft.fallback()).isEqualTo("records-unavailable");
+        verify(cases).recordDraft(eq("CASE-2026-9"), eq("agent-1"), eq("template"), eq(null), eq("records-unavailable"), anyInt(), eq(draft.text()));
     }
 
     @Test
@@ -231,6 +237,7 @@ class ReplyDraftServiceTest {
 
         verify(model, times(2)).complete(any(), any(), anyInt(), anyDouble());
         assertThat(draft.generatedBy()).isEqualTo("template");
+        assertThat(draft.fallback()).isEqualTo("claimed-outcome");
         assertThat(draft.text()).doesNotContain("has been updated");
         assertThat(draft.warnings()).anyMatch(w -> w.contains("said a change was made"));
     }
