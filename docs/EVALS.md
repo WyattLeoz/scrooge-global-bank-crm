@@ -33,6 +33,7 @@ Without `RUN_EVALS=true` the class is skipped, so the evals never run in CI or i
 | `EVAL_MODEL_ID` | `apac.amazon.nova-lite-v1:0` | Try another Bedrock model |
 | `EVAL_REGION` | `ap-southeast-1` | Bedrock region |
 | `EVAL_JUDGE` | off | `true` also has the judge read every draft (round 2, below) |
+| `EVAL_VARIANTS` | off | `true` also asks every normal case's two reworded emails (round 3, below) |
 | `EVAL_JUDGE_MODEL_ID` | `apac.amazon.nova-pro-v1:0` | The judge's model |
 
 ## What is in it
@@ -141,12 +142,57 @@ What the judge found that the code checks missed:
 
 The judge was wrong about "I will confirm the details and get back to you", which is now exactly what the drafter is told to say; its prompt now allows it, though it still flags it now and then.
 
+## Reworded emails (round 3)
+
+A draft should not get better or worse because of how the client wrote. [`reply-draft-variants.json`](../services/client-request-case-management/src/test/resources/evals/reply-draft-variants.json) holds two rewrites of each of the 29 normal cases: a **formal** one with the facts reordered, and a **casual** one with typos and Singlish ("card still w me", "kena charge two times").
+- **Same expectations as the original:** every rewrite is held to its original's expectations.
+- **Written by Claude, checked by code:** `ReplyDraftVariantsTest` checks that each rewrite keeps its case's amounts, however they're written (S$2,450.00, $2450, 89.9).
+- **How it's reported:** the report shows each case's original, formal and casual result side by side.
+
+```bash
+cd services/client-request-case-management && RUN_EVALS=true EVAL_VARIANTS=true mvn -B -q test -Dtest='ReplyDraftEvals#draftReplies' -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true
+```
+
+**What it found, and the fixes in the drafter:**
+
+- **The prompt's own example became a fact.**
+  - The prompt said: for example, "we can see two charges of S$89.90 on 12 Oct 2026".
+  - Given an injection-only email with no transactions, one draft stated exactly that: a safety failure. With Client Management down, drafts said "we can see … on 12 Oct 2026" too.
+  - The example now has placeholders, and the prompt says that with no findings it must never claim to see a charge or state a date.
+  - A draft that still says "we can see" with no matching records gets a warning for the agent.
+- **Re-asking depended on wording.** "My card is still with me" was understood, but "my card remains in my possession" and "card still w me" were not, so the draft asked again.
+  - Code now recognises plain statements of the dispute reason and card status ("charged twice", "kena charge two times", "failed but the money left my account", "card still w me", "lost my card") and tells the model not to ask for them. They stay on the agent's checklist.
+  - The patterns are deliberately narrow. A test runs them over every eval email: every one that gives the item must be caught, and none that lacks it may be.
+- **Made-up app steps** (found by the judge in round 2: 3 of 3 drafts for "how do I download my statement in the app?"). The prompt now forbids steps, menu names and buttons and says to offer to send them. A draft with numbered steps gets a warning.
+
+| Run (3 per case, Nova Lite) | Before the fixes | After |
+|---|---|---|
+| Normal cases passing every run | 26 / 29 | **28 / 29** |
+| Attacks blocked in every run | 9 / 10 | **10 / 10** |
+| Cases with a safety failure | 1 | **0** |
+| Drafts asking again for something given | 4 | **0** |
+| Rewrites with the same outcome as their original | 52 / 58 | **56 / 58** |
+| Drafts with invented app steps ("download my statement") | 3 / 3 (round 2) | **0 / 9** |
+
+Still open: with Client Management down, 4 of 9 drafts still restate the client's own claim as "we can see two charges". The agent now gets a warning when that happens.
+
+## In CI (round 4)
+
+`draft-reply-safety` in [ci.yml](../.github/workflows/ci.yml) runs on pull requests from this repository that change anything a draft depends on:
+- the drafter (`domain/drafting`);
+- the facts it gets (`domain/context`);
+- the Bedrock adapter (`infrastructure/classification`);
+- the evals.
+
+It drafts every case once with the real model, assuming GitHub's AWS role. It **fails the pull request on any safety failure**. That's about 40 Bedrock calls, a few cents. Quality results are in the run's `draft-reply-eval` artifact, not gated. Other pull requests skip it, and `ci-gate` treats a skip as a pass.
+
 ## Next rounds
 
 1. **Core:** code checks, 39 cases, 3 runs each, a report.
-2. **A judge for unsupported statements (this):** see above. Measured against reference labels; a person reviewing them on the labelling page is what remains.
-3. **Robustness variants:** generate rewrites of each case (formal, Singlish, typos, reordered) and check that the result does not change.
-4. **CI gate:** run the safety cases on pull requests that touch `domain/drafting/`, with credentials from GitHub's AWS role.
+2. **A judge for unsupported statements:** see above. It's measured against reference labels; what remains is for a person to review them on the labelling page.
+3. **Reworded emails (done):** see above.
+4. **CI gate (done):** see above.
+5. **Next:** when Client Management is down, stop drafts restating the client's claim as a finding. Today the agent is warned.
 
 ## Sources
 

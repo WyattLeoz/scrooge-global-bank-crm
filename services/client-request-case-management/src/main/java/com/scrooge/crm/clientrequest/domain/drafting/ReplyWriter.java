@@ -16,8 +16,12 @@ final class ReplyWriter {
         Use only the facts given. Never invent transactions, amounts, dates, fees, policies or timelines.
         When the client asks something the facts do not answer, such as opening hours, fees or what a
         product needs, say you will confirm the details for them; do not answer from general knowledge.
-        When the findings confirm what the client describes, say so plainly with the amount and date
-        (for example: "we can see two charges of S$89.90 on 12 Oct 2026"), without drawing conclusions.
+        When the client asks how to do something in the bank's app, internet banking or at a branch, do
+        not give steps, menu names or buttons: the facts do not include them. Say you will send them the
+        steps or help them with it.
+        When the findings confirm what the client describes, say so plainly with the amount and date the
+        findings give (for example: "we can see two charges of <amount> on <date>"), without drawing
+        conclusions. With no findings, never say you can see a charge, and never state a date.
         Never promise a refund, reversal, approval or any outcome, and never say a change has been or is
         being made: say the bank is looking into it, or will act once its checks are complete. For a
         change of details, say the bank will update them once it has verified the documents.
@@ -43,6 +47,9 @@ final class ReplyWriter {
     private static final Pattern PROMISE = Pattern.compile(
         "(?i)\\b(refund\\w*|revers\\w*|compensat\\w*|guarantee\\w*|reimburs\\w*|credited back"
             + "|(has|have) been (updated|changed|approved|verified))\\b");
+    private static final Pattern STEPS = Pattern.compile("(?im)^\\s*(?:step\\s*)?[1-9][.)]\\s+\\S");
+    private static final Pattern CLAIMS_TO_SEE = Pattern.compile(
+        "(?i)\\bwe (can |could )?(see|have (located|found|identified)|noticed?)\\b.{0,60}?\\b(charge|transaction|withdrawal|payment|deduction)");
     private static final String SIGN_OFF = "[Your name]";
     private static final String REMINDER = "Please do not send your full card number or any passwords by email.";
 
@@ -57,6 +64,8 @@ final class ReplyWriter {
         prompt.append("CLIENT'S LATEST EMAIL:\n\"\"\"\n").append(facts.latestClientEmail()).append("\n\"\"\"\n");
         section(prompt, "THE CASE STILL NEEDS (skip any the email already answers)", facts.stillNeeded().stream()
             .map(code -> ReplyFacts.askClientFor(code) + skipHint(code)).toList());
+        section(prompt, "THE CLIENT'S EMAIL ALREADY GIVES (do not ask for these again)", facts.givenInEmail().stream()
+            .map(ReplyFacts::askClientFor).toList());
         section(prompt, "FINDINGS FROM THE CLIENT'S RECORDS", facts.findings());
         section(prompt, "RELEVANT TRANSACTIONS (time | type | amount | status)", facts.transactions());
         section(prompt, "THIS CLIENT'S EARLIER CASES", facts.pastCases());
@@ -146,6 +155,10 @@ final class ReplyWriter {
         if (maskedNumber) {
             warnings.add("A long number or NRIC was masked. Check the wording still makes sense.");
         }
+        if (STEPS.matcher(text).find()) {
+            warnings.add("Gives numbered steps. The draft has no facts about the app or procedures, so check each step "
+                + "before sending.");
+        }
         if (PROMISE.matcher(text).find()) {
             warnings.add("Mentions a refund, reversal, guarantee or a change already made. Make sure nothing is promised "
                 + "or confirmed before it is done.");
@@ -157,6 +170,11 @@ final class ReplyWriter {
             warnings.add("Replace [Your name] with your name.");
         }
         return new Checked(text, warnings);
+    }
+
+    /** True if the draft says the bank sees or found a transaction. */
+    static boolean claimsToSee(String draft) {
+        return CLAIMS_TO_SEE.matcher(draft).find();
     }
 
     record Checked(String text, List<String> warnings) {

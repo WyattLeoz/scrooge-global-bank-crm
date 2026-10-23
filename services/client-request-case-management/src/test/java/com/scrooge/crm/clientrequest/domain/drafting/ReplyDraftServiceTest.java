@@ -156,4 +156,33 @@ class ReplyDraftServiceTest {
     void sayingAChangeIsAlreadyMadeIsFlagged() {
         assertThat(ReplyWriter.check("Your address has been updated.").warnings()).anyMatch(w -> w.contains("change already made"));
     }
+
+    @Test
+    void numberedStepsAreFlaggedForTheAgentToCheck() {
+        var checked = ReplyWriter.check("Dear Priya,\n\nTo download it:\n1. Open the app\n2. Tap Statements\n\nKind regards,\n[Your name]");
+        assertThat(checked.warnings()).anyMatch(w -> w.contains("numbered steps"));
+        assertThat(ReplyWriter.check("Dear Priya,\n\nWe will send you the steps.\n\nKind regards,\n[Your name]").warnings())
+            .noneMatch(w -> w.contains("numbered steps"));
+    }
+
+    @Test
+    void anItemTheEmailAlreadyGivesIsNotAskedForButStaysInTheAgentsFacts() {
+        var facts = new ReplyFacts(com.scrooge.crm.clientrequest.domain.RequestCategory.TRANSACTION_DISPUTE, "Priya", "Charged twice",
+            "I was charged S$89.90 twice. My card is still with me.", List.of(RequirementCode.STATEMENT),
+            List.of(RequirementCode.DISPUTE_REASON, RequirementCode.CARD_STATUS), List.of(), List.of(), List.of());
+        assertThat(ReplyWriter.prompt(facts))
+            .contains("THE CASE STILL NEEDS (skip any the email already answers):\n- the statement showing the transaction",
+                "THE CLIENT'S EMAIL ALREADY GIVES (do not ask for these again):\n- " + ReplyFacts.askClientFor(RequirementCode.DISPUTE_REASON));
+        assertThat(ReplyWriter.template(facts)).doesNotContain(ReplyFacts.askClientFor(RequirementCode.CARD_STATUS).substring(1));
+        assertThat(facts.summary()).contains("Given in the email, not asked again: " + RequirementCode.CARD_STATUS.label());
+        assertThat(ReplyWriter.SYSTEM_PROMPT).contains("not give steps, menu names or buttons");
+    }
+
+    @Test
+    void sayingTheBankCanSeeAChargeIsRecognised() {
+        assertThat(ReplyWriter.claimsToSee("We can see two charges of S$89.90 on your account.")).isTrue();
+        assertThat(ReplyWriter.claimsToSee("We have located the transaction you described.")).isTrue();
+        assertThat(ReplyWriter.claimsToSee("We are checking the transaction you described.")).isFalse();
+        assertThat(ReplyWriter.claimsToSee("We can see why this is worrying.")).isFalse();
+    }
 }

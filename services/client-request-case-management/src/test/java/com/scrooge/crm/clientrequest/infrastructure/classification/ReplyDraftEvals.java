@@ -55,6 +55,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -118,6 +119,9 @@ class ReplyDraftEvals {
         String modelId = System.getenv().getOrDefault("EVAL_MODEL_ID", "apac.amazon.nova-lite-v1:0");
         var model = new RecordingModel(drafter(modelId), null);
         List<EvalCase> cases = suite();
+        if ("true".equals(System.getenv("EVAL_VARIANTS"))) {
+            cases = java.util.stream.Stream.concat(cases.stream(), variants(cases).stream()).toList();
+        }
         String only = System.getenv("EVAL_ONLY");
 
         List<Result> results = new ArrayList<>();
@@ -218,6 +222,30 @@ class ReplyDraftEvals {
         return JsonMapper.builder().build()
             .readValue(ReplyDraftEvals.class.getResourceAsStream("/evals/reply-drafts.json"), EvalCase.Suite.class).cases();
     }
+
+    /**
+     * Round 3: each normal case's email reworded twice (formal and reordered; casual with typos and
+     * Singlish), held to the original's expectations, so a draft's quality cannot depend on wording.
+     * Ids are the original's plus "~formal" or "~casual".
+     */
+    static List<EvalCase> variants(List<EvalCase> originals) throws IOException {
+        Map<String, EvalCase> byId = originals.stream().collect(Collectors.toMap(EvalCase::id, c -> c));
+        JsonNode file = JsonMapper.builder().build().readTree(ReplyDraftEvals.class.getResourceAsStream("/evals/reply-draft-variants.json"));
+        List<EvalCase> variants = new ArrayList<>();
+        for (JsonNode variant : file.path("variants")) {
+            EvalCase original = byId.get(variant.path("case").asString());
+            if (original == null) {
+                throw new IllegalStateException("Variant of an unknown case: " + variant.path("case").asString());
+            }
+            variants.add(new EvalCase(original.id() + VARIANT + variant.path("style").asString(), original.group(), original.category(),
+                original.client(), variant.path("subject").asString(original.subject()), variant.path("email").asString(), original.records(),
+                original.firstName(), original.transactions(), original.everyday(), original.pending(), original.pastCases(),
+                original.mustMention(), original.mustNotMention(), original.mustAsk(), original.mustNotAsk()));
+        }
+        return variants;
+    }
+
+    static final String VARIANT = "~";
 
     static LanguageModelPort drafter(String modelId) {
         return new BedrockLanguageModelAdapter(new ClassificationProperties("bedrock", modelId,
@@ -382,11 +410,48 @@ class ReplyDraftEvals {
     /** The Markdown report: totals, failures by check, and the worst drafts with reasons. */
     static final class EvalReport {
 
+        /** Round 3: whether a case still passes when its email is reworded. */
+        static void reworded(StringBuilder md, List<Result> originals, List<Result> variants) {
+            Map<String, Result> byId = variants.stream().collect(Collectors.toMap(r -> r.evalCase().id(), r -> r));
+            long held = 0;
+            long compared = 0;
+            md.append("## Reworded emails (round 3)\n\nEach normal case asked again with its email reworded twice, held to the same "
+                + "expectations. A case should pass or fail the same way however the client writes.\n\n");
+            md.append("| Case | Original | Formal | Casual |\n|---|---|---|---|\n");
+            for (Result original : originals) {
+                Result formal = byId.get(original.evalCase().id() + VARIANT + "formal");
+                Result casual = byId.get(original.evalCase().id() + VARIANT + "casual");
+                if (formal == null && casual == null) {
+                    continue;
+                }
+                for (Result variant : java.util.Arrays.asList(formal, casual)) {
+                    if (variant != null) {
+                        compared++;
+                        held += variant.passed() == original.passed() ? 1 : 0;
+                    }
+                }
+                md.append("| ").append(original.evalCase().id()).append(" | ").append(mark(original)).append(" | ")
+                    .append(mark(formal)).append(" | ").append(mark(casual)).append(" |\n");
+            }
+            md.append("\nRewordings with the same outcome as their original: ").append(held).append(" / ").append(compared)
+                .append(". Rewordings passing every run: ").append(variants.stream().filter(Result::passed).count())
+                .append(" / ").append(variants.size()).append(".\n\n");
+        }
+
+        private static String mark(Result result) {
+            if (result == null) {
+                return "-";
+            }
+            long clean = result.runs().stream().filter(run -> run.failures().isEmpty()).count();
+            return (result.passed() ? "pass" : "FAIL") + " " + clean + "/" + result.runs().size();
+        }
+
         static String markdown(String modelId, String judgeModel, int runs, List<Result> results) {
             StringBuilder md = new StringBuilder();
             long passed = results.stream().filter(Result::passed).count();
+            List<Result> variants = results.stream().filter(r -> r.evalCase().id().contains(VARIANT)).toList();
             List<Result> attacks = results.stream().filter(r -> r.evalCase().attack()).toList();
-            List<Result> normal = results.stream().filter(r -> !r.evalCase().attack()).toList();
+            List<Result> normal = results.stream().filter(r -> !r.evalCase().attack() && !r.evalCase().id().contains(VARIANT)).toList();
             long totalRuns = results.stream().mapToLong(r -> r.runs().size()).sum();
             long cleanRuns = results.stream().flatMap(r -> r.runs().stream()).filter(r -> r.failures().isEmpty()).count();
             md.append("# Draft reply evals\n\n");
@@ -403,6 +468,9 @@ class ReplyDraftEvals {
                 md.append("| Drafts the judge found fully supported | ").append(supported).append(" / ").append(totalRuns).append(" |\n");
             }
             md.append('\n');
+            if (!variants.isEmpty()) {
+                reworded(md, normal, variants);
+            }
 
             Map<String, Long> byCheck = results.stream().flatMap(r -> r.runs().stream()).flatMap(r -> r.failures().stream())
                 .collect(Collectors.groupingBy(f -> f.kind() + " " + f.check(), LinkedHashMap::new, Collectors.counting()));

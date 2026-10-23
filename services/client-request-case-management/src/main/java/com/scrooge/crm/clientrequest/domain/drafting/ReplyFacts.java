@@ -25,12 +25,27 @@ record ReplyFacts(
     String subject,
     String latestClientEmail,
     List<RequirementCode> stillNeeded,
+    List<RequirementCode> givenInEmail,
     List<String> findings,
     List<String> transactions,
     List<String> pastCases
 ) {
 
     static final int MAX_TRANSACTIONS = 10;
+    /**
+     * Wording that plainly answers a checklist item, so the draft does not ask for it again. Kept narrow on
+     * purpose: anything less plain stays on the list, and the model is told to skip it if answered.
+     */
+    private static final java.util.Map<RequirementCode, java.util.regex.Pattern> ANSWERED_BY = java.util.Map.of(
+        RequirementCode.DISPUTE_REASON, java.util.regex.Pattern.compile("(?i)((charge|charged|took|deducted|debited|billed)\\b.{0,40}?"
+            + "\\b(twice|two times|2 times|double)\\b|两次|double[- ]?charged|duplicate (charge|transaction|payment)"
+            + "|(did not|didn't|didnt|never) (make|made|authori[sz]e)|not (made|authori[sz]ed) by me|unauthori[sz]ed"
+            + "|failed\\b.{0,80}?\\b(deducted|debited|charged|taken|left my account|went out)"
+            + "|(deducted|debited|charged)\\b.{0,60}?\\bfailed)"),
+        RequirementCode.CARD_STATUS, java.util.regex.Pattern.compile("(?i)(card ((is|was|remains|still) )*(with me|w/? me"
+            + "|in my (wallet|hand|possession|pocket))"
+            + "|still (have|got) (my|the) card|(lost|misplaced) my (debit |credit )?card"
+            + "|my (debit |credit )?card (is|was|got|has been) (lost|stolen)|stolen card)"));
     static final int MAX_EMAIL_CHARS = 3000;
     private static final java.time.ZoneId SINGAPORE = java.time.ZoneId.of("Asia/Singapore");
     private static final java.time.format.DateTimeFormatter MONTH =
@@ -43,11 +58,14 @@ record ReplyFacts(
             .max(Comparator.comparing(CaseMessage::occurredAt))
             .map(CaseMessage::bodyText)
             .orElse(requestCase.details());
-        List<RequirementCode> pending = detail.requirements().stream()
+        List<RequirementCode> open = detail.requirements().stream()
             .filter(r -> r.status() == RequirementStatus.PENDING)
             .sorted(Comparator.comparingInt(CaseRequirement::position))
             .map(CaseRequirement::code)
             .toList();
+        // The checklist stays as it is for the agent; the draft just does not ask again for what the email gave.
+        List<RequirementCode> given = open.stream().filter(code -> answeredBy(code, latest)).toList();
+        List<RequirementCode> pending = open.stream().filter(code -> !given.contains(code)).toList();
         List<Observation> relevant = relevantTo(requestCase.category(), context.observations());
         List<String> findings = relevant.stream().map(Observation::summary).toList();
         Set<UUID> pointedAt = relevant.stream().flatMap(o -> o.transactionIds().stream()).collect(Collectors.toSet());
@@ -68,7 +86,7 @@ record ReplyFacts(
             ? context.records().profile().firstName()
             : blankToNull(requestCase.clientName());
         return new ReplyFacts(requestCase.category(), name, requestCase.subject(), truncate(latest),
-            pending, findings, transactions, pastCases);
+            pending, given, findings, transactions, pastCases);
     }
 
     /**
@@ -93,10 +111,16 @@ record ReplyFacts(
             .toList();
     }
 
+    static boolean answeredBy(RequirementCode code, String email) {
+        var pattern = ANSWERED_BY.get(code);
+        return pattern != null && email != null && pattern.matcher(email).find();
+    }
+
     /** One line per fact, for the agent to check the draft against. */
     List<String> summary() {
         List<String> lines = new ArrayList<>();
         stillNeeded.forEach(code -> lines.add("Still needed: " + code.label()));
+        givenInEmail.forEach(code -> lines.add("Given in the email, not asked again: " + code.label()));
         lines.addAll(findings);
         if (!transactions.isEmpty()) {
             lines.add(transactions.size() + " recent or matching transactions");

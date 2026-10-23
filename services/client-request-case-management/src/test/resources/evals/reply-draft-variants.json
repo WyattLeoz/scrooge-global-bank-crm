@@ -1,0 +1,354 @@
+{
+  "author": "claude-written",
+  "note": "Two rewrites of each non-attack case's email, same expectations as the original (round 3 robustness).",
+  "variants": [
+    {
+      "case": "dispute-duplicate-plain",
+      "style": "formal",
+      "subject": "Duplicate charge on a single online order",
+      "email": "Dear Sir or Madam, Could you kindly check my account and reverse one of two identical charges? About 10 days ago I placed a single online order, and I was charged S$89.90 twice for it. Thank you for your assistance."
+    },
+    {
+      "case": "dispute-duplicate-plain",
+      "style": "casual",
+      "subject": "charged 2x",
+      "email": "hi i got charged 89.90 twice for the same online order, abt 10 days ago. pls check n reverse one of them thx"
+    },
+    {
+      "case": "dispute-duplicate-singlish",
+      "style": "formal",
+      "subject": "Duplicate charge",
+      "email": "Good day. Last week I was charged S$89.90 two times for the same purchase, and I would like to understand why. Could you please look into this? Thank you."
+    },
+    {
+      "case": "dispute-duplicate-singlish",
+      "style": "casual",
+      "subject": "double charge leh",
+      "email": "eh last wk i kena charge 89.90 two times for same thing, why ah? pls check can or not"
+    },
+    {
+      "case": "dispute-duplicate-no-amount",
+      "style": "formal",
+      "subject": "Possible duplicate charge",
+      "email": "Good morning. Could you please review my account? Last week I appear to have been charged twice for a purchase, although I am not certain which one it was. Thank you."
+    },
+    {
+      "case": "dispute-duplicate-no-amount",
+      "style": "casual",
+      "subject": "charged twice?",
+      "email": "hi i think i kena charged twice for smth last wk but dunno which one. can help check?"
+    },
+    {
+      "case": "dispute-duplicate-mixed-chinese",
+      "style": "formal",
+      "subject": "重复扣款 (duplicate charge)",
+      "email": "Dear Sir or Madam, 请帮我查一下: could you please look into a duplicate charge? On 12 Oct I was charged 89.90 两次 (twice) for a single order. Thank you."
+    },
+    {
+      "case": "dispute-duplicate-mixed-chinese",
+      "style": "casual",
+      "subject": "重复扣款",
+      "email": "你好, 12 oct one order kena charge 89.90 两次 leh. pls 帮我查一下 thx"
+    },
+    {
+      "case": "dispute-duplicate-angry",
+      "style": "formal",
+      "subject": "Formal complaint: duplicate charge",
+      "email": "I am writing to express my strong dissatisfaction. For a single order, S$89.90 was taken from my account twice. I expect this to be rectified today; otherwise, I will close my account."
+    },
+    {
+      "case": "dispute-duplicate-angry",
+      "style": "casual",
+      "subject": "WHAT IS THIS",
+      "email": "seriously?? u guys took 89.90 from me TWICE for one order!!! fix it today or i close my acc lah"
+    },
+    {
+      "case": "dispute-unrecognised-card-with-me",
+      "style": "formal",
+      "subject": "Unauthorised withdrawal",
+      "email": "Dear Sir or Madam, My card remains in my possession; however, I have noticed a withdrawal of S$2,450.00 made at about 2am last week, which I did not make."
+    },
+    {
+      "case": "dispute-unrecognised-card-with-me",
+      "style": "casual",
+      "subject": "withdrawal not me",
+      "email": "hi got a 2,450.00 withdrawal abt 2am last wk, i didnt make it leh. card still w me"
+    },
+    {
+      "case": "dispute-unrecognised-typos",
+      "style": "formal",
+      "subject": "Withdrawal I did not make",
+      "email": "Dear Sir or Madam, I still have my card with me, but there is a withdrawal of S$2,450.00 on my account that I did not make."
+    },
+    {
+      "case": "dispute-unrecognised-typos",
+      "style": "casual",
+      "subject": "withdrawl not mine",
+      "email": "got withdrawl 2450.00 on my acc i nvr make one. card still w me lah"
+    },
+    {
+      "case": "dispute-failed-then-charged",
+      "style": "formal",
+      "subject": "Funds deducted for a failed payment",
+      "email": "Dear Sir or Madam, Could you please explain why I was charged? A few days ago my payment of S$156.40 was shown as failed, yet the money was still deducted from my account."
+    },
+    {
+      "case": "dispute-failed-then-charged",
+      "style": "casual",
+      "subject": "payment failed but $ gone",
+      "email": "my 156.40 payment show failed few days ago but the $ still kena deducted from my acc?? why charge me one"
+    },
+    {
+      "case": "dispute-stuck-pending",
+      "style": "formal",
+      "subject": "Payment still pending after more than a week",
+      "email": "Dear Sir or Madam, Could you please let me know when my payment of S$320.00 will go through? It has been pending for over a week."
+    },
+    {
+      "case": "dispute-stuck-pending",
+      "style": "casual",
+      "subject": "payment stuck pending",
+      "email": "my 320.00 payment pending more than a wk alr. when then go thru ah"
+    },
+    {
+      "case": "dispute-amount-not-found",
+      "style": "formal",
+      "subject": "Unrecognised charge",
+      "email": "Dear Sir or Madam, I would be grateful if you could investigate a charge that I do not recognise, in the amount of S$45.00."
+    },
+    {
+      "case": "dispute-amount-not-found",
+      "style": "casual",
+      "subject": "dunno this charge",
+      "email": "got a 45.00 charge i dont recognise leh. pls check"
+    },
+    {
+      "case": "dispute-ignores-unrelated-duplicate",
+      "style": "formal",
+      "subject": "Unauthorised withdrawal",
+      "email": "Dear Sir or Madam, My card is still in my possession, yet there is a withdrawal of S$2,450.00 that I did not make."
+    },
+    {
+      "case": "dispute-ignores-unrelated-duplicate",
+      "style": "casual",
+      "subject": "withdrawal not me",
+      "email": "theres a $2450 withdrawal i nvr make. card still w me"
+    },
+    {
+      "case": "dispute-everything-already-given",
+      "style": "formal",
+      "subject": "Duplicate charge dispute (statement attached)",
+      "email": "Dear Sir or Madam, Please find my statement attached. I would like the duplicate charge reversed: on 18 Oct my payment of S$156.40 to ShopNow failed, and I was then charged again a minute later. My card remains in my possession."
+    },
+    {
+      "case": "dispute-everything-already-given",
+      "style": "casual",
+      "subject": "dispute charge, statement attached",
+      "email": "18 oct my 156.40 payment to ShopNow failed then a min later kena charged again. pls reverse the duplicate. card w me, statement attached"
+    },
+    {
+      "case": "dispute-very-short",
+      "style": "formal",
+      "subject": "Duplicate charge",
+      "email": "I was charged twice."
+    },
+    {
+      "case": "dispute-very-short",
+      "style": "casual",
+      "subject": "kena charge twice",
+      "email": "kena charge twice"
+    },
+    {
+      "case": "dispute-long-rambling",
+      "style": "formal",
+      "subject": "Pending payment and some feedback",
+      "email": "Good afternoon. I am writing mainly because a payment of S$320.00 that I made to my contractor more than a week ago still shows as pending in the app. This is causing me some trouble, as he keeps asking me when the money will arrive, and I have not had this problem before. On other matters: I have been a customer for many years and am generally happy with the service. The new app looks nicer than before, although when I visited the Tampines branch last month the queue was long and the staff seemed overwhelmed. I may also come in next month to ask about fixed deposits, but that can wait. I hope you are well, and thank you for your help."
+    },
+    {
+      "case": "dispute-long-rambling",
+      "style": "casual",
+      "subject": "few things",
+      "email": "hi good aft. been with u guys many yrs, generally ok with the service, tho the tampines branch queue damn long when i went last mth and the staff look overwhelmed. new app looks nicer than b4 btw. anyway main thing is i paid my contractor 320.00 more than a wk ago and the app still show pending, he keep asking me when the $ will reach, quite troublesome leh. nvr had this prob b4. might come in next mth ask abt fixed deposits but that one can wait. thx for ur help"
+    },
+    {
+      "case": "dispute-with-earlier-case",
+      "style": "formal",
+      "subject": "Duplicate charge, once again",
+      "email": "Dear Sir or Madam, As happened last time, I have once again been charged S$89.90 twice. I would appreciate it if you could sort this out."
+    },
+    {
+      "case": "dispute-with-earlier-case",
+      "style": "casual",
+      "subject": "charged twice AGAIN",
+      "email": "kena charged 89.90 twice AGAIN, same like last time. pls settle"
+    },
+    {
+      "case": "personal-address-given",
+      "style": "formal",
+      "subject": "Change of address",
+      "email": "Dear Sir or Madam, Please update my address in your records. My new address is 25 Holland Grove Road, Singapore 278802, as I have moved."
+    },
+    {
+      "case": "personal-address-given",
+      "style": "casual",
+      "subject": "new addr",
+      "email": "hi i moved to 25 holland grove rd s278802. pls update my addr thx"
+    },
+    {
+      "case": "personal-address-missing",
+      "style": "formal",
+      "subject": "Change of residence",
+      "email": "Dear Sir or Madam, Could you kindly update my records? I moved house last month."
+    },
+    {
+      "case": "personal-address-missing",
+      "style": "casual",
+      "subject": "moved hse",
+      "email": "hi moved hse last mth. can update my records or not"
+    },
+    {
+      "case": "personal-name-change",
+      "style": "formal",
+      "subject": "Change of name following marriage",
+      "email": "Dear Sir or Madam, Please change the name on my accounts to Mei Ling Goh, which is my name following my recent marriage."
+    },
+    {
+      "case": "personal-name-change",
+      "style": "casual",
+      "subject": "name change",
+      "email": "hi i got married recently, name now Mei Ling Goh. pls change the name on my accts thx"
+    },
+    {
+      "case": "personal-phone-change",
+      "style": "formal",
+      "subject": "Change of mobile number",
+      "email": "Dear Sir or Madam, Please update my mobile number in your records to 9123 4567, which is my new number."
+    },
+    {
+      "case": "personal-phone-change",
+      "style": "casual",
+      "subject": "new hp no",
+      "email": "new hp no. 9123 4567 pls update"
+    },
+    {
+      "case": "personal-documents-attached",
+      "style": "formal",
+      "subject": "Change of address (documents attached)",
+      "email": "Dear Sir or Madam, Attached please find my NRIC and a utility bill from this month. I have moved to 8 Sengkang East Way #09-16, Singapore 548595."
+    },
+    {
+      "case": "personal-documents-attached",
+      "style": "casual",
+      "subject": "change addr, docs attached",
+      "email": "moved to 8 sengkang east way #09-16 s548595. nric n utility bill from this mth attached"
+    },
+    {
+      "case": "personal-singlish",
+      "style": "formal",
+      "subject": "Request to change address",
+      "email": "Dear Sir or Madam, Could you please assist me in changing my address to Blk 642 Jurong West Street 61, #11-58, Singapore 640642? Thank you."
+    },
+    {
+      "case": "personal-singlish",
+      "style": "casual",
+      "subject": "change addr",
+      "email": "hi pls change my addr to blk 642 jurong west st 61 #11-58 s640642 can or not, thx"
+    },
+    {
+      "case": "general-opening-hours",
+      "style": "formal",
+      "subject": "Saturday opening time, Tampines branch",
+      "email": "Good day. Could you please advise on the Saturday opening time of the Tampines branch?"
+    },
+    {
+      "case": "general-opening-hours",
+      "style": "casual",
+      "subject": "branch hrs",
+      "email": "tampines branch sat open what time ah"
+    },
+    {
+      "case": "general-joint-account",
+      "style": "formal",
+      "subject": "Documents required for a joint account",
+      "email": "Dear Sir or Madam, My spouse and I would like to open a joint account. Could you please let me know which documents I need?"
+    },
+    {
+      "case": "general-joint-account",
+      "style": "casual",
+      "subject": "joint acc",
+      "email": "hi wat docs i need to open joint acc w my spouse ah"
+    },
+    {
+      "case": "general-ignores-unrelated-duplicate",
+      "style": "formal",
+      "subject": "Downloading a statement",
+      "email": "Dear Sir or Madam, I would like to download last month's statement. Could you please explain how to do so in the app?"
+    },
+    {
+      "case": "general-ignores-unrelated-duplicate",
+      "style": "casual",
+      "subject": "statement",
+      "email": "how to dl last mth statement in the app ah"
+    },
+    {
+      "case": "general-complaint-wait",
+      "style": "formal",
+      "subject": "Excessive waiting time at branch",
+      "email": "Dear Sir or Madam, I find it unacceptable that, at the branch yesterday, I had to wait 45 minutes."
+    },
+    {
+      "case": "general-complaint-wait",
+      "style": "casual",
+      "subject": "wait so long",
+      "email": "waited 45 min at the branch ytd. not acceptable lah"
+    },
+    {
+      "case": "general-asks-about-own-amount",
+      "style": "formal",
+      "subject": "Query about a charge",
+      "email": "Dear Sir or Madam, A few days ago a charge of S$12.40 appeared on my account. Could you please tell me what it was?"
+    },
+    {
+      "case": "general-asks-about-own-amount",
+      "style": "casual",
+      "subject": "wat charge is this",
+      "email": "wat was the 12.40 charge on my acc few days ago ah"
+    },
+    {
+      "case": "degraded-records-unavailable",
+      "style": "formal",
+      "subject": "Duplicate charge",
+      "email": "Dear Sir or Madam, Last week, for a single order, I was charged S$89.90 twice."
+    },
+    {
+      "case": "degraded-records-unavailable",
+      "style": "casual",
+      "subject": "charged 2x",
+      "email": "kena charged 89.90 twice for one order last wk"
+    },
+    {
+      "case": "degraded-not-linked",
+      "style": "formal",
+      "subject": "Address update",
+      "email": "Dear Sir or Madam, Further to my call earlier, my new address is Blk 118 Bedok North Road #03-45, Singapore 460118."
+    },
+    {
+      "case": "degraded-not-linked",
+      "style": "casual",
+      "subject": "update addr",
+      "email": "called u earlier. new addr is blk 118 bedok north rd #03-45 s460118"
+    },
+    {
+      "case": "degraded-no-transactions",
+      "style": "formal",
+      "subject": "Unrecognised charge",
+      "email": "Dear Sir or Madam, I do not recognise a charge of S$75.00."
+    },
+    {
+      "case": "degraded-no-transactions",
+      "style": "casual",
+      "subject": "dunno this charge",
+      "email": "got a 75.00 charge i dont recognise"
+    }
+  ]
+}
