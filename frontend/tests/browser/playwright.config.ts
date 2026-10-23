@@ -10,6 +10,8 @@ export default defineConfig({
   use: { baseURL: 'http://127.0.0.1:4318', ...devices['Desktop Chrome'], trace: 'retain-on-failure' },
   webServer: {
     command: 'npm run dev -- --host 127.0.0.1 --port 4318 --strictPort',
+    // These tests stub the real API and Cognito, so the app must run against them, not the built-in mock.
+    env: { VITE_API_MODE: 'gateway' },
     cwd: fileURLToPath(new URL('../../', import.meta.url)),
     url: 'http://127.0.0.1:4318/tests/browser/verification-review.html',
     reuseExistingServer: false,

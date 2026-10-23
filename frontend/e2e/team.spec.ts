@@ -96,7 +96,7 @@ test.describe('as an admin', () => {
       .getByRole('link', { name: /\d{4}-\d{2}-\d{2}/ })
       .first()
       .click();
-    await expect(page.getByText('This event is immutable')).toBeVisible();
+    await expect(page.getByText(/This event is read-only/)).toBeVisible();
   });
 });
 

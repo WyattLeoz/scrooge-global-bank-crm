@@ -38,14 +38,19 @@ test.describe('sign-in', () => {
     await expect(page.getByRole('heading', { name: 'Set your password' })).toBeVisible();
 
     await page.getByLabel('New password', { exact: true }).fill('short');
-    await page.getByLabel('Confirm new password').fill('different');
+    await page.getByLabel('Confirm new password').fill('short');
+    await page.getByRole('button', { name: 'Set password' }).click();
+    await expect(page.getByRole('alert')).toHaveText(/does not meet every rule/);
+
+    await page.getByLabel('New password', { exact: true }).fill('Demo-Password-123!');
+    await page.getByLabel('Confirm new password').fill('Precision-Ledger-2026?');
     await page.getByRole('button', { name: 'Set password' }).click();
     await expect(page.getByRole('alert')).toHaveText(/do not match/);
 
-    await page.getByLabel('New password', { exact: true }).fill('a-very-long-password');
-    await page.getByLabel('Confirm new password').fill('a-very-long-password');
+    await page.getByLabel('New password', { exact: true }).fill('Demo-Password-123!');
+    await page.getByLabel('Confirm new password').fill('Demo-Password-123!');
     await page.getByRole('button', { name: 'Set password' }).click();
-    await expect(page.getByText('Setup key', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Set up your authenticator' })).toBeVisible();
 
     await page.getByLabel('Six-digit code').fill('654321');
     await page.getByRole('button', { name: 'Verify' }).click();

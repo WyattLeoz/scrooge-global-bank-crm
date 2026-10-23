@@ -74,15 +74,21 @@ test.afterEach(async ({ page }) => {
   expect(await page.pageErrors()).toEqual([]);
 });
 
+// Every role lands on the overview; the role line proves the authoritative profile was loaded.
+async function expectOverview(page: Page, role: 'Agent' | 'Root Admin') {
+  await expect(page).toHaveURL(/\/app$/);
+  await expect(page.getByText(`${role} workspace · Singapore legal entity`, { exact: true })).toBeVisible();
+}
+
 test('completed setup automatically activates and opens the Agent workspace', async ({ page }) => {
   const { calls } = await signIn(page);
-  await expect(page).toHaveURL(/\/app\/clients$/);
+  await expectOverview(page, 'Agent');
   expect(calls()).toBe(1);
 });
 
-test('Root Admin opens Team after backend activation and authoritative profile loading', async ({ page }) => {
+test('Root Admin opens the Root Admin overview after backend activation and authoritative profile loading', async ({ page }) => {
   const { calls } = await signIn(page, { role: 'ROOT_ADMIN' });
-  await expect(page).toHaveURL(/\/app\/team$/);
+  await expectOverview(page, 'Root Admin');
   expect(calls()).toBe(1);
 });
 
@@ -97,7 +103,7 @@ test('a pending check shows neutral progress without asking for authenticator se
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeDisabled();
   expect(calls()).toBe(1);
   release();
-  await expect(page).toHaveURL(/\/app\/clients$/);
+  await expectOverview(page, 'Agent');
   expect(calls()).toBe(1);
 });
 
@@ -131,7 +137,7 @@ test('an outage can be retried without repeating authenticator setup', async ({ 
   await expect(page.getByRole('button', { name: 'Continue account setup' })).toHaveCount(0);
   respondWith(200);
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page).toHaveURL(/\/app\/clients$/);
+  await expectOverview(page, 'Agent');
   expect(calls()).toBe(2);
 });
 

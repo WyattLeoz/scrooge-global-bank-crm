@@ -3,7 +3,7 @@ import { expect, openClient, signIn, test, users } from './fixtures';
 test('a profile edit appears in client activity with before and after values', async ({ page }) => {
   await signIn(page, users.agent);
   await openClient(page, 'Charlotte Lee');
-  await page.getByRole('link', { name: 'Edit Details' }).click();
+  await page.getByRole('link', { name: 'Edit client' }).click();
   await page.getByLabel('Address').fill('2 Raffles Place, #10-01');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Client profile saved.')).toBeVisible();

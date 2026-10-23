@@ -85,30 +85,29 @@ async function signIn(page: Page) {
 
 test.afterEach(async ({ page }) => expect(await page.pageErrors()).toEqual([]));
 
-test('a blank name is refused in the form, naming the field, without a request', async ({ page }) => {
+test('a blank name cannot be submitted and sends no request', async ({ page }) => {
   const state = await prepare(page);
   await signIn(page);
 
   await page.getByLabel('First name', { exact: true }).fill('   ');
   await page.getByLabel('Last name', { exact: true }).fill('');
-  await page.getByRole('button', { name: 'Save name', exact: true }).click();
+  // The profile form now refuses blank names by disabling Save instead of naming the empty fields.
+  await expect(page.getByRole('button', { name: 'Save name', exact: true })).toBeDisabled();
+  await page.getByLabel('Last name', { exact: true }).press('Enter');
 
-  await expect(page.getByText('First name is required.', { exact: true })).toBeVisible();
-  await expect(page.getByText('Last name is required.', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('First name', { exact: true })).toBeFocused();
+  await expect(page.getByLabel('First name', { exact: true })).toHaveValue('   ');
   expect(state.patches).toHaveLength(0);
 });
 
-test('correcting the name clears the message and saves once', async ({ page }) => {
+test('correcting the name re-enables Save and saves once', async ({ page }) => {
   const state = await prepare(page);
   await signIn(page);
 
   await page.getByLabel('First name', { exact: true }).fill('');
-  await page.getByRole('button', { name: 'Save name', exact: true }).click();
-  await expect(page.getByText('First name is required.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save name', exact: true })).toBeDisabled();
 
   await page.getByLabel('First name', { exact: true }).fill('Grace');
-  await expect(page.getByText('First name is required.', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save name', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Save name', exact: true }).click();
 
   await expect(page.getByText('Your name was updated.')).toBeVisible();

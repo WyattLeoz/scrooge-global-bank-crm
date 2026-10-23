@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+const roleLabel = { ROOT_ADMIN: 'Root Admin', ADMIN: 'Admin', AGENT: 'Agent' } as const;
+
 async function signedIn(page: Page, role: 'ROOT_ADMIN' | 'ADMIN' | 'AGENT') {
   let clientRequests = 0;
   let profileStatus = 200;
@@ -63,9 +65,14 @@ async function signedIn(page: Page, role: 'ROOT_ADMIN' | 'ADMIN' | 'AGENT') {
     ),
   );
   await page.goto('/sign-in/callback?code=synthetic-code&state=role-routing');
-  await expect(page).toHaveURL(role === 'AGENT' ? /\/app\/clients$/ : /\/app\/team$/);
+  // Every role lands on its own overview; the role line proves the authoritative profile was used.
+  await expect(page).toHaveURL(/\/app$/);
+  await expect(page.getByText(`${roleLabel[role]} workspace · Singapore legal entity`, { exact: true })).toBeVisible();
+  // The signed-in shell counts clients for its sidebar; later checks count only requests made after it.
+  await expect.poll(() => clientRequests).toBeGreaterThan(0);
+  const shellClientRequests = clientRequests;
   return {
-    clientRequests: () => clientRequests,
+    clientRequests: () => clientRequests - shellClientRequests,
     providerRequests: () => providerRequests,
     rejectProfile: () => {
       profileStatus = 401;
@@ -86,29 +93,35 @@ function navigateWithinApp(page: Page, path: string) {
 test.afterEach(async ({ page }) => expect(await page.pageErrors()).toEqual([]));
 
 for (const role of ['ROOT_ADMIN', 'ADMIN'] as const) {
-  test(`${role} is redirected from Clients to Team within the app`, async ({ page }) => {
+  test(`${role} is kept out of Agent-only client creation within the app`, async ({ page }) => {
     const state = await signedIn(page, role);
-    await navigateWithinApp(page, '/app/clients');
-    await expect(page).toHaveURL(/\/app\/team$/);
+    await navigateWithinApp(page, '/app/clients/new');
+    await expect(page.getByRole('heading', { name: 'This area is not available to your role', exact: true })).toBeVisible();
+    await expect(page.getByRole('textbox')).toHaveCount(0);
     expect(state.clientRequests()).toBe(0);
     expect(state.providerRequests()).toBe(0);
   });
 
-  test(`${role} opening a Client URL restores the provider session and lands on Team`, async ({ page }) => {
+  test(`${role} opening a Client URL restores the provider session and gets read-only oversight`, async ({ page }) => {
     const state = await signedIn(page, role);
     await page.goto('/app/clients');
-    await expect(page).toHaveURL(/\/app\/team$/);
-    await expect(page.getByText('No staff yet', { exact: true })).toBeVisible();
-    expect(state.clientRequests()).toBe(0);
+    await expect(page).toHaveURL(/\/app\/clients$/);
+    await expect(page.getByText('Read-only view of clients and accounts across agents in your legal entity.')).toBeVisible();
+    await expect(page.getByText('No clients yet', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'New client' })).toHaveCount(0);
     expect(state.providerRequests()).toBe(1);
   });
 }
 
-test('Agent opening Team lands on Clients after a full navigation', async ({ page }) => {
-  await signedIn(page, 'AGENT');
+test('Agent opening Team after a full navigation is told the area is not available', async ({ page }) => {
+  const state = await signedIn(page, 'AGENT');
   await page.goto('/app/team');
-  await expect(page).toHaveURL(/\/app\/clients$/);
-  await expect(page.getByText('No clients yet', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'This area is not available to your role', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Team', exact: true })).toHaveCount(0);
+  await expect(page.getByText('No staff yet', { exact: true })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Back to overview' }).click();
+  await expect(page).toHaveURL(/\/app$/);
+  expect(state.providerRequests()).toBe(1);
 });
 
 test('an expired backend session remains blocked after provider restoration', async ({ page }) => {
@@ -132,10 +145,12 @@ test('an expired provider session shows app sign-in once without a login redirec
   expect(await page.evaluate(() => sessionStorage.getItem('crm.resume-session'))).toBeNull();
 });
 
-test('a signed-in Root opening the sign-in route returns to Team', async ({ page }) => {
-  await signedIn(page, 'ROOT_ADMIN');
+test('a signed-in Root opening the sign-in route returns to the overview', async ({ page }) => {
+  const state = await signedIn(page, 'ROOT_ADMIN');
   await navigateWithinApp(page, '/sign-in');
-  await expect(page).toHaveURL(/\/app\/team$/);
+  await expect(page).toHaveURL(/\/app$/);
+  await expect(page.getByText('Root Admin workspace · Singapore legal entity', { exact: true })).toBeVisible();
+  expect(state.providerRequests()).toBe(0);
 });
 
 test('the resume hint stores no tokens or role', async ({ page }) => {

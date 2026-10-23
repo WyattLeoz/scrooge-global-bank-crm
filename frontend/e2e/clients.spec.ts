@@ -17,7 +17,7 @@ test('an NRIC matching the birth year verifies and activates the client', async 
   await expect(check).toBeDisabled();
   await page.getByLabel('NRIC').fill('s7412345g');
   await check.click();
-  await expect(page.getByText('Identity Verified')).toBeVisible();
+  await expect(page.getByText('Rahul Krishnan verified and activated.')).toBeVisible();
   await page.getByRole('tab', { name: /Profile/ }).click();
   await expect(page.getByText('S****345G')).toBeVisible();
 });
@@ -27,13 +27,12 @@ test('an NRIC for another birth year rejects the client, who can be verified aga
   await page.getByRole('button', { name: 'Verify Client' }).click();
   await page.getByLabel('NRIC').fill('S9012345I');
   await page.getByRole('button', { name: 'Check NRIC' }).click();
-  await expect(page.getByText('Verification rejected', { exact: true })).toBeVisible();
-  await expect(page.getByText(/does not match the date of birth on file/).first()).toBeVisible();
+  await expect(page.getByText(/^Verification rejected: the NRIC does not match the date of birth on file/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Verify Client' }).click();
   await page.getByLabel('NRIC').fill('S7412345G');
   await page.getByRole('button', { name: 'Check NRIC' }).click();
-  await expect(page.getByText('Identity Verified')).toBeVisible();
+  await expect(page.getByText('Rahul Krishnan verified and activated.')).toBeVisible();
 });
 
 test('a malformed NRIC cannot be submitted', async ({ page }) => {
@@ -70,7 +69,7 @@ test('creating a client with a duplicate email shows the server conflict', async
 
 test('editing a client saves the new address', async ({ page }) => {
   await openClient(page, 'Charlotte Lee');
-  await page.getByRole('link', { name: 'Edit Details' }).click();
+  await page.getByRole('link', { name: 'Edit client' }).click();
   await page.getByLabel('Address').fill('2 Raffles Place, #10-01');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Client profile saved.')).toBeVisible();

@@ -172,11 +172,51 @@ jobs:
       - name: Lint frontend
         working-directory: frontend
         run: npm run lint
+      - name: Unit tests
+        working-directory: frontend
+        run: npm test
       - name: Build frontend
         working-directory: frontend
         env:
           VITE_API_MODE: gateway
         run: npm run build
+
+  # Both browser suites, so they cannot quietly go stale again: e2e/ walks through the app against its
+  # built-in mock, and tests/browser/ checks sign-in and account flows against stubbed API and Cognito
+  # responses. Reports and traces are kept when a test fails.
+  frontend-browser-tests:
+    name: Frontend browser tests
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: App journeys (e2e, mock data)
+        run: npm run test:e2e
+      - name: Sign-in and account flows (stubbed API)
+        run: npm run test:review-ui
+      - name: Keep reports of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-reports
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+            frontend/tests/browser/test-results/
 
   # Cheap, repository-wide checks run on every change.
   repository-checks:
@@ -353,7 +393,7 @@ jobs:
   # filter counts as passing; a failed or cancelled job does not.
   ci-gate:
     if: always()
-    needs: [changes, service-validation, frontend-validation, draft-reply-safety, repository-checks, secrets, database-migrations, terraform-validation, terraform-plans]
+    needs: [changes, service-validation, frontend-validation, frontend-browser-tests, draft-reply-safety, repository-checks, secrets, database-migrations, terraform-validation, terraform-plans]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every job to pass or be skipped
