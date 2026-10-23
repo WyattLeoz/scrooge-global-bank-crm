@@ -164,3 +164,13 @@ The Client Management HTTP service owns client, account and transaction routes. 
 To enable it, set repository variables `CORE_BANKING_BASE_URL`, `CORE_BANKING_TOKEN_URI` (both HTTPS) and optionally `CORE_BANKING_SOURCE_SYSTEM`. `LEGAL_ENTITY_ID` defaults to `sg` and must match the bank's legal entity. Select `enable_transaction_import` in Dev Environment. The first run creates importer secret metadata and stops with the schedule disabled until its OAuth secret has a current value. Populate the `oauth_secret_arn` shown in Terraform's `deployment.transaction_import` output using Secrets Manager as JSON with `client_id` and `client_secret` fields, then rerun operation `apply`. Never put credentials into repository variables or Terraform inputs.
 
 Start provisions the dedicated importer database login and runs service migrations. The hourly schedule activates only after credential metadata checks and service health checks succeed. Pause and deployment disable new scheduled invocations first; an invocation already running can finish. Resume restores the schedule after checks. Changing the legal entity on an existing environment requires a separate data and identity migration review.
+
+## Optional data lake and Ask the lake
+
+The data lake is a de-identified copy of the CRM's data, exported every 15 minutes, and **Ask the lake** is the Admin page that answers questions over it. Both are off by default.
+
+1. Once only: **Dev Environment**, target `foundation`, operation `apply`, so the `lake-exporter` image repository exists. Then merge to main so CD publishes the image.
+2. **Dev Environment**, target `dev`, operation `apply`, with **enable_lake** ticked.
+3. Sign in as an Admin and open **Ask the lake**. The first export runs within 15 minutes.
+
+The export and the agent stop while dev is paused and come back on resume. What it creates, how its privacy works, and how to run it on your laptop: [services/lake-exporter/README.md](../services/lake-exporter/README.md).

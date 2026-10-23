@@ -65,13 +65,13 @@ The lake stays in `services/lake-exporter/.lake-local/`.
 docker run --rm -p 8090:8090 --env-file /tmp/aws.env -e AWS_REGION=ap-southeast-1 -e LAKE_AGENT_AUTH=local -e LAKE_STATE_DIR=/tmp/state -v "$PWD/services/lake-exporter/.lake-local":/lake:ro -e LAKE_DIR=/lake crm-lake-exporter:local serve
 ```
 
-**3. Ask it** (the Ask the lake page that calls this API comes in the next pull request):
+**3. Open the CRM** in mock mode, with the lake page using that real agent. Sign in as the Admin (Alex Lee), then open **Ask the lake**:
 
 ```bash
-curl -s localhost:8090/api/v1/lake/ask -H 'Content-Type: application/json' -H 'X-Staff-Role: ADMIN' -d '{"question":"Which agents have the most open cases?"}'
+cd frontend && VITE_LAKE_AGENT=live npm run dev
 ```
 
-Delete `/tmp/aws.env` when done.
+Without `VITE_LAKE_AGENT=live`, the page uses canned mock answers. Delete `/tmp/aws.env` when done.
 
 **From the command line:**
 
@@ -232,7 +232,7 @@ Steps:
 1. **Dev Environment**, target `foundation`, operation `apply`. This creates the `scrooge-crm/lake-exporter` image repository; CD cannot publish the image before it exists.
 2. Merge to main, so CD builds, scans and publishes the image.
 3. **Dev Environment**, target `dev`, operation `apply`, with **`enable_lake`** ticked.
-4. The first export runs within 15 minutes of the apply finishing; the agent answers at `/api/v1/lake/ask` for Admins.
+4. Sign in as an Admin and open **Ask the lake**. The first export runs within 15 minutes of the apply finishing.
 
 Things only a real apply can prove:
 

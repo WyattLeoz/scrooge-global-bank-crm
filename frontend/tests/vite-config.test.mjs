@@ -12,6 +12,7 @@ const defaults = {
   CLIENT_REQUEST_URL: 'http://cases.test:8085',
   DOCUMENT_ANALYSIS_URL: 'http://documents.test:8080',
   MEETING_COPILOT_URL: 'http://copilot.test:8084',
+  LAKE_AGENT_URL: 'http://lake.test:8090',
   VITE_API_MODE: 'gateway',
   VITE_ALLOW_MOCK_BUILD: 'false',
 };
@@ -69,6 +70,7 @@ test('Vite preserves main service routes ahead of consolidated client/account/tr
       [defaults.CLIENT_REQUEST_URL, ['/api/v1/cases', '/api/v1/mailbox']],
       [defaults.MEETING_COPILOT_URL, ['/api/v1/meetings', '/api/v1/connectors', '/api/v1/documents/1']],
       [defaults.DOCUMENT_ANALYSIS_URL, ['/api/v1/clients/1/document-analyses/2']],
+      [defaults.LAKE_AGENT_URL, ['/api/v1/lake/ask', '/api/v1/lake/suggest']],
     ];
     for (const [target, paths] of groups) {
       for (const path of paths) assert.equal(destination(config, path), target, path);
@@ -97,6 +99,8 @@ test('query strings preserve service routing for collection requests', async () 
       ['/api/v1/accounts?page=0', 'http://account.test:8083'],
       ['/api/v1/clients/1/document-analyses?page=0', defaults.DOCUMENT_ANALYSIS_URL],
       ['/api/v1/users-export?page=0', defaults.CLIENT_MANAGEMENT_URL],
+      ['/api/v1/lake/suggest?q=how', defaults.LAKE_AGENT_URL],
+      ['/api/v1/lakes', defaults.CLIENT_MANAGEMENT_URL],
     ];
     for (const [url, target] of routes) assert.equal(destination(config, url), target, url);
   });

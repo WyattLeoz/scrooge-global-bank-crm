@@ -19,6 +19,7 @@ export default defineConfig(({ command, mode }) => {
   const accountManagement = env.ACCOUNT_MANAGEMENT_URL || clientManagement;
   const documentAnalysis = env.DOCUMENT_ANALYSIS_URL ?? 'http://localhost:8080';
   const meetingCopilot = env.MEETING_COPILOT_URL ?? 'http://localhost:8084';
+  const lakeAgent = env.LAKE_AGENT_URL ?? 'http://localhost:8090';
 
   // Vite matches the full request URL, so a query string is also a valid prefix boundary.
   // Specific main service routes must precede the consolidated Client Management fallback.
@@ -29,6 +30,7 @@ export default defineConfig(({ command, mode }) => {
     '^/api/v1/(cases|mailbox)(?:/|[?]|$)': { target: clientRequests, changeOrigin: true },
     '^/api/v1/(meetings|connectors)(?:/|[?]|$)': { target: meetingCopilot, changeOrigin: true },
     '^/api/v1/documents(?:/|[?]|$)': { target: meetingCopilot, changeOrigin: true },
+    '^/api/v1/lake(?:/|[?]|$)': { target: lakeAgent, changeOrigin: true },
     '^/api/v1/password-reset(?:/|[?]|$)': { target: userManagement, changeOrigin: true },
   };
   for (const prefix of USER_MANAGEMENT_PATH_PREFIXES) {

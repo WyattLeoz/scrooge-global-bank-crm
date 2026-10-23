@@ -18,6 +18,7 @@ import {
   Inbox,
   ListChecks,
   Megaphone,
+  DatabaseZap,
 } from 'lucide-react';
 import { API_MODE } from '@/api/http';
 import { clientManagement } from '@/api/clientManagement';
@@ -69,6 +70,7 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
   if (isAdmin) {
     admin.push({ to: '/app/team', label: 'Team', icon: UsersRound, count: team.data });
     admin.push({ to: '/app/audit', label: 'Audit log', icon: FileLock2 });
+    admin.push({ to: '/app/lake', label: 'Ask the lake', icon: DatabaseZap });
   }
   const personal: NavItem[] = [
     { to: '/app/profile', label: 'Profile', icon: UserRound, end: true },

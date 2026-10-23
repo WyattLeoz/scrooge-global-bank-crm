@@ -13,6 +13,7 @@ export interface NavSection {
 const CLIENTS: NavSection = { to: '/app/clients', label: 'Clients' };
 const TEAM: NavSection = { to: '/app/team', label: 'Team' };
 const AUDIT: NavSection = { to: '/app/audit', label: 'Audit log' };
+const LAKE: NavSection = { to: '/app/lake', label: 'Ask the lake' };
 const PROFILE: NavSection = { to: '/app/profile', label: 'My profile' };
 const SECURITY: NavSection = { to: '/app/security', label: 'Security' };
 
@@ -27,8 +28,8 @@ const WORKSPACES: NavSection[] = [
 
 const SECTIONS: Record<UserRole, NavSection[]> = {
   AGENT: [...WORKSPACES, PROFILE, SECURITY],
-  ADMIN: [...WORKSPACES, TEAM, AUDIT, PROFILE, SECURITY],
-  ROOT_ADMIN: [...WORKSPACES, TEAM, AUDIT, PROFILE, SECURITY],
+  ADMIN: [...WORKSPACES, TEAM, AUDIT, LAKE, PROFILE, SECURITY],
+  ROOT_ADMIN: [...WORKSPACES, TEAM, AUDIT, LAKE, PROFILE, SECURITY],
 };
 
 /** Sections a role may see. An unknown or absent role gets none — it never falls back to Agent access. */

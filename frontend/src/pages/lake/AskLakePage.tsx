@@ -1,0 +1,602 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { ArrowUp, Bot, Clock3, Copy, DatabaseZap, FlaskConical, Loader2, RotateCcw, ThumbsDown, ThumbsUp, User } from 'lucide-react';
+import { lakeAgent, setLakeStaffRole, type LakeAnswer, type LakeQuery, type LakeTurn } from '@/api/lake';
+import { useCurrentUser } from '@/auth/session';
+import { TopBar } from '@/components/layout/TopBarSlot';
+import { Pill } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { ErrorPanel, Notice } from '@/components/ui/misc';
+import { useToast } from '@/components/ui/Toast';
+import { useDebounced } from '@/lib/useDebounced';
+
+/** Questions to start from before anyone has asked anything. */
+const STARTERS = [
+  'How many cases are open in each category right now?',
+  'Which clients were charged the same amount twice within 10 minutes?',
+  'What is the median number of days to close a dispute?',
+  'Which agents have the most open cases?',
+];
+
+const CHIP =
+  'inline-flex min-h-8 max-w-full items-center rounded-md border border-line bg-white px-3 py-1.5 text-left text-[12px] font-medium text-ink hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-slate-900 disabled:cursor-not-allowed disabled:opacity-50';
+
+interface Turn {
+  question: string;
+  answer?: LakeAnswer;
+  error?: unknown;
+}
+
+/** "22 Oct, 4:01 pm" in Singapore time, for when the data was last exported. */
+function asOf(iso: string) {
+  const date = new Date(iso.replace(' ', 'T'));
+  if (Number.isNaN(date.getTime())) return 'unknown';
+  return new Intl.DateTimeFormat('en-SG', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'Asia/Singapore',
+  }).format(date);
+}
+
+export function AskLakePage() {
+  const user = useCurrentUser();
+  setLakeStaffRole(user.role);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [input, setInput] = useState('');
+  const conversation = useRef<HTMLDivElement>(null);
+  const popular = useQuery({ queryKey: ['lake', 'popular'], queryFn: () => lakeAgent.popular(), select: (r) => r.questions });
+
+  const ask = useMutation({
+    mutationFn: ({ question, history }: { question: string; history: LakeTurn[] }) => lakeAgent.ask(question, history),
+    onSuccess: (answer, { question }) =>
+      setTurns((all) => all.map((turn) => (turn.question === question && !turn.answer && !turn.error ? { ...turn, answer } : turn))),
+    onError: (error, { question }) =>
+      setTurns((all) => all.map((turn) => (turn.question === question && !turn.answer && !turn.error ? { ...turn, error } : turn))),
+    onSettled: () => void popular.refetch(),
+  });
+
+  const send = (question: string) => {
+    const text = question.trim();
+    if (!text || ask.isPending) return;
+    // The last three answered turns travel with the question, so "and by agent?" can be understood.
+    const history = turns
+      .filter((turn) => turn.answer)
+      .slice(-3)
+      .map((turn) => ({ question: turn.question, answer: turn.answer?.answer ?? '' }));
+    setTurns((all) => [...all, { question: text }]);
+    setInput('');
+    ask.mutate({ question: text, history });
+  };
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll whenever a turn is added or answered
+  useEffect(() => {
+    conversation.current?.scrollTo({ top: conversation.current.scrollHeight, behavior: 'smooth' });
+  }, [turns]);
+
+  const latest = [...turns].reverse().find((turn) => turn.answer)?.answer;
+  const asked = popular.data ?? [];
+
+  return (
+    <>
+      <TopBar crumbs={[{ label: 'Ask the lake' }]} />
+      <h1 className="sr-only">Ask the lake</h1>
+      <div className="mb-3">
+        <Notice>
+          Answers come from de-identified CRM data, refreshed every 15 minutes
+          {latest ? ` (last export ${asOf(latest.dataAsOf)})` : ''}. Each answer shows the SQL it ran: check it before acting on a number.
+        </Notice>
+      </div>
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
+        <Card className="flex min-w-0 flex-col overflow-hidden lg:h-[calc(100dvh-13.5rem)]">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
+            <p className="text-[13px] font-semibold text-ink">Conversation</p>
+            <Button
+              size="sm"
+              icon={<RotateCcw className="size-3.5" />}
+              disabled={!turns.length || ask.isPending}
+              onClick={() => setTurns([])}
+            >
+              New conversation
+            </Button>
+          </div>
+          <div
+            ref={conversation}
+            role="log"
+            aria-label="Conversation"
+            aria-live="polite"
+            className="max-h-[60vh] min-h-64 space-y-5 overflow-y-auto p-4 sm:p-5 lg:max-h-none lg:min-h-0 lg:flex-1"
+          >
+            {turns.length === 0 ? (
+              <Intro onPick={send} />
+            ) : (
+              turns.map((turn, index) => (
+                <div key={`${index}-${turn.question}`} className="space-y-3">
+                  <Bubble who="you">
+                    <p className="whitespace-pre-wrap break-words text-[13px]">{turn.question}</p>
+                  </Bubble>
+                  {turn.answer ? (
+                    <AnswerBubble answer={turn.answer} onAsk={send} busy={ask.isPending} last={index === turns.length - 1} />
+                  ) : turn.error ? (
+                    <ErrorPanel error={turn.error} onRetry={() => send(turn.question)} />
+                  ) : (
+                    <Bubble who="lake">
+                      <p className="flex items-center gap-2 text-[13px] text-ink-muted">
+                        <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                        Querying the lake… complex questions can take up to a minute.
+                      </p>
+                    </Bubble>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+          <Composer value={input} onChange={setInput} onSend={send} busy={ask.isPending} />
+        </Card>
+        <aside className="min-w-0 space-y-4">
+          <Card className="p-4">
+            <h2 className="eyebrow mb-3">Asked most often</h2>
+            {asked.length === 0 ? (
+              <p className="text-[13px] text-ink-muted">Questions appear here as Admins ask them.</p>
+            ) : (
+              <ol className="space-y-1.5">
+                {asked.map((item) => (
+                  <li key={item.question}>
+                    <button
+                      type="button"
+                      onClick={() => send(item.question)}
+                      disabled={ask.isPending}
+                      className="flex w-full items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-ink hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      <span className="min-w-0">{item.question}</span>
+                      <span className="shrink-0 text-xs text-ink-muted tnum">{item.count}×</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Card>
+          <Card className="p-4 text-[13px] text-ink-secondary">
+            <h2 className="eyebrow mb-2">What it can do</h2>
+            <p>Count, compare and trend cases, transactions, accounts and clients across every service.</p>
+            <p className="mt-2">
+              It cannot see names or contact details, change any data, or list individual clients with their traits. Repeated questions are
+              answered from a shared cache until new data arrives.
+            </p>
+          </Card>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function Intro({ onPick }: { onPick: (question: string) => void }) {
+  return (
+    <div className="mx-auto max-w-xl py-6 text-center">
+      <span
+        className="mx-auto mb-3 inline-flex size-10 items-center justify-center rounded-lg border border-brand bg-brand text-white"
+        aria-hidden
+      >
+        <DatabaseZap className="size-5" />
+      </span>
+      <h2 className="text-base font-semibold text-ink">Ask a question about the CRM's data</h2>
+      <p className="mt-1 text-[13px] text-ink-secondary">The agent writes SQL over the data lake, runs it, and explains the result.</p>
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        {STARTERS.map((question) => (
+          <button key={question} type="button" className={CHIP} onClick={() => onPick(question)}>
+            {question}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Bubble({ who, children }: { who: 'you' | 'lake'; children: ReactNode }) {
+  const you = who === 'you';
+  return (
+    <div className="flex gap-2.5">
+      <span
+        className={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-lg border ${you ? 'border-line bg-slate-50 text-ink-muted' : 'border-brand bg-brand text-white'}`}
+        aria-hidden
+      >
+        {you ? <User className="size-3.5" /> : <Bot className="size-3.5" />}
+      </span>
+      <div className="min-w-0 flex-1 rounded-lg border border-line-subtle bg-slate-50/60 p-3">
+        <p className="mb-2 text-[11px] font-semibold text-ink-muted">{you ? 'You' : 'Lake agent'}</p>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function AnswerBubble({
+  answer,
+  onAsk,
+  busy,
+  last,
+}: {
+  answer: LakeAnswer;
+  onAsk: (question: string) => void;
+  busy: boolean;
+  last: boolean;
+}) {
+  const toast = useToast();
+  const [rated, setRated] = useState<'up' | 'down' | null>(null);
+  const feedback = useMutation({
+    mutationFn: (helpful: boolean) => lakeAgent.feedback(answer.id, helpful),
+    onSuccess: (_, helpful) => {
+      setRated(helpful ? 'up' : 'down');
+      toast(helpful ? 'Thanks. Marked as helpful.' : 'Thanks. This answer will not be reused, and it is listed for review.');
+    },
+  });
+  const saveTest = useMutation({
+    mutationFn: () => lakeAgent.saveTest(answer.id),
+    onSuccess: () => toast('Saved as a test. Future changes to the agent are checked against this answer.'),
+  });
+  const ran = answer.queries.filter((query) => !query.error);
+  return (
+    <Bubble who="lake">
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+        {answer.cached && (
+          <Pill tone="sky" dot={false}>
+            From cache
+          </Pill>
+        )}
+        <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
+          <Clock3 className="size-3" aria-hidden />
+          Data as of {asOf(answer.dataAsOf)}
+        </span>
+      </div>
+      {answer.flags.length > 0 && (
+        <div className="mb-2">
+          <Notice tone="amber">Safety check: {answer.flags.join('; ')}.</Notice>
+        </div>
+      )}
+      {(answer.unchecked?.length ?? 0) > 0 && (
+        <div className="mb-2">
+          <Notice tone="amber">
+            Check before using: {answer.unchecked?.join(', ')} {answer.unchecked?.length === 1 ? 'was' : 'were'} not returned by any query
+            below, so {answer.unchecked?.length === 1 ? 'it was' : 'they were'} worked out without being checked against the data.
+          </Notice>
+        </div>
+      )}
+      <LakeMarkdown text={answer.answer} />
+      {answer.queries.length > 0 && <QueryDetails queries={answer.queries} />}
+      <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-line-subtle pt-2.5">
+        <span className="mr-1 text-[11px] text-ink-muted">Was this right?</span>
+        <button
+          type="button"
+          aria-label="Helpful"
+          aria-pressed={rated === 'up'}
+          disabled={feedback.isPending || rated !== null}
+          onClick={() => feedback.mutate(true)}
+          className={`inline-flex size-7 items-center justify-center rounded-md border ${rated === 'up' ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-line bg-white text-ink-secondary hover:bg-slate-50'} disabled:cursor-not-allowed`}
+        >
+          <ThumbsUp className="size-3.5" aria-hidden />
+        </button>
+        <button
+          type="button"
+          aria-label="Not helpful"
+          aria-pressed={rated === 'down'}
+          disabled={feedback.isPending || rated !== null}
+          onClick={() => feedback.mutate(false)}
+          className={`inline-flex size-7 items-center justify-center rounded-md border ${rated === 'down' ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-line bg-white text-ink-secondary hover:bg-slate-50'} disabled:cursor-not-allowed`}
+        >
+          <ThumbsDown className="size-3.5" aria-hidden />
+        </button>
+        {ran.length > 0 && rated !== 'down' && (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<FlaskConical className="size-3.5" />}
+            loading={saveTest.isPending}
+            onClick={() => saveTest.mutate()}
+          >
+            {saveTest.isSuccess ? 'Saved as a test' : 'Save as test'}
+          </Button>
+        )}
+      </div>
+      {(feedback.isError || saveTest.isError) && <ErrorPanel className="mt-2" error={feedback.error ?? saveTest.error} />}
+      {last && answer.followUps.length > 0 && (
+        <div className="mt-3">
+          <p className="mb-1.5 text-[11px] font-semibold text-ink-muted">Ask next</p>
+          <div className="flex flex-wrap gap-1.5">
+            {answer.followUps.map((question) => (
+              <button key={question} type="button" className={CHIP} disabled={busy} onClick={() => onAsk(question)}>
+                {question}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </Bubble>
+  );
+}
+
+function QueryDetails({ queries }: { queries: LakeQuery[] }) {
+  const toast = useToast();
+  return (
+    <details className="mt-3 rounded-md border border-line bg-white">
+      <summary className="cursor-pointer px-3 py-2 text-[12px] font-medium text-ink-secondary">
+        How it got this: {queries.length} {queries.length === 1 ? 'query' : 'queries'}
+      </summary>
+      <div className="space-y-3 border-t border-line p-3">
+        {queries.map((query, index) => (
+          <div key={`${index}-${query.sql}`} className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold text-ink-muted">
+                Query {index + 1}
+                {query.error ? ' · not run' : ` · ${query.rows.length} row${query.rows.length === 1 ? '' : 's'}`}
+              </p>
+              <button
+                type="button"
+                aria-label={`Copy query ${index + 1}`}
+                onClick={() => void navigator.clipboard?.writeText(query.sql).then(() => toast('Query copied.'))}
+                className="inline-flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-slate-100"
+              >
+                <Copy className="size-3.5" aria-hidden />
+              </button>
+            </div>
+            <pre className="overflow-x-auto rounded-md bg-slate-50 p-2.5 font-mono text-[11px] leading-relaxed text-ink">{query.sql}</pre>
+            {query.error ? (
+              <p className="text-[12px] text-rose-700">{query.error}</p>
+            ) : (
+              query.rows.length > 0 && <ResultTable columns={query.columns} rows={query.rows.slice(0, 10)} more={query.rows.length - 10} />
+            )}
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function ResultTable({ columns, rows, more }: { columns: string[]; rows: unknown[][]; more: number }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-left text-[11px]">
+        <thead className="text-ink-muted">
+          <tr>
+            {columns.map((column) => (
+              <th key={column} className="border-b border-line px-2 py-1 font-medium">
+                {column}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="tnum">
+          {rows.map((row, r) => (
+            <tr key={r} className="border-b border-line-subtle last:border-0">
+              {row.map((value, c) => (
+                <td key={c} className="px-2 py-1 font-mono text-ink">
+                  {value === null ? '–' : String(value)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {more > 0 && <p className="mt-1 text-[11px] text-ink-muted">and {more} more rows</p>}
+    </div>
+  );
+}
+
+/** Renders the agent's markdown (headings, lists, tables, bold and code) as plain React text: no HTML is ever injected. */
+export function LakeMarkdown({ text }: { text: string }) {
+  const lines = text.split('\n');
+  const blocks: ReactNode[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (line.startsWith('|') && i + 1 < lines.length && /^\|?\s*:?-{2,}/.test(lines[i + 1].trim())) {
+      const cells = (row: string) =>
+        row
+          .trim()
+          .replace(/^\||\|$/g, '')
+          .split('|')
+          .map((cell) => cell.trim());
+      const head = cells(line);
+      const body: string[][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim().startsWith('|')) body.push(cells(lines[i++]));
+      blocks.push(
+        <div key={`t${i}`} className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-[12px]">
+            <thead className="text-ink-muted">
+              <tr>
+                {head.map((cell, c) => (
+                  <th key={c} className="border-b border-line px-2 py-1.5 font-medium">
+                    <Inline text={cell} />
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="tnum">
+              {body.map((row, r) => (
+                <tr key={r} className="border-b border-line-subtle last:border-0">
+                  {row.map((cell, c) => (
+                    <td key={c} className="px-2 py-1.5 text-ink">
+                      <Inline text={cell} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
+    if (/^[-*] /.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^[-*] /.test(lines[i].trim())) items.push(lines[i++].trim().slice(2));
+      blocks.push(
+        <ul key={`l${i}`} className="ml-4 list-disc space-y-1 text-[13px] text-ink-secondary">
+          {items.map((item, n) => (
+            <li key={n}>
+              <Inline text={item} />
+            </li>
+          ))}
+        </ul>,
+      );
+      continue;
+    }
+    if (/^#{1,4} /.test(line)) {
+      blocks.push(
+        <h3 key={`h${i}`} className="text-sm font-semibold text-ink">
+          <Inline text={line.replace(/^#+ /, '')} />
+        </h3>,
+      );
+    } else if (line) {
+      blocks.push(
+        <p key={`p${i}`} className="text-[13px] text-ink-secondary">
+          <Inline text={line.replace(/^>\s?/, '')} />
+        </p>,
+      );
+    }
+    i += 1;
+  }
+  return <div className="space-y-2 break-words leading-relaxed">{blocks}</div>;
+}
+
+function Inline({ text }: { text: string }) {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean);
+  return (
+    <>
+      {parts.map((part, n) =>
+        part.startsWith('**') ? (
+          <strong key={n} className="font-semibold text-ink">
+            {part.slice(2, -2)}
+          </strong>
+        ) : part.startsWith('`') ? (
+          <code key={n} className="rounded bg-slate-100 px-1 font-mono text-[12px] text-ink">
+            {part.slice(1, -1)}
+          </code>
+        ) : (
+          <span key={n}>{part}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+/** The question box. As you type, earlier and suggested questions appear in a list under it. */
+function Composer({
+  value,
+  onChange,
+  onSend,
+  busy,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  onSend: (question: string) => void;
+  busy: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const listId = useId();
+  const typed = useDebounced(value.trim(), 250);
+  const suggestions = useQuery({
+    queryKey: ['lake', 'suggest', typed],
+    queryFn: ({ signal }) => lakeAgent.suggest(typed, signal),
+    enabled: typed.length >= 3,
+    select: (r) => r.suggestions.filter((s) => s.toLowerCase() !== value.trim().toLowerCase()).slice(0, 5),
+    staleTime: 60_000,
+  });
+  const options = open && value.trim().length >= 3 ? (suggestions.data ?? []) : [];
+
+  const choose = (question: string) => {
+    setOpen(false);
+    setActive(-1);
+    onSend(question);
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    choose(value);
+  };
+  const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (options.length && e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActive((n) => (n + 1) % options.length);
+    } else if (options.length && e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive((n) => (n <= 0 ? options.length - 1 : n - 1));
+    } else if (options.length && e.key === 'Tab' && !e.shiftKey) {
+      e.preventDefault();
+      onChange(options[Math.max(active, 0)]);
+      setActive(-1);
+    } else if (e.key === 'Escape') {
+      setOpen(false);
+      setActive(-1);
+    } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      choose(active >= 0 && options[active] ? options[active] : value);
+    }
+  };
+
+  return (
+    <div className="relative border-t border-line p-3 sm:p-4">
+      {options.length > 0 && (
+        <div
+          id={listId}
+          role="listbox"
+          aria-label="Suggested questions"
+          className="absolute right-3 bottom-full left-3 mb-1 overflow-hidden rounded-lg border border-line bg-white py-1 shadow-sm sm:right-4 sm:left-4"
+        >
+          {options.map((option, index) => (
+            <div
+              key={option}
+              id={`${listId}-${index}`}
+              role="option"
+              tabIndex={-1}
+              aria-selected={index === active}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                choose(option);
+              }}
+              className={`cursor-pointer px-3 py-2 text-[13px] ${index === active ? 'bg-slate-100 text-ink' : 'text-ink-secondary hover:bg-slate-50'}`}
+            >
+              {option}
+            </div>
+          ))}
+          <p className="border-t border-line-subtle px-3 pt-1.5 pb-1 text-[11px] text-ink-muted" aria-hidden>
+            ↑↓ to choose · Tab to fill in · Enter to ask
+          </p>
+        </div>
+      )}
+      <form onSubmit={submit} className="flex items-end gap-2">
+        <textarea
+          aria-label="Question for the lake"
+          role="combobox"
+          aria-expanded={options.length > 0}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
+          value={value}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setOpen(true);
+            setActive(-1);
+          }}
+          onKeyDown={keys}
+          onBlur={() => setOpen(false)}
+          onFocus={() => setOpen(true)}
+          maxLength={1000}
+          rows={1}
+          placeholder="Ask about cases, transactions, accounts or clients…"
+          className="max-h-40 min-h-10 min-w-0 flex-1 resize-none rounded-lg border border-line bg-white px-3.5 py-2.5 text-[13px] [field-sizing:content] focus-visible:outline-2 focus-visible:outline-slate-900"
+        />
+        <button
+          type="submit"
+          aria-label="Ask"
+          disabled={busy || !value.trim()}
+          className="inline-flex size-10 shrink-0 items-center justify-center rounded-md bg-brand text-white hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:cursor-not-allowed"
+        >
+          {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <ArrowUp className="size-4" aria-hidden />}
+        </button>
+      </form>
+    </div>
+  );
+}

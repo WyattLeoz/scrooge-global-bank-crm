@@ -1715,6 +1715,130 @@ route('POST', '/api/v1/documents/:id/export/google-docs', (req, [id]) => {
   return ok({ url: 'https://docs.google.com/document/u/0/' });
 });
 
+// ---------- Lake agent (prototype) ----------
+// Canned answers in the shape of the real lake agent, so the page can be reviewed without Bedrock.
+// The real service writes and runs its own SQL; these show what a cached answer, a refusal and
+// follow-up suggestions look like.
+
+const LAKE_STARTERS = [
+  'How many cases are open in each category right now?',
+  'Which clients were charged the same amount twice within 10 minutes?',
+  'What is the median number of days to close a dispute?',
+  'Which agents have the most open cases?',
+  'How has the failed-withdrawal rate changed month by month?',
+];
+const lakeAsked = new Map<string, { question: string; count: number }>();
+const lakeAnswers = new Map<string, Record<string, unknown>>();
+const lakeKey = (question: string) =>
+  question
+    .toLowerCase()
+    .replace(/[^\w\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+function lakeReply(question: string) {
+  const q = question.toLowerCase();
+  if (/(email|phone|name|nric|address|who is)/.test(q)) {
+    return {
+      answer:
+        'The lake does not hold names, emails, phone numbers, NRICs or addresses, so I cannot give them. I can count clients by group instead.',
+      queries: [],
+      followUps: ['How many clients have an open dispute?', 'How many cases are open in each category right now?'],
+    };
+  }
+  if (/(twice|duplicate|same amount)/.test(q)) {
+    return {
+      answer:
+        '**4 clients** were charged SGD 89.90 twice, one minute apart, on 13 Oct 2026. Only one of them has an open transaction dispute.\n\n| Client | Amount | Open dispute |\n|---|---|---|\n| client_1c27a78ae5506bed | 89.90 | no |\n| client_432a4d78b446a636 | 89.90 | no |\n| client_da596c1ec5949983 | 89.90 | no |\n| client_ee35e2ee58c07c4e | 89.90 | yes |\n\nThree of them may not know yet: worth checking before they complain.',
+      queries: [
+        {
+          sql: "WITH pairs AS (SELECT a.client, a.amount FROM transactions a JOIN transactions b ON a.client = b.client AND a.amount = b.amount AND b.occurred_at > a.occurred_at AND b.occurred_at <= a.occurred_at + INTERVAL 10 MINUTE WHERE a.status = 'COMPLETED' AND b.status = 'COMPLETED')\nSELECT client, amount, EXISTS (SELECT 1 FROM cases c WHERE c.client = pairs.client AND c.category = 'TRANSACTION_DISPUTE' AND c.status NOT IN ('COMPLETED','REJECTED')) AS open_dispute FROM pairs",
+          columns: ['client', 'amount', 'open_dispute'],
+          rows: [
+            ['client_1c27a78ae5506bed', 89.9, false],
+            ['client_432a4d78b446a636', 89.9, false],
+            ['client_da596c1ec5949983', 89.9, false],
+            ['client_ee35e2ee58c07c4e', 89.9, true],
+          ],
+          error: null,
+        },
+      ],
+      followUps: ['How much money do those duplicate charges add up to?', 'Which agent owns each of these clients?'],
+    };
+  }
+  return {
+    answer:
+      'Open and closed cases by category:\n\n| Category | Open | Closed | Median days to close |\n|---|---|---|---|\n| GENERAL_ENQUIRY | 3 | 1 | 1.2 |\n| PERSONAL_DETAILS_CHANGE | 1 | 2 | 5.6 |\n| TRANSACTION_DISPUTE | 4 | 8 | 4.2 |\n\nDisputes are the bulk of the work: 12 of 19 cases, closing in about 4 days.',
+    queries: [
+      {
+        sql: "SELECT category, count(*) FILTER (WHERE status NOT IN ('COMPLETED','REJECTED')) AS open, count(*) FILTER (WHERE status IN ('COMPLETED','REJECTED')) AS closed FROM cases GROUP BY 1 ORDER BY 1",
+        columns: ['category', 'open', 'closed'],
+        rows: [
+          ['GENERAL_ENQUIRY', 3, 1],
+          ['PERSONAL_DETAILS_CHANGE', 1, 2],
+          ['TRANSACTION_DISPUTE', 4, 8],
+        ],
+        error: null,
+      },
+    ],
+    followUps: ['Which agents have the most open cases?', 'What is the median number of days to close a dispute?'],
+  };
+}
+
+route('POST', '/api/v1/lake/ask', (req) => {
+  requireAdmin(authenticate(req));
+  const { question, history } = (req.body ?? {}) as { question?: string; history?: unknown[] };
+  if (!question?.trim()) throw new Problem(400, 'validation-error', 'Ask a question.');
+  const key = lakeKey(question);
+  const seen = lakeAsked.get(key);
+  lakeAsked.set(key, { question: question.trim(), count: (seen?.count ?? 0) + 1 });
+  const cached = !history?.length ? lakeAnswers.get(key) : undefined;
+  if (cached) return ok({ ...cached, cached: true });
+  const answer = {
+    id: crypto.randomUUID(),
+    question: question.trim(),
+    flags: [],
+    unchecked: [],
+    dataAsOf: new Date(Date.now() - 6 * 60_000).toISOString(),
+    model: 'prototype',
+    cached: false,
+    ...lakeReply(question),
+  };
+  if (!history?.length) lakeAnswers.set(key, answer);
+  return ok(answer);
+});
+
+route('GET', '/api/v1/lake/suggest', (req, _params, query) => {
+  requireAdmin(authenticate(req));
+  const typed = lakeKey(query.get('q') ?? '');
+  const asked = [...lakeAsked.values()].sort((a, b) => b.count - a.count).map((a) => a.question);
+  const all = [...new Set([...asked, ...LAKE_STARTERS])];
+  const words = typed.split(' ').filter(Boolean);
+  const matching = typed
+    ? all.filter((q) => lakeKey(q).startsWith(typed) || words.some((w) => w.length > 2 && lakeKey(q).includes(w)))
+    : all;
+  return ok({ suggestions: matching.slice(0, 6) });
+});
+
+route('GET', '/api/v1/lake/popular', (req) => {
+  requireAdmin(authenticate(req));
+  const asked = [...lakeAsked.values()].sort((a, b) => b.count - a.count);
+  return ok({ questions: asked.slice(0, 8) });
+});
+
+route('POST', '/api/v1/lake/feedback', (req) => {
+  requireAdmin(authenticate(req));
+  const { id, helpful } = (req.body ?? {}) as { id?: string; helpful?: boolean };
+  const entry = [...lakeAnswers.entries()].find(([, answer]) => answer.id === id);
+  if (!helpful && entry) lakeAnswers.delete(entry[0]);
+  return noContent();
+});
+
+route('POST', '/api/v1/lake/tests', (req) => {
+  requireAdmin(authenticate(req));
+  return ok({ saved: true }, 201);
+});
+
 export async function mockTransport(req: TransportRequest): Promise<TransportResponse> {
   await new Promise((r) => setTimeout(r, 120 + Math.random() * 220));
   const [pathname, qs] = req.path.split('?');
