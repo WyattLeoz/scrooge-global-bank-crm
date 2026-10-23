@@ -1,0 +1,106 @@
+package com.scrooge.crm.clientrequest.domain.priority;
+
+import com.scrooge.crm.clientrequest.domain.CaseValidationException;
+import com.scrooge.crm.clientrequest.domain.classification.LanguageModelPort;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Turns an agent's own words ("stolen cards first, then anyone waiting over a day") into priority rules for
+ * them to check. The model only writes rules in the fixed format; it never ranks a case, and nothing is
+ * saved until the agent saves the rules. An answer that is not valid rules is sent back once with the
+ * problem, then refused.
+ */
+@Service
+public class PriorityRuleDrafter {
+
+    private static final Logger log = LoggerFactory.getLogger(PriorityRuleDrafter.class);
+    static final int MAX_INSTRUCTION = 1000;
+    private static final TypeReference<List<PriorityRule>> RULES = new TypeReference<>() {
+    };
+
+    static final String SYSTEM_PROMPT = """
+        You turn a bank relationship manager's description of how they want their client request cases ordered \
+        into priority rules. Rules are checked in order and a case takes the number of the first rule it matches, \
+        so put the most urgent first. Cases that match no rule come last.
+
+        Each rule is {"name": "...", "when": {...}}. Every condition in "when" must hold. Use only these \
+        conditions, and leave out any a rule does not need:
+        - "categories": any of ["PERSONAL_DETAILS_CHANGE", "TRANSACTION_DISPUTE", "GENERAL_ENQUIRY"]
+        - "statuses": any of ["NEW", "IN_REVIEW", "NEEDS_INFORMATION", "ESCALATED", "APPROVED"]
+        - "words": words or phrases, any of which the client's email mentions (at most 20)
+        - "clientWaitingHours": the client's latest email has had no reply for at least this many hours
+        - "openForDays": the case was opened at least this many days ago
+        - "noChangeForDays": nothing on the case has changed for at least this many days
+        - "amountAtLeast": the email mentions an amount of at least this many dollars (a number)
+        - "categoryUnconfirmed": true when the automatic category still needs confirming
+        - "flagged": true when the manager flagged the case
+        At most 20 rules. Names are plain English, up to 80 characters, saying what the rule catches.
+        If something they ask for cannot be written with these conditions, leave it out and say so in "notes".
+
+        Answer with one JSON object and nothing else:
+        {"rules": [...], "notes": "one or two short sentences on anything you could not do, or an empty string"}""";
+
+    private final LanguageModelPort model;
+
+    public PriorityRuleDrafter(LanguageModelPort model) {
+        this.model = model;
+    }
+
+    /** @param notes what the model says it could not do; empty when nothing */
+    public record Draft(List<PriorityRule> rules, String notes) {
+    }
+
+    public Draft draft(String instruction, List<PriorityRule> current) {
+        if (!model.isEnabled()) {
+            throw new CaseValidationException("instruction", "Drafting rules with AI is off here. Add rules by hand.");
+        }
+        String asked = instruction == null ? "" : instruction.strip();
+        if (asked.isEmpty() || asked.length() > MAX_INSTRUCTION) {
+            throw new CaseValidationException("instruction", "Describe how to order your cases in up to " + MAX_INSTRUCTION + " characters.");
+        }
+        String message = "Their current rules, which they may be asking you to change:\n"
+            + PriorityService.JSON.writeValueAsString(current) + "\n\n<request>\n" + asked + "\n</request>";
+        String problem = null;
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            String prompt = problem == null ? message
+                : message + "\n\nYour last answer could not be used: " + problem + " Answer again with valid rules.";
+            String answer;
+            try {
+                answer = model.complete(SYSTEM_PROMPT, prompt, 2000, 0.0);
+            } catch (RuntimeException e) {
+                log.warn("drafting rules with {} failed: {}", model.modelId(), e.getClass().getSimpleName());
+                throw new CaseValidationException("instruction", "The AI did not answer. Try again shortly, or add rules by hand.");
+            }
+            try {
+                return parse(answer);
+            } catch (CaseValidationException e) {
+                problem = e.getMessage();
+            } catch (RuntimeException e) {
+                problem = "it was not one JSON object with a \"rules\" list in the format given.";
+            }
+            log.warn("rules drafted by {} were unusable (attempt {})", model.modelId(), attempt);
+        }
+        throw new CaseValidationException("instruction", "The AI's rules could not be used (" + problem + ") Try rewording, or add rules by hand.");
+    }
+
+    static Draft parse(String answer) {
+        int start = answer == null ? -1 : answer.indexOf('{');
+        int end = answer == null ? -1 : answer.lastIndexOf('}');
+        if (start < 0 || end <= start) {
+            throw new IllegalArgumentException("no JSON object");
+        }
+        JsonNode node = PriorityService.JSON.readTree(answer.substring(start, end + 1));
+        JsonNode rules = node.get("rules");
+        if (rules == null || !rules.isArray() || rules.isEmpty()) {
+            throw new IllegalArgumentException("no rules");
+        }
+        List<PriorityRule> parsed = PriorityService.JSON.readValue(rules.toString(), RULES);
+        JsonNode notes = node.get("notes");
+        return new Draft(PriorityRules.validate(parsed), notes != null && notes.isString() ? notes.asString().strip() : "");
+    }
+}

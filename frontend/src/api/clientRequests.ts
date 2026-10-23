@@ -53,7 +53,44 @@ export interface CaseSummary {
   requirementsOutstanding: boolean;
   /** From the case service: Send reply can email the client in their thread; otherwise the reply is copied. */
   replyByEmail: boolean;
+  /** The first of the agent's priority rules the case matches; null when none does or the case is closed. */
+  priority: PriorityMatch | null;
 }
+
+/** Rule number (1 is most urgent), the rule's name, and why the case matches it. */
+export interface PriorityMatch {
+  rank: number;
+  rule: string;
+  because: string[];
+}
+
+/** Every condition given must hold; one left out is not checked. */
+export interface PriorityConditions {
+  categories?: RequestCategory[] | null;
+  statuses?: CaseStatus[] | null;
+  /** The email mentions any of these words or phrases. */
+  words?: string[] | null;
+  clientWaitingHours?: number | null;
+  openForDays?: number | null;
+  noChangeForDays?: number | null;
+  amountAtLeast?: number | null;
+  categoryUnconfirmed?: boolean | null;
+  flagged?: boolean | null;
+}
+
+export interface PriorityRule {
+  name: string;
+  when: PriorityConditions;
+}
+
+/** custom is false while the agent is using the default rules. */
+export interface AgentPriorityRules {
+  rules: PriorityRule[];
+  custom: boolean;
+}
+
+/** Statuses a rule may use: closed cases have no priority. */
+export const OPEN_STATUSES: readonly CaseStatus[] = ['NEW', 'IN_REVIEW', 'NEEDS_INFORMATION', 'ESCALATED', 'APPROVED'];
 
 export type CaseEventType =
   | 'CREATED'
@@ -196,6 +233,10 @@ export interface CaseListQuery {
   status?: CaseStatus;
   category?: RequestCategory;
   flagged?: boolean;
+  /** A rule number, or 0 for open cases no rule matches. */
+  priority?: number;
+  /** Most urgent first, or most recently changed first. */
+  sort?: 'priority' | 'newest';
   page?: number;
   size?: number;
 }
@@ -288,13 +329,25 @@ const cases = (caseNumber: string) => `/cases/${encodeURIComponent(caseNumber)}`
 
 export function createCasesApi(agentId: string) {
   return {
-    list: ({ status, category, flagged, page = 0, size = 20 }: CaseListQuery = {}) => {
+    list: ({ status, category, flagged, priority, sort, page = 0, size = 20 }: CaseListQuery = {}) => {
       const params = new URLSearchParams({ page: String(page), size: String(size) });
       if (status) params.set('status', status);
       if (category) params.set('category', category);
       if (flagged) params.set('flagged', 'true');
+      if (priority !== undefined) params.set('priority', String(priority));
+      if (sort) params.set('sort', sort);
       return call<CasePage>(agentId, `/cases?${params}`);
     },
+    priorityRules: () => call<AgentPriorityRules>(agentId, '/cases/priority-rules'),
+    savePriorityRules: (rules: PriorityRule[]) =>
+      call<AgentPriorityRules>(agentId, '/cases/priority-rules', { method: 'PUT', body: { rules } }),
+    resetPriorityRules: () => call<AgentPriorityRules>(agentId, '/cases/priority-rules', { method: 'DELETE' }),
+    /** The AI's rules for the agent to check; nothing is saved. */
+    draftPriorityRules: (instruction: string, current: PriorityRule[]) =>
+      call<{ rules: PriorityRule[]; notes: string }>(agentId, '/cases/priority-rules/draft', {
+        method: 'POST',
+        body: { instruction, current },
+      }),
     get: (caseNumber: string) => call<CaseDetail>(agentId, cases(caseNumber)),
     create: (body: NewCase) => call<CaseDetail>(agentId, '/cases', { method: 'POST', body }),
     edit: (caseNumber: string, body: Partial<NewCase>) => call<CaseDetail>(agentId, cases(caseNumber), { method: 'PATCH', body }),

@@ -166,3 +166,127 @@ test('an anonymous visitor is sent to the app sign-in page without a provider re
   await page.goto('/app/clients');
   await expect(page).toHaveURL(/\/sign-in$/);
 });
+
+const RULES = [
+  { name: 'Card lost or stolen', when: { categories: ['TRANSACTION_DISPUTE'], words: ['stolen', 'lost card'] } },
+  { name: 'Client waiting over a day', when: { clientWaitingHours: 24 } },
+];
+
+function summary(caseNumber: string, priority: unknown, extra: Record<string, unknown> = {}) {
+  return {
+    caseNumber,
+    category: 'TRANSACTION_DISPUTE',
+    clientName: 'Lim Mei Ling',
+    clientRef: 'client-1',
+    details: 'My card was stolen',
+    status: 'NEW',
+    flaggedByMe: false,
+    assignedAgentId: 'test-user',
+    nextStatuses: ['IN_REVIEW'],
+    version: 0,
+    createdAt: '2026-10-20T02:00:00Z',
+    updatedAt: '2026-10-20T02:00:00Z',
+    source: 'MANUAL',
+    clientEmail: null,
+    subject: null,
+    receivedAt: null,
+    classifiedBy: null,
+    classificationConfidence: null,
+    classificationReason: null,
+    categoryNeedsReview: false,
+    requirementsOutstanding: true,
+    replyByEmail: false,
+    priority,
+    ...extra,
+  };
+}
+
+async function inboxStubs(page: Page) {
+  const listed: URL[] = [];
+  await page.route('**/api/v1/mailbox', (route) =>
+    route.fulfill({ json: { state: 'NOT_CONFIGURED', emailAddress: null, connectedAt: null, lastFetchedAt: null } }),
+  );
+  await page.route('**/api/v1/cases?**', (route) => {
+    listed.push(new URL(route.request().url()));
+    return route.fulfill({
+      json: {
+        items: [
+          summary('CASE-2026-1001', {
+            rank: 1,
+            rule: 'Card lost or stolen',
+            because: ['category is Transaction dispute', 'the email mentions "stolen"'],
+          }),
+          summary('CASE-2026-1002', null, { category: 'GENERAL_ENQUIRY', details: 'Opening hours' }),
+        ],
+        page: { number: 0, size: 20, totalElements: 2, totalPages: 1 },
+      },
+    });
+  });
+  await page.route('**/api/v1/cases/priority-rules', (route) =>
+    route.fulfill({ json: { rules: route.request().method() === 'PUT' ? route.request().postDataJSON().rules : RULES, custom: true } }),
+  );
+  return listed;
+}
+
+test('Agent inbox lists cases most urgent first, shows which rule each matched and why, and filters by priority', async ({ page }) => {
+  await signedIn(page, 'AGENT');
+  const listed = await inboxStubs(page);
+  await page.goto('/app/cases/inbox');
+  const first = page.getByRole('row').filter({ hasText: 'CASE-2026-1001' });
+  await expect(first).toContainText('Card lost or stolen');
+  await expect(first).toContainText('the email mentions "stolen"');
+  await expect(page.getByRole('row').filter({ hasText: 'CASE-2026-1002' })).toContainText('No rule');
+  // The table's own request, not the one-row requests behind the headline counts.
+  const table = () => listed.filter((url) => url.searchParams.get('size') === '20').at(-1);
+  expect(table()?.searchParams.get('sort')).toBe('priority');
+
+  await page.getByLabel('Priority').selectOption({ label: '1 · Card lost or stolen' });
+  await expect.poll(() => table()?.searchParams.get('priority')).toBe('1');
+  await page.getByLabel('Priority').selectOption({ label: 'No rule matched' });
+  await expect.poll(() => table()?.searchParams.get('priority')).toBe('0');
+});
+
+test('Agent asks AI for rules, sees them as an unsaved draft in plain words, and only saving applies them', async ({ page }) => {
+  await signedIn(page, 'AGENT');
+  await inboxStubs(page);
+  let asked: { instruction: string } | undefined;
+  let saved: { rules: { name: string }[] } | undefined;
+  await page.route('**/api/v1/cases/priority-rules/draft', (route) => {
+    asked = route.request().postDataJSON();
+    return route.fulfill({
+      json: {
+        rules: [
+          { name: 'Fraud and scams', when: { words: ['fraud', 'scam'] } },
+          { name: 'Disputes over $500', when: { categories: ['TRANSACTION_DISPUTE'], amountAtLeast: 500 } },
+        ],
+        notes: '',
+      },
+    });
+  });
+  await page.goto('/app/cases/priority-rules');
+  const rule = (n: number) => page.getByRole('listitem').filter({ has: page.getByRole('button', { name: `Delete rule ${n}` }) });
+  await expect(rule(1)).toContainText('Card lost or stolen');
+  await expect(rule(1)).toContainText('Matches when Transaction dispute, and the email mentions "stolen" or "lost card"');
+
+  await page.getByLabel('Or describe it, and AI writes the rules').fill('Fraud first, then disputes over $500');
+  await page.getByRole('button', { name: 'Draft rules' }).click();
+  await expect(page.getByText('AI draft, not saved.')).toBeVisible();
+  expect(asked?.instruction).toBe('Fraud first, then disputes over $500');
+  await expect(rule(1)).toContainText('Matches when the email mentions "fraud" or "scam"');
+  await expect(rule(2)).toContainText('Matches when Transaction dispute, and the email mentions S$500.00 or more');
+
+  // Editing a condition changes the plain-words summary at once.
+  await rule(2).getByRole('button', { name: 'Edit' }).click();
+  await rule(2).getByLabel('Amount in the email at least (S$)').fill('800');
+  await rule(2).getByLabel('Rule name').fill('Disputes over $800');
+  await expect(rule(2)).toContainText('Matches when Transaction dispute, and the email mentions S$800.00 or more');
+  await expect(rule(2).getByLabel('Rule name')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Move rule 2 up' }).click();
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && request.url().endsWith('/priority-rules')) saved = request.postDataJSON();
+  });
+  await page.getByRole('button', { name: 'Save rules' }).click();
+  await expect.poll(() => saved?.rules.map((r) => r.name)).toEqual(['Disputes over $800', 'Fraud and scams']);
+  await expect(page.getByText('AI draft, not saved.')).toHaveCount(0);
+});

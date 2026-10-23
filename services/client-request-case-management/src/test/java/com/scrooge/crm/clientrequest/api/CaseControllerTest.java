@@ -124,12 +124,27 @@ class CaseControllerTest {
     @Test
     void listReturnsAPagedEnvelopeNeverABareArray() {
         CaseView view = detail(CaseStatus.NEW).view();
-        when(service.list(eq("agent-1"), any(), any(), anyBoolean(), anyInt(), anyInt()))
+        when(service.list(eq("agent-1"), any(), any(), anyBoolean(), any(), anyBoolean(), anyInt(), anyInt()))
             .thenReturn(new PageImpl<>(List.of(view), PageRequest.of(0, 20), 1));
 
         assertThat(mvc.get().uri("/api/v1/cases").header("X-Agent-Id", "agent-1"))
             .hasStatusOk()
             .bodyJson().extractingPath("$.page.totalElements").isEqualTo(1);
+    }
+
+    @Test
+    void listPassesThePriorityFilterAndSortAndShowsWhyACaseHasItsPriority() {
+        RequestCase requestCase = detail(CaseStatus.NEW).view().requestCase();
+        CaseView view = new CaseView(requestCase, false, EnumSet.noneOf(CaseStatus.class), false,
+            new com.scrooge.crm.clientrequest.domain.priority.PriorityMatch(1, "Card lost or stolen", List.of("the email mentions \"stolen\"")));
+        when(service.list("agent-1", null, null, false, 1, true, 0, 20)).thenReturn(new PageImpl<>(List.of(view), PageRequest.of(0, 20), 1));
+
+        assertThat(mvc.get().uri("/api/v1/cases?priority=1&sort=priority").header("X-Agent-Id", "agent-1"))
+            .hasStatusOk().bodyJson()
+            .hasPathSatisfying("$.items[0].priority.rank", v -> v.assertThat().isEqualTo(1))
+            .hasPathSatisfying("$.items[0].priority.rule", v -> v.assertThat().isEqualTo("Card lost or stolen"))
+            .hasPathSatisfying("$.items[0].priority.because[0]", v -> v.assertThat().isEqualTo("the email mentions \"stolen\""));
+        assertThat(mvc.get().uri("/api/v1/cases?sort=oldest").header("X-Agent-Id", "agent-1")).hasStatus(HttpStatus.BAD_REQUEST);
     }
 
     @Test

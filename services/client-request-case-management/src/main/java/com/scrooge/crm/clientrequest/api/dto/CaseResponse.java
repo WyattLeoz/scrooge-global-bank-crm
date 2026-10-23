@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientrequest.api.dto;
 
+import com.scrooge.crm.clientrequest.domain.priority.PriorityMatch;
 import com.scrooge.crm.clientrequest.domain.CaseSource;
 import com.scrooge.crm.clientrequest.domain.CaseStatus;
 import com.scrooge.crm.clientrequest.domain.CaseView;
@@ -31,7 +32,9 @@ public record CaseResponse(
     boolean categoryNeedsReview,
     boolean requirementsOutstanding,
     /** True when Send reply can email the client in their thread; otherwise the agent copies the reply. */
-    boolean replyByEmail
+    boolean replyByEmail,
+    /** The first of the agent's priority rules the case matches, and why; null when none does or it is closed. */
+    PriorityMatch priority
 ) {
 
     public static CaseResponse from(CaseView view) {
@@ -58,7 +61,8 @@ public record CaseResponse(
             c.classificationReason(),
             c.categoryNeedsReview(),
             view.requirementsOutstanding(),
-            c.repliesByEmail()
+            c.repliesByEmail(),
+            view.priority()
         );
     }
 }

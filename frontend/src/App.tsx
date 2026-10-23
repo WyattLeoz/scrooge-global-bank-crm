@@ -32,6 +32,7 @@ import { StoreProvider, ToastProvider as CaseToastProvider } from './api';
 const CaseInboxPage = lazy(() => import('@/pages/CaseInboxPage').then((module) => ({ default: module.CaseInboxPage })));
 const CaseWorkPage = lazy(() => import('@/pages/CaseWorkPage').then((module) => ({ default: module.CaseWorkPage })));
 const NewCasePage = lazy(() => import('@/pages/NewCasePage').then((module) => ({ default: module.NewCasePage })));
+const PriorityRulesPage = lazy(() => import('@/pages/PriorityRulesPage').then((module) => ({ default: module.PriorityRulesPage })));
 const CaseDetailPage = lazy(() => import('@/pages/CaseDetailPage').then((module) => ({ default: module.CaseDetailPage })));
 const SpecialistReviewPage = lazy(() =>
   import('@/pages/SpecialistReviewPage').then((module) => ({ default: module.SpecialistReviewPage })),
@@ -251,6 +252,14 @@ export function App() {
                     element={
                       <RequireRole roles={agent}>
                         <NewCasePage />
+                      </RequireRole>
+                    }
+                  />
+                  <Route
+                    path="cases/priority-rules"
+                    element={
+                      <RequireRole roles={agent}>
+                        <PriorityRulesPage />
                       </RequireRole>
                     }
                   />

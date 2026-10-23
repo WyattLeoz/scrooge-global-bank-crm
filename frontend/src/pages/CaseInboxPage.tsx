@@ -12,6 +12,7 @@ import { Button, ButtonLink } from '../components/ui/Button';
 import { ErrorPanel } from '../components/ui/misc';
 import { Pagination } from '../components/ui/Pagination';
 import { Badge } from '../components/ui/Badge';
+import { SelectField } from '../components/ui/Field';
 import { GmailIntakePanel } from '../components/cases/GmailIntakePanel';
 import {
   CASE_STATUSES,
@@ -19,6 +20,8 @@ import {
   REQUEST_CATEGORIES,
   STATUS_LABEL,
   type CasePage,
+  type CaseSummary,
+  type PriorityRule,
   type CaseStatus,
   type RequestCategory,
 } from '../api/clientRequests';
@@ -27,12 +30,40 @@ import type { CaseStatus as StatusLabel } from '../types';
 
 const PAGE_SIZE = 20;
 
+/** The rule the case matched and why, so the agent can see where its priority came from. */
+function PriorityCell({ c }: { c: CaseSummary }) {
+  if (!c.priority) return <span className="text-xs text-slate-400">{c.nextStatuses.length === 0 ? 'Closed' : 'No rule'}</span>;
+  return (
+    <div className="flex items-start gap-2">
+      <span
+        className={clsx(
+          'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
+          c.priority.rank === 1
+            ? 'bg-rose-600 text-white'
+            : c.priority.rank <= 3
+              ? 'bg-amber-100 text-amber-800'
+              : 'bg-slate-100 text-slate-700',
+        )}
+      >
+        {c.priority.rank}
+      </span>
+      <div className="min-w-0">
+        <div className="truncate text-sm text-ink">{c.priority.rule}</div>
+        <div className="text-xs text-slate-500">{c.priority.because.join('; ')}</div>
+      </div>
+    </div>
+  );
+}
+
 export function CaseInboxPage() {
   const api = useCasesApi();
   const [params] = useSearchParams();
   const [status, setStatus] = useState<CaseStatus | undefined>();
   const [category, setCategory] = useState<RequestCategory | undefined>();
   const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const [priority, setPriority] = useState<number | undefined>();
+  const [sort, setSort] = useState<'priority' | 'newest'>('priority');
+  const [rules, setRules] = useState<PriorityRule[]>([]);
   const [pageIndex, setPageIndex] = useState(0);
   const [data, setData] = useState<CasePage | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -43,13 +74,21 @@ export function CaseInboxPage() {
     setLoading(true);
     setError(null);
     api
-      .list({ status, category, flagged: flaggedOnly, page: pageIndex, size: PAGE_SIZE })
+      .list({ status, category, flagged: flaggedOnly, priority, sort, page: pageIndex, size: PAGE_SIZE })
       .then(setData)
       .catch(setError)
       .finally(() => setLoading(false));
-  }, [api, status, category, flaggedOnly, pageIndex]);
+  }, [api, status, category, flaggedOnly, priority, sort, pageIndex]);
 
   useEffect(load, [load]);
+
+  // The agent's rules name the priority filter's options.
+  useEffect(() => {
+    api
+      .priorityRules()
+      .then((r) => setRules(r.rules))
+      .catch(() => setRules([]));
+  }, [api]);
 
   // Headline counts are independent of the active filter; refreshed whenever the list reloads.
   // biome-ignore lint/correctness/useExhaustiveDependencies: data is the refresh trigger
@@ -86,6 +125,9 @@ export function CaseInboxPage() {
         <ButtonLink to="/app/cases/new" variant="primary">
           New case
         </ButtonLink>
+        <ButtonLink to="/app/cases/priority-rules" variant="secondary">
+          Priority rules
+        </ButtonLink>
       </div>
 
       <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -95,57 +137,66 @@ export function CaseInboxPage() {
         <MetricCard label="Completed" value={String(counts.completed)} />
       </div>
 
-      <div className="mt-6 flex flex-wrap gap-2">
-        {[undefined, ...REQUEST_CATEGORIES].map((value) => (
-          <button
-            key={value ?? 'all-categories'}
-            type="button"
-            onClick={() => {
-              setCategory(value);
-              setPageIndex(0);
-            }}
-            aria-pressed={category === value}
-            className={clsx(
-              'h-8 px-3 rounded-lg text-sm font-medium border transition-colors',
-              category === value ? 'bg-ink text-white border-transparent' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
-            )}
-          >
-            {value ? CATEGORY_LABEL[value] : 'All categories'}
-          </button>
-        ))}
-      </div>
-
-      <div className="mt-2 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            setFlaggedOnly((value) => !value);
+      {/* One even row of filters; each narrows the table and goes back to its first page. */}
+      <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <SelectField
+          label="Priority"
+          value={priority === undefined ? '' : String(priority)}
+          onChange={(e) => {
+            setPriority(e.target.value === '' ? undefined : Number(e.target.value));
             setPageIndex(0);
           }}
-          aria-pressed={flaggedOnly}
-          className={clsx(
-            'h-8 px-3 rounded-lg text-sm font-medium border transition-colors',
-            flaggedOnly ? 'bg-rose-700 text-white border-transparent' : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50',
-          )}
-        >
-          Flagged
-        </button>
-        {[undefined, ...CASE_STATUSES].map((s) => (
-          <button
-            key={s ?? 'all'}
-            type="button"
-            onClick={() => {
-              setStatus(s);
-              setPageIndex(0);
-            }}
-            className={clsx(
-              'h-8 px-3 rounded-lg text-sm font-medium border transition-colors',
-              status === s ? 'bg-brand text-white border-transparent' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
-            )}
-          >
-            {s ? STATUS_LABEL[s] : 'All'}
-          </button>
-        ))}
+          options={[
+            { value: '', label: 'All priorities' },
+            ...rules.map((rule, i) => ({ value: String(i + 1), label: `${i + 1} · ${rule.name}` })),
+            { value: '0', label: 'No rule matched' },
+          ]}
+        />
+        <SelectField
+          label="Category"
+          value={category ?? ''}
+          onChange={(e) => {
+            setCategory((e.target.value || undefined) as RequestCategory | undefined);
+            setPageIndex(0);
+          }}
+          options={[
+            { value: '', label: 'All categories' },
+            ...REQUEST_CATEGORIES.map((value) => ({ value, label: CATEGORY_LABEL[value] })),
+          ]}
+        />
+        <SelectField
+          label="Status"
+          value={status ?? ''}
+          onChange={(e) => {
+            setStatus((e.target.value || undefined) as CaseStatus | undefined);
+            setPageIndex(0);
+          }}
+          options={[{ value: '', label: 'All statuses' }, ...CASE_STATUSES.map((value) => ({ value, label: STATUS_LABEL[value] }))]}
+        />
+        <SelectField
+          label="Flag"
+          value={flaggedOnly ? 'flagged' : ''}
+          onChange={(e) => {
+            setFlaggedOnly(e.target.value === 'flagged');
+            setPageIndex(0);
+          }}
+          options={[
+            { value: '', label: 'All' },
+            { value: 'flagged', label: 'Flagged by me' },
+          ]}
+        />
+        <SelectField
+          label="Order"
+          value={sort}
+          onChange={(e) => {
+            setSort(e.target.value as 'priority' | 'newest');
+            setPageIndex(0);
+          }}
+          options={[
+            { value: 'priority', label: 'Most urgent' },
+            { value: 'newest', label: 'Recently changed' },
+          ]}
+        />
       </div>
 
       <div className="mt-4">
@@ -153,9 +204,10 @@ export function CaseInboxPage() {
           <ErrorPanel error={error} onRetry={load} />
         ) : (
           <TableContainer>
-            <table className="w-full min-w-[1040px] border-collapse">
+            <table className="w-full min-w-[1240px] border-collapse">
               <THead>
                 <tr>
+                  <Th>Priority</Th>
                   <Th>Case</Th>
                   <Th>Client</Th>
                   <Th>Request</Th>
@@ -169,6 +221,9 @@ export function CaseInboxPage() {
               <tbody>
                 {items.map((c) => (
                   <Tr key={c.caseNumber}>
+                    <Td className="max-w-[220px]">
+                      <PriorityCell c={c} />
+                    </Td>
                     <Td>
                       <Link
                         to={`/app/cases/${c.caseNumber}`}
@@ -216,14 +271,14 @@ export function CaseInboxPage() {
                 ))}
                 {!loading && items.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center text-sm text-slate-400">
+                    <td colSpan={9} className="py-10 text-center text-sm text-slate-400">
                       No cases match the current filters.
                     </td>
                   </tr>
                 )}
                 {loading && items.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center text-sm text-slate-400">
+                    <td colSpan={9} className="py-10 text-center text-sm text-slate-400">
                       Loading cases…
                     </td>
                   </tr>

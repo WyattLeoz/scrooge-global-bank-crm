@@ -188,6 +188,45 @@ class CaseLifecycleIT {
         assertThat(service.openCaseInThread(agent, "thread-1")).isEmpty();
     }
 
+    @Autowired
+    com.scrooge.crm.clientrequest.domain.priority.PriorityService priorities;
+
+    @Test
+    void anAgentsOwnRulesOrderAndFilterTheirCasesAndExplainEachPriority() {
+        String agent = "agent-priority";
+        String client = UUID.randomUUID().toString();
+        String address = service.create(new CreateCaseCommand(RequestCategory.PERSONAL_DETAILS_CHANGE, "Lim Mei Ling", client, "New address"), agent)
+            .view().requestCase().caseNumber();
+        String hours = service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Lim Mei Ling", client, "Opening hours"), agent)
+            .view().requestCase().caseNumber();
+        String stolen = service.create(new CreateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, "Lim Mei Ling", client, "My card was stolen"), agent)
+            .view().requestCase().caseNumber();
+        service.create(new CreateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, "Someone Else", client, "stolen too"), "agent-other");
+        assertThat(priorities.rulesFor(agent).custom()).isFalse();
+
+        priorities.save(agent, List.of(
+            new com.scrooge.crm.clientrequest.domain.priority.PriorityRule(" Stolen ", new com.scrooge.crm.clientrequest.domain.priority.PriorityRule.Conditions(
+                null, null, List.of("stolen"), null, null, null, null, null, null)),
+            new com.scrooge.crm.clientrequest.domain.priority.PriorityRule("Questions", new com.scrooge.crm.clientrequest.domain.priority.PriorityRule.Conditions(
+                java.util.EnumSet.of(RequestCategory.GENERAL_ENQUIRY), null, null, null, null, null, null, null, null))));
+        assertThat(priorities.rulesFor(agent).rules().getFirst().name()).isEqualTo("Stolen");
+
+        var ordered = service.list(agent, null, null, false, null, true, 0, 20).getContent();
+        assertThat(ordered).extracting(v -> v.requestCase().caseNumber()).containsExactly(stolen, hours, address);
+        assertThat(ordered.getFirst().priority().because()).containsExactly("the email mentions \"stolen\"");
+        assertThat(ordered.get(2).priority()).isNull();
+        assertThat(service.list(agent, null, null, false, 0, false, 0, 20).getContent())
+            .extracting(v -> v.requestCase().caseNumber()).containsExactly(address);
+        assertThat(service.list(agent, null, null, false, 2, false, 0, 20).getContent())
+            .extracting(v -> v.requestCase().caseNumber()).containsExactly(hours);
+        assertThat(service.get(stolen, agent).view().priority().rule()).isEqualTo("Stolen");
+
+        service.changeStatus(stolen, agent, CaseStatus.REJECTED, "Duplicate");
+        assertThat(service.list(agent, null, null, false, null, true, 0, 20).getContent())
+            .extracting(v -> v.requestCase().caseNumber()).containsExactly(hours, address, stolen);
+        assertThat(priorities.reset(agent).custom()).isFalse();
+    }
+
     @Test
     void aReplyIsOnlyPossibleOnACaseOpenedFromEmail() {
         String number = createCase("agent-1").view().requestCase().caseNumber();

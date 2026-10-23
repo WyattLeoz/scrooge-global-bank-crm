@@ -71,11 +71,13 @@ public class CaseController {
         @RequestParam(required = false) CaseStatus status,
         @RequestParam(required = false) RequestCategory category,
         @RequestParam(defaultValue = "false") boolean flagged,
+        @RequestParam(required = false) @Min(0) @Max(20) Integer priority,
+        @RequestParam(defaultValue = "newest") @jakarta.validation.constraints.Pattern(regexp = "newest|priority") String sort,
         @RequestParam(defaultValue = "0") @Min(0) int page,
         @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
         Authentication caller
     ) {
-        return CasePageResponse.from(service.list(caller.getName(), status, category, flagged, page, size));
+        return CasePageResponse.from(service.list(caller.getName(), status, category, flagged, priority, "priority".equals(sort), page, size));
     }
 
     @GetMapping("/{caseNumber}")

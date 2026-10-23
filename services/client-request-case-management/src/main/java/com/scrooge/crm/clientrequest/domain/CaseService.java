@@ -9,8 +9,17 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
+import com.scrooge.crm.clientrequest.domain.priority.CaseFacts;
+import com.scrooge.crm.clientrequest.domain.priority.PriorityMatch;
+import com.scrooge.crm.clientrequest.domain.priority.PriorityRule;
+import com.scrooge.crm.clientrequest.domain.priority.PriorityRules;
+import com.scrooge.crm.clientrequest.domain.priority.PriorityService;
+import java.util.Comparator;
+import java.util.Map;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -39,6 +48,7 @@ public class CaseService {
     private final com.scrooge.crm.clientrequest.domain.documents.AttachmentReadingRepository readings;
     private final CaseTransitionPolicy policy;
     private final AgentClientAccessPort clientAccess;
+    private final PriorityService priorities;
     private final Clock clock;
 
     public CaseService(
@@ -50,6 +60,7 @@ public class CaseService {
         CaseAttachmentRepository attachments,
         com.scrooge.crm.clientrequest.domain.documents.AttachmentReadingRepository readings,
         AgentClientAccessPort clientAccess,
+        PriorityService priorities,
         Clock clock
     ) {
         this.cases = cases;
@@ -61,6 +72,7 @@ public class CaseService {
         this.readings = readings;
         this.policy = new CaseTransitionPolicy();
         this.clientAccess = clientAccess;
+        this.priorities = priorities;
         this.clock = clock;
     }
 
@@ -133,10 +145,68 @@ public class CaseService {
 
     @Transactional(readOnly = true)
     public Page<CaseView> list(String agentId, CaseStatus status, RequestCategory category, boolean flaggedOnly, int page, int size) {
-        PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "updatedAt"));
-        Page<RequestCase> found = cases.findAll(staffReads.isAdministrator()
-            ? CaseSearchSpecification.forClients(staffReads.clientIds(), status, category)
-            : CaseSearchSpecification.forAgent(agentId, status, category, flaggedOnly), pageable);
+        return list(agentId, status, category, flaggedOnly, null, false, page, size);
+    }
+
+    /**
+     * @param priority      only cases whose priority is this rule number; 0 for open cases no rule matches. Agents only.
+     * @param byPriority    most urgent first (rule 1, then 2, ..., then no rule, then closed), newest first within each.
+     *                      Agents only: an administrator has no rules, so their list is newest first.
+     */
+    @Transactional(readOnly = true)
+    public Page<CaseView> list(String agentId, CaseStatus status, RequestCategory category, boolean flaggedOnly, Integer priority,
+                               boolean byPriority, int page, int size) {
+        Sort newest = Sort.by(Sort.Direction.DESC, "updatedAt");
+        if (staffReads.isAdministrator()) {
+            Page<RequestCase> found = cases.findAll(CaseSearchSpecification.forClients(staffReads.clientIds(), status, category),
+                PageRequest.of(page, size, newest));
+            return withViews(found, agentId, Map.of());
+        }
+        var spec = CaseSearchSpecification.forAgent(agentId, status, category, flaggedOnly);
+        List<PriorityRule> rules = priorities.rulesFor(agentId).rules();
+        if (priority == null && !byPriority) {
+            Page<RequestCase> found = cases.findAll(spec, PageRequest.of(page, size, newest));
+            return withViews(found, agentId, ranks(found.getContent(), agentId, rules));
+        }
+        // Priority depends on time and on each agent's own rules, so it is worked out here, over the agent's
+        // matching cases, rather than stored and sorted in the database.
+        List<RequestCase> all = cases.findAll(spec, newest);
+        Map<UUID, PriorityMatch> ranked = ranks(all, agentId, rules);
+        var matching = all.stream()
+            .filter(c -> priority == null || (priority == 0
+                ? !c.status().isTerminal() && !ranked.containsKey(c.id())
+                : ranked.containsKey(c.id()) && ranked.get(c.id()).rank() == priority));
+        // A stable sort: newest first still holds within each priority.
+        List<RequestCase> chosen = (byPriority ? matching.sorted(Comparator.comparingInt(c -> sortKey(c, ranked))) : matching).toList();
+        int from = Math.min(page * size, chosen.size());
+        Page<RequestCase> found = new PageImpl<>(chosen.subList(from, Math.min(from + size, chosen.size())), PageRequest.of(page, size), chosen.size());
+        return withViews(found, agentId, ranked);
+    }
+
+    private static int sortKey(RequestCase c, Map<UUID, PriorityMatch> ranked) {
+        PriorityMatch match = ranked.get(c.id());
+        return match != null ? match.rank() : c.status().isTerminal() ? Integer.MAX_VALUE : Integer.MAX_VALUE - 1;
+    }
+
+    /** Each open case's priority under the agent's rules, keyed by case id; cases no rule matches are absent. */
+    private Map<UUID, PriorityMatch> ranks(List<RequestCase> found, String agentId, List<PriorityRule> rules) {
+        List<UUID> open = found.stream().filter(c -> !c.status().isTerminal()).map(RequestCase::id).toList();
+        if (open.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, CaseMessage> latest = messages.findLatestByCaseIdIn(open).stream()
+            .collect(Collectors.toMap(CaseMessage::caseId, Function.identity(), (a, b) -> a));
+        Set<UUID> flagged = flags.findByAgentIdAndCaseIdIn(agentId, open).stream().map(CaseFlag::caseId).collect(Collectors.toSet());
+        Instant now = clock.instant();
+        Map<UUID, PriorityMatch> ranked = new java.util.HashMap<>();
+        for (RequestCase c : found) {
+            PriorityRules.rank(rules, new CaseFacts(c, latest.get(c.id()), flagged.contains(c.id()), now))
+                .ifPresent(match -> ranked.put(c.id(), match));
+        }
+        return ranked;
+    }
+
+    private Page<CaseView> withViews(Page<RequestCase> found, String agentId, Map<UUID, PriorityMatch> ranked) {
         Set<UUID> flagged = flags.findByAgentIdAndCaseIdIn(agentId, found.map(RequestCase::id).getContent()).stream()
             .map(CaseFlag::caseId)
             .collect(Collectors.toSet());
@@ -144,7 +214,7 @@ public class CaseService {
             .filter(c -> requirements.existsByCaseIdAndStatus(c.id(), RequirementStatus.PENDING))
             .map(RequestCase::id)
             .collect(Collectors.toSet());
-        return found.map(c -> view(c, flagged.contains(c.id()), incomplete.contains(c.id())));
+        return found.map(c -> view(c, flagged.contains(c.id()), incomplete.contains(c.id()), ranked.get(c.id())));
     }
 
     @Transactional(readOnly = true)
@@ -335,8 +405,8 @@ public class CaseService {
         }
     }
 
-    private CaseView view(RequestCase requestCase, boolean flaggedByMe, boolean requirementsOutstanding) {
-        return new CaseView(requestCase, flaggedByMe, policy.nextStatuses(requestCase.status()), requirementsOutstanding);
+    private CaseView view(RequestCase requestCase, boolean flaggedByMe, boolean requirementsOutstanding, PriorityMatch priority) {
+        return new CaseView(requestCase, flaggedByMe, policy.nextStatuses(requestCase.status()), requirementsOutstanding, priority);
     }
 
     private CaseDetail detail(RequestCase requestCase, String agentId) {
@@ -344,8 +414,10 @@ public class CaseService {
         List<CaseRequirement> checklist = requirements.findByCaseIdOrderByPositionAsc(requestCase.id());
         boolean outstanding = checklist.stream().anyMatch(r -> r.status() == RequirementStatus.PENDING);
         List<CaseAttachment> files = attachments.findByCaseIdOrderByReceivedAtAsc(requestCase.id());
+        PriorityMatch priority = staffReads.isAdministrator() ? null
+            : ranks(List.of(requestCase), agentId, priorities.rulesFor(agentId).rules()).get(requestCase.id());
         return new CaseDetail(
-            view(requestCase, flagged, outstanding),
+            view(requestCase, flagged, outstanding, priority),
             events.findByCaseIdOrderByOccurredAtAsc(requestCase.id()),
             checklist,
             messages.findByCaseIdOrderByOccurredAtAsc(requestCase.id()),

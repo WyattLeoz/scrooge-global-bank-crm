@@ -14,6 +14,7 @@ import {
   AttachmentsCard,
   CaseSourceLabel,
   ClassificationCard,
+  PriorityCard,
   EmailThreadCard,
   ReplyCard,
   RequirementsCard,
@@ -148,6 +149,7 @@ export function CaseWorkPage() {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         <div className="min-w-0 space-y-6">
+          <PriorityCard c={c} />
           <ClassificationCard c={c} busy={busy} run={run} onChange={() => setEditing(true)} />
           <Card className="p-5">
             <h2 className="text-sm font-semibold text-ink">Request</h2>

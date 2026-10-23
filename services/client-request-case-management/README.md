@@ -20,7 +20,9 @@ ESCALATED, REJECTED and NEEDS_INFORMATION require a written reason. APPROVED als
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/` | Create a case |
-| GET | `/` | List my cases (`status`, `category`, `flagged`, `page`, `size` up to 100) |
+| GET | `/` | List my cases (`status`, `category`, `flagged`, `priority` (a rule number, or 0 for none), `sort` (`newest` or `priority`), `page`, `size` up to 100) |
+| GET / PUT / DELETE | `/priority-rules` | My priority rules; PUT `{rules}` replaces them in order, DELETE goes back to the defaults |
+| POST | `/priority-rules/draft` | `{instruction, current}`: rules the AI wrote from my words, for me to check; nothing is saved |
 | GET | `/{caseNumber}` | Case plus timeline |
 | PATCH | `/{caseNumber}` | Edit details (not when closed) |
 | POST | `/{caseNumber}/status` | `{targetStatus, reason}` |
@@ -74,6 +76,21 @@ The case page's **Client** card reads Client Management live, with the agent's o
 - **Checks on every draft:** long numbers and NRICs are masked, and warnings are listed for anything to double-check. Only failure types are logged, never the prompt.
 
 **Local testing:** set `CRM_CLIENT_MANAGEMENT_LOCAL_IDENTITY=agent.active-assigned` (local profile only) and run Client Management with its `local-console` profile. Calls then use that preset's `X-CRM-Local-Identity` header instead of a token.
+
+## Priority rules
+
+Each agent orders their own open cases with their own rules (`priority_rule_set`, one row per agent; agents start from built-in defaults).
+
+- **A rule is a name and conditions that must all hold:**
+  - category or status;
+  - words in the email: the subject, the request, or the client's latest email;
+  - hours the client has waited for a reply;
+  - days open, or days with no change;
+  - an amount the email mentions (S$, SGD or $);
+  - whether the category is confirmed, and whether the agent flagged the case.
+- **Priority is the number of the first rule a case matches**, checked from the top, and worked out each time cases are read. The same case at the same moment always gets the same priority, and the response says which rule matched and why ("the email mentions \"stolen\""). Closed cases, and cases no rule matches, have none.
+- **The AI only writes rules.** `POST /priority-rules/draft` sends the agent's words and their current rules to the classification model, which answers in the fixed rule format. Its answer is validated like a hand-written rule set and sent back once if invalid. Nothing is saved until the agent saves.
+- **Administrators** have no rules; their read-only lists are newest first.
 
 ## Classification
 

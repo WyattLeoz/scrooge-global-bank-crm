@@ -50,6 +50,22 @@ function classifierLabel(by: string | null) {
   return by;
 }
 
+/** The first of the agent's priority rules this case matches, and why. Nothing when no rule does. */
+export function PriorityCard({ c }: { c: CaseSummary }) {
+  if (!c.priority) return null;
+  return (
+    <Card className="p-5">
+      <h2 className="text-sm font-semibold text-ink">
+        Priority {c.priority.rank} · {c.priority.rule}
+      </h2>
+      <p className="mt-1 text-sm text-slate-700">Because {c.priority.because.join(', and ')}.</p>
+      <a href="/app/cases/priority-rules" className="mt-2 inline-block text-xs text-slate-500 hover:underline">
+        Change your priority rules
+      </a>
+    </Card>
+  );
+}
+
 /** How the category was chosen, and a prompt to confirm it when the classifier was unsure. */
 export function ClassificationCard({ c, busy, run, onChange }: { c: CaseSummary; busy: boolean; run: Run; onChange: () => void }) {
   const api = useCasesApi();
