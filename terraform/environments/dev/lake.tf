@@ -267,8 +267,43 @@ resource "aws_scheduler_schedule" "lake_export" {
 }
 
 # The lake agent: the "Ask the lake" page's backend (python -m lake_exporter serve), behind the same
-# CloudFront and internal ALB as the services at /api/v1/lake. One task while dev is started; its cache
-# and question counts live in the task and restart with it.
+# CloudFront and internal ALB as the services at /api/v1/lake. One task while dev is started; what it
+# keeps between questions is in the table below, so more copies could share it.
+
+# Cached answers and questions still being worked out (both expire), and question counts, feedback and
+# saved tests (which stay). Partition key: the kind of record; sort key: its key within the kind.
+resource "aws_dynamodb_table" "lake_agent" {
+  for_each     = local.lake
+  name         = "${local.name}-lake-agent"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "pk"
+  range_key    = "sk"
+  attribute {
+    name = "pk"
+    type = "S"
+  }
+
+  attribute {
+    name = "sk"
+    type = "S"
+  }
+
+  ttl {
+    attribute_name = "expires"
+    enabled        = true
+  }
+
+  server_side_encryption {
+    enabled     = true
+    kms_key_arn = aws_kms_key.main.arn
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
+
+}
+
 resource "aws_lb_target_group" "lake_agent" {
   for_each             = local.lake
   name_prefix          = "lake-"
@@ -298,7 +333,7 @@ resource "aws_lb_listener_rule" "lake_agent" {
   }
 }
 
-# Reads the lake and asks Bedrock; nothing else.
+# Reads the lake, asks Bedrock and keeps its own table; nothing else.
 resource "aws_iam_role" "lake_agent" {
   for_each           = local.lake
   name               = "${local.name}-lake-agent"
@@ -321,6 +356,13 @@ resource "aws_iam_role_policy" "lake_agent" {
         Effect = "Allow", Action = ["bedrock:InvokeModel"]
         Resource = ["arn:aws:bedrock:*::foundation-model/*", "arn:aws:bedrock:::foundation-model/*",
         "arn:aws:bedrock:*:${data.aws_caller_identity.current.account_id}:inference-profile/*"]
+      },
+      {
+        Effect   = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:Query"]
+        Resource = [aws_dynamodb_table.lake_agent["enabled"].arn]
+      },
+      {
+        Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = [aws_kms_key.main.arn]
       },
     ]
   })
@@ -345,7 +387,7 @@ resource "aws_ecs_task_definition" "lake_agent" {
       { name = "PORT", value = "8080" },
       { name = "AWS_REGION", value = var.aws_region },
       { name = "LAKE_TABLE_BUCKET_ARN", value = aws_s3tables_table_bucket.lake["enabled"].arn },
-      { name = "LAKE_STATE_DIR", value = "/tmp/lake-agent" },
+      { name = "LAKE_STATE_TABLE", value = aws_dynamodb_table.lake_agent["enabled"].name },
       { name = "USER_MANAGEMENT_URL", value = "http://user-management.crm.local:8080" },
       { name = "COGNITO_ISSUER_URI", value = local.issuer },
       { name = "COGNITO_CLIENT_IDS", value = module.cognito.human_client.id },

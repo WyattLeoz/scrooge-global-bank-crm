@@ -80,7 +80,7 @@ docker run --rm -v "$PWD/services/lake-exporter/.lake-local":/lake -e LAKE_DIR=/
 docker run --rm --env-file /tmp/aws.env -v "$PWD/services/lake-exporter/.lake-local":/lake -e LAKE_DIR=/lake crm-lake-exporter:local ask "Which agents have the most open cases?"
 ```
 
-**Unit tests** (68, no AWS needed):
+**Unit tests** (75, no AWS needed):
 
 ```bash
 cd services/lake-exporter && docker build -q -t crm-lake-exporter:local . && docker run --rm -e PYTHONPATH=/w:/w/tests -v "$PWD":/w -w /w --entrypoint python crm-lake-exporter:local -m unittest discover -s tests
@@ -104,6 +104,14 @@ cd services/lake-exporter && docker build -q -t crm-lake-exporter:local . && doc
 - Not cached: follow-up questions (they depend on the conversation), answers that tripped a safety check, and answers that ran no query.
 - Individual SQL results are cached too, so repeated steps cost nothing.
 - A repeat question returns in about 0.03 s instead of the 4–25 s a fresh answer takes.
+
+**What it keeps** ([`state.py`](lake_exporter/state.py)). Cached answers, questions still being worked out, how often each question is asked, feedback and saved tests.
+
+- **On AWS:** one DynamoDB table, `scrooge-crm-dev-lake-agent`, so any copy of the agent can answer any request and a restart or deploy loses nothing.
+  - Cached answers expire after a day and running questions after an hour. Counts, feedback and saved tests stay.
+  - A question still "running" with no progress for 10 minutes was on a copy that stopped, and is reported as expired.
+- **Locally:** in memory, with counts, feedback and saved tests also written as JSON under `LAKE_STATE_DIR`.
+- SQL results stay cached in each copy's memory only: they are cheap to redo.
 
 **Long answers.** CloudFront allows an origin 30 seconds. `POST /ask` waits up to 20 seconds (or `wait` seconds, if given); if the answer isn't ready it returns 202 with a job id and the steps so far, and the page polls `GET /ask/{job}`. The page sends `wait: 1`, so it can show progress from the first second.
 
@@ -144,6 +152,7 @@ A question costs a few cents.
 - **[`glossary.txt`](lake_exporter/glossary.txt)** holds plain-English notes on what the data means. When the agent misreads a term, add a line.
 - **👎** removes that answer from the cache at once and records it for review.
 - **"Save as test"** keeps the question and its SQL. `agent-eval` asks every saved question again after any change, so the eval suite grows with use and a fixed mistake can't quietly return.
+  To include the tests saved on dev, run `agent-eval` with `-e LAKE_STATE_TABLE=scrooge-crm-dev-lake-agent`.
 
 ## Evals
 
@@ -225,7 +234,7 @@ docker run --rm -v "$PWD/services/lake-exporter/evals":/e:ro crm-lake-exporter:l
 | `LAKE_CATALOG_URI`, `LAKE_CATALOG_WAREHOUSE`, `LAKE_CATALOG_TOKEN` | Or any other Iceberg REST catalog that takes a token |
 | `LAKE_READER_SECRET_ARN`, `LAKE_TOKEN_KEY_SECRET_ARN`, `DB_HOST`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` | `setup`: the secrets it fills and the Aurora administrator it uses |
 | `VERIFY_DB_*` | `verify`: a login that can read everything, to look for personal details in the lake |
-| `PORT`, `LAKE_AGENT_MODEL`, `LAKE_ASK_WAIT`, `LAKE_AGENT_WORKERS`, `LAKE_STATE_DIR`, `LAKE_GLOSSARY_FILE` | `serve`: port (8090), model, seconds before a job id is returned (20), parallel questions (4), where counts, feedback and saved tests are kept, and an alternative glossary |
+| `PORT`, `LAKE_AGENT_MODEL`, `LAKE_ASK_WAIT`, `LAKE_AGENT_WORKERS`, `LAKE_STATE_TABLE`, `LAKE_STATE_DIR`, `LAKE_GLOSSARY_FILE` | `serve`: port (8090), model, seconds before a job id is returned (20), parallel questions (4), the DynamoDB table for what the agent keeps (or, without one, the local folder), and an alternative glossary |
 | `EVAL_RUNS`, `EVAL_ONLY`, `EVAL_WORKERS`, `EVAL_REPORT_DIR`, `LAKE_JUDGE_MODEL` | `agent-eval`: runs per case (2), only cases whose key starts with this (e.g. `possible-`), questions asked at once (4), and where to save answers; `agent-rubric`: the judge model (Nova Pro) |
 | `LAKE_AGENT_AUTH=local` | Trust the `X-Staff-Role` header instead of Cognito. Local only; never set on dev |
 | `USER_MANAGEMENT_URL`, `COGNITO_ISSUER_URI`, `COGNITO_CLIENT_IDS` | `serve` on dev: where to read the caller's role, and which tokens to accept |
@@ -237,7 +246,7 @@ Everything is in [`terraform/environments/dev/lake.tf`](../../terraform/environm
 - **S3 Tables bucket** `scrooge-crm-dev-lake` (namespace `crm`), deleted with the environment.
 - **Setup task**, run by the delivery runner after migrations on start, deploy and resume. It creates the read-only login, its grants and the token key (`scrooge-crm-dev/lake/*` secrets). If it fails, the deploy carries on with a warning.
 - **Export task** every 15 minutes (EventBridge Scheduler). It is off while dev is paused (no NAT) and until a start or deploy has finished.
-- **Lake agent**: one task, 2 GB, behind the internal load balancer at `/api/v1/lake` and the same CloudFront as the rest of the CRM. It runs only while dev is started; a deploy rolls it with the new image.
+- **Lake agent**: one task, 2 GB, behind the internal load balancer at `/api/v1/lake` and the same CloudFront as the rest of the CRM. It runs only while dev is started; a deploy rolls it with the new image. What it keeps is in the DynamoDB table `scrooge-crm-dev-lake-agent`, deleted with the environment.
 - **Athena**: workgroup `scrooge-crm-dev-lake` (stops any query over 1 GB) and the account's `s3tablescatalog`, so the lake is also queryable as `"s3tablescatalog/scrooge-crm-dev-lake"."crm"."cases"`.
 
 Steps:
@@ -257,7 +266,6 @@ If the agent cannot call Kimi, set `LAKE_AGENT_MODEL` to Nova Pro in `lake.tf`.
 
 ## Not done
 
-- **Cache and question counts** live in the agent's task and restart with it. Fine for one task; several tasks would share them through Valkey or DynamoDB.
 - **Every table is re-read on each export.** That takes seconds at demo scale; at bank scale, transactions would be read by watermark or change data capture.
 - **Drafts and judge scores** from Draft reply are not in the lake, because the case service does not store drafts.
 - **The eval labels are Claude's**, clearly marked; a person relabelling them turns the judge's agreement figure into a human one.

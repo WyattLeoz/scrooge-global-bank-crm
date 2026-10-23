@@ -115,12 +115,12 @@ class LakeAgentServer(unittest.TestCase):
         first = self.app.ask("How many cases are there?", [])
         self.app.feedback(first["id"], False, "wrong count", "local-admin")
         self.assertFalse(self.app.ask("How many cases are there?", [])["cached"])
-        self.assertEqual(self.app.store.read("feedback")[0]["note"], "wrong count")
+        self.assertEqual(list(self.app.state.items("feedback").values())[0]["note"], "wrong count")
 
     def test_a_good_answer_becomes_a_test_case_and_a_suggestion(self):
         first = self.app.ask("How many cases are there in total?", [])
         self.app.save_test(first["id"], "local-admin")
-        self.assertEqual(self.app.store.read("tests")[0]["sql"], "SELECT count(*) AS cases FROM cases")
+        self.assertEqual(list(self.app.state.items("test").values())[0]["sql"], "SELECT count(*) AS cases FROM cases")
         self.assertEqual(self.app.suggest("how many cases are there")[0], "How many cases are there in total?")
 
     def test_suggestions_prefer_what_was_typed_and_what_is_asked_often(self):
@@ -148,7 +148,7 @@ class LakeAgentServer(unittest.TestCase):
         self.assertEqual((status, body["status"]), (202, "running"))
         self.assertEqual(app.job(body["jobId"])[0], 202)
         release.set()
-        app.jobs.get_item(body["jobId"])[0].result(timeout=5)
+        app.jobs.get_item(body["jobId"]).result(timeout=5)
         status, answer = app.job(body["jobId"])
         self.assertEqual((status, answer["answer"]), (200, "Done."))
         with self.assertRaises(server.NotFound):
@@ -173,7 +173,7 @@ class LakeAgentServer(unittest.TestCase):
         status, running = app.job(body["jobId"])
         self.assertEqual((status, running["steps"]), (202, [{"kind": "query", "text": "Counting the cases", "rows": 1}]))
         release.set()
-        app.jobs.get_item(body["jobId"])[0].result(timeout=5)
+        app.jobs.get_item(body["jobId"]).result(timeout=5)
         self.assertEqual(app.job(body["jobId"])[1]["steps"][0]["text"], "Counting the cases")
         self.assertIn("status is one of", app.lake.profile)
 

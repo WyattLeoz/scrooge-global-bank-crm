@@ -13,12 +13,14 @@ Caching is shared by every Admin: the lake holds no personal data and an answer 
 asks. Entries are keyed by the data version (the last export), so a new export retires them. Questions
 asked with conversation history are not cached, because their meaning depends on what came before.
 
+Cached answers, questions being worked out, counts, feedback and saved tests are kept in state.py's store,
+a DynamoDB table on AWS, so any copy of the agent can answer any request and a restart loses nothing.
+
 Plain standard-library HTTP keeps the image small; each request gets its own DuckDB connection over
 shared in-memory tables, which are reloaded when a new export lands.
 """
 import hashlib
 import json
-import os
 import re
 import secrets
 import threading
@@ -27,10 +29,9 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import agent, golden, lake
+from . import agent, golden, lake, state
 
 PREFIX = "/api/v1/lake"
 MAX_BODY = 32 * 1024
@@ -42,6 +43,10 @@ STARTERS = [
     "Which agents have the most open cases?",
     "How has the failed-withdrawal rate changed month by month?",
 ] + [g.question for g in golden.QUESTIONS]
+ANSWER_TTL = 24 * 3600  # a cached answer; a new export retires it sooner
+REMEMBERED_TTL = 7 * 24 * 3600  # what feedback and "Save as test" need from an answer
+JOB_TTL = 3600
+JOB_STALE = 600  # a running question with no progress for this long was on a copy that stopped
 
 
 class Lru(OrderedDict):
@@ -78,26 +83,6 @@ def tidiest(current, new):
     def score(text):
         return (text.endswith("?"), text[:1].isupper(), -len(text))
     return new if current is None or score(new) > score(current) else current
-
-
-class Store:
-    """What should outlive a restart: question counts, feedback and saved tests, as JSON lines in a folder.
-
-    Local runs keep it under the lake folder; on AWS point LAKE_STATE_DIR at an attached volume, or leave it
-    in the task's own disk, where counts restart with the task (see the README)."""
-
-    def __init__(self, folder):
-        self.folder = Path(folder)
-        self.folder.mkdir(parents=True, exist_ok=True)
-        self.lock = threading.Lock()
-
-    def append(self, name, record):
-        with self.lock, open(self.folder / f"{name}.jsonl", "a") as out:
-            out.write(json.dumps(record, default=str) + "\n")
-
-    def read(self, name):
-        path = self.folder / f"{name}.jsonl"
-        return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
 
 
 class Lake:
@@ -148,19 +133,13 @@ class App:
         self.model = env.get("LAKE_AGENT_MODEL", agent.MODEL)
         self.converse = converse or agent.bedrock(env.get("AWS_REGION", "ap-southeast-1"))
         self.lake = Lake(env)
-        self.store = Store(env.get("LAKE_STATE_DIR") or Path(env.get("LAKE_DIR", "lake-data")) / "agent-state")
-        self.answers = Lru(500)  # question + data version -> answer, shared by every Admin
-        self.by_id = Lru(2000)  # answer id -> answer, for feedback and saving tests
-        self.sql = Lru(2000)  # data version + SQL -> rows
-        self.counts, self.wording = {}, {}  # normalised question -> times asked, and how it was last written
-        for record in self.store.read("asked"):
-            key = normalise(record["question"])
-            self.counts[key] = self.counts.get(key, 0) + 1
-            self.wording[key] = tidiest(self.wording.get(key), record["question"])
+        self.state = state.open_state(env)
+        self.sql = Lru(2000)  # data version + SQL -> rows, for this copy only
+        self.listed = {}  # kind -> (when read, its records): suggestions read counts and tests at most every 30 s
         self.auth = Auth(env)
         # Answers can take a minute; CloudFront gives an origin 30 seconds. Long ones finish in the
-        # background and the page fetches them by job id.
-        self.jobs = Lru(500)
+        # background and the page fetches them by job id, from whichever copy it reaches.
+        self.jobs = Lru(500)  # job id -> future, for jobs this copy is running
         self.pool = ThreadPoolExecutor(max_workers=int(env.get("LAKE_AGENT_WORKERS", "4")))
         self.wait = float(env.get("LAKE_ASK_WAIT", "20"))
 
@@ -168,23 +147,50 @@ class App:
         """Answer within the wait if possible; otherwise a job id to fetch it with later, and its steps so far.
         `wait` (seconds, up to LAKE_ASK_WAIT) lets the page come back quickly to show progress."""
         job = secrets.token_urlsafe(12)
-        steps = []
-        future = self.pool.submit(self.ask, question, history, steps.append)
-        self.jobs.put(job, (future, steps))
+        self.state.put("job", job, {"status": "running", "steps": [], "at": time.time()}, JOB_TTL)
+        future = self.pool.submit(self.run_job, job, question, history)
+        self.jobs.put(job, future)
         timeout = self.wait if wait is None else max(0.0, min(float(wait), self.wait))
         try:
             return 200, future.result(timeout=timeout)
         except FutureTimeout:
-            return 202, {"jobId": job, "status": "running", "steps": list(steps)}
+            return self.job(job)
+
+    def run_job(self, job, question, history):
+        """Answers and records how it went, so another copy can report it."""
+        steps = []
+
+        def step(item):
+            steps.append(item)
+            self.state.put("job", job, {"status": "running", "steps": steps, "at": time.time()}, JOB_TTL)
+
+        try:
+            result = self.ask(question, history, step)
+        except Exception as error:
+            known = isinstance(error, (BadRequest, NotFound, Unavailable))
+            self.state.put("job", job, {"status": "failed", "error": type(error).__name__ if known else "Unavailable",
+                                        "title": str(error) if known else "The lake agent could not answer. Try again shortly."}, JOB_TTL)
+            raise
+        try:
+            self.state.put("job", job, {"status": "done", "result": result}, JOB_TTL)
+        except Exception as error:  # too large to keep, say: the copy that ran it still has it
+            print(f"job not kept {type(error).__name__}", flush=True)
+            self.state.put("job", job, {"status": "failed", "error": "Unavailable",
+                                        "title": "The answer could not be kept. Ask again."}, JOB_TTL)
+        return result
 
     def job(self, job):
-        found = self.jobs.get_item(job)
-        if found is None:
+        future = self.jobs.get_item(job)
+        if future is not None and future.done():
+            return 200, future.result()
+        found = self.state.get("job", job)
+        if found is None or (found["status"] == "running" and time.time() - found["at"] > JOB_STALE):
             raise NotFound("That question has expired; ask again.")
-        future, steps = found
-        if not future.done():
-            return 202, {"jobId": job, "status": "running", "steps": list(steps)}
-        return 200, future.result()
+        if found["status"] == "running":
+            return 202, {"jobId": job, "status": "running", "steps": found["steps"]}
+        if found["status"] == "failed":
+            raise {"BadRequest": BadRequest, "NotFound": NotFound}.get(found["error"], Unavailable)(found["title"])
+        return 200, found["result"]
 
     def sql_cache(self, version):
         app = self
@@ -209,8 +215,8 @@ class App:
         version = self.lake.version
         if not self.lake.tables:
             raise Unavailable("The lake has no data yet: the first export runs within 15 minutes of starting.")
-        key = (normalise(question), version, self.model)
-        cached = None if history else self.answers.get_item(key)
+        key = hashlib.sha256(json.dumps([normalise(question), version, self.model]).encode()).hexdigest()
+        cached = None if history else self.state.get("answer", key)
         if cached:
             result = dict(cached, cached=True)
         else:
@@ -226,20 +232,35 @@ class App:
             }
             refused = any(q["error"] for q in result["queries"]) and not any(not q["error"] for q in result["queries"])
             if not history and not answer.flags and not answer.unchecked and not refused and answer.queries:
-                self.answers.put(key, result)
-        self.by_id.put(result["id"], dict(result, key=key))
-        self.counts[normalise(question)] = self.counts.get(normalise(question), 0) + 1
-        self.wording[normalise(question)] = tidiest(self.wording.get(normalise(question)), question)
-        self.store.append("asked", {"question": question, "at": datetime.now(timezone.utc)})
+                try:
+                    self.state.put("answer", key, result, ANSWER_TTL)
+                except Exception as error:  # too large to keep, say: answered, just not cached
+                    print(f"answer not cached {type(error).__name__}", flush=True)
+        self.state.put("remembered", result["id"], {
+            "key": key, "question": question, "answer": result["answer"][:4000], "dataAsOf": version,
+            "sql": [q["sql"] for q in result["queries"]], "goodSql": [q["sql"] for q in result["queries"] if not q["error"]],
+        }, REMEMBERED_TTL)
+        counted = self.state.get("count", normalise(question))
+        self.state.add("count", normalise(question), {"question": tidiest(counted and counted["question"], question)})
+        self.listed.pop("count", None)
         return result
+
+    def records(self, kind):
+        """Counts or saved tests, read again when 30 seconds old or after this copy changed them."""
+        when, found = self.listed.get(kind, (0.0, None))
+        if found is None or time.monotonic() - when > 30:
+            found = self.state.items(kind)
+            self.listed[kind] = (time.monotonic(), found)
+        return found
 
     def suggest(self, prefix, limit=6, exclude=None):
         """Questions to offer as someone types: earlier questions and starters, the more asked the higher."""
         typed = normalise(prefix)
         words = set(typed.split())
+        counts = self.records("count")
         candidates = {normalise(q): q for q in STARTERS}
-        candidates.update(self.wording)
-        candidates.update({normalise(t["question"]): t["question"] for t in self.store.read("tests")})
+        candidates.update({key: record["question"] for key, record in counts.items()})
+        candidates.update({key: record["question"] for key, record in self.records("test").items()})
         scored = []
         for key, text in candidates.items():
             if exclude and key == normalise(exclude):
@@ -248,33 +269,35 @@ class App:
             starts = typed and key.startswith(typed)
             if typed and not starts and overlap == 0:
                 continue
-            scored.append((starts, overlap, self.counts.get(key, 0), -len(key), text[:1].upper() + text[1:]))
+            scored.append((starts, overlap, counts.get(key, {}).get("n", 0), -len(key), text[:1].upper() + text[1:]))
         scored.sort(reverse=True)
         return [item[-1] for item in scored[:limit]]
 
     def popular(self, limit=8):
-        ranked = sorted(self.counts.items(), key=lambda item: -item[1])[:limit]
-        return [{"question": self.wording.get(q, q), "count": n} for q, n in ranked]
+        ranked = sorted(self.records("count").values(), key=lambda record: -record["n"])[:limit]
+        return [{"question": record["question"], "count": record["n"]} for record in ranked]
 
     def feedback(self, answer_id, helpful, note, who):
-        saved = self.by_id.get_item(answer_id)
+        saved = self.state.get("remembered", answer_id)
         if saved is None:
             raise NotFound("That answer has expired; ask again.")
         if not helpful:
-            self.answers.drop(saved["key"])  # nobody else gets an answer someone found wrong
-        self.store.append("feedback", {"id": answer_id, "question": saved["question"], "helpful": bool(helpful),
-                                       "note": (note or "")[:1000], "by": who, "at": datetime.now(timezone.utc),
-                                       "answer": saved["answer"][:4000], "sql": [q["sql"] for q in saved["queries"]]})
+            self.state.drop("answer", saved["key"])  # nobody else gets an answer someone found wrong
+        at = datetime.now(timezone.utc)
+        self.state.put("feedback", f"{at.isoformat()}#{answer_id}", {
+            "id": answer_id, "question": saved["question"], "helpful": bool(helpful), "note": (note or "")[:1000],
+            "by": who, "at": at, "answer": saved["answer"], "sql": saved["sql"]})
 
     def save_test(self, answer_id, who):
-        saved = self.by_id.get_item(answer_id)
+        saved = self.state.get("remembered", answer_id)
         if saved is None:
             raise NotFound("That answer has expired; ask again.")
-        good = [q for q in saved["queries"] if not q["error"]]
-        if not good:
+        if not saved["goodSql"]:
             raise BadRequest("This answer ran no query, so there is nothing to test against.")
-        self.store.append("tests", {"question": saved["question"], "sql": good[-1]["sql"], "by": who,
-                                    "at": datetime.now(timezone.utc), "dataAsOf": saved["dataAsOf"]})
+        # One test per question: saving it again keeps the newer SQL.
+        self.state.put("test", normalise(saved["question"]), {"question": saved["question"], "sql": saved["goodSql"][-1], "by": who,
+                                                              "at": datetime.now(timezone.utc), "dataAsOf": saved["dataAsOf"]})
+        self.listed.pop("test", None)
 
 
 class BadRequest(Exception):

@@ -62,13 +62,13 @@ def main(argv):
     if command == "agent-eval":
         from pathlib import Path
 
-        from . import agent_eval, server
+        from . import agent_eval, state
 
         tables = lake.load_tables(lake.open_catalog(env))
         duck = agent.engine_from(tables)
         model = env.get("LAKE_AGENT_MODEL", agent.MODEL)
         runs = int(env.get("EVAL_RUNS", "2"))
-        saved = server.Store(env.get("LAKE_STATE_DIR") or Path(env.get("LAKE_DIR", "lake-data")) / "agent-state").read("tests")
+        saved = list(state.open_state(env).items("test").values())
         folder = Path(env.get("EVAL_REPORT_DIR", "/tmp"))
         graded = agent_eval.run(duck, agent.bedrock(env.get("AWS_REGION", "ap-southeast-1")), model, runs, saved,
                                 env.get("EVAL_ONLY", ""), folder / "lake-agent-answers.jsonl", tables,
