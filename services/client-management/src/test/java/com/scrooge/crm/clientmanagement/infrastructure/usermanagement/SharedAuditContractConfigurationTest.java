@@ -23,11 +23,7 @@ class SharedAuditContractConfigurationTest {
     void clientNoLongerReachesTheAuditTableDirectly() throws IOException {
         String pom = Files.readString(Path.of("pom.xml"));
         String configuration = Files.readString(Path.of("src/main/resources/application.yml"));
-        String dataStack = Files.readString(Path.of("../../infra/legal-entity-data-stack.yaml"));
-        String appStack = Files.readString(Path.of("../../infra/legal-entity-app-stack.yaml"));
         assertThat(pom).doesNotContain("<artifactId>dynamodb</artifactId>");
         assertThat(configuration).doesNotContain("dynamodb", "DYNAMODB");
-        assertThat(dataStack).doesNotContain("dynamodb:");
-        assertThat(appStack).doesNotContain("CRM_DYNAMODB");
     }
 }

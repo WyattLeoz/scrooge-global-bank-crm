@@ -538,7 +538,7 @@ properties and all response identifiers/timestamps are UUID/date-time strings.
   Manager; SDK types remain in their corresponding infrastructure adapter packages.
 - Required environment configuration includes Cognito issuer/pool/client IDs (including the
   Account and Client machine client IDs), database values, AWS region, `LEGAL_ENTITY_ID`, the
-  audit table from `infra/shared-audit-stack.yaml`, verification/root-email secret IDs and notification
+  audit table (`AUDIT_TABLE_NAME`, created by `terraform/environments/dev/storage.tf`), verification/root-email secret IDs and notification
   sender. Human and machine client IDs are identifiers, not secrets.
 - Actuator exposes only `health` and `info`; unauthenticated health responses never
   expose dependency details. Graceful shutdown is enabled.

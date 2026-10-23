@@ -21,7 +21,6 @@ import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CognitoProperties;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityConfig;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityProblemHandler;
-import com.scrooge.crm.contract.AbstractAccountFrozenContractBehavior;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;

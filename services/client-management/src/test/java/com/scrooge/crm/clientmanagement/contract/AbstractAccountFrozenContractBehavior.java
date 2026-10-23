@@ -1,4 +1,4 @@
-package com.scrooge.crm.contract;
+package com.scrooge.crm.clientmanagement.contract;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -17,8 +17,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * One frozen behavioral Account contract executed unchanged against both the retiring Account
- * service and the consolidated Client Management routes.
+ * The frozen Account contract: the account routes' behaviour as it was when accounts moved from the
+ * former Account service into Client Management, held unchanged so a change to it is deliberate.
  */
 public abstract class AbstractAccountFrozenContractBehavior {
 

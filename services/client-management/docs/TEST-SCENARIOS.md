@@ -1167,7 +1167,7 @@ multiple cases; helpers/configuration classes and absent source implementations 
 | Sign-in/provider and PKCE              | [provider.test.mjs](../../../frontend/tests/provider.test.mjs), [pkce.test.mjs](../../../frontend/tests/pkce.test.mjs) |
 | Role and navigation policy             | [access.test.mjs](../../../frontend/tests/access.test.mjs)                                                             |
 | Transport, contracts and API routing   | [frontend tests](../../../frontend/tests), [public operation manifest](../../../frontend/src/api/operations.ts)        |
-| Shared Account contract                | [account-contract support](../../../test-support/account-contract/src/main)                                            |
+| Frozen Account contract                | [frozen Account contract](../src/test/java/com/scrooge/crm/clientmanagement/contract/AbstractAccountFrozenContractBehavior.java)                                            |
 
 Use current source/reports when investigating a boundary. This index replaces the old copied
 method-name inventory; it does not remove those regression requirements or imply automatic coverage
