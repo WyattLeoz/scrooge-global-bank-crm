@@ -9,6 +9,14 @@ export interface LakeQuery {
   error: string | null;
 }
 
+/** One thing the agent did while working out an answer, shown live as it happens. */
+export interface LakeStep {
+  kind: 'query' | 'check';
+  text: string;
+  rows?: number;
+  error?: string;
+}
+
 export interface LakeAnswer {
   id: string;
   question: string;
@@ -18,6 +26,7 @@ export interface LakeAnswer {
   flags: string[];
   /** Numbers in the answer that no query returned, even after the agent was asked to check them. */
   unchecked?: string[];
+  steps?: LakeStep[];
   dataAsOf: string;
   model: string;
   cached: boolean;
@@ -33,6 +42,7 @@ export interface LakeTurn {
 interface Pending {
   jobId: string;
   status: 'running';
+  steps?: LakeStep[];
 }
 
 /**
@@ -80,14 +90,24 @@ async function call<T>(path: string, options: RequestOptions = {}): Promise<T> {
 const POLL_MS = 1500;
 const GIVE_UP_MS = 180_000;
 
-async function ask(question: string, history: LakeTurn[] = [], wait = (ms: number) => new Promise((r) => setTimeout(r, ms))) {
+/**
+ * Asks, then fetches the answer by job id until it is ready. With `onProgress`, the service is asked to
+ * come back within a second, and each fetch passes on the steps the agent has taken so far.
+ */
+async function ask(
+  question: string,
+  history: LakeTurn[] = [],
+  wait = (ms: number) => new Promise((r) => setTimeout(r, ms)),
+  onProgress?: (steps: LakeStep[]) => void,
+) {
   let result = await call<LakeAnswer | Pending>('/api/v1/lake/ask', {
     method: 'POST',
-    body: { question, history },
+    body: onProgress ? { question, history, wait: 1 } : { question, history },
     userInitiated: true,
   });
   const started = Date.now();
   while ('jobId' in result && !('answer' in result)) {
+    onProgress?.(result.steps ?? []);
     if (Date.now() - started > GIVE_UP_MS)
       throw new Error('The lake agent is taking too long. Try a simpler question, or ask again later.');
     await wait(POLL_MS);

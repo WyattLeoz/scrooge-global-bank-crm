@@ -1736,6 +1736,25 @@ const lakeKey = (question: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+const lakeJobs = new Map<
+  string,
+  { answer: Record<string, unknown>; steps: { kind: string; text: string; rows?: number }[]; shown: number }
+>();
+
+function lakeSteps(question: string) {
+  const q = question.toLowerCase();
+  if (/(email|phone|name|nric|address|who is)/.test(q)) return [];
+  if (/(twice|duplicate|same amount)/.test(q))
+    return [
+      { kind: 'query', text: 'Finding the same amount charged twice within 10 minutes', rows: 4 },
+      { kind: 'query', text: 'Checking which of those clients have an open dispute', rows: 4 },
+    ];
+  return [
+    { kind: 'query', text: 'Counting open and closed cases per category', rows: 3 },
+    { kind: 'query', text: 'Working out the median days to close', rows: 3 },
+  ];
+}
+
 function lakeReply(question: string) {
   const q = question.toLowerCase();
   if (/(email|phone|name|nric|address|who is)/.test(q)) {
@@ -1805,7 +1824,23 @@ route('POST', '/api/v1/lake/ask', (req) => {
     ...lakeReply(question),
   };
   if (!history?.length) lakeAnswers.set(key, answer);
-  return ok(answer);
+  // Like the real agent, a new answer is worked out in steps the page shows while it waits.
+  const steps = lakeSteps(question);
+  const jobId = crypto.randomUUID();
+  lakeJobs.set(jobId, { answer, steps, shown: 1 });
+  return ok({ jobId, status: 'running', steps: steps.slice(0, 1) }, 202);
+});
+
+route('GET', '/api/v1/lake/ask/:id', (req, [id]) => {
+  requireAdmin(authenticate(req));
+  const job = lakeJobs.get(id);
+  if (!job) throw new Problem(404, 'not-found', 'That question has expired; ask again.');
+  if (job.shown >= job.steps.length) {
+    lakeJobs.delete(id);
+    return ok({ ...job.answer, steps: job.steps });
+  }
+  job.shown += 1;
+  return ok({ jobId: id, status: 'running', steps: job.steps.slice(0, job.shown) }, 202);
 });
 
 route('GET', '/api/v1/lake/suggest', (req, _params, query) => {

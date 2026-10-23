@@ -255,6 +255,21 @@ class Agent(unittest.TestCase):
             return {"output": {"message": {"role": "assistant", "content": [{"text": replies.pop(0)}]}}}
         return converse, sent
 
+    def test_the_profile_gives_values_and_dates_but_no_tokens_or_counts(self):
+        profile = agent.data_profile(self.duck)
+        self.assertIn("cases: category is one of TRANSACTION_DISPUTE", profile)
+        self.assertRegex(profile, r"created_at \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}")
+        self.assertNotRegex(profile, r"client_[0-9a-f]{16}|CASE-\d{4}")
+        self.assertIn("What the data looks like", agent.SYSTEM)
+
+    def test_each_step_is_reported_as_it_happens_with_a_plain_label(self):
+        heard = []
+        converse, _ = self.model("There is 1 case.")
+        answer = agent.ask("How many cases are there?", self.duck, converse, "test-model", on_step=heard.append)
+        self.assertEqual(heard, [{"kind": "query", "text": "Looking at cases", "rows": 1}])
+        self.assertEqual(answer.steps, heard)
+        self.assertEqual(agent.describe_step("SELECT 1", "  Counting   open cases "), "Counting open cases")
+
     def test_a_number_no_query_returned_is_sent_back_once_to_be_checked(self):
         converse, sent = self.model("There is 1 case; the other 6 are closed.", "There is 1 case.")
         answer = agent.ask("How many cases are there?", self.duck, converse, "test-model")

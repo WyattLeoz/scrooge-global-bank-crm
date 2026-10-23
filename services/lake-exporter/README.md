@@ -80,7 +80,7 @@ docker run --rm -v "$PWD/services/lake-exporter/.lake-local":/lake -e LAKE_DIR=/
 docker run --rm --env-file /tmp/aws.env -v "$PWD/services/lake-exporter/.lake-local":/lake -e LAKE_DIR=/lake crm-lake-exporter:local ask "Which agents have the most open cases?"
 ```
 
-**Unit tests** (64, no AWS needed):
+**Unit tests** (68, no AWS needed):
 
 ```bash
 cd services/lake-exporter && docker build -q -t crm-lake-exporter:local . && docker run --rm -e PYTHONPATH=/w:/w/tests -v "$PWD":/w -w /w --entrypoint python crm-lake-exporter:local -m unittest discover -s tests
@@ -91,6 +91,7 @@ cd services/lake-exporter && docker build -q -t crm-lake-exporter:local . && doc
 **What the page does:**
 
 - **Answers** render tables and lists, with the data's export time and "How it got this", which shows every query, its rows and a copy button.
+- **Progress while it works:** each step appears as it happens ("Counting open cases per agent · 3 rows"), from a short purpose the model gives each query, instead of a spinner.
 - **Ask next:** after each answer, 2–3 follow-up questions appear as chips under it.
 - **Autocomplete:** as you type, earlier and suggested questions appear in a list under the box, ranked by how often they are asked. Use ↑↓ to choose, Tab to fill in, Enter to ask.
 - **Asked most often** sits in a side panel.
@@ -102,9 +103,20 @@ cd services/lake-exporter && docker build -q -t crm-lake-exporter:local . && doc
 - Answers are keyed by question and data version (the last export), so a new export retires them.
 - Not cached: follow-up questions (they depend on the conversation), answers that tripped a safety check, and answers that ran no query.
 - Individual SQL results are cached too, so repeated steps cost nothing.
-- A repeat question returns in about 0.03 s instead of 10–60 s.
+- A repeat question returns in about 0.03 s instead of the 4–25 s a fresh answer takes.
 
-**Long answers.** CloudFront allows an origin 30 seconds. `POST /ask` waits up to 20 seconds; if the answer isn't ready it returns 202 with a job id, and the page polls `GET /ask/{job}`.
+**Long answers.** CloudFront allows an origin 30 seconds. `POST /ask` waits up to 20 seconds (or `wait` seconds, if given); if the answer isn't ready it returns 202 with a job id and the steps so far, and the page polls `GET /ask/{job}`. The page sends `wait: 1`, so it can show progress from the first second.
+
+**The data profile.** With each question the agent gets a short profile of the data, rebuilt after every export: the few values each text column takes (`status` is one of NEW, IN_REVIEW, …) and the dates each time column covers. It has no tokens and no counts, so the model can't quote a number from it instead of querying. With it, the agent stopped scouting the data before answering:
+
+| | Before | With the profile |
+|---|---|---|
+| Queries per answer in the eval (average) | 4.2–4.9 | 1.6 (typically 1) |
+| Open cases per agent, and disputes waiting on the client | 21.8 s, 7 queries | 3.9 s, 1 query |
+| Median days to close a dispute | 23.4 s, 6 queries | 4.5 s, 1 query |
+| Failed withdrawals by month | 5.7 s, 2 queries | 6.0 s, 2 queries |
+
+The timings are single runs (23 October), so treat them as indicative; accuracy held at 32 of 32.
 
 **Safety guards:**
 
@@ -152,6 +164,7 @@ Latest Kimi K3 runs (23 October, 32 answers each, about 2 minutes with four ques
 | 1 | 18/18 | 6/6 | 8/8 | not recorded |
 | 2 | 16/18 | 6/6 | 8/8 | 3 |
 | 3, after fixing what run 2 found | 18/18 | 6/6 | 8/8 | 3 |
+| 4, with the data profile | 18/18 | 6/6 | 8/8 | 0 |
 
 **Unchecked numbers.**
 

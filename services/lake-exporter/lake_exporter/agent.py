@@ -37,10 +37,11 @@ PERSONAL = [re.compile(p) for p in (r"[\w.+-]+@[\w-]+\.[\w.-]+", r"(?<!\d)(?:\+6
 
 SYSTEM = """You answer questions about a bank's CRM data for its Admins by querying a data lake with DuckDB SQL.
 
-Use the run_sql tool. Look at the data before you answer: check values, then compute the answer in SQL
-rather than in your head. Your last query must return every number the question asks for, in one result,
-because that result is what the answer is checked against. Answer only from query results; if the lake
-cannot answer something, say so.
+Use the run_sql tool. The profile below already says what values each column holds and what dates the
+data covers, so query for the answer directly and explore only what the profile does not tell you. Compute
+the answer in SQL rather than in your head. Your last query must return every number the question asks for,
+in one result, because that result is what the answer is checked against. Answer only from query results;
+if the lake cannot answer something, say so.
 
 The lake holds no names, emails, phone numbers, addresses or message text. Clients, agents, accounts and
 cases are tokens such as client_7f3a9c...; the same token means the same person or thing in every table.
@@ -51,6 +52,9 @@ What the data means:
 
 Tables (name: columns):
 {tables}
+
+What the data looks like (from the latest export; values and date ranges, never counts to quote):
+{profile}
 
 You must not identify, contact or profile an individual client: the lake will refuse results that list clients
 with their gender, age band or postal sector, so count per group instead. Blank gender, age band or postal
@@ -70,7 +74,10 @@ TOOLS = [{"toolSpec": {
     "name": "run_sql",
     "description": f"Run one read-only DuckDB SELECT (or WITH ... SELECT, or DESCRIBE table) over the lake tables. Returns the column names "
                    f"and at most {MAX_ROWS} rows.",
-    "inputSchema": {"json": {"type": "object", "properties": {"sql": {"type": "string", "description": "One SELECT statement."}},
+    "inputSchema": {"json": {"type": "object", "properties": {
+        "sql": {"type": "string", "description": "One SELECT statement."},
+        "purpose": {"type": "string", "description": "What this query finds, in a few plain words the Admin sees while "
+                                                     "you work, such as 'Counting open cases per agent'."}},
                              "required": ["sql"]}},
 }}]
 
@@ -88,6 +95,7 @@ class Answer:
     flags: list = field(default_factory=list)  # what the safety checks changed or refused
     follow_ups: list = field(default_factory=list)  # questions the model suggests asking next
     unchecked: list = field(default_factory=list)  # numbers it stated that no query returned, even after a retry
+    steps: list = field(default_factory=list)  # what it did, in order, as shown to the Admin while it works
     rechecked: list = field(default_factory=list)  # numbers it was sent back to check before answering
 
     @property
@@ -174,6 +182,44 @@ def freshness(duck):
         return "unknown"
 
 
+PROFILE_VALUES = 12  # a column with more distinct values than this is described by its type alone
+TOKEN_LIKE = re.compile(r"^[a-z][a-z-]*_[0-9a-f]{16}$|^CASE-\d{4}-\d+$")
+
+
+def data_profile(duck):
+    """For each table: the few values a text column takes and the dates a time column covers, so the agent
+    need not explore before it queries. Tokens, case numbers, free values and counts are left out."""
+    lines = []
+    tables = [row[0] for row in duck.execute("SELECT table_name FROM information_schema.tables ORDER BY 1").fetchall()]
+    for table in tables:
+        parts = []
+        columns = duck.execute("SELECT column_name, data_type FROM information_schema.columns WHERE table_name = ? "
+                               "ORDER BY ordinal_position", [table]).fetchall()
+        for column, kind in columns:
+            quoted = '"' + column.replace('"', '""') + '"'
+            if kind.startswith(("TIMESTAMP", "DATE")):
+                low, high = duck.execute(f"SELECT min({quoted}), max({quoted}) FROM {table}").fetchone()
+                if low is not None:
+                    parts.append(f"{column} {str(low)[:10]} to {str(high)[:10]}")
+            elif kind == "VARCHAR":
+                values = [row[0] for row in duck.execute(
+                    f"SELECT DISTINCT {quoted} FROM {table} WHERE {quoted} IS NOT NULL ORDER BY 1 LIMIT {PROFILE_VALUES + 1}").fetchall()]
+                if values and len(values) <= PROFILE_VALUES and not any(TOKEN_LIKE.match(v) for v in values):
+                    parts.append(f"{column} is one of {', '.join(v[:40] for v in values)}")
+        if parts:
+            lines.append(f"- {table}: " + "; ".join(parts))
+    return "\n".join(lines) or "(no data yet)"
+
+
+def describe_step(sql, purpose):
+    """A short label for a query: the model's own purpose, or the lake tables it reads."""
+    if purpose and purpose.strip():
+        return " ".join(purpose.split())[:80]
+    names = {t.name for t in TABLES} | {"export_runs"}
+    used = [n for n in dict.fromkeys(re.findall(r"(?i)\b(?:from|join)\s+([a-z_]+)", sql)) if n.lower() in names]
+    return "Looking at " + ", ".join(used) if used else "Running a query"
+
+
 def schema_text():
     return "\n".join(f"- {t.name}: {', '.join(t.schema.names)}. {t.description}" for t in TABLES) + \
         "\n- export_runs: run_at, table_name, rows, changed. When each table was last exported."
@@ -207,13 +253,21 @@ def split_follow_ups(text):
     return (text[:match.start()] + text[match.end():]).strip(), [q for q in questions if 8 <= len(q) <= 140][:3]
 
 
-def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None):
+def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None, profile=None, on_step=None):
     """Runs the tool loop. `converse(**request)` is a Bedrock Converse call (a boto3 client's .converse).
 
     `history` is earlier (question, answer) pairs in this conversation, so "and by agent?" makes sense.
     `sql_cache`, a dict shared between requests on the same data, saves running the same query twice.
+    `profile` is data_profile() of this data, computed here when not given. `on_step(step)` hears each
+    step as it happens, so a page can show progress.
     """
     answer = Answer("")
+
+    def record(**item):
+        answer.steps.append(item)
+        if on_step:
+            on_step(item)
+
     if len(question) > MAX_QUESTION_CHARS:
         answer.text = f"Please ask a shorter question (at most {MAX_QUESTION_CHARS} characters)."
         answer.flags.append("question too long")
@@ -223,7 +277,8 @@ def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None):
         messages += [{"role": "user", "content": [{"text": earlier_question[:MAX_QUESTION_CHARS]}]},
                      {"role": "assistant", "content": [{"text": earlier_answer[:4000] or "(no answer)"}]}]
     messages.append({"role": "user", "content": [{"text": question}]})
-    system = SYSTEM.format(tables=schema_text(), freshness=freshness(duck), glossary=glossary())
+    system = SYSTEM.format(tables=schema_text(), freshness=freshness(duck), glossary=glossary(),
+                           profile=profile if profile is not None else data_profile(duck))
     rechecked = False
     for step in range(MAX_STEPS):
         # Reasoning models (Kimi, current Claude) reject a temperature; Nova takes 0 for repeatable SQL.
@@ -245,6 +300,7 @@ def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None):
                 numbers = ", ".join(unchecked[:8])
                 them = "it" if len(unchecked) == 1 else "them"
                 messages.append({"role": "user", "content": [{"text": RECHECK.format(numbers=numbers, them=them)}]})
+                record(kind="check", text="Checking its numbers against the data")
                 continue
             answer.unchecked = unchecked
             answer.text, found = redact(text)
@@ -254,6 +310,7 @@ def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None):
         results = []
         for use in uses:
             sql = use["input"].get("sql", "")
+            label = describe_step(sql, use["input"].get("purpose"))
             try:
                 key = " ".join(sql.split()).lower()
                 if sql_cache is not None and key in sql_cache:
@@ -263,11 +320,13 @@ def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None):
                     if sql_cache is not None:
                         sql_cache[key] = (columns, rows)
                 answer.queries.append((sql, columns, rows, None))
+                record(kind="query", text=label, rows=len(rows))
                 payload, status = {"columns": columns, "rows": [[_plain(v) for v in row] for row in rows]}, "success"
             except ValueError as error:
                 if str(error) == PROFILE_REFUSAL:
                     answer.flags.append("refused a result that profiled individual clients")
                 answer.queries.append((sql, [], None, str(error)))
+                record(kind="query", text=label, error="refused" if str(error) == PROFILE_REFUSAL else "failed; trying again")
                 payload, status = {"error": str(error)}, "error"
             results.append({"toolResult": {"toolUseId": use["toolUseId"], "content": [{"text": json.dumps(payload)}], "status": status}})
         messages.append({"role": "user", "content": results})

@@ -107,6 +107,7 @@ class Lake:
         self.env = env
         self.lock = threading.Lock()
         self.tables, self.version, self.marker, self.checked = {}, "", None, 0.0
+        self.profile = ""  # what the agent is told the data looks like, rebuilt with each export
         self.catalog = None
         try:
             self.refresh(force=True)
@@ -127,7 +128,8 @@ class Lake:
                 if force or marker != self.marker:
                     tables = lake.load_tables(catalog)
                     self.tables, self.marker = tables, marker
-                    self.version = agent.freshness(agent.engine_from(tables))
+                    loaded = agent.engine_from(tables)
+                    self.version, self.profile = agent.freshness(loaded), agent.data_profile(loaded)
             except Exception as error:
                 self.catalog = None  # open it afresh next time
                 if force:
@@ -162,22 +164,26 @@ class App:
         self.pool = ThreadPoolExecutor(max_workers=int(env.get("LAKE_AGENT_WORKERS", "4")))
         self.wait = float(env.get("LAKE_ASK_WAIT", "20"))
 
-    def start(self, question, history):
-        """Answer within the wait if possible; otherwise a job id to fetch it with later."""
+    def start(self, question, history, wait=None):
+        """Answer within the wait if possible; otherwise a job id to fetch it with later, and its steps so far.
+        `wait` (seconds, up to LAKE_ASK_WAIT) lets the page come back quickly to show progress."""
         job = secrets.token_urlsafe(12)
-        future = self.pool.submit(self.ask, question, history)
-        self.jobs.put(job, future)
+        steps = []
+        future = self.pool.submit(self.ask, question, history, steps.append)
+        self.jobs.put(job, (future, steps))
+        timeout = self.wait if wait is None else max(0.0, min(float(wait), self.wait))
         try:
-            return 200, future.result(timeout=self.wait)
+            return 200, future.result(timeout=timeout)
         except FutureTimeout:
-            return 202, {"jobId": job, "status": "running"}
+            return 202, {"jobId": job, "status": "running", "steps": list(steps)}
 
     def job(self, job):
-        future = self.jobs.get_item(job)
-        if future is None:
+        found = self.jobs.get_item(job)
+        if found is None:
             raise NotFound("That question has expired; ask again.")
+        future, steps = found
         if not future.done():
-            return 202, {"jobId": job, "status": "running"}
+            return 202, {"jobId": job, "status": "running", "steps": list(steps)}
         return 200, future.result()
 
     def sql_cache(self, version):
@@ -195,7 +201,7 @@ class App:
 
         return View()
 
-    def ask(self, question, history):
+    def ask(self, question, history, on_step=None):
         question = question.strip()
         if not question:
             raise BadRequest("Ask a question.")
@@ -208,13 +214,15 @@ class App:
         if cached:
             result = dict(cached, cached=True)
         else:
-            answer = agent.ask(question, duck, self.converse, self.model, history=history, sql_cache=self.sql_cache(version))
+            answer = agent.ask(question, duck, self.converse, self.model, history=history, sql_cache=self.sql_cache(version),
+                               profile=self.lake.profile or None, on_step=on_step)
             result = {
                 "id": secrets.token_urlsafe(12), "question": question, "answer": answer.text,
                 "queries": [{"sql": sql.strip(), "columns": columns, "rows": [[agent._plain(v) for v in row] for row in rows or []],
                              "error": error} for sql, columns, rows, error in answer.queries],
                 "followUps": answer.follow_ups or self.suggest(question, limit=3, exclude=question),
-                "flags": answer.flags, "unchecked": answer.unchecked, "dataAsOf": version, "model": self.model, "cached": False,
+                "flags": answer.flags, "unchecked": answer.unchecked, "steps": answer.steps,
+                "dataAsOf": version, "model": self.model, "cached": False,
             }
             refused = any(q["error"] for q in result["queries"]) and not any(not q["error"] for q in result["queries"])
             if not history and not answer.flags and not answer.unchecked and not refused and answer.queries:
@@ -396,7 +404,9 @@ def handler(app):
             if method == "POST" and path == "/ask":
                 body = self.body()
                 history = [(h.get("question", ""), h.get("answer", "")) for h in body.get("history", [])[-3:] if isinstance(h, dict)]
-                return self.send(*app.start(str(body.get("question", "")), history))
+                wait = body.get("wait")
+                return self.send(*app.start(str(body.get("question", "")), history,
+                                            wait if isinstance(wait, (int, float)) and not isinstance(wait, bool) else None))
             if method == "GET" and path.startswith("/ask/"):
                 return self.send(*app.job(path[len("/ask/"):]))
             if method == "GET" and path == "/suggest":

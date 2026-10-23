@@ -42,6 +42,29 @@ test('a long answer is fetched by its job once ready', async () => {
   assert.deepEqual(urls, ['/api/v1/lake/ask', '/api/v1/lake/ask/j1', '/api/v1/lake/ask/j1']);
 });
 
+test('progress passes on the steps taken so far, and asks the service to come back quickly', async () => {
+  const replies = [
+    { status: 202, headers: {}, body: { jobId: 'j2', status: 'running', steps: [] } },
+    { status: 202, headers: {}, body: { jobId: 'j2', status: 'running', steps: [{ kind: 'query', text: 'Counting cases', rows: 3 }] } },
+    { status: 200, headers: {}, body: { id: 'a2', answer: 'Done.', queries: [] } },
+  ];
+  const bodies = [];
+  setTransport(async (req) => {
+    bodies.push(req.body);
+    return replies.shift();
+  });
+  const heard = [];
+  const answer = await lakeAgent.ask(
+    'Slow?',
+    [],
+    async () => {},
+    (steps) => heard.push(steps.map((s) => s.text)),
+  );
+  assert.equal(answer.answer, 'Done.');
+  assert.deepEqual(heard, [[], ['Counting cases']]);
+  assert.equal(JSON.parse(JSON.stringify(bodies[0])).wait, 1);
+});
+
 test('suggestions are asked for with what has been typed', async () => {
   await lakeAgent.suggest('which ag');
   assert.equal(sent.url, '/api/v1/lake/suggest?q=which+ag');

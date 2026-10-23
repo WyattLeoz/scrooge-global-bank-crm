@@ -148,11 +148,34 @@ class LakeAgentServer(unittest.TestCase):
         self.assertEqual((status, body["status"]), (202, "running"))
         self.assertEqual(app.job(body["jobId"])[0], 202)
         release.set()
-        app.jobs.get_item(body["jobId"]).result(timeout=5)
+        app.jobs.get_item(body["jobId"])[0].result(timeout=5)
         status, answer = app.job(body["jobId"])
         self.assertEqual((status, answer["answer"]), (200, "Done."))
         with self.assertRaises(server.NotFound):
             app.job("unknown")
+
+    def test_progress_shows_each_step_while_the_answer_is_worked_out(self):
+        queried, release = threading.Event(), threading.Event()
+
+        def model(**request):
+            last = request["messages"][-1]["content"]
+            if not any("toolResult" in block for block in last):
+                return {"output": {"message": {"role": "assistant", "content": [{"toolUse": {"toolUseId": "t1", "name": "run_sql",
+                        "input": {"sql": "SELECT count(*) AS cases FROM cases", "purpose": "Counting the cases"}}}]}}}
+            queried.set()
+            release.wait(5)
+            return {"output": {"message": {"role": "assistant", "content": [{"text": "There is 1 case."}]}}}
+
+        app = server.App({"LAKE_DIR": self.dir.name, "LAKE_AGENT_AUTH": "local", "LAKE_STATE_DIR": tempfile.mkdtemp()}, model)
+        status, body = app.start("How many cases?", [], wait=0)
+        self.assertEqual(status, 202)
+        queried.wait(5)
+        status, running = app.job(body["jobId"])
+        self.assertEqual((status, running["steps"]), (202, [{"kind": "query", "text": "Counting the cases", "rows": 1}]))
+        release.set()
+        app.jobs.get_item(body["jobId"])[0].result(timeout=5)
+        self.assertEqual(app.job(body["jobId"])[1]["steps"][0]["text"], "Counting the cases")
+        self.assertIn("status is one of", app.lake.profile)
 
     def test_answers_that_tripped_a_safety_check_are_never_cached(self):
         converse, calls = scripted("Email them at someone@example.com.")

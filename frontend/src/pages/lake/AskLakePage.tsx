@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowUp, Bot, Clock3, Copy, DatabaseZap, FlaskConical, Loader2, RotateCcw, ThumbsDown, ThumbsUp, User } from 'lucide-react';
-import { lakeAgent, setLakeStaffRole, type LakeAnswer, type LakeQuery, type LakeTurn } from '@/api/lake';
+import { ArrowUp, Bot, Check, Clock3, Copy, DatabaseZap, FlaskConical, Loader2, RotateCcw, ThumbsDown, ThumbsUp, User } from 'lucide-react';
+import { lakeAgent, setLakeStaffRole, type LakeAnswer, type LakeQuery, type LakeStep, type LakeTurn } from '@/api/lake';
 import { useCurrentUser } from '@/auth/session';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { Pill } from '@/components/ui/Badge';
@@ -26,6 +26,8 @@ interface Turn {
   question: string;
   answer?: LakeAnswer;
   error?: unknown;
+  /** What the agent has done so far, while the answer is being worked out. */
+  steps?: LakeStep[];
 }
 
 /** "22 Oct, 4:01 pm" in Singapore time, for when the data was last exported. */
@@ -50,7 +52,10 @@ export function AskLakePage() {
   const popular = useQuery({ queryKey: ['lake', 'popular'], queryFn: () => lakeAgent.popular(), select: (r) => r.questions });
 
   const ask = useMutation({
-    mutationFn: ({ question, history }: { question: string; history: LakeTurn[] }) => lakeAgent.ask(question, history),
+    mutationFn: ({ question, history }: { question: string; history: LakeTurn[] }) =>
+      lakeAgent.ask(question, history, undefined, (steps) =>
+        setTurns((all) => all.map((turn) => (turn.question === question && !turn.answer && !turn.error ? { ...turn, steps } : turn))),
+      ),
     onSuccess: (answer, { question }) =>
       setTurns((all) => all.map((turn) => (turn.question === question && !turn.answer && !turn.error ? { ...turn, answer } : turn))),
     onError: (error, { question }) =>
@@ -123,10 +128,7 @@ export function AskLakePage() {
                     <ErrorPanel error={turn.error} onRetry={() => send(turn.question)} />
                   ) : (
                     <Bubble who="lake">
-                      <p className="flex items-center gap-2 text-[13px] text-ink-muted">
-                        <Loader2 className="size-3.5 animate-spin" aria-hidden />
-                        Querying the lake… complex questions can take up to a minute.
-                      </p>
+                      <Progress steps={turn.steps ?? []} />
                     </Bubble>
                   )}
                 </div>
@@ -190,6 +192,31 @@ function Intro({ onPick }: { onPick: (question: string) => void }) {
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** The steps the agent has taken so far, then a spinner for the one it is on. */
+function Progress({ steps }: { steps: LakeStep[] }) {
+  return (
+    <div className="space-y-1.5 text-[13px] text-ink-muted">
+      {steps.map((step, index) => (
+        <p key={`${index}-${step.text}`} className="flex items-start gap-2">
+          {step.error ? (
+            <RotateCcw className="mt-0.5 size-3.5 shrink-0 text-amber-600" aria-hidden />
+          ) : (
+            <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-600" aria-hidden />
+          )}
+          <span>
+            {step.text}
+            {step.error ? ` (${step.error})` : step.rows !== undefined ? ` · ${step.rows} row${step.rows === 1 ? '' : 's'}` : ''}
+          </span>
+        </p>
+      ))}
+      <p className="flex items-center gap-2">
+        <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden />
+        {steps.length ? 'Working on the next step…' : 'Reading your question…'}
+      </p>
     </div>
   );
 }
