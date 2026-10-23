@@ -1,8 +1,8 @@
 package com.scrooge.crm.clientmanagement.domain.client;
 
-import com.scrooge.crm.clientmanagement.domain.client.ClientConflictException;
 import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycleReservation;
 import com.scrooge.crm.clientmanagement.domain.client.ReservationStatus;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -51,7 +51,7 @@ class ClientLifecycleReservationTest {
         reservation.release("ACCOUNT_CREATION_FAILED", CREATED_AT.plusSeconds(1));
 
         assertThatThrownBy(() -> reservation.commit(CREATED_AT.plusSeconds(2)))
-            .isInstanceOf(ClientConflictException.class)
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CONFLICT)
             .hasMessageContaining("released");
     }
 

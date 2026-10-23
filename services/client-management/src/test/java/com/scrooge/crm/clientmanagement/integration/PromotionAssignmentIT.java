@@ -8,6 +8,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import com.scrooge.crm.clientmanagement.domain.promotion.*;
 import com.scrooge.crm.clientmanagement.domain.security.*;
 import com.scrooge.crm.clientmanagement.domain.client.*;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -145,7 +146,7 @@ class PromotionAssignmentIT {
             assertThat(block.get(5, TimeUnit.SECONDS).remainingAssignmentCount()).isEqualTo(1);
         } finally { commit.countDown(); }
         assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status ->
-                assignments.assertCanAssign(ENTITY, agent.toString()))).isInstanceOf(ClientConflictException.class);
+                assignments.assertCanAssign(ENTITY, agent.toString()))).isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CONFLICT);
     }
 
     private Client client() {

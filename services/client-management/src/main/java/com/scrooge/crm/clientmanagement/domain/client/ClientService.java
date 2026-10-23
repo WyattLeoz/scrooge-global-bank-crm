@@ -16,6 +16,7 @@ import com.scrooge.crm.clientmanagement.domain.promotion.AssignmentGuardPort;
 import com.scrooge.crm.clientmanagement.domain.security.Actor;
 import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
 import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import com.scrooge.crm.clientmanagement.domain.shared.PayloadEncryptionPort;
 import java.time.Clock;
 import java.time.Instant;
@@ -112,10 +113,10 @@ public class ClientService {
         );
 
         if (clients.existsByLegalEntityIdAndEmailNormalized(actor.legalEntityId(), email.value())) {
-            throw new ClientConflictException("email", "client with this email already exists in legal entity");
+            throw DomainException.conflict("client with this email already exists in legal entity");
         }
         if (clients.existsByLegalEntityIdAndPhoneCanonical(actor.legalEntityId(), phone.value())) {
-            throw new ClientConflictException("phoneNumber", "client with this phone number already exists in legal entity");
+            throw DomainException.conflict("client with this phone number already exists in legal entity");
         }
 
         Instant now = clock.instant();
@@ -225,7 +226,7 @@ public class ClientService {
             ? clients.findByLegalEntityIdAndClientIdAndLifecycleNot(actor.legalEntityId(), clientId, ClientLifecycle.DELETED)
             : clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
                 actor.legalEntityId(), actor.userId().toString(), clientId, ClientLifecycle.DELETED))
-            .orElseThrow(ClientNotFoundException::new);
+            .orElseThrow(DomainException::clientNotFound);
     }
 
     @Transactional
@@ -244,10 +245,10 @@ public class ClientService {
             actor.userId().toString(),
             command.clientId(),
             ClientLifecycle.DELETED
-        ).orElseThrow(ClientNotFoundException::new);
+        ).orElseThrow(DomainException::clientNotFound);
 
         if (!command.recordVersion().equals(client.recordVersion())) {
-            throw new StaleClientVersionException();
+            throw DomainException.staleVersion();
         }
 
         PersonName firstName = PersonName.of(command.firstName(), "firstName");
@@ -285,11 +286,11 @@ public class ClientService {
 
         if (!email.value().equals(client.emailNormalized())
             && clients.existsByLegalEntityIdAndEmailNormalized(actor.legalEntityId(), email.value())) {
-            throw new ClientConflictException("email", "client with this email already exists in legal entity");
+            throw DomainException.conflict("client with this email already exists in legal entity");
         }
         if (!phone.value().equals(client.phoneCanonical())
             && clients.existsByLegalEntityIdAndPhoneCanonical(actor.legalEntityId(), phone.value())) {
-            throw new ClientConflictException("phoneNumber", "client with this phone number already exists in legal entity");
+            throw DomainException.conflict("client with this phone number already exists in legal entity");
         }
 
         Instant now = clock.instant();
@@ -380,16 +381,16 @@ public class ClientService {
             actor.userId().toString(),
             clientId,
             ClientLifecycle.DELETED
-        ).orElseThrow(ClientNotFoundException::new);
+        ).orElseThrow(DomainException::clientNotFound);
 
         // 1. Guard check: in-flight account creation lifecycle reservations
         if (reservationService.hasActiveReservations(clientId)) {
-            throw new ClientConflictException("Client has active account creation reservation in progress");
+            throw DomainException.conflict("Client has active account creation reservation in progress");
         }
 
         // 2. Guard check: active accounts in the combined service's local repository
         if (activeAccountQuery.hasActiveAccounts(clientId)) {
-            throw new ClientConflictException("Client has active accounts and cannot be deleted");
+            throw DomainException.conflict("Client has active accounts and cannot be deleted");
         }
 
         // 3. Mark soft-deleted

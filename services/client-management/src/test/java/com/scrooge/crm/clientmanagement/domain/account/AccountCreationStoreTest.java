@@ -2,7 +2,6 @@ package com.scrooge.crm.clientmanagement.domain.account;
 
 import com.scrooge.crm.clientmanagement.domain.account.Account;
 import com.scrooge.crm.clientmanagement.domain.account.AccountCreationStore;
-import com.scrooge.crm.clientmanagement.domain.account.AccountException;
 import com.scrooge.crm.clientmanagement.domain.account.AccountRepository;
 import com.scrooge.crm.clientmanagement.domain.account.AccountReservationCommitCommand;
 import com.scrooge.crm.clientmanagement.domain.account.AccountReservationCommitCommandRepository;
@@ -13,6 +12,7 @@ import com.scrooge.crm.clientmanagement.domain.notification.AccountNotificationE
 import com.scrooge.crm.clientmanagement.domain.notification.AccountNotificationOutbox;
 import com.scrooge.crm.clientmanagement.domain.notification.AccountNotificationOutboxRepository;
 import com.scrooge.crm.clientmanagement.domain.security.Actor;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -97,8 +97,8 @@ class AccountCreationStoreTest {
                 UUID.randomUUID(), UUID.randomUUID(), "ACCOUNT_CREATED", "SUCCEEDED", NOW)));
 
         assertThatThrownBy(() -> store.findReplay("op-1", userId, clientId))
-            .isInstanceOf(AccountException.class)
-            .satisfies(ex -> assertThat(((AccountException) ex).code()).isEqualTo("idempotency-conflict"));
+            .isInstanceOf(DomainException.class)
+            .hasFieldOrPropertyWithValue("kind", DomainException.Kind.IDEMPOTENCY_CONFLICT);
     }
 
     @Test

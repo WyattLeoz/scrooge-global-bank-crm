@@ -2,6 +2,7 @@ package com.scrooge.crm.clientmanagement.infrastructure.promotion;
 
 import com.scrooge.crm.clientmanagement.domain.promotion.AgentEligibilityPort;
 import com.scrooge.crm.clientmanagement.domain.promotion.ClientOwnershipTargetIneligibleException;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import java.util.Optional;
 
 import com.scrooge.crm.clientmanagement.domain.audit.AuditAction;
@@ -9,7 +10,6 @@ import com.scrooge.crm.clientmanagement.domain.audit.AuditEvent;
 import com.scrooge.crm.clientmanagement.domain.audit.AuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.audit.AuditOutboxPort;
 import com.scrooge.crm.clientmanagement.domain.client.Client;
-import com.scrooge.crm.clientmanagement.domain.client.ClientConflictException;
 import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycle;
 import com.scrooge.crm.clientmanagement.domain.client.ClientRepository;
 import com.scrooge.crm.clientmanagement.domain.promotion.ClientOwnershipTransferPort;
@@ -56,7 +56,7 @@ public class PromotionOwnershipTransferStore implements ClientOwnershipTransferP
         return jdbc.query("SELECT transition_id, source_agent_id, target_agent_id, transferred_count, refusal FROM promotion_transfer_receipt WHERE legal_entity_id = ? AND operation_id = ?",
                 (rs, row) -> {
                     if (!id.equals(rs.getObject(1, UUID.class)) || !source.toString().equals(rs.getString(2)) || !target.toString().equals(rs.getString(3))) {
-                        throw new ClientConflictException("Transfer receipt target mismatch");
+                        throw DomainException.conflict("Transfer receipt target mismatch");
                     }
                     String refusal = rs.getString(5);
                     return new TransferOutcome(rs.getInt(4), 0, refusal == null ? null : Refusal.valueOf(refusal));

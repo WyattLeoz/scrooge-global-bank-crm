@@ -2,15 +2,11 @@ package com.scrooge.crm.clientmanagement.api.error;
 
 import com.scrooge.crm.clientmanagement.api.CorrelationIdFilter;
 import com.scrooge.crm.clientmanagement.api.dto.CreateAccountRequest;
-import com.scrooge.crm.clientmanagement.domain.account.AccountException;
-import com.scrooge.crm.clientmanagement.domain.client.ClientConflictException;
 import com.scrooge.crm.clientmanagement.domain.client.ClientForbiddenException;
-import com.scrooge.crm.clientmanagement.domain.client.ClientNotFoundException;
 import com.scrooge.crm.clientmanagement.domain.client.ClientValidationException;
-import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
-import com.scrooge.crm.clientmanagement.domain.client.StaleClientVersionException;
 import com.scrooge.crm.clientmanagement.domain.promotion.ClientOwnershipTargetIneligibleException;
-import com.scrooge.crm.clientmanagement.domain.transaction.TransactionInaccessibleException;
+import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.util.LinkedHashMap;
@@ -109,52 +105,30 @@ public class GlobalExceptionHandler {
         return response(HttpStatus.BAD_REQUEST, "malformed-request", exception.getMessage() != null ? exception.getMessage() : "Request parameter is invalid", request);
     }
 
-    @ExceptionHandler({ClientConflictException.class, DataIntegrityViolationException.class})
-    ResponseEntity<ProblemDetail> handleConflict(Exception exception, HttpServletRequest request) {
-        String detail = exception instanceof ClientConflictException conflict
-            ? conflict.getMessage()
-            : "A unique or data integrity constraint was violated";
-        return response(HttpStatus.CONFLICT, "resource-conflict", detail, request);
-    }
-
-    @ExceptionHandler(ClientNotFoundException.class)
-    ResponseEntity<ProblemDetail> handleNotFound(ClientNotFoundException exception, HttpServletRequest request) {
-        return response(HttpStatus.NOT_FOUND, "client-not-found", "Client was not found", request);
-    }
-
     /**
-     * Maps ported Account failure codes onto the frozen Account problem surface. Absent, deleted,
-     * and inaccessible resources are indistinguishable ({@code 404}); idempotency-key reuse and
-     * idempotency-key conflicts are {@code 409}.
+     * One problem per {@link DomainException.Kind}. Absent, deleted and inaccessible accounts and
+     * transactions are indistinguishable ({@code 404 resource-not-found}).
      */
-    @ExceptionHandler(AccountException.class)
-    ResponseEntity<ProblemDetail> handleAccount(AccountException exception, HttpServletRequest request) {
-        return switch (exception.code()) {
-            case "idempotency-conflict" ->
-                response(HttpStatus.CONFLICT, "resource-conflict",
-                    "The idempotency key was reused with a different request", request);
-            case "user-unauthorized" ->
-                response(HttpStatus.FORBIDDEN, "operation-forbidden", "The operation is not permitted", request);
-            default ->
-                response(HttpStatus.NOT_FOUND, "resource-not-found", "The requested resource was not found", request);
+    @ExceptionHandler(DomainException.class)
+    ResponseEntity<ProblemDetail> handleDomain(DomainException exception, HttpServletRequest request) {
+        return switch (exception.kind()) {
+            case CONFLICT -> response(HttpStatus.CONFLICT, "resource-conflict", exception.getMessage(), request);
+            case IDEMPOTENCY_CONFLICT -> response(HttpStatus.CONFLICT, "resource-conflict",
+                "The idempotency key was reused with a different request", request);
+            case STALE_VERSION -> staleVersion(request);
+            case CLIENT_NOT_FOUND -> response(HttpStatus.NOT_FOUND, "client-not-found", "Client was not found", request);
+            case RESOURCE_NOT_FOUND -> resourceNotFound(request);
         };
     }
 
-    /**
-     * Maps absent, cross-client, cross-account, cross-entity, and unauthorized transaction lookups
-     * onto the same non-disclosing {@code 404} representation as an absent resource.
-     */
-    @ExceptionHandler(TransactionInaccessibleException.class)
-    ResponseEntity<ProblemDetail> handleTransactionInaccessible(
-        TransactionInaccessibleException exception,
-        HttpServletRequest request
-    ) {
-        return response(HttpStatus.NOT_FOUND, "resource-not-found", "The requested resource was not found", request);
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ResponseEntity<ProblemDetail> handleDataIntegrity(DataIntegrityViolationException exception, HttpServletRequest request) {
+        return response(HttpStatus.CONFLICT, "resource-conflict", "A unique or data integrity constraint was violated", request);
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
     ResponseEntity<ProblemDetail> handleRouteNotFound(NoResourceFoundException exception, HttpServletRequest request) {
-        return response(HttpStatus.NOT_FOUND, "resource-not-found", "The requested resource was not found", request);
+        return resourceNotFound(request);
     }
 
     @ExceptionHandler(ClientForbiddenException.class)
@@ -170,9 +144,9 @@ public class GlobalExceptionHandler {
                 "The selected Agent cannot receive these clients", request);
     }
 
-    @ExceptionHandler({StaleClientVersionException.class, ObjectOptimisticLockingFailureException.class})
-    ResponseEntity<ProblemDetail> handleStale(RuntimeException exception, HttpServletRequest request) {
-        return response(HttpStatus.CONFLICT, "stale-version", "The resource was modified by another request", request);
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    ResponseEntity<ProblemDetail> handleStale(ObjectOptimisticLockingFailureException exception, HttpServletRequest request) {
+        return staleVersion(request);
     }
 
     @ExceptionHandler({DependencyUnavailableException.class, com.scrooge.crm.clientmanagement.domain.audit.AuditStoreException.class})
@@ -207,6 +181,14 @@ public class GlobalExceptionHandler {
         HttpServletRequest request
     ) {
         return ResponseEntity.status(status).body(problem(status, code, detail, request));
+    }
+
+    private ResponseEntity<ProblemDetail> resourceNotFound(HttpServletRequest request) {
+        return response(HttpStatus.NOT_FOUND, "resource-not-found", "The requested resource was not found", request);
+    }
+
+    private ResponseEntity<ProblemDetail> staleVersion(HttpServletRequest request) {
+        return response(HttpStatus.CONFLICT, "stale-version", "The resource was modified by another request", request);
     }
 
     private ResponseEntity<ProblemDetail> accountInvalidRequest(HttpServletRequest request) {

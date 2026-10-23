@@ -1,19 +1,17 @@
 package com.scrooge.crm.clientmanagement.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
 import com.scrooge.crm.clientmanagement.api.error.GlobalExceptionHandler;
-import com.scrooge.crm.clientmanagement.domain.client.ClientConflictException;
 import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycleReservation;
-import com.scrooge.crm.clientmanagement.domain.client.ClientNotFoundException;
 import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
 import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorder;
 import com.scrooge.crm.clientmanagement.domain.client.ClientReservationService;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CognitoProperties;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityConfig;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityProblemHandler;
@@ -179,7 +177,7 @@ class ClientReservationControllerTest {
     void acquireReservation_clientConflict_returns409() {
         when(reservationService.acquireReservation(
             eq(CLIENT_ID), eq(AGENT_ID), eq(LEGAL_ENTITY_ID), anyInt(), eq(IDEMPOTENCY_KEY)
-        )).thenThrow(new ClientConflictException("Client is not ACTIVE"));
+        )).thenThrow(DomainException.conflict("Client is not ACTIVE"));
 
         var result = mvc.post().uri("/internal/v1/client-lifecycle-reservations")
             .header("Idempotency-Key", IDEMPOTENCY_KEY)
@@ -222,7 +220,7 @@ class ClientReservationControllerTest {
     @Test
     void commitReservation_notFound_returns404() {
         when(reservationService.commitReservation(RESERVATION_ID))
-            .thenThrow(new ClientNotFoundException("Reservation not found: " + RESERVATION_ID));
+            .thenThrow(DomainException.clientNotFound());
 
         var result = mvc.post().uri("/internal/v1/client-lifecycle-reservations/{id}/commit", RESERVATION_ID)
             .with(machineJwt())
@@ -236,7 +234,7 @@ class ClientReservationControllerTest {
     @Test
     void commitReservation_releasedConflict_returns409() {
         when(reservationService.commitReservation(RESERVATION_ID))
-            .thenThrow(new ClientConflictException("Reservation already released"));
+            .thenThrow(DomainException.conflict("Reservation already released"));
 
         var result = mvc.post().uri("/internal/v1/client-lifecycle-reservations/{id}/commit", RESERVATION_ID)
             .with(machineJwt())

@@ -11,6 +11,7 @@ import com.scrooge.crm.clientmanagement.domain.notification.EmailRecipient;
 import com.scrooge.crm.clientmanagement.domain.notification.NotificationOutboxPort;
 import com.scrooge.crm.clientmanagement.domain.security.Actor;
 import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import com.scrooge.crm.clientmanagement.domain.shared.PayloadEncryptionPort;
 import java.time.Clock;
 import java.time.Instant;
@@ -59,20 +60,20 @@ public class VerificationReviewService {
         Actor reviewer = authorization.reauthorizeMutation(actor, actor.legalEntityId(), correlationId);
         Client client = clients.findWithLockByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
             reviewer.legalEntityId(), reviewer.userId().toString(), clientId, ClientLifecycle.DELETED
-        ).orElseThrow(ClientNotFoundException::new);
+        ).orElseThrow(DomainException::clientNotFound);
 
         var previous = reviews.findByLegalEntityIdAndReviewedByAndIdempotencyKey(
             reviewer.legalEntityId(), reviewer.userId().toString(), idempotencyKey);
         if (previous.isPresent()) {
             VerificationReview review = previous.orElseThrow();
             if (!review.clientId().equals(clientId) || !review.command().equals(command)) {
-                throw new ClientConflictException("The idempotency key was reused with a different review");
+                throw DomainException.conflict("The idempotency key was reused with a different review");
             }
             return new Submission(review, true);
         }
-        if (command.profileVersion() != client.recordVersion()) throw new StaleClientVersionException();
+        if (command.profileVersion() != client.recordVersion()) throw DomainException.staleVersion();
         if (client.verificationStatus() == VerificationStatus.APPROVED) {
-            throw new ClientConflictException("Client is already approved; a new review requires a changed profile");
+            throw DomainException.conflict("Client is already approved; a new review requires a changed profile");
         }
 
         VerificationEvidenceReference reference = references
@@ -81,7 +82,7 @@ public class VerificationReviewService {
             .orElseGet(() -> references.saveAndFlush(
                 new VerificationEvidenceReference(reviewer.legalEntityId(), clientId, command)));
         if (!reference.clientId().equals(clientId) || reference.profileVersion() != command.profileVersion()) {
-            throw new ClientConflictException("Evidence reference is already bound to another client or profile version");
+            throw DomainException.conflict("Evidence reference is already bound to another client or profile version");
         }
 
         // PostgreSQL stores microseconds; the first receipt and an eventual replay must be identical.
@@ -107,7 +108,7 @@ public class VerificationReviewService {
             ? clients.findByLegalEntityIdAndClientIdAndLifecycleNot(reviewer.legalEntityId(), clientId, ClientLifecycle.DELETED)
             : clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
                 reviewer.legalEntityId(), reviewer.userId().toString(), clientId, ClientLifecycle.DELETED))
-            .orElseThrow(ClientNotFoundException::new);
+            .orElseThrow(DomainException::clientNotFound);
         return reviews.findByLegalEntityIdAndClientIdOrderByReviewedAtDescSequenceDesc(
             reviewer.legalEntityId(), clientId, pageable);
     }

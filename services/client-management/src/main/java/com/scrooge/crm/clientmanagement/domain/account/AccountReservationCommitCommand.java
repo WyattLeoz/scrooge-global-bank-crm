@@ -50,20 +50,6 @@ public class AccountReservationCommitCommand {
         this.createdAt = createdAt;
     }
 
-    /**
-     * Rebuilds a persisted reservation-commit command verbatim, including its completion state and
-     * attempt count. Used only by the one-shot account migrator.
-     */
-    public static AccountReservationCommitCommand reconstruct(
-        UUID commandId, UUID reservationId, String correlationId, Instant createdAt, Instant completedAt, int attempts
-    ) {
-        AccountReservationCommitCommand command = new AccountReservationCommitCommand(commandId, reservationId,
-            correlationId, createdAt);
-        command.completedAt = completedAt;
-        command.attempts = attempts;
-        return command;
-    }
-
     public void attempted() {
         attempts++;
     }

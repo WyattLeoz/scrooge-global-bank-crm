@@ -12,12 +12,12 @@ import com.scrooge.crm.clientmanagement.api.AccountController;
 import com.scrooge.crm.clientmanagement.api.CorrelationIdFilter;
 import com.scrooge.crm.clientmanagement.api.error.GlobalExceptionHandler;
 import com.scrooge.crm.clientmanagement.domain.account.Account;
-import com.scrooge.crm.clientmanagement.domain.account.AccountException;
 import com.scrooge.crm.clientmanagement.domain.account.AccountService;
 import com.scrooge.crm.clientmanagement.domain.security.Actor;
 import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
 import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorder;
 import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CognitoProperties;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityConfig;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityProblemHandler;
@@ -96,26 +96,26 @@ class AccountFrozenContractBehaviorTest extends AbstractAccountFrozenContractBeh
     @Override
     protected void arrangeCreateFailures() {
         when(accountService.create(any(), any(), any(), any()))
-            .thenThrow(AccountException.clientNotFound())
-            .thenThrow(AccountException.idempotencyConflict())
+            .thenThrow(DomainException.accountClientNotFound())
+            .thenThrow(DomainException.idempotencyConflict())
             .thenThrow(new DependencyUnavailableException("User Management"));
     }
 
     @Override
     protected void arrangeGetNotFound() {
-        when(accountService.get(any(), any(), any())).thenThrow(AccountException.accountNotFound());
+        when(accountService.get(any(), any(), any())).thenThrow(DomainException.accountNotFound());
     }
 
     @Override
     protected void arrangeListFailures() {
         when(accountService.list(any(), any(), any(), any()))
-            .thenThrow(AccountException.clientNotFound())
+            .thenThrow(DomainException.accountClientNotFound())
             .thenThrow(new DependencyUnavailableException("User Management"));
     }
 
     @Override
     protected void arrangeDeleteFailures() {
-        doThrow(AccountException.accountNotFound())
+        doThrow(DomainException.accountNotFound())
             .doThrow(new DependencyUnavailableException("User Management"))
             .when(accountService).delete(any(), any(), any(), any());
     }

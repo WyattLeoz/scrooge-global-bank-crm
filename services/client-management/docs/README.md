@@ -27,10 +27,10 @@ for the public contract, retry behavior and product steps.
 - Other services — and the frontend gateway — read Client, Account, and
   Transaction data only through Client Management APIs. They never read its
   tables directly.
-- The scheduled transaction-import Lambda is part of the Client Management
-  bounded context: it invokes Client Management ingestion logic and may write the
-  Client Management database under a dedicated least-privilege identity. It is a
-  worker, not a second owner of transaction data.
+- Transaction import is part of the Client Management bounded context: the
+  in-service import scheduler (or the headless `CoreBankingImportApplication` used
+  by the local transaction bootstrap) invokes Client Management ingestion logic. It
+  is a worker, not a second owner of transaction data.
 - No standalone Account or Transaction ECS service exists in the target runtime.
 
 ## Domain model
@@ -153,12 +153,9 @@ instants stored `TIMESTAMPTZ` in UTC.
 ## Consolidation status
 
 The consolidation design is approved and the capability is implemented in Client
-Management. `services/account-mgmt/` has been removed from the build; its
-canonical Account OpenAPI contract is preserved at
-`services/client-management/openapi/legacy/account-management.yaml`, and its
-Terraform is archived non-deployable at
-`terraform/reference/account-mgmt/main.tf.txt`. The Phase 0 consolidation baseline
-is recorded in `docs/consolidation/phase-0-baseline.md`.
+Management. `services/account-mgmt/` has been removed from the build. The one-shot
+account-migration command, the frozen legacy/forward Account contracts and the
+Phase 0 baseline were retired with it; they remain in git history.
 
 Overall status is **implementation complete / AWS verification pending**: local
 gates pass, but the no-dual-write production cutover and all AWS checks remain
@@ -293,7 +290,6 @@ The combined service compute and networking tier is provisioned by the same Terr
 | Consumer integration guide | `services/client-management/docs/INTEGRATION.md` |
 | Operational runbook (backup, restore, failover, redrive) | `services/client-management/docs/RUNBOOK.md` |
 | Compliance record (NFRs 1–13, Appendix 1 principles) | `services/client-management/docs/COMPLIANCE.md` |
-| Phase 0 frozen baseline and migration inventory | `services/client-management/docs/consolidation/phase-0-baseline.md` |
 | Infrastructure | `terraform/environments/dev/`, `terraform/modules/` |
 | Coding rules | `AGENTS.md` |
 

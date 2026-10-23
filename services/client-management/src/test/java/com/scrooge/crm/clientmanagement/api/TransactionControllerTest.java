@@ -11,11 +11,11 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 
 import com.scrooge.crm.clientmanagement.api.error.GlobalExceptionHandler;
 import com.scrooge.crm.clientmanagement.domain.security.Actor;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import com.scrooge.crm.clientmanagement.domain.transaction.BankTransaction;
 import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
 import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionFilter;
-import com.scrooge.crm.clientmanagement.domain.transaction.TransactionInaccessibleException;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionPageResult;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionQueryService;
 import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorder;
@@ -218,7 +218,7 @@ class TransactionControllerTest {
     @Test
     void listClientTransactionsForInaccessibleClientReturnsNotFoundProblem() {
         when(transactionQuery.listClientTransactions(any(), any(), any(), anyInt(), anyInt(), any(), any()))
-            .thenThrow(new TransactionInaccessibleException());
+            .thenThrow(DomainException.transactionInaccessible());
 
         var result = mvc.get().uri("/api/v1/clients/" + CLIENT_ID + "/transactions")
             .with(readToken()).exchange();
@@ -253,7 +253,7 @@ class TransactionControllerTest {
     @Test
     void listAccountTransactionsForInaccessibleAccountReturnsSameNotFoundProblem() {
         when(transactionQuery.listAccountTransactions(any(), any(), any(), anyInt(), anyInt(), any(), any()))
-            .thenThrow(new TransactionInaccessibleException());
+            .thenThrow(DomainException.transactionInaccessible());
 
         var result = mvc.get().uri("/api/v1/accounts/" + ACCOUNT_ID + "/transactions")
             .with(readToken()).exchange();
@@ -278,7 +278,7 @@ class TransactionControllerTest {
     @Test
     void getAbsentOrInaccessibleTransactionReturnsIdenticalNotFoundProblem() {
         when(transactionQuery.getTransaction(any(), any(), any()))
-            .thenThrow(new TransactionInaccessibleException());
+            .thenThrow(DomainException.transactionInaccessible());
 
         var result = mvc.get().uri("/api/v1/transactions/" + TRANSACTION_ID)
             .with(readToken()).exchange();

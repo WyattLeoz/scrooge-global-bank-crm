@@ -8,13 +8,11 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import com.scrooge.crm.clientmanagement.api.CorrelationIdFilter;
 import com.scrooge.crm.clientmanagement.domain.security.AccessTokenIdentity;
 import com.scrooge.crm.clientmanagement.domain.account.ActiveAccountQuery;
-import com.scrooge.crm.clientmanagement.domain.security.Actor;
 import com.scrooge.crm.clientmanagement.domain.security.AuthorizationCheck;
 import com.scrooge.crm.clientmanagement.domain.security.AuthorizationDecision;
 import com.scrooge.crm.clientmanagement.domain.client.Client;
 import com.scrooge.crm.clientmanagement.domain.client.ClientId;
 import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycle;
-import com.scrooge.crm.clientmanagement.domain.client.ClientConflictException;
 import com.scrooge.crm.clientmanagement.domain.client.ClientProfile;
 import com.scrooge.crm.clientmanagement.domain.client.ClientReservationService;
 import com.scrooge.crm.clientmanagement.domain.client.ClientRepository;
@@ -28,12 +26,12 @@ import com.scrooge.crm.clientmanagement.domain.client.PostalAddress;
 import com.scrooge.crm.clientmanagement.domain.security.UserAccountStatus;
 import com.scrooge.crm.clientmanagement.domain.security.UserRole;
 import com.scrooge.crm.clientmanagement.domain.client.VerificationStatus;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
@@ -345,7 +343,7 @@ class ClientDeletionIT {
         assertThat(deletion.get(10, TimeUnit.SECONDS)).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(reservation).failsWithin(10, TimeUnit.SECONDS)
             .withThrowableOfType(java.util.concurrent.ExecutionException.class)
-            .withCauseInstanceOf(ClientConflictException.class);
+            .withCauseInstanceOf(DomainException.class);
         Integer acquired = jdbc.queryForObject(
             "SELECT COUNT(*) FROM client_lifecycle_reservation WHERE client_id = ? AND status = 'ACQUIRED'",
             Integer.class, clientId);

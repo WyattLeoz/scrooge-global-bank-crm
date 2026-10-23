@@ -9,11 +9,11 @@ import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorde
 import com.scrooge.crm.clientmanagement.domain.client.Client;
 import com.scrooge.crm.clientmanagement.domain.client.ClientRepository;
 import com.scrooge.crm.clientmanagement.domain.security.Actor;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import com.scrooge.crm.clientmanagement.domain.shared.LegalEntityContext;
 import com.scrooge.crm.clientmanagement.domain.transaction.BankTransaction;
 import com.scrooge.crm.clientmanagement.domain.transaction.BankTransactionRepository;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionFilter;
-import com.scrooge.crm.clientmanagement.domain.transaction.TransactionInaccessibleException;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionPageResult;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionQueryService;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionReadAction;
@@ -110,7 +110,7 @@ class TransactionQueryServiceTest {
 
         assertThatThrownBy(() -> service.listClientTransactions(
             OTHER_CLIENT_ID, TransactionFilter.none(), TransactionSort.defaultSort(), 0, 50, agent, "corr-2"))
-            .isInstanceOf(TransactionInaccessibleException.class);
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.RESOURCE_NOT_FOUND);
 
         verify(transactions, never()).findAll(any(Specification.class), any(Pageable.class));
         verify(readAudit).record(new TransactionReadIntent(AGENT_USER_ID.toString(),
@@ -141,7 +141,7 @@ class TransactionQueryServiceTest {
 
         assertThatThrownBy(() -> service.listAccountTransactions(
             ACCOUNT_ID, TransactionFilter.none(), TransactionSort.defaultSort(), 0, 50, agent, "corr-4"))
-            .isInstanceOf(TransactionInaccessibleException.class);
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.RESOURCE_NOT_FOUND);
         verify(readAudit).recordResourceUnavailable(AGENT_USER_ID.toString(), null, ACCOUNT_ID, null, "corr-4");
     }
 
@@ -152,7 +152,7 @@ class TransactionQueryServiceTest {
 
         assertThatThrownBy(() -> service.listAccountTransactions(
             ACCOUNT_ID, TransactionFilter.none(), TransactionSort.defaultSort(), 0, 50, agent, "corr-5"))
-            .isInstanceOf(TransactionInaccessibleException.class);
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.RESOURCE_NOT_FOUND);
         verify(readAudit).record(new TransactionReadIntent(AGENT_USER_ID.toString(),
             TransactionReadAction.TRANSACTIONS_LISTED, TransactionReadAuditOutcome.DENIED,
             TransactionQueryService.CLIENT_UNAVAILABLE, OTHER_CLIENT_ID, ACCOUNT_ID, null, "corr-5"));
@@ -177,7 +177,7 @@ class TransactionQueryServiceTest {
         when(transactions.findByTransactionIdAndLegalEntityId(TRANSACTION_ID, ENTITY)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.getTransaction(TRANSACTION_ID, agent, "corr-7"))
-            .isInstanceOf(TransactionInaccessibleException.class);
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.RESOURCE_NOT_FOUND);
         verify(readAudit).recordResourceUnavailable(AGENT_USER_ID.toString(), null, null, TRANSACTION_ID, "corr-7");
         verify(authorizationAudit).record(eq(AGENT_USER_ID.toString()), eq("corr-7"),
             eq(AuthorizationAuditOutcome.DENIED), eq(TransactionReadAuditRecorder.RESOURCE_UNAVAILABLE));
@@ -189,7 +189,7 @@ class TransactionQueryServiceTest {
         when(transactions.findByTransactionIdAndLegalEntityId(TRANSACTION_ID, ENTITY)).thenReturn(Optional.of(other));
 
         assertThatThrownBy(() -> service.getTransaction(TRANSACTION_ID, agent, "corr-8"))
-            .isInstanceOf(TransactionInaccessibleException.class);
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.RESOURCE_NOT_FOUND);
         verify(readAudit).record(new TransactionReadIntent(AGENT_USER_ID.toString(),
             TransactionReadAction.TRANSACTION_READ, TransactionReadAuditOutcome.DENIED,
             TransactionQueryService.CLIENT_UNAVAILABLE, OTHER_CLIENT_ID, ACCOUNT_ID, TRANSACTION_ID, "corr-8"));

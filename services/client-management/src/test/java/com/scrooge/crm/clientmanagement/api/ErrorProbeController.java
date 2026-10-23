@@ -1,9 +1,8 @@
 package com.scrooge.crm.clientmanagement.api;
 
 import com.scrooge.crm.clientmanagement.domain.client.ClientForbiddenException;
-import com.scrooge.crm.clientmanagement.domain.client.ClientNotFoundException;
 import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
-import com.scrooge.crm.clientmanagement.domain.client.StaleClientVersionException;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -19,7 +18,7 @@ class ErrorProbeController {
 
     @GetMapping("/errors/not-found")
     void notFound() {
-        throw new ClientNotFoundException();
+        throw DomainException.clientNotFound();
     }
 
     @GetMapping("/errors/forbidden")
@@ -34,7 +33,7 @@ class ErrorProbeController {
 
     @GetMapping("/errors/stale")
     void stale() {
-        throw new StaleClientVersionException();
+        throw DomainException.staleVersion();
     }
 
     @GetMapping("/errors/dependency")

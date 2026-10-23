@@ -9,11 +9,9 @@ import com.scrooge.crm.clientmanagement.domain.audit.AuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.audit.AuditStoreException;
 import com.scrooge.crm.clientmanagement.domain.client.Client;
 import com.scrooge.crm.clientmanagement.domain.client.ClientActivitySummary;
-import com.scrooge.crm.clientmanagement.domain.client.ClientConflictException;
 import com.scrooge.crm.clientmanagement.domain.client.ClientEligibilityDecision;
 import com.scrooge.crm.clientmanagement.domain.client.ClientId;
 import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycle;
-import com.scrooge.crm.clientmanagement.domain.client.ClientNotFoundException;
 import com.scrooge.crm.clientmanagement.domain.client.ClientProfile;
 import com.scrooge.crm.clientmanagement.domain.client.ClientProfilePolicy;
 import com.scrooge.crm.clientmanagement.domain.client.ClientRepository;
@@ -29,7 +27,6 @@ import com.scrooge.crm.clientmanagement.domain.client.PhoneNumber;
 import com.scrooge.crm.clientmanagement.domain.client.PostalAddress;
 import com.scrooge.crm.clientmanagement.domain.client.RegionPolicy;
 import com.scrooge.crm.clientmanagement.domain.client.SingaporeRegionPolicy;
-import com.scrooge.crm.clientmanagement.domain.client.StaleClientVersionException;
 import com.scrooge.crm.clientmanagement.domain.client.UpdateClientCommand;
 import com.scrooge.crm.clientmanagement.domain.client.VerificationStatus;
 import com.scrooge.crm.clientmanagement.domain.notification.EmailEvent;
@@ -38,6 +35,7 @@ import com.scrooge.crm.clientmanagement.domain.notification.NotificationOutboxPo
 import com.scrooge.crm.clientmanagement.domain.security.Actor;
 import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
 import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import com.scrooge.crm.clientmanagement.domain.shared.EncryptedPayload;
 import com.scrooge.crm.clientmanagement.domain.shared.PayloadEncryptionPort;
 import java.time.Clock;
@@ -149,24 +147,24 @@ class ClientServiceTest {
     }
 
     @Test
-    void duplicateNormalizedEmailThrowsClientConflictException() {
+    void duplicateNormalizedEmailThrowsConflict() {
         when(clients.existsByLegalEntityIdAndEmailNormalized(LEGAL_ENTITY_ID, "jane.tan@example.com"))
             .thenReturn(true);
 
         assertThatThrownBy(() -> service.createClient(validCommand(), actor(), "req-corr-2"))
-            .isInstanceOf(ClientConflictException.class)
-            .satisfies(ex -> assertThat(((ClientConflictException) ex).field()).isEqualTo("email"))
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CONFLICT)
+            .hasMessageContaining("email")
             .hasMessageContaining("email");
     }
 
     @Test
-    void duplicateCanonicalPhoneThrowsClientConflictException() {
+    void duplicateCanonicalPhoneThrowsConflict() {
         when(clients.existsByLegalEntityIdAndPhoneCanonical(LEGAL_ENTITY_ID, "+6581234567"))
             .thenReturn(true);
 
         assertThatThrownBy(() -> service.createClient(validCommand(), actor(), "req-corr-3"))
-            .isInstanceOf(ClientConflictException.class)
-            .satisfies(ex -> assertThat(((ClientConflictException) ex).field()).isEqualTo("phoneNumber"))
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CONFLICT)
+            .hasMessageContaining("phone number")
             .hasMessageContaining("phone");
     }
 
@@ -235,7 +233,7 @@ class ClientServiceTest {
         )).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.getClient(clientId, actor(), "req-read-2"))
-            .isInstanceOf(ClientNotFoundException.class)
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CLIENT_NOT_FOUND)
             .hasMessage("Client was not found");
 
         verifyNoInteractions(audits);
@@ -504,7 +502,7 @@ class ClientServiceTest {
         );
 
         assertThatThrownBy(() -> service.updateClient(command, actor(), "req-update-stale"))
-            .isInstanceOf(StaleClientVersionException.class);
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.STALE_VERSION);
         verifyNoInteractions(audits);
         verifyNoInteractions(notifications);
     }
@@ -554,7 +552,7 @@ class ClientServiceTest {
         );
 
         assertThatThrownBy(() -> service.updateClient(command, actor(), "req-update-conflict"))
-            .isInstanceOf(ClientConflictException.class);
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CONFLICT);
         verifyNoInteractions(audits);
         verifyNoInteractions(notifications);
     }
@@ -761,7 +759,7 @@ class ClientServiceTest {
         when(reservationService.hasActiveReservations(clientId)).thenReturn(true);
 
         assertThatThrownBy(() -> service.deleteClient(clientId, actor(), "req-delete-2"))
-            .isInstanceOf(ClientConflictException.class)
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CONFLICT)
             .hasMessageContaining("reservation");
 
         assertThat(client.lifecycle()).isNotEqualTo(ClientLifecycle.DELETED);
@@ -781,7 +779,7 @@ class ClientServiceTest {
         when(activeAccountQuery.hasActiveAccounts(clientId)).thenReturn(true);
 
         assertThatThrownBy(() -> service.deleteClient(clientId, actor(), "req-delete-3"))
-            .isInstanceOf(ClientConflictException.class)
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CONFLICT)
             .hasMessageContaining("active accounts");
 
         assertThat(client.lifecycle()).isNotEqualTo(ClientLifecycle.DELETED);
@@ -817,7 +815,7 @@ class ClientServiceTest {
         )).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.deleteClient(clientId, actor(), "req-delete-5"))
-            .isInstanceOf(ClientNotFoundException.class);
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CLIENT_NOT_FOUND);
 
         verify(audits, never()).append(any());
         verify(notifications, never()).append(any());
@@ -855,7 +853,7 @@ class ClientServiceTest {
     }
 
     @Test
-    void getClientActivity_unownedOrDeletedClient_throwsClientNotFoundException() {
+    void getClientActivity_unownedOrDeletedClient_throwsClientNotFound() {
         UUID clientId = UUID.randomUUID();
         when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
             LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED
@@ -864,7 +862,7 @@ class ClientServiceTest {
         org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 20);
 
         assertThatThrownBy(() -> service.getClientActivity(clientId, actor(), pageable, "req-activity-2"))
-            .isInstanceOf(ClientNotFoundException.class);
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CLIENT_NOT_FOUND);
 
         verifyNoInteractions(auditAccess);
     }

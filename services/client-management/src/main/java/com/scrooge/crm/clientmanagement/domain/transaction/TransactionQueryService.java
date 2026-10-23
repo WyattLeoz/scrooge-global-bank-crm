@@ -10,6 +10,7 @@ import com.scrooge.crm.clientmanagement.domain.security.Actor;
 import com.scrooge.crm.clientmanagement.domain.security.ClientAccessAction;
 import com.scrooge.crm.clientmanagement.domain.security.ClientAccessDecision;
 import com.scrooge.crm.clientmanagement.domain.security.ClientAccountAccessEvaluator;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import com.scrooge.crm.clientmanagement.domain.shared.LegalEntityContext;
 import java.time.Clock;
 import java.util.UUID;
@@ -22,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>
  * Every read enforces assigned-Agent or administrator read access on the owning client through the local
  * {@link ClientAccountAccessEvaluator} policy. A denied read, and a read whose resource cannot be
- * resolved in this legal entity, are reported as {@link TransactionInaccessibleException} so the
+ * resolved in this legal entity, are reported as {@link DomainException#transactionInaccessible()} so the
  * API returns an indistinguishable {@code 404}.
  *
  * <p>
@@ -76,7 +77,7 @@ public class TransactionQueryService {
             readAudit.record(new TransactionReadIntent(actorReference(actor),
                 TransactionReadAction.TRANSACTIONS_LISTED, TransactionReadAuditOutcome.DENIED,
                 CLIENT_UNAVAILABLE, clientId, null, null, correlationId));
-            throw new TransactionInaccessibleException();
+            throw DomainException.transactionInaccessible();
         }
         var result = transactions.findAll(
             TransactionHistorySpecification.forClient(clientId, legalEntity.id(), filter),
@@ -104,7 +105,7 @@ public class TransactionQueryService {
             .filter(candidate -> legalEntity.id().equals(candidate.legalEntityId()));
         if (account.isEmpty()) {
             readAudit.recordResourceUnavailable(actorReference(actor), null, accountId, null, correlationId);
-            throw new TransactionInaccessibleException();
+            throw DomainException.transactionInaccessible();
         }
 
         UUID clientId = account.get().clientId();
@@ -112,7 +113,7 @@ public class TransactionQueryService {
             readAudit.record(new TransactionReadIntent(actorReference(actor),
                 TransactionReadAction.TRANSACTIONS_LISTED, TransactionReadAuditOutcome.DENIED,
                 CLIENT_UNAVAILABLE, clientId, accountId, null, correlationId));
-            throw new TransactionInaccessibleException();
+            throw DomainException.transactionInaccessible();
         }
         var result = transactions.findAll(
             TransactionHistorySpecification.forAccount(accountId, clientId, legalEntity.id(), filter),
@@ -136,13 +137,13 @@ public class TransactionQueryService {
             readAudit.recordResourceUnavailable(actorReference(actor), null, null, transactionId, correlationId);
             authorizationAudit.record(actorReference(actor), correlationId, AuthorizationAuditOutcome.DENIED,
                 TransactionReadAuditRecorder.RESOURCE_UNAVAILABLE);
-            throw new TransactionInaccessibleException();
+            throw DomainException.transactionInaccessible();
         }
         if (!authorize(transaction.clientId(), actor, ClientAccessAction.READ_TRANSACTION)) {
             readAudit.record(new TransactionReadIntent(actorReference(actor),
                 TransactionReadAction.TRANSACTION_READ, TransactionReadAuditOutcome.DENIED,
                 CLIENT_UNAVAILABLE, transaction.clientId(), transaction.accountId(), transactionId, correlationId));
-            throw new TransactionInaccessibleException();
+            throw DomainException.transactionInaccessible();
         }
         readAudit.record(new TransactionReadIntent(actorReference(actor),
             TransactionReadAction.TRANSACTION_READ, TransactionReadAuditOutcome.SUCCEEDED,

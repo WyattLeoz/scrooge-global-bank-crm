@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.domain.client;
 
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -61,32 +62,32 @@ public class ClientReservationService {
         Client client = clients.findWithLockByClientId(clientId)
             .orElseThrow(() -> {
                 conflictCounter.increment();
-                return new ClientConflictException("Client not found");
+                return DomainException.conflict("Client not found");
             });
 
         if (!legalEntityId.equals(client.legalEntityId())) {
             conflictCounter.increment();
-            throw new ClientConflictException("Client belongs to a different legal entity");
+            throw DomainException.conflict("Client belongs to a different legal entity");
         }
 
         if (!requestingActorId.equals(client.owningAgentId())) {
             conflictCounter.increment();
-            throw new ClientConflictException("Client is not owned by requesting agent");
+            throw DomainException.conflict("Client is not owned by requesting agent");
         }
 
         if (client.lifecycle() == ClientLifecycle.DELETED) {
             conflictCounter.increment();
-            throw new ClientConflictException("Cannot acquire reservation on soft-deleted client");
+            throw DomainException.conflict("Cannot acquire reservation on soft-deleted client");
         }
 
         if (client.lifecycle() == ClientLifecycle.INACTIVE) {
             conflictCounter.increment();
-            throw new ClientConflictException("Cannot acquire reservation on inactive client");
+            throw DomainException.conflict("Cannot acquire reservation on inactive client");
         }
 
         if (client.verificationStatus() != VerificationStatus.APPROVED) {
             conflictCounter.increment();
-            throw new ClientConflictException("Cannot acquire reservation on unverified client");
+            throw DomainException.conflict("Cannot acquire reservation on unverified client");
         }
 
         // 3. Persist reservation
@@ -113,7 +114,7 @@ public class ClientReservationService {
         }
 
         ClientLifecycleReservation reservation = reservations.findByReservationId(reservationId)
-            .orElseThrow(ClientNotFoundException::new);
+            .orElseThrow(DomainException::clientNotFound);
 
         Instant now = clock.instant();
         reservation.commit(now);
@@ -129,7 +130,7 @@ public class ClientReservationService {
         }
 
         ClientLifecycleReservation reservation = reservations.findByReservationId(reservationId)
-            .orElseThrow(ClientNotFoundException::new);
+            .orElseThrow(DomainException::clientNotFound);
 
         Instant now = clock.instant();
         reservation.release(reason, now);

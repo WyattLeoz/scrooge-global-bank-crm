@@ -22,7 +22,7 @@ import org.springframework.web.client.RestClient;
  *
  * <p>
  * This mirrors the generic manager wiring the HTTP application provides, but lives in the importer
- * package so the Lambda does not depend on the User Management audit/authorization clients (or their
+ * package so the headless import context does not depend on the User Management audit/authorization clients (or their
  * required configuration) that the ECS service owns. The only registration the importer uses is
  * {@code core-banking-changes}, resolved from {@code spring.security.oauth2.client.registration.*}.
  */

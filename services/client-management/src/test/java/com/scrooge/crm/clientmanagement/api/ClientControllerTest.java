@@ -8,20 +8,18 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import java.util.List;
 
 import com.scrooge.crm.clientmanagement.api.error.GlobalExceptionHandler;
 import com.scrooge.crm.clientmanagement.domain.security.Actor;
 import com.scrooge.crm.clientmanagement.domain.client.Client;
-import com.scrooge.crm.clientmanagement.domain.client.ClientConflictException;
-import com.scrooge.crm.clientmanagement.domain.client.ClientNotFoundException;
 import com.scrooge.crm.clientmanagement.domain.client.ClientId;
 import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
 import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorder;
 import com.scrooge.crm.clientmanagement.domain.client.ClientProfile;
 import com.scrooge.crm.clientmanagement.domain.client.ClientService;
 import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
-import com.scrooge.crm.clientmanagement.domain.client.StaleClientVersionException;
 import com.scrooge.crm.clientmanagement.domain.client.EmailAddress;
 import com.scrooge.crm.clientmanagement.domain.client.Gender;
 import com.scrooge.crm.clientmanagement.domain.client.PersonName;
@@ -158,7 +156,7 @@ class ClientControllerTest {
     @Test
     void duplicateConflictReturnsConflictProblem() {
         when(clientService.createClient(any(), any(), any()))
-            .thenThrow(new ClientConflictException("email", "client with this email already exists"));
+            .thenThrow(DomainException.conflict("client with this email already exists"));
 
         var result = mvc.post().uri("/api/v1/clients")
             .contentType(MediaType.APPLICATION_JSON)
@@ -201,7 +199,7 @@ class ClientControllerTest {
     @Test
     void getNonExistentOrUnownedClientReturnsNotFoundProblem() {
         UUID clientId = UUID.randomUUID();
-        when(clientService.getClient(any(), any(), any())).thenThrow(new ClientNotFoundException());
+        when(clientService.getClient(any(), any(), any())).thenThrow(DomainException.clientNotFound());
 
         var result = mvc.get().uri("/api/v1/clients/" + clientId)
             .header(CorrelationIdFilter.HEADER, "req-read-2")
@@ -436,7 +434,7 @@ class ClientControllerTest {
     @Test
     void updateClientStaleVersionReturnsConflict() {
         UUID clientId = UUID.randomUUID();
-        when(clientService.updateClient(any(), any(), any())).thenThrow(new StaleClientVersionException());
+        when(clientService.updateClient(any(), any(), any())).thenThrow(DomainException.staleVersion());
 
         var result = mvc.put().uri("/api/v1/clients/" + clientId)
             .contentType(MediaType.APPLICATION_JSON)
@@ -454,7 +452,7 @@ class ClientControllerTest {
     @Test
     void updateClientConflictReturnsConflict() {
         UUID clientId = UUID.randomUUID();
-        when(clientService.updateClient(any(), any(), any())).thenThrow(new ClientConflictException("email", "client with this email already exists in legal entity"));
+        when(clientService.updateClient(any(), any(), any())).thenThrow(DomainException.conflict("client with this email already exists in legal entity"));
 
         var result = mvc.put().uri("/api/v1/clients/" + clientId)
             .contentType(MediaType.APPLICATION_JSON)
@@ -472,7 +470,7 @@ class ClientControllerTest {
     @Test
     void updateClientNotFoundReturnsNotFound() {
         UUID clientId = UUID.randomUUID();
-        when(clientService.updateClient(any(), any(), any())).thenThrow(new ClientNotFoundException());
+        when(clientService.updateClient(any(), any(), any())).thenThrow(DomainException.clientNotFound());
 
         var result = mvc.put().uri("/api/v1/clients/" + clientId)
             .contentType(MediaType.APPLICATION_JSON)
@@ -556,7 +554,7 @@ class ClientControllerTest {
     @Test
     void deleteClient_notFound_returns404() {
         UUID clientId = UUID.randomUUID();
-        org.mockito.Mockito.doThrow(new ClientNotFoundException())
+        org.mockito.Mockito.doThrow(DomainException.clientNotFound())
             .when(clientService).deleteClient(any(), any(), any());
 
         var result = mvc.delete().uri("/api/v1/clients/{clientId}", clientId)
@@ -571,7 +569,7 @@ class ClientControllerTest {
     @Test
     void deleteClient_conflict_returns409() {
         UUID clientId = UUID.randomUUID();
-        org.mockito.Mockito.doThrow(new ClientConflictException("Client has active accounts"))
+        org.mockito.Mockito.doThrow(DomainException.conflict("Client has active accounts"))
             .when(clientService).deleteClient(any(), any(), any());
 
         var result = mvc.delete().uri("/api/v1/clients/{clientId}", clientId)
@@ -643,7 +641,7 @@ class ClientControllerTest {
     void getClientActivity_notFound_returns404() {
         UUID clientId = UUID.randomUUID();
         when(clientService.getClientActivity(any(), any(), any(), any()))
-            .thenThrow(new ClientNotFoundException());
+            .thenThrow(DomainException.clientNotFound());
 
         var result = mvc.get().uri("/api/v1/clients/{clientId}/activity", clientId)
             .with(agentJwt("client-management/clients.read"))

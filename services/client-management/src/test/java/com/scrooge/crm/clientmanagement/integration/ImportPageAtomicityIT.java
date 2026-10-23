@@ -11,7 +11,6 @@ import com.scrooge.crm.clientmanagement.domain.client.ClientProfile;
 import com.scrooge.crm.clientmanagement.domain.client.ClientRepository;
 import com.scrooge.crm.clientmanagement.domain.client.EmailAddress;
 import com.scrooge.crm.clientmanagement.domain.client.Gender;
-import com.scrooge.crm.clientmanagement.domain.importing.ImportCheckpoint;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportCheckpointRepository;
 import com.scrooge.crm.clientmanagement.domain.importing.ConcurrentImportException;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportPageProcessor;

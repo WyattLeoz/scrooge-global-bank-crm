@@ -1,11 +1,9 @@
 package com.scrooge.crm.clientmanagement.domain.client;
 
 import com.scrooge.crm.clientmanagement.domain.client.Client;
-import com.scrooge.crm.clientmanagement.domain.client.ClientConflictException;
 import com.scrooge.crm.clientmanagement.domain.client.ClientId;
 import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycleReservation;
 import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycleReservationRepository;
-import com.scrooge.crm.clientmanagement.domain.client.ClientNotFoundException;
 import com.scrooge.crm.clientmanagement.domain.client.ClientProfile;
 import com.scrooge.crm.clientmanagement.domain.client.ClientRepository;
 import com.scrooge.crm.clientmanagement.domain.client.ClientReservationService;
@@ -15,6 +13,7 @@ import com.scrooge.crm.clientmanagement.domain.client.PersonName;
 import com.scrooge.crm.clientmanagement.domain.client.PhoneNumber;
 import com.scrooge.crm.clientmanagement.domain.client.PostalAddress;
 import com.scrooge.crm.clientmanagement.domain.client.ReservationStatus;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
@@ -121,7 +120,7 @@ class ClientReservationServiceTest {
 
         assertThatThrownBy(() -> service.acquireReservation(
             CLIENT_ID, AGENT_ID, LEGAL_ENTITY_ID, 30, IDEMPOTENCY_KEY
-        )).isInstanceOf(ClientConflictException.class)
+        )).isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CONFLICT)
             .hasMessageContaining("Client not found");
     }
 
@@ -135,7 +134,7 @@ class ClientReservationServiceTest {
 
         assertThatThrownBy(() -> service.acquireReservation(
             CLIENT_ID, AGENT_ID, LEGAL_ENTITY_ID, 30, IDEMPOTENCY_KEY
-        )).isInstanceOf(ClientConflictException.class)
+        )).isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CONFLICT)
             .hasMessageContaining("Client is not owned by requesting agent");
     }
 
@@ -149,7 +148,7 @@ class ClientReservationServiceTest {
 
         assertThatThrownBy(() -> service.acquireReservation(
             CLIENT_ID, AGENT_ID, LEGAL_ENTITY_ID, 30, IDEMPOTENCY_KEY
-        )).isInstanceOf(ClientConflictException.class)
+        )).isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CONFLICT)
             .hasMessageContaining("Client belongs to a different legal entity");
     }
 
@@ -163,7 +162,7 @@ class ClientReservationServiceTest {
 
         assertThatThrownBy(() -> service.acquireReservation(
             CLIENT_ID, AGENT_ID, LEGAL_ENTITY_ID, 30, IDEMPOTENCY_KEY
-        )).isInstanceOf(ClientConflictException.class)
+        )).isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CONFLICT)
             .hasMessageContaining("Cannot acquire reservation on inactive client");
     }
 
@@ -178,7 +177,7 @@ class ClientReservationServiceTest {
 
         assertThatThrownBy(() -> service.acquireReservation(
             CLIENT_ID, AGENT_ID, LEGAL_ENTITY_ID, 30, IDEMPOTENCY_KEY
-        )).isInstanceOf(ClientConflictException.class)
+        )).isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CONFLICT)
             .hasMessageContaining("Cannot acquire reservation on soft-deleted client");
     }
 
@@ -210,7 +209,7 @@ class ClientReservationServiceTest {
             .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.commitReservation(RESERVATION_ID))
-            .isInstanceOf(ClientNotFoundException.class);
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CLIENT_NOT_FOUND);
     }
 
     @Test
@@ -266,7 +265,7 @@ class ClientReservationServiceTest {
             .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.releaseReservation(RESERVATION_ID, "FAILED"))
-            .isInstanceOf(ClientNotFoundException.class);
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CLIENT_NOT_FOUND);
     }
 
     @Test
@@ -323,7 +322,7 @@ class ClientReservationServiceTest {
 
         assertThatThrownBy(() -> service.acquireReservation(
             unknownClientId, AGENT_ID, LEGAL_ENTITY_ID, 30, "idem-conflict"
-        )).isInstanceOf(ClientConflictException.class);
+        )).isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CONFLICT);
         assertThat(meterRegistry.counter("crm.reservation.conflict").count()).isEqualTo(1.0);
     }
 

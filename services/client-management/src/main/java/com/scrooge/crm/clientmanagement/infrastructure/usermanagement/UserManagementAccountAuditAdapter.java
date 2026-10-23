@@ -1,8 +1,8 @@
 package com.scrooge.crm.clientmanagement.infrastructure.usermanagement;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.scrooge.crm.clientmanagement.domain.audit.AccountAuditDeliveryPort;
 import com.scrooge.crm.clientmanagement.domain.audit.AccountAuditOutbox;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditDeliveryPort;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -15,7 +15,7 @@ import org.springframework.web.client.RestClient;
  * attributes newly produced events to their owning Client Management service.
  */
 @Component
-public class UserManagementAccountAuditAdapter implements AccountAuditDeliveryPort {
+public class UserManagementAccountAuditAdapter implements AuditDeliveryPort<AccountAuditOutbox> {
 
     private static final int SCHEMA_VERSION = 1;
 

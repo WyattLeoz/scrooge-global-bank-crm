@@ -37,8 +37,6 @@ crm:
   user-management:
     base-url: ${CRM_USER_MANAGEMENT_BASE_URL:http://localhost:8081}
     legal-entity-id: ${CRM_LEGAL_ENTITY_ID:SG-TEST-ENTITY}
-  account-migration:
-    legal-entity-id: ${CRM_LEGAL_ENTITY_ID:SG-TEST-ENTITY}
   core-banking:
     base-url: ${CRM_CORE_BANKING_BASE_URL:http://localhost:8089}
     legal-entity-id: ${CRM_LEGAL_ENTITY_ID:SG-TEST-ENTITY}

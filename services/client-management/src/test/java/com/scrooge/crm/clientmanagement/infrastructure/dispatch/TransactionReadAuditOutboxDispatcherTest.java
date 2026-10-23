@@ -5,14 +5,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.clientmanagement.domain.audit.AccountAuditDeliveryStatus;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditDeliveryPort;
 import com.scrooge.crm.clientmanagement.domain.audit.AuditStoreException;
 import com.scrooge.crm.clientmanagement.domain.audit.PermanentAuditDeliveryException;
-import com.scrooge.crm.clientmanagement.domain.transaction.TransactionReadAction;
-import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditDeliveryPort;
 import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditOutbox;
 import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditOutboxRepository;
 import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditOutcome;
-import com.scrooge.crm.clientmanagement.infrastructure.config.TransactionReadAuditProperties;
+import com.scrooge.crm.clientmanagement.domain.transaction.TransactionReadAction;
+import com.scrooge.crm.clientmanagement.infrastructure.config.AuditDispatchSettings;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
@@ -31,11 +31,13 @@ class TransactionReadAuditOutboxDispatcherTest {
 
     private final TransactionReadAuditOutboxRepository repository =
         Mockito.mock(TransactionReadAuditOutboxRepository.class);
-    private final TransactionReadAuditDeliveryPort delivery = Mockito.mock(TransactionReadAuditDeliveryPort.class);
-    private final TransactionReadAuditProperties properties =
-        new TransactionReadAuditProperties("SG-TEST-ENTITY", 3, Duration.ofMillis(50), 50);
-    private final TransactionReadAuditOutboxDispatcher dispatcher = new TransactionReadAuditOutboxDispatcher(
-        repository, delivery, properties, Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry()
+    @SuppressWarnings("unchecked")
+    private final AuditDeliveryPort<TransactionReadAuditOutbox> delivery = Mockito.mock(AuditDeliveryPort.class);
+    private final AuditDispatchSettings properties =
+        new AuditDispatchSettings("SG-TEST-ENTITY", 3, Duration.ofMillis(50), 50);
+    private final AuditDeliveryDispatcher<TransactionReadAuditOutbox> dispatcher = new AuditDeliveryDispatcher<>(
+        "transaction read audit", "crm.transaction.read-audit.dispatch", repository, delivery, properties,
+        event -> "Action: " + event.action(), Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry()
     );
 
     @Test
@@ -44,7 +46,7 @@ class TransactionReadAuditOutboxDispatcherTest {
         when(repository.findByDeliveryStatusAndNextAttemptAtLessThanEqualOrderByOccurredAtAsc(
             AccountAuditDeliveryStatus.PENDING, NOW)).thenReturn(List.of(event));
 
-        int dispatched = dispatcher.dispatchPendingTransactionReadAuditEvents();
+        int dispatched = dispatcher.dispatchPending();
 
         assertThat(dispatched).isEqualTo(1);
         assertThat(event.deliveryStatus()).isEqualTo(AccountAuditDeliveryStatus.DELIVERED);
@@ -58,7 +60,7 @@ class TransactionReadAuditOutboxDispatcherTest {
             AccountAuditDeliveryStatus.PENDING, NOW)).thenReturn(List.of(event));
         Mockito.doThrow(new AuditStoreException("owner unavailable")).when(delivery).deliver(any(), any());
 
-        dispatcher.dispatchPendingTransactionReadAuditEvents();
+        dispatcher.dispatchPending();
 
         assertThat(event.deliveryStatus()).isEqualTo(AccountAuditDeliveryStatus.PENDING);
         assertThat(event.attempts()).isEqualTo(1);
@@ -74,7 +76,7 @@ class TransactionReadAuditOutboxDispatcherTest {
         Mockito.doThrow(new PermanentAuditDeliveryException("INTEGRITY_CONFLICT", "conflict"))
             .when(delivery).deliver(any(), any());
 
-        dispatcher.dispatchPendingTransactionReadAuditEvents();
+        dispatcher.dispatchPending();
 
         assertThat(event.deliveryStatus()).isEqualTo(AccountAuditDeliveryStatus.FAILED);
         assertThat(event.lastErrorCategory()).isEqualTo("INTEGRITY_CONFLICT");
@@ -90,7 +92,7 @@ class TransactionReadAuditOutboxDispatcherTest {
             AccountAuditDeliveryStatus.PENDING, NOW)).thenReturn(List.of(event));
         Mockito.doThrow(new AuditStoreException("owner unavailable")).when(delivery).deliver(any(), any());
 
-        dispatcher.dispatchPendingTransactionReadAuditEvents();
+        dispatcher.dispatchPending();
 
         assertThat(event.deliveryStatus()).isEqualTo(AccountAuditDeliveryStatus.FAILED);
         assertThat(event.attempts()).isEqualTo(3);
@@ -104,7 +106,7 @@ class TransactionReadAuditOutboxDispatcherTest {
         when(repository.findByDeliveryStatusOrderByOccurredAtAsc(AccountAuditDeliveryStatus.FAILED))
             .thenReturn(List.of(event));
 
-        int redriven = dispatcher.redriveFailedTransactionReadAuditEvents();
+        int redriven = dispatcher.redriveFailed();
 
         assertThat(redriven).isEqualTo(1);
         assertThat(event.deliveryStatus()).isEqualTo(AccountAuditDeliveryStatus.PENDING);

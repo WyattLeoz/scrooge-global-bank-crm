@@ -1,7 +1,7 @@
 package com.scrooge.crm.clientmanagement.infrastructure.usermanagement;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditDeliveryPort;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditDeliveryPort;
 import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditOutbox;
 import java.time.Instant;
 import java.util.UUID;
@@ -15,7 +15,7 @@ import org.springframework.web.client.RestClient;
  * instant. OAuth tokens, secrets, amounts, descriptions, and raw source payloads are never included.
  */
 @Component
-public class UserManagementImportAuditAdapter implements ImportAuditDeliveryPort {
+public class UserManagementImportAuditAdapter implements AuditDeliveryPort<ImportAuditOutbox> {
 
     private static final int SCHEMA_VERSION = 1;
 

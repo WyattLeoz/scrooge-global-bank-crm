@@ -1,6 +1,5 @@
 package com.scrooge.crm.clientmanagement.domain.account;
 
-import com.scrooge.crm.clientmanagement.domain.account.AccountException;
 import com.scrooge.crm.clientmanagement.domain.account.LocalClientAccountCoordinationAdapter;
 import com.scrooge.crm.clientmanagement.domain.audit.AuthorizationAuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.audit.AuthorizationAuditRecorder;
@@ -16,6 +15,7 @@ import com.scrooge.crm.clientmanagement.domain.client.PersonName;
 import com.scrooge.crm.clientmanagement.domain.client.PhoneNumber;
 import com.scrooge.crm.clientmanagement.domain.client.PostalAddress;
 import com.scrooge.crm.clientmanagement.domain.security.ClientAccessAction;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -104,8 +104,8 @@ class LocalClientAccountCoordinationAdapterTest {
         // Account authorization denies with the frozen Account problem vocabulary so an
         // inaccessible client is indistinguishable from an absent account.
         assertThatThrownBy(() -> adapter.authorize(clientId, actorId, ENTITY, ClientAccessAction.READ_ACCOUNTS, "corr"))
-            .isInstanceOf(AccountException.class)
-            .satisfies(ex -> assertThat(((AccountException) ex).code()).isEqualTo("client-not-found"));
+            .isInstanceOf(DomainException.class)
+            .hasFieldOrPropertyWithValue("kind", DomainException.Kind.RESOURCE_NOT_FOUND).hasMessage("Client is unavailable");
         verify(auditRecorder).record(actorId, "corr", AuthorizationAuditOutcome.DENIED, "CLIENT_UNAVAILABLE");
     }
 

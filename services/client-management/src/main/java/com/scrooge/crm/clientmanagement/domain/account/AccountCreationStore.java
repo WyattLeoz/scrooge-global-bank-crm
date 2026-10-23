@@ -6,6 +6,7 @@ import com.scrooge.crm.clientmanagement.domain.notification.AccountNotificationE
 import com.scrooge.crm.clientmanagement.domain.notification.AccountNotificationOutbox;
 import com.scrooge.crm.clientmanagement.domain.notification.AccountNotificationOutboxRepository;
 import com.scrooge.crm.clientmanagement.domain.security.Actor;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
@@ -49,7 +50,7 @@ public class AccountCreationStore {
         return audits.findByOperationIdAndActionAndActorId(operationId, ACCOUNT_CREATED, actorId.toString())
             .map(event -> {
                 if (!event.clientId().equals(expectedClientId)) {
-                    throw AccountException.idempotencyConflict();
+                    throw DomainException.idempotencyConflict();
                 }
                 return ActiveAccount.find(accounts, event.accountId());
             });

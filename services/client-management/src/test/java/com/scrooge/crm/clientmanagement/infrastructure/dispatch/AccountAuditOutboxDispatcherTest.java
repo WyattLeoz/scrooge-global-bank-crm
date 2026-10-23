@@ -7,13 +7,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.scrooge.crm.clientmanagement.domain.audit.AccountAuditDeliveryPort;
 import com.scrooge.crm.clientmanagement.domain.audit.AccountAuditDeliveryStatus;
 import com.scrooge.crm.clientmanagement.domain.audit.AccountAuditOutbox;
 import com.scrooge.crm.clientmanagement.domain.audit.AccountAuditOutboxRepository;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditDeliveryPort;
 import com.scrooge.crm.clientmanagement.domain.audit.AuditStoreException;
 import com.scrooge.crm.clientmanagement.domain.audit.PermanentAuditDeliveryException;
-import com.scrooge.crm.clientmanagement.infrastructure.config.AccountAuditProperties;
+import com.scrooge.crm.clientmanagement.infrastructure.config.AuditDispatchSettings;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
@@ -37,13 +37,17 @@ class AccountAuditOutboxDispatcherTest {
     private static final UUID ACCOUNT_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
 
     private final AccountAuditOutboxRepository accountAudits = mock(AccountAuditOutboxRepository.class);
-    private final AccountAuditDeliveryPort auditDelivery = mock(AccountAuditDeliveryPort.class);
+    @SuppressWarnings("unchecked")
+    private final AuditDeliveryPort<AccountAuditOutbox> auditDelivery = mock(AuditDeliveryPort.class);
 
-    private AccountAuditOutboxDispatcher dispatcher(int maxAttempts) {
-        return new AccountAuditOutboxDispatcher(
+    private AuditDeliveryDispatcher<AccountAuditOutbox> dispatcher(int maxAttempts) {
+        return new AuditDeliveryDispatcher<>(
+            "account audit",
+            "crm.account.audit.dispatch",
             accountAudits,
             auditDelivery,
-            new AccountAuditProperties(LEGAL_ENTITY, maxAttempts, Duration.ofMillis(50), 50),
+            new AuditDispatchSettings(LEGAL_ENTITY, maxAttempts, Duration.ofMillis(50), 50),
+            event -> "Action: " + event.action() + ", Account: " + event.accountId(),
             Clock.fixed(NOW, ZoneOffset.UTC),
             new SimpleMeterRegistry()
         );
@@ -55,7 +59,7 @@ class AccountAuditOutboxDispatcherTest {
         when(accountAudits.findByDeliveryStatusAndNextAttemptAtLessThanEqualOrderByOccurredAtAsc(
             AccountAuditDeliveryStatus.PENDING, NOW)).thenReturn(List.of(event));
 
-        int processed = dispatcher(2).dispatchPendingAccountAuditEvents();
+        int processed = dispatcher(2).dispatchPending();
 
         assertThat(processed).isEqualTo(1);
         verify(auditDelivery).deliver(event, LEGAL_ENTITY);
@@ -73,7 +77,7 @@ class AccountAuditOutboxDispatcherTest {
         org.mockito.Mockito.doThrow(new AuditStoreException("temporarily unavailable"))
             .when(auditDelivery).deliver(any(), any());
 
-        dispatcher(5).dispatchPendingAccountAuditEvents();
+        dispatcher(5).dispatchPending();
 
         assertThat(event.deliveryStatus()).isEqualTo(AccountAuditDeliveryStatus.PENDING);
         assertThat(event.attempts()).isEqualTo(1);
@@ -88,7 +92,7 @@ class AccountAuditOutboxDispatcherTest {
         org.mockito.Mockito.doThrow(new AuditStoreException("still unavailable"))
             .when(auditDelivery).deliver(any(), any());
 
-        dispatcher(1).dispatchPendingAccountAuditEvents();
+        dispatcher(1).dispatchPending();
 
         assertThat(event.deliveryStatus()).isEqualTo(AccountAuditDeliveryStatus.FAILED);
         assertThat(event.lastErrorCategory()).isEqualTo("RETRY_EXHAUSTED");
@@ -104,7 +108,7 @@ class AccountAuditOutboxDispatcherTest {
         org.mockito.Mockito.doThrow(new PermanentAuditDeliveryException("INTEGRITY_CONFLICT", "conflict"))
             .when(auditDelivery).deliver(any(), any());
 
-        dispatcher(5).dispatchPendingAccountAuditEvents();
+        dispatcher(5).dispatchPending();
 
         assertThat(event.deliveryStatus()).isEqualTo(AccountAuditDeliveryStatus.FAILED);
         assertThat(event.lastErrorCategory()).isEqualTo("INTEGRITY_CONFLICT");
@@ -118,7 +122,7 @@ class AccountAuditOutboxDispatcherTest {
         event.failed(NOW, "RETRY_EXHAUSTED");
         when(accountAudits.findById(event.eventId())).thenReturn(Optional.of(event));
 
-        boolean redriven = dispatcher(2).redriveAccountAuditEvent(event.eventId());
+        boolean redriven = dispatcher(2).redrive(event.eventId());
 
         assertThat(redriven).isTrue();
         assertThat(event.deliveryStatus()).isEqualTo(AccountAuditDeliveryStatus.PENDING);
@@ -131,7 +135,7 @@ class AccountAuditOutboxDispatcherTest {
         AccountAuditOutbox event = auditEvent();
         when(accountAudits.findById(event.eventId())).thenReturn(Optional.of(event));
 
-        assertThat(dispatcher(2).redriveAccountAuditEvent(event.eventId())).isFalse();
+        assertThat(dispatcher(2).redrive(event.eventId())).isFalse();
         verify(accountAudits, never()).save(any());
     }
 

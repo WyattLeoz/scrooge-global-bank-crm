@@ -12,6 +12,7 @@ import com.scrooge.crm.clientmanagement.domain.security.ClientAccessAction;
 import com.scrooge.crm.clientmanagement.domain.security.Actor;
 import com.scrooge.crm.clientmanagement.domain.security.ClientAccessDecision;
 import com.scrooge.crm.clientmanagement.domain.security.ClientAccountAccessEvaluator;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import java.time.Clock;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -135,7 +136,7 @@ public class LocalClientAccountCoordinationAdapter implements ClientAccountCoord
             // Account operations expose the frozen Account problem vocabulary: an inaccessible
             // client is reported as an unavailable account resource, indistinguishable from an
             // absent account, rather than the Client Management client-not-found representation.
-            throw AccountException.clientNotFound();
+            throw DomainException.accountClientNotFound();
         }
     }
 }

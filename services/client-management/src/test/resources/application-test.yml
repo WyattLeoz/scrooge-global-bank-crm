@@ -1,10 +1,4 @@
 crm:
-  account-migration:
-    source-system: ACCOUNT-MANAGEMENT
-    source-url: ""
-    source-username: ""
-    source-password: ""
-    legal-entity-id: SG-TEST-ENTITY
   crypto:
     key-id: synthetic-test-key
     secret-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=

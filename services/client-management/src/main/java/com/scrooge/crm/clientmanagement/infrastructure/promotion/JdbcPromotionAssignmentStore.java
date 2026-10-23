@@ -1,7 +1,7 @@
 package com.scrooge.crm.clientmanagement.infrastructure.promotion;
 
 import com.scrooge.crm.clientmanagement.domain.promotion.AssignmentGuardPort;
-import com.scrooge.crm.clientmanagement.domain.client.ClientConflictException;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -25,7 +25,7 @@ public class JdbcPromotionAssignmentStore implements AssignmentGuardPort {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void assertCanAssign(String entity, String agent) {
-        if (guards.lock(entity, agent) != null) throw new ClientConflictException("New client assignments are blocked during this Agent's promotion handover");
+        if (guards.lock(entity, agent) != null) throw DomainException.conflict("New client assignments are blocked during this Agent's promotion handover");
     }
 
     @Override
@@ -34,9 +34,9 @@ public class JdbcPromotionAssignmentStore implements AssignmentGuardPort {
         UUID active = guards.lock(entity, agent.toString());
         jdbc.update("INSERT INTO agent_promotion_transition (id, legal_entity_id, agent_user_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", id, entity, agent.toString());
         var row = row(entity, id);
-        if (!agent.equals(row.agent())) throw new ClientConflictException("Transition target mismatch");
+        if (!agent.equals(row.agent())) throw DomainException.conflict("Transition target mismatch");
         if (!row.cancelled()) {
-            if (active != null && !active.equals(id)) throw new ClientConflictException("Another handover is already active");
+            if (active != null && !active.equals(id)) throw DomainException.conflict("Another handover is already active");
             jdbc.update("UPDATE agent_assignment_guard SET active_transition_id = ?, updated_at = clock_timestamp() WHERE legal_entity_id = ? AND agent_user_id = ? AND active_transition_id IS DISTINCT FROM ?", id, entity, agent.toString(), id);
         }
         return state(entity, id, row, row.cancelled() ? null : id);
@@ -56,7 +56,7 @@ public class JdbcPromotionAssignmentStore implements AssignmentGuardPort {
         guards.lock(entity, agent.toString());
         jdbc.update("INSERT INTO agent_promotion_transition (id, legal_entity_id, agent_user_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", id, entity, agent.toString());
         var row = row(entity, id);
-        if (!agent.equals(row.agent())) throw new ClientConflictException("Transition target mismatch");
+        if (!agent.equals(row.agent())) throw DomainException.conflict("Transition target mismatch");
         jdbc.update("UPDATE agent_promotion_transition SET cancelled = true, cancelled_at = statement_timestamp(), updated_at = statement_timestamp() WHERE id = ? AND legal_entity_id = ? AND NOT cancelled", id, entity);
         jdbc.update("UPDATE agent_assignment_guard SET active_transition_id = null, updated_at = clock_timestamp() WHERE legal_entity_id = ? AND agent_user_id = ? AND active_transition_id = ?", entity, row.agent().toString(), id);
     }
@@ -64,7 +64,7 @@ public class JdbcPromotionAssignmentStore implements AssignmentGuardPort {
     private Row row(String entity, UUID id) {
         return jdbc.query("SELECT agent_user_id, cancelled FROM agent_promotion_transition WHERE id = ? AND legal_entity_id = ?",
                 (rs, number) -> new Row(UUID.fromString(rs.getString(1)), rs.getBoolean(2)), id, entity)
-                .stream().findFirst().orElseThrow(() -> new ClientConflictException("The handover transition is unavailable"));
+                .stream().findFirst().orElseThrow(() -> DomainException.conflict("The handover transition is unavailable"));
     }
 
     private AssignmentState state(String entity, UUID id, Row row, UUID active) {

@@ -5,14 +5,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.clientmanagement.domain.audit.AccountAuditDeliveryStatus;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditDeliveryPort;
 import com.scrooge.crm.clientmanagement.domain.audit.AuditStoreException;
 import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditAction;
-import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditDeliveryPort;
 import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditOutbox;
 import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditOutboxRepository;
 import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.audit.PermanentAuditDeliveryException;
-import com.scrooge.crm.clientmanagement.infrastructure.config.ImportAuditProperties;
+import com.scrooge.crm.clientmanagement.infrastructure.config.AuditDispatchSettings;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
@@ -32,11 +32,13 @@ class ImportAuditOutboxDispatcherTest {
     private static final Instant NOW = Instant.parse("2026-10-11T00:00:00Z");
 
     private final ImportAuditOutboxRepository repository = Mockito.mock(ImportAuditOutboxRepository.class);
-    private final ImportAuditDeliveryPort delivery = Mockito.mock(ImportAuditDeliveryPort.class);
-    private final ImportAuditProperties properties =
-        new ImportAuditProperties("SG-TEST-ENTITY", 3, Duration.ofMillis(50), 50);
-    private final ImportAuditOutboxDispatcher dispatcher = new ImportAuditOutboxDispatcher(
-        repository, delivery, properties, Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry());
+    @SuppressWarnings("unchecked")
+    private final AuditDeliveryPort<ImportAuditOutbox> delivery = Mockito.mock(AuditDeliveryPort.class);
+    private final AuditDispatchSettings properties =
+        new AuditDispatchSettings("SG-TEST-ENTITY", 3, Duration.ofMillis(50), 50);
+    private final AuditDeliveryDispatcher<ImportAuditOutbox> dispatcher = new AuditDeliveryDispatcher<>(
+        "import audit", "crm.import.audit.dispatch", repository, delivery, properties,
+        event -> "Action: " + event.action(), Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry());
 
     @Test
     void deliversPendingEventsAndMarksThemDelivered() {
@@ -44,7 +46,7 @@ class ImportAuditOutboxDispatcherTest {
         when(repository.findByDeliveryStatusAndNextAttemptAtLessThanEqualOrderByOccurredAtAsc(
             AccountAuditDeliveryStatus.PENDING, NOW)).thenReturn(List.of(event));
 
-        int dispatched = dispatcher.dispatchPendingImportAuditEvents();
+        int dispatched = dispatcher.dispatchPending();
 
         assertThat(dispatched).isEqualTo(1);
         assertThat(event.deliveryStatus()).isEqualTo(AccountAuditDeliveryStatus.DELIVERED);
@@ -58,7 +60,7 @@ class ImportAuditOutboxDispatcherTest {
             AccountAuditDeliveryStatus.PENDING, NOW)).thenReturn(List.of(event));
         Mockito.doThrow(new AuditStoreException("owner unavailable")).when(delivery).deliver(any(), any());
 
-        dispatcher.dispatchPendingImportAuditEvents();
+        dispatcher.dispatchPending();
 
         assertThat(event.deliveryStatus()).isEqualTo(AccountAuditDeliveryStatus.PENDING);
         assertThat(event.attempts()).isEqualTo(1);
@@ -75,7 +77,7 @@ class ImportAuditOutboxDispatcherTest {
             AccountAuditDeliveryStatus.PENDING, NOW)).thenReturn(List.of(event));
         Mockito.doThrow(new AuditStoreException("owner unavailable")).when(delivery).deliver(any(), any());
 
-        dispatcher.dispatchPendingImportAuditEvents();
+        dispatcher.dispatchPending();
 
         assertThat(event.deliveryStatus()).isEqualTo(AccountAuditDeliveryStatus.FAILED);
         assertThat(event.attempts()).isEqualTo(3);
@@ -90,7 +92,7 @@ class ImportAuditOutboxDispatcherTest {
         Mockito.doThrow(new PermanentAuditDeliveryException("PERMANENT_REJECTION", "rejected"))
             .when(delivery).deliver(any(), any());
 
-        dispatcher.dispatchPendingImportAuditEvents();
+        dispatcher.dispatchPending();
 
         assertThat(event.deliveryStatus()).isEqualTo(AccountAuditDeliveryStatus.FAILED);
         assertThat(event.lastErrorCategory()).isEqualTo("PERMANENT_REJECTION");
@@ -103,7 +105,7 @@ class ImportAuditOutboxDispatcherTest {
         when(repository.findByDeliveryStatusOrderByOccurredAtAsc(AccountAuditDeliveryStatus.FAILED))
             .thenReturn(List.of(event));
 
-        int redriven = dispatcher.redriveFailedImportAuditEvents();
+        int redriven = dispatcher.redriveFailed();
 
         assertThat(redriven).isEqualTo(1);
         assertThat(event.deliveryStatus()).isEqualTo(AccountAuditDeliveryStatus.PENDING);

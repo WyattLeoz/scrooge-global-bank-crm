@@ -2,7 +2,6 @@ package com.scrooge.crm.clientmanagement.domain.account;
 
 import com.scrooge.crm.clientmanagement.domain.account.Account;
 import com.scrooge.crm.clientmanagement.domain.account.AccountCreationStore;
-import com.scrooge.crm.clientmanagement.domain.account.AccountException;
 import com.scrooge.crm.clientmanagement.domain.account.AccountRepository;
 import com.scrooge.crm.clientmanagement.domain.account.AccountService;
 import com.scrooge.crm.clientmanagement.domain.account.CreateAccountCommand;
@@ -10,12 +9,11 @@ import com.scrooge.crm.clientmanagement.domain.audit.AccountAuditDeliveryStatus;
 import com.scrooge.crm.clientmanagement.domain.audit.AccountAuditOutbox;
 import com.scrooge.crm.clientmanagement.domain.audit.AccountAuditOutboxRepository;
 import com.scrooge.crm.clientmanagement.domain.account.ClientAccountCoordinationPort;
-import com.scrooge.crm.clientmanagement.domain.client.ClientNotFoundException;
 import com.scrooge.crm.clientmanagement.domain.notification.AccountNotificationEventType;
 import com.scrooge.crm.clientmanagement.domain.notification.AccountNotificationOutbox;
 import com.scrooge.crm.clientmanagement.domain.notification.AccountNotificationOutboxRepository;
 import com.scrooge.crm.clientmanagement.domain.security.Actor;
-import com.scrooge.crm.clientmanagement.domain.security.ClientAccessAction;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -81,8 +79,8 @@ class AccountServiceTest {
             .thenReturn(new ClientAccountCoordinationPort.Eligibility(false, "CLIENT_INACTIVE"));
 
         assertThatThrownBy(() -> service.create(command(), actor, "corr", "op"))
-            .isInstanceOf(AccountException.class)
-            .satisfies(ex -> assertThat(((AccountException) ex).code()).isEqualTo("client-not-found"));
+            .isInstanceOf(DomainException.class)
+            .hasFieldOrPropertyWithValue("kind", DomainException.Kind.RESOURCE_NOT_FOUND).hasMessage("Client is unavailable");
 
         verify(clients, never()).acquireReservation(any(), any(), any(), any(), any());
         verifyNoInteractions(creationStore);
@@ -180,11 +178,11 @@ class AccountServiceTest {
 
     @Test
     void clientAuthorizationFailureStopsBeforeAccountRead() {
-        doThrow(new ClientNotFoundException()).when(clients)
+        doThrow(DomainException.clientNotFound()).when(clients)
             .authorizeRead(clientId, actor, "corr");
 
         assertThatThrownBy(() -> service.list(clientId, PageRequest.of(0, 20), actor, "corr"))
-            .isInstanceOf(ClientNotFoundException.class);
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CLIENT_NOT_FOUND);
         verify(accounts, never()).findByLegalEntityIdAndClientIdAndDeletedAtIsNull(any(), any(), any());
     }
 

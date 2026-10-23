@@ -10,12 +10,12 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 
 import com.scrooge.crm.clientmanagement.api.error.GlobalExceptionHandler;
 import com.scrooge.crm.clientmanagement.domain.account.Account;
-import com.scrooge.crm.clientmanagement.domain.account.AccountException;
 import com.scrooge.crm.clientmanagement.domain.account.AccountService;
 import com.scrooge.crm.clientmanagement.domain.security.Actor;
 import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
 import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorder;
 import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CognitoProperties;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityConfig;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityProblemHandler;
@@ -241,7 +241,7 @@ class AccountControllerTest {
     @Test
     void openAccountIdempotencyConflictReturnsConflictProblem() {
         when(accountService.create(any(), any(), any(), any()))
-            .thenThrow(AccountException.idempotencyConflict());
+            .thenThrow(DomainException.idempotencyConflict());
 
         var result = mvc.post().uri("/api/v1/accounts")
             .header("Idempotency-Key", "open-1")
@@ -257,7 +257,7 @@ class AccountControllerTest {
     @Test
     void openAccountForIneligibleClientReturnsNotFoundProblem() {
         when(accountService.create(any(), any(), any(), any()))
-            .thenThrow(AccountException.clientNotFound());
+            .thenThrow(DomainException.accountClientNotFound());
 
         var result = mvc.post().uri("/api/v1/accounts")
             .header("Idempotency-Key", "open-1")
@@ -311,7 +311,7 @@ class AccountControllerTest {
 
     @Test
     void getAbsentOrInaccessibleAccountReturnsNotFoundProblem() {
-        when(accountService.get(any(), any(), any())).thenThrow(AccountException.accountNotFound());
+        when(accountService.get(any(), any(), any())).thenThrow(DomainException.accountNotFound());
 
         var result = mvc.get().uri("/api/v1/accounts/" + ACCOUNT_ID)
             .with(accountReadToken())
@@ -388,7 +388,7 @@ class AccountControllerTest {
 
     @Test
     void listAccountsForInaccessibleClientReturnsNotFoundProblem() {
-        when(accountService.list(any(), any(), any(), any())).thenThrow(AccountException.clientNotFound());
+        when(accountService.list(any(), any(), any(), any())).thenThrow(DomainException.accountClientNotFound());
 
         var result = mvc.get().uri("/api/v1/clients/" + CLIENT_ID + "/accounts")
             .with(accountReadToken())
@@ -420,7 +420,7 @@ class AccountControllerTest {
 
     @Test
     void deleteAbsentAccountReturnsNotFoundProblem() {
-        org.mockito.Mockito.doThrow(AccountException.accountNotFound())
+        org.mockito.Mockito.doThrow(DomainException.accountNotFound())
             .when(accountService).delete(any(), any(), any(), any());
 
         var result = mvc.delete().uri("/api/v1/accounts/" + ACCOUNT_ID)

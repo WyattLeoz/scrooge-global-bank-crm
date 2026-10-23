@@ -1,9 +1,9 @@
 package com.scrooge.crm.clientmanagement.domain.promotion;
 
-import com.scrooge.crm.clientmanagement.domain.client.ClientConflictException;
 import com.scrooge.crm.clientmanagement.domain.client.ClientForbiddenException;
 import com.scrooge.crm.clientmanagement.domain.security.*;
 import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import com.scrooge.crm.clientmanagement.domain.shared.LegalEntityContext;
 import java.util.Set;
 import java.util.UUID;
@@ -51,11 +51,11 @@ public class ClientPromotionService {
         AuthorizationDecision root = requireRoot(identity);
         var intent = requireIntent(sourceAgentId, transitionId, Set.of("TRANSFERRING"));
         if (targetAgentId.equals(sourceAgentId)) throw new ClientOwnershipTargetIneligibleException();
-        if (!targetAgentId.equals(intent.transferTargetAgentId())) throw new ClientConflictException("Transfer receiver mismatch");
-        if (!operationId.equals(intent.transferOperationId())) throw new ClientConflictException("Transfer operation mismatch");
+        if (!targetAgentId.equals(intent.transferTargetAgentId())) throw DomainException.conflict("Transfer receiver mismatch");
+        if (!operationId.equals(intent.transferOperationId())) throw DomainException.conflict("Transfer operation mismatch");
         var outcome = transfers.transfer(entity.id(), transitionId, sourceAgentId, targetAgentId, root.userId(), correlationId, operationId);
         if (outcome.refusal() == ClientOwnershipTransferPort.Refusal.INELIGIBLE_TARGET) throw new ClientOwnershipTargetIneligibleException();
-        if (outcome.refusal() != null) throw new ClientConflictException("The saved transfer attempt was refused; refresh the handover");
+        if (outcome.refusal() != null) throw DomainException.conflict("The saved transfer attempt was refused; refresh the handover");
         return new TransferState(transitionId, sourceAgentId, true, outcome.remainingAssignmentCount(), outcome.transferredCount(), operationId);
     }
 
@@ -77,7 +77,7 @@ public class ClientPromotionService {
         var intent = intents.current(agent);
         if (intent == null || !"AGENT".equals(intent.targetRole()) || !id.equals(intent.transitionId())
                 || !agent.equals(intent.targetUserId()) || !allowed.contains(intent.status())) {
-            throw new ClientConflictException("The promotion intent does not permit this handover action");
+            throw DomainException.conflict("The promotion intent does not permit this handover action");
         }
         return intent;
     }

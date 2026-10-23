@@ -3,9 +3,6 @@ package com.scrooge.crm.clientmanagement.infrastructure.localconsole;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.scrooge.crm.clientmanagement.infrastructure.config.CognitoProperties;
-import java.net.URI;
-import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class LocalIdentityCatalogTest {

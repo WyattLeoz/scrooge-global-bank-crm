@@ -12,12 +12,12 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 
 import com.scrooge.crm.clientmanagement.api.error.GlobalExceptionHandler;
 import com.scrooge.crm.clientmanagement.domain.security.AccessTokenIdentity;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import com.scrooge.crm.clientmanagement.domain.transaction.BankTransaction;
 import com.scrooge.crm.clientmanagement.domain.client.ClientForbiddenException;
 import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
 import com.scrooge.crm.clientmanagement.domain.security.CurrentSessionRejectedException;
 import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
-import com.scrooge.crm.clientmanagement.domain.transaction.TransactionInaccessibleException;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionPageResult;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionQueryService;
 import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorder;
@@ -176,11 +176,11 @@ class TransactionControllerSecurityTest {
     @Test
     void anotherAgentFailsClosedIndistinguishablyFromAbsenceOnEveryRoute() {
         when(transactionQuery.listClientTransactions(any(), any(), any(), anyInt(), anyInt(), any(), any()))
-            .thenThrow(new TransactionInaccessibleException());
+            .thenThrow(DomainException.transactionInaccessible());
         when(transactionQuery.listAccountTransactions(any(), any(), any(), anyInt(), anyInt(), any(), any()))
-            .thenThrow(new TransactionInaccessibleException());
+            .thenThrow(DomainException.transactionInaccessible());
         when(transactionQuery.getTransaction(any(), any(), any()))
-            .thenThrow(new TransactionInaccessibleException());
+            .thenThrow(DomainException.transactionInaccessible());
 
         var clientList = mvc.get().uri("/api/v1/clients/" + CLIENT_ID + "/transactions")
             .with(identityAuthentication()).exchange();

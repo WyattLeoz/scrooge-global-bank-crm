@@ -26,8 +26,6 @@
         <swagger-parser.version>2.1.48</swagger-parser.version>
         <testcontainers.version>2.0.5</testcontainers.version>
         <aws.sdk.version>2.54.17</aws.sdk.version>
-        <aws.lambda.java.core.version>1.2.3</aws.lambda.java.core.version>
-        <aws.lambda.java.ric.version>2.6.0</aws.lambda.java.ric.version>
         <archunit.version>1.5.0</archunit.version>
     </properties>
 
@@ -96,27 +94,11 @@
         </dependency>
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
-            <artifactId>secretsmanager</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>software.amazon.awssdk</groupId>
             <artifactId>eventbridge</artifactId>
         </dependency>
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
             <artifactId>url-connection-client</artifactId>
-        </dependency>
-        <!-- Lambda container-image entry point: the image owns the Java runtime, so the handler
-             interfaces and the runtime interface client are packaged into the image. -->
-        <dependency>
-            <groupId>com.amazonaws</groupId>
-            <artifactId>aws-lambda-java-core</artifactId>
-            <version>${aws.lambda.java.core.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.amazonaws</groupId>
-            <artifactId>aws-lambda-java-runtime-interface-client</artifactId>
-            <version>${aws.lambda.java.ric.version}</version>
         </dependency>
 
         <dependency>

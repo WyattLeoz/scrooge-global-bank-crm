@@ -92,40 +92,6 @@ public class AccountNotificationOutbox {
         this.availableAt = occurredAt;
     }
 
-    /**
-     * Rebuilds a persisted notification outbox row verbatim, including its delivery state,
-     * timestamps, and deduplication key. Used only by the one-shot account migrator so pending
-     * delivery intent is preserved exactly.
-     */
-    public static AccountNotificationOutbox reconstruct(
-        UUID eventId,
-        String operationId,
-        String correlationId,
-        UUID clientId,
-        UUID accountId,
-        AccountNotificationEventType eventType,
-        Instant occurredAt,
-        String deduplicationKey,
-        AccountNotificationDeliveryState deliveryState,
-        int attemptCount,
-        Instant createdAt,
-        Instant availableAt,
-        Instant lastAttemptAt,
-        Instant deliveredAt
-    ) {
-        AccountNotificationOutbox outbox = new AccountNotificationOutbox(eventType, clientId, accountId,
-            operationId, correlationId, occurredAt);
-        outbox.eventId = eventId;
-        outbox.deduplicationKey = deduplicationKey;
-        outbox.deliveryState = deliveryState;
-        outbox.attemptCount = attemptCount;
-        outbox.createdAt = createdAt;
-        outbox.availableAt = availableAt;
-        outbox.lastAttemptAt = lastAttemptAt;
-        outbox.deliveredAt = deliveredAt;
-        return outbox;
-    }
-
     /** Marks the intent as mapped onto the email outbox and delivered there. */
     public void delivered(Instant at) {
         if (at == null) {

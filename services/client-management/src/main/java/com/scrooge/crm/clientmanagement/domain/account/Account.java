@@ -99,32 +99,6 @@ public class Account {
     }
 
     /**
-     * Rebuilds a persisted account verbatim, including its soft-deletion tombstone and optimistic
-     * version. Used only by the one-shot account migrator to preserve identifier, timestamps,
-     * lifecycle state, and version from the source snapshot without re-deriving them.
-     */
-    public static Account reconstruct(
-        UUID accountId,
-        UUID clientId,
-        String legalEntityId,
-        String accountType,
-        String accountStatus,
-        LocalDate openingDate,
-        BigDecimal initialDeposit,
-        String currency,
-        String branchId,
-        Instant createdAt,
-        Instant deletedAt,
-        long recordVersion
-    ) {
-        Account account = new Account(accountId, clientId, legalEntityId, accountType, accountStatus,
-            openingDate, initialDeposit, currency, branchId, createdAt);
-        account.deletedAt = deletedAt;
-        account.recordVersion = recordVersion;
-        return account;
-    }
-
-    /**
      * Soft-deletes the account. Idempotent: an existing tombstone is preserved.
      */
     public void delete(Instant at) {

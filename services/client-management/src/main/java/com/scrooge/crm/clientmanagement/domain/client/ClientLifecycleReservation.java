@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.domain.client;
 
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -8,7 +9,6 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
-import java.util.Objects;
 import java.util.UUID;
 
 @Entity
@@ -158,7 +158,7 @@ public class ClientLifecycleReservation {
             return; // Idempotent no-op
         }
         if (status == ReservationStatus.RELEASED) {
-            throw new ClientConflictException("Reservation already released");
+            throw DomainException.conflict("Reservation already released");
         }
         this.status = ReservationStatus.COMMITTED;
         this.updatedAt = now;
@@ -169,7 +169,7 @@ public class ClientLifecycleReservation {
             return; // Idempotent no-op
         }
         if (status == ReservationStatus.COMMITTED) {
-            throw new ClientConflictException("Cannot release an already committed reservation");
+            throw DomainException.conflict("Cannot release an already committed reservation");
         }
         this.status = ReservationStatus.RELEASED;
         this.releaseReason = reason;

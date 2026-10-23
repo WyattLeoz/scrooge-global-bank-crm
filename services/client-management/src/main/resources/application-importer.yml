@@ -1,18 +1,16 @@
-# Importer profile — the headless Lambda container for the hourly core-banking import.
-#
-# This profile is self-contained for the headless import context. Terraform supplies the database
-# URL and OAuth token URI, while the handler resolves the database and OAuth credentials from
-# Secrets Manager before starting Spring.
+# Importer profile — the headless one-off core-banking import context (CoreBankingImportApplication),
+# used by the local demo/transaction-scenarios bootstrap. The caller supplies the database URL, the
+# OAuth token URI and the credentials.
 #
 # The importer process owns ONLY the core-banking import path. The continuously running Client
 # Management ECS service owns the web API, outbox delivery, and retention. Every scheduler and the
-# web server are disabled here so a Lambda invocation cannot duplicate ECS-owned work.
+# web server are disabled here so an import run cannot duplicate ECS-owned work.
 spring:
   main:
-    # The Lambda handler owns the process; no servlet container is started.
+    # The caller owns the process; no servlet container is started.
     web-application-type: none
     banner-mode: off
-  # Schema migration is a one-shot ECS migration-task responsibility, never a Lambda side effect.
+  # Schema migration is a one-shot ECS migration-task responsibility, never an import-run side effect.
   flyway:
     enabled: false
   security:
@@ -29,7 +27,7 @@ spring:
             token-uri: ${CRM_CORE_BANKING_TOKEN_URI}
 
 crm:
-  # EventBridge Scheduler owns the hourly trigger for the Lambda; the in-process timer must stay off.
+  # A one-off run is triggered by its caller; the in-process timer must stay off.
   client:
     import:
       enabled: false

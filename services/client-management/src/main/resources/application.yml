@@ -62,15 +62,6 @@ logging:
     org.hibernate.orm.jdbc.error: OFF
 
 crm:
-  # One-shot account cutover (Phase 6 Task 6.1). The source is Account Management's database reached
-  # through a dedicated READ-ONLY credential; it is used only by the non-web maintenance command and
-  # never becomes a runtime dependency of the web application.
-  account-migration:
-    source-system: ${CRM_ACCOUNT_MIGRATION_SOURCE_SYSTEM:ACCOUNT-MANAGEMENT}
-    source-url: ${CRM_ACCOUNT_MIGRATION_SOURCE_URL:}
-    source-username: ${CRM_ACCOUNT_MIGRATION_SOURCE_USERNAME:}
-    source-password: ${CRM_ACCOUNT_MIGRATION_SOURCE_PASSWORD:}
-    legal-entity-id: ${CRM_LEGAL_ENTITY_ID}
   crypto:
     key-id: ${CRM_CRYPTO_KEY_ID}
     secret-key: ${CRM_CRYPTO_SECRET_KEY}

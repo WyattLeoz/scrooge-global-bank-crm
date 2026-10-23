@@ -1,7 +1,7 @@
 package com.scrooge.crm.clientmanagement.infrastructure.usermanagement;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditDeliveryPort;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditDeliveryPort;
 import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditOutbox;
 import java.time.Instant;
 import java.util.UUID;
@@ -16,7 +16,7 @@ import org.springframework.web.client.RestClient;
  * and raw source payloads are never included.
  */
 @Component
-public class UserManagementTransactionAuditAdapter implements TransactionReadAuditDeliveryPort {
+public class UserManagementTransactionAuditAdapter implements AuditDeliveryPort<TransactionReadAuditOutbox> {
 
     private static final int SCHEMA_VERSION = 1;
 

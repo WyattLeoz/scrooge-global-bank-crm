@@ -8,6 +8,7 @@ import com.scrooge.crm.clientmanagement.domain.notification.AccountNotificationO
 import com.scrooge.crm.clientmanagement.domain.notification.AccountNotificationOutboxRepository;
 import com.scrooge.crm.clientmanagement.domain.security.Actor;
 import com.scrooge.crm.clientmanagement.domain.security.ClientAccessAction;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
@@ -72,7 +73,7 @@ public class AccountService {
             correlationId
         );
         if (!eligibility.eligible()) {
-            throw AccountException.clientNotFound();
+            throw DomainException.accountClientNotFound();
         }
 
         var replay = creationStore.findReplay(operationId, actor.userId(), command.clientId());
@@ -113,7 +114,7 @@ public class AccountService {
         var account = ActiveAccount.find(accounts, accountId);
         clients.authorizeRead(account.clientId(), actor, correlationId);
         if (!actor.legalEntityId().equals(account.legalEntityId())) {
-            throw AccountException.accountNotFound();
+            throw DomainException.accountNotFound();
         }
         audits.save(auditEvent(
             UUID.randomUUID().toString(), correlationId, actor, account.clientId(), accountId, ACCOUNT_READ, clock.instant()));
@@ -123,7 +124,7 @@ public class AccountService {
     @Transactional
     public void delete(UUID accountId, Actor actor, String correlationId, String operationId) {
         actor.requireAgent();
-        var account = accounts.findIncludingDeleted(accountId).orElseThrow(AccountException::accountNotFound);
+        var account = accounts.findIncludingDeleted(accountId).orElseThrow(DomainException::accountNotFound);
         clients.authorize(
             account.clientId(),
             actor.userId().toString(),

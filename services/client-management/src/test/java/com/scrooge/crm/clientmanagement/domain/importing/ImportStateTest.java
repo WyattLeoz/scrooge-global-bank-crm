@@ -4,7 +4,6 @@ import com.scrooge.crm.clientmanagement.domain.importing.ImportCheckpoint;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRejection;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRun;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRunStatus;
-import com.scrooge.crm.clientmanagement.domain.migration.AccountMigrationLedgerEntry;
 import com.scrooge.crm.clientmanagement.domain.notification.BusinessEventOutbox;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionRejectionReason;
 import java.time.Instant;
@@ -85,16 +84,5 @@ class ImportStateTest {
         event.delivered(NOW.plusSeconds(5));
         assertThat(event.deliveryState()).isEqualTo("DELIVERED");
         assertThat(event.deliveredAt()).isEqualTo(NOW.plusSeconds(5));
-    }
-
-    @Test
-    void migrationLedgerRequiresSha256Digest() {
-        assertThatThrownBy(() -> new AccountMigrationLedgerEntry("ACCOUNT-DB", "SG-TEST-ENTITY",
-            UUID.randomUUID(), UUID.randomUUID(), "not-a-digest", NOW))
-            .isInstanceOf(IllegalArgumentException.class);
-
-        AccountMigrationLedgerEntry entry = new AccountMigrationLedgerEntry("ACCOUNT-DB", "SG-TEST-ENTITY",
-            UUID.randomUUID(), UUID.randomUUID(), "a".repeat(64), NOW);
-        assertThat(entry.contentDigest()).hasSize(64);
     }
 }

@@ -1,6 +1,7 @@
 package com.scrooge.crm.clientmanagement.infrastructure.maintenance;
 
-import com.scrooge.crm.clientmanagement.infrastructure.dispatch.AccountAuditOutboxDispatcher;
+import com.scrooge.crm.clientmanagement.domain.audit.AccountAuditOutbox;
+import com.scrooge.crm.clientmanagement.infrastructure.dispatch.AuditDeliveryDispatcher;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.boot.ApplicationArguments;
@@ -20,9 +21,9 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "crm.maintenance.command", havingValue = "redrive-account-audit-event")
 public class AccountAuditRedriveCommand implements ApplicationRunner {
 
-    private final AccountAuditOutboxDispatcher dispatcher;
+    private final AuditDeliveryDispatcher<AccountAuditOutbox> dispatcher;
 
-    public AccountAuditRedriveCommand(AccountAuditOutboxDispatcher dispatcher) {
+    public AccountAuditRedriveCommand(AuditDeliveryDispatcher<AccountAuditOutbox> dispatcher) {
         this.dispatcher = dispatcher;
     }
 
@@ -33,7 +34,7 @@ public class AccountAuditRedriveCommand implements ApplicationRunner {
             throw new IllegalArgumentException("maintenance command requires at least one --event-id");
         }
         List<UUID> eventIds = values.stream().map(AccountAuditRedriveCommand::eventId).toList();
-        eventIds.forEach(dispatcher::redriveAccountAuditEvent);
+        eventIds.forEach(dispatcher::redrive);
     }
 
     private static UUID eventId(String value) {

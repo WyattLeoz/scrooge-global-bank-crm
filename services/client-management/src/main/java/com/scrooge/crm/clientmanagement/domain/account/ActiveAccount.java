@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.domain.account;
 
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import java.util.UUID;
 
 /**
@@ -15,6 +16,6 @@ final class ActiveAccount {
     static Account find(AccountRepository accounts, UUID accountId) {
         return accounts.findById(accountId)
             .filter(account -> account.deletedAt() == null)
-            .orElseThrow(AccountException::accountNotFound);
+            .orElseThrow(DomainException::accountNotFound);
     }
 }

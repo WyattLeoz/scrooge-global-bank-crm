@@ -21,7 +21,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 
 /**
- * Minimal, headless Spring Boot context for the import Lambda. It boots <strong>only</strong> the
+ * Minimal, headless Spring Boot context for a one-off core-banking import run (used by the local
+ * {@code demo/transaction-scenarios} bootstrap). It boots <strong>only</strong> the
  * beans on the core-banking import path, so the worker process cannot accidentally start a servlet
  * container, a scheduler, or an outbox dispatcher that belongs to the continuously running ECS
  * service.
@@ -32,7 +33,7 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
  * as a nested configuration by the ECS service context. The context is deliberately NOT
  * {@link com.scrooge.crm.clientmanagement.ClientManagementApplication}: scanning the full application
  * would instantiate the web security filter chain, every scheduler, and every outbox dispatcher,
- * each of which depends on the ECS-owned runtime. The explicit {@link Import} set keeps the Lambda's
+ * each of which depends on the ECS-owned runtime. The explicit {@link Import} set keeps the run's
  * blast radius to the import orchestration, page processing, checkpoint, transaction persistence, and
  * import audit intent.
  */

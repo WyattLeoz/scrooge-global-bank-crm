@@ -19,6 +19,7 @@ import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthoriza
 import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorder;
 import com.scrooge.crm.clientmanagement.domain.security.CurrentSessionRejectedException;
 import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
+import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CognitoProperties;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityConfig;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityProblemHandler;
@@ -47,7 +48,6 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
  * Security tests for the consolidated Account API. Proves every protected Account request obtains
@@ -139,12 +139,12 @@ class AccountControllerSecurityTest {
         // where a non-owner is rejected (indistinguishably from an absent client).
         when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString(), anyBoolean())).thenReturn(actor());
         when(accountService.list(any(), any(), any(), any()))
-            .thenThrow(new com.scrooge.crm.clientmanagement.domain.client.ClientNotFoundException());
+            .thenThrow(DomainException.clientNotFound());
         when(accountService.get(any(), any(), any()))
-            .thenThrow(new com.scrooge.crm.clientmanagement.domain.client.ClientNotFoundException());
+            .thenThrow(DomainException.clientNotFound());
         when(accountService.create(any(), any(), any(), any()))
-            .thenThrow(new com.scrooge.crm.clientmanagement.domain.client.ClientNotFoundException());
-        org.mockito.Mockito.doThrow(new com.scrooge.crm.clientmanagement.domain.client.ClientNotFoundException())
+            .thenThrow(DomainException.clientNotFound());
+        org.mockito.Mockito.doThrow(DomainException.clientNotFound())
             .when(accountService).delete(any(), any(), any(), any());
 
         assertThat(mvc.get().uri("/api/v1/clients/" + CLIENT_ID + "/accounts")
@@ -234,7 +234,7 @@ class AccountControllerSecurityTest {
         // must not be able to distinguish this from an absent client.
         when(liveAuthorization.authorizeApiRequest(any(), anyBoolean(), anyString(), anyBoolean())).thenReturn(actor());
         when(accountService.list(any(), any(), any(), any()))
-            .thenThrow(com.scrooge.crm.clientmanagement.domain.account.AccountException.clientNotFound());
+            .thenThrow(DomainException.accountClientNotFound());
 
         var result = mvc.get().uri("/api/v1/clients/" + CLIENT_ID + "/accounts")
             .with(authentication(identityAuthentication()))

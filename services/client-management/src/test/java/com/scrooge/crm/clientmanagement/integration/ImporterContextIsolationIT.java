@@ -5,15 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportPageProcessor;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionImportService;
 import com.scrooge.crm.clientmanagement.infrastructure.corebanking.CoreBankingImportService;
-import com.scrooge.crm.clientmanagement.infrastructure.dispatch.AccountAuditOutboxScheduler;
 import com.scrooge.crm.clientmanagement.infrastructure.dispatch.AccountNotificationOutboxScheduler;
+import com.scrooge.crm.clientmanagement.infrastructure.dispatch.AuditDeliveryScheduler;
 import com.scrooge.crm.clientmanagement.infrastructure.dispatch.AuditOutboxScheduler;
 import com.scrooge.crm.clientmanagement.infrastructure.dispatch.BusinessEventOutboxScheduler;
 import com.scrooge.crm.clientmanagement.infrastructure.dispatch.CoreBankingImportScheduler;
 import com.scrooge.crm.clientmanagement.infrastructure.dispatch.EmailOutboxScheduler;
-import com.scrooge.crm.clientmanagement.infrastructure.dispatch.ImportAuditOutboxScheduler;
 import com.scrooge.crm.clientmanagement.infrastructure.dispatch.ImportRetentionScheduler;
-import com.scrooge.crm.clientmanagement.infrastructure.dispatch.TransactionReadAuditOutboxScheduler;
 import com.scrooge.crm.importer.CoreBankingImportApplication;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,9 +51,7 @@ class ImporterContextIsolationIT {
         for (Class<?> scheduler : new Class<?>[] {
             CoreBankingImportScheduler.class,
             AuditOutboxScheduler.class,
-            AccountAuditOutboxScheduler.class,
-            TransactionReadAuditOutboxScheduler.class,
-            ImportAuditOutboxScheduler.class,
+            AuditDeliveryScheduler.class,
             AccountNotificationOutboxScheduler.class,
             EmailOutboxScheduler.class,
             BusinessEventOutboxScheduler.class,
