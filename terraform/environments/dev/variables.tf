@@ -24,24 +24,6 @@ variable "aws_region" {
   }
 }
 
-variable "document_access_api_ready" {
-  description = "Operator attestation that the required Client Management document access API passes integration checks."
-  type        = bool
-  default     = false
-}
-
-variable "document_checkpoint_sha256" {
-  description = "Expected converted checkpoint hash from the verified inference manifest."
-  type        = string
-  default     = ""
-}
-
-variable "document_model_version" {
-  description = "Expected model version from the verified inference manifest."
-  type        = string
-  default     = ""
-}
-
 variable "enable_lake" {
   description = "Run the data lake exporter every 15 minutes into an S3 Tables bucket that Athena can query."
   type        = bool
@@ -60,38 +42,10 @@ variable "case_classification_model_id" {
   default     = "apac.amazon.nova-lite-v1:0"
 }
 
-variable "enable_document_service" {
-  description = "Enable Document Verification only after its CRM access API is implemented and verified."
-  type        = bool
-  default     = false
-  validation {
-    condition     = !var.enable_document_service || (var.enable_model_endpoint && var.document_access_api_ready && length(trimspace(var.document_model_version)) > 0 && can(regex("^[a-f0-9]{64}$", var.document_checkpoint_sha256)))
-    error_message = "Document Verification requires the model endpoint, verified CRM access API, model version and checkpoint SHA256."
-  }
-}
-
-variable "enable_model_endpoint" {
-  description = "Create the GPU endpoint independently of the gated Document Verification service."
-  type        = bool
-  default     = false
-}
-
 variable "frontend_revision" {
   description = "Immutable frontend artifact revision."
   type        = string
   default     = "unpublished"
-}
-
-variable "model_artifact_key" {
-  description = "Verified model artifact key in the persistent artifact bucket."
-  type        = string
-  default     = ""
-}
-
-variable "model_image_digest" {
-  description = "Verified model image digest in the persistent model ECR repository."
-  type        = string
-  default     = ""
 }
 
 variable "project_name" {

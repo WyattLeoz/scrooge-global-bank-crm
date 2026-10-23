@@ -1,9 +1,0 @@
-**/.git
-**/.venv
-**/__pycache__
-**/*.pyc
-**/*.pt
-artifacts
-model.tar.gz
-local-document-storage
-.env*

@@ -210,7 +210,7 @@ function DocumentPreviewPage({ document, clientName, maskPii }: { document: Case
               </span>
             </div>
             <p className="mt-2 text-[9px] text-rose-700">
-              Review signal only. The flag does not establish that this amount is incorrect or altered.
+              Review signal only. The amount differs from the merchant record; the flag does not establish which is correct.
             </p>
           </div>
         </div>

@@ -73,15 +73,14 @@ Then, signed in as an Agent:
 6. **Draft reply** fills the reply box with a suggested answer (AI when Bedrock is on, otherwise a template), with the facts it used and anything to check. Edit it before sending; nothing is sent until you press **Send reply**.
 7. Under **Attachments**, each image or one-page PDF shows what was read from it (document type, masked NRIC, address, dates, amounts). Click **Use for …** to tick the matching checklist item, or the search icon to read a file again. Multi-page PDFs and Word files are not read.
 
-### Document checks: current plan (on hold)
+### Document checks: current plan
 
 | Part | State in dev |
 |---|---|
 | Reading attachments with Textract (above) | **On**: this is what we use |
-| Document Verification service (CueNet tampering model on a SageMaker GPU) | **Off, on purpose** (`enable_document_service` and `enable_model_endpoint` stay `false`) |
 | Rule-based checks for Singapore documents | **Planned, not started** |
 
-The CueNet model is shelved because it does not work on Singapore NRICs. It was trained on general photo edits, so the card's background pattern, hologram and phone-camera glare look like tampering to it. Making it work would also need a Client Management access-check endpoint and the model weights, and a GPU endpoint costs about US$1+ per hour.
+The CueNet tampering model, its Document Verification service and its GPU endpoint were removed: the model did not work on Singapore NRICs (the card's background pattern, hologram and phone glare looked like tampering to it) and a GPU endpoint costs about US$1+ per hour.
 
 The plan instead, when someone picks it up, is plain checks on what Textract already reads, shown per attachment as passed / needs a look (the agent still decides):
 

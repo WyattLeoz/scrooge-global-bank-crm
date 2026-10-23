@@ -77,10 +77,8 @@ def main():
         persistent(target, operation)
         return 0
     command = [sys.executable, str(ROOT / "scripts/deploy/environment.py"), "start" if operation == "apply" else operation,
-               "--confirm", os.environ.get("CONFIRMATION", ""),
-               "--model-image", os.environ.get("MODEL_IMAGE", ""),
-               "--model-key", os.environ.get("MODEL_KEY", "")]
-    for variable, flag in (("MODEL", "--enable-model"), ("GMAIL", "--enable-gmail"), ("LAKE", "--enable-lake")):
+               "--confirm", os.environ.get("CONFIRMATION", "")]
+    for variable, flag in (("GMAIL", "--enable-gmail"), ("LAKE", "--enable-lake")):
         if os.environ.get(variable) == "true":
             command.append(flag)
     subprocess.run(command, check=True)

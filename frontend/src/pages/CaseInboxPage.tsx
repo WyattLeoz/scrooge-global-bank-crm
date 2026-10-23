@@ -86,7 +86,6 @@ export function CaseInboxPage() {
         <ButtonLink to="/app/cases/new" variant="primary">
           New case
         </ButtonLink>
-        <ButtonLink to="/app/cases">Open NRIC analysis</ButtonLink>
       </div>
 
       <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-4">

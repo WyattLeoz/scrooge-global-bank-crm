@@ -10,7 +10,6 @@ Mock mode is the default for local UI development; set `VITE_API_MODE=gateway` t
 | Team | Invitation/resend, user profile edits, disable/enable/delete, password/MFA recovery, email change, promotion demo | Real promotion is disabled while client handover adapter is unavailable |
 | Profile/security | Own name/email change, email code, password change and reauthentication | Requires live identity/email delivery; not live-verified here |
 | Audit | List, export current page, actor lookup and read-only event detail | Detailed decrypted client change entry exists only in prototype and is not requested in gateway mode |
-| NRIC analysis | Client selection, upload/validation/original preview, submit/poll, OCR fields/text, masked details, scores/mask, success/partial/failure, retry/resume by reference | Real/tester clients provided; normal CRM access check is teammate-owned and missing. Model endpoint/storage/database must exist for real analysis |
 | Client requests | Sample inbox/filtering, case detail, review/notes/replacement/decisions, specialist handover | Preview only; no request backend or real case persistence/execution |
 | Outreach | Sample queue/filtering/explanations, clients/detail, interaction recording, campaigns/create/dashboard | Preview only; no outreach backend, no actual messaging or model scoring |
 | Deployment configuration | Runtime API/Cognito configuration retained, local proxies, gateway mode required for deployable builds | Hosting/API routing are owned by ongoing infrastructure work |
@@ -19,14 +18,13 @@ Mock mode is the default for local UI development; set `VITE_API_MODE=gateway` t
 
 1. Sign in as sample Agent, Admin and Root Admin and review the available navigation.
 2. Review client creation/edit/verification and account list/create/detail/delete states.
-3. Open Client requests, select a client and upload a sample image. Exercise all three preview outcomes and mask display.
-4. Explore the request inbox and outreach previews without treating their actions as real service operations.
-5. Review admin actions, audit events, profile and security screens.
-6. As teammates finish services, switch to gateway/tester modes and verify each integration separately.
+3. Explore the request inbox and outreach previews without treating their actions as real service operations.
+4. Review admin actions, audit events, profile and security screens.
+5. As teammates finish services, switch to gateway mode and verify each integration separately.
 
 ## Deferred backend work
 
-Client request persistence, outreach APIs, transaction service, client promotion handover, document-analysis access checks, and provisioning/deployment remain outside this frontend change. No service code or Terraform was changed.
+Client request persistence, outreach APIs, transaction service, client promotion handover, and provisioning/deployment remain outside this frontend change. No service code or Terraform was changed.
 
 ## Validation performed for this change
 

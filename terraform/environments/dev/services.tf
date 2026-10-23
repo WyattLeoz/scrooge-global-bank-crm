@@ -1,9 +1,5 @@
 locals {
   routes = {
-    document-verification = {
-      priority = 10, paths = ["/api/v1/clients/*/document-analyses", "/api/v1/clients/*/document-analyses/*"]
-    }
-
     user-management = {
       priority = 20, paths = ["/api/v1/users", "/api/v1/users/*", "/api/v1/audit-events*"]
     }
@@ -60,20 +56,6 @@ locals {
       {
         # Reads the text in client attachments, sent as bytes. Textract has no resource ARNs.
         Effect = "Allow", Action = ["textract:DetectDocumentText"], Resource = ["*"]
-      }
-
-    ]
-    document-verification = [
-      {
-        Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:GetObjectVersion"], Resource = ["${aws_s3_bucket.private["documents"].arn}/*"]
-      },
-
-      {
-        Effect = "Allow", Action = ["textract:DetectDocumentText", "textract:AnalyzeDocument", "textract:StartDocumentAnalysis", "textract:GetDocumentAnalysis"], Resource = ["*"]
-      },
-
-      {
-        Effect = "Allow", Action = ["sagemaker:InvokeEndpoint"], Resource = ["arn:aws:sagemaker:${var.aws_region}:${data.aws_caller_identity.current.account_id}:endpoint/${local.name}-document-model"]
       }
 
     ]
@@ -153,23 +135,6 @@ locals {
       CRM_DOCUMENTS_REGION        = var.aws_region
     }
 
-    document-verification = {
-      DOCUMENT_DB_URL                     = "jdbc:postgresql://${module.aurora.endpoint}:5432/document_verification?sslmode=require"
-      DOCUMENT_BUCKET                     = aws_s3_bucket.private["documents"].id
-      DOCUMENT_MODEL_ENDPOINT             = "${local.name}-document-model"
-      DOCUMENT_EXPECTED_MODEL_VERSION     = var.document_model_version
-      DOCUMENT_EXPECTED_CHECKPOINT_SHA256 = var.document_checkpoint_sha256
-      DOCUMENT_JWT_ISSUER                 = local.issuer
-      DOCUMENT_JWT_CLIENT_IDS             = module.cognito.human_client.id
-      USER_MANAGEMENT_BASE_URL            = "http://user-management.crm.local:8080"
-      USER_MANAGEMENT_TOKEN_URL           = local.token_endpoint
-      USER_MANAGEMENT_CLIENT_ID           = module.cognito.machine_client_ids["transaction-service"]
-      USER_MANAGEMENT_SCOPE               = "user-management/authorization.check"
-      CLIENT_MANAGEMENT_BASE_URL          = "http://client-management.crm.local:8080"
-      CLIENT_MANAGEMENT_TOKEN_URL         = local.token_endpoint
-      CLIENT_MANAGEMENT_CLIENT_ID         = module.cognito.machine_client_ids["transaction-service"]
-      CLIENT_MANAGEMENT_SCOPE             = "client-management/internal.access"
-    }
 
   }
 
@@ -180,10 +145,6 @@ locals {
 
     client-management = {
       username = "DB_USERNAME", password = "DB_PASSWORD"
-    }
-
-    document-verification = {
-      username = "DOCUMENT_DB_USER", password = "DOCUMENT_DB_PASSWORD"
     }
 
     client-request-case-management = {
@@ -209,10 +170,6 @@ locals {
       CRM_GMAIL_GOOGLE_CLIENT_SECRET = "${data.aws_secretsmanager_secret.operator["gmail"].arn}:google_client_secret::"
     } : {})
 
-    document-verification = {
-      USER_MANAGEMENT_CLIENT_SECRET   = "${aws_secretsmanager_secret.runtime["document-machine"].arn}:client_secret::"
-      CLIENT_MANAGEMENT_CLIENT_SECRET = "${aws_secretsmanager_secret.runtime["document-machine"].arn}:client_secret::"
-    }
 
   }
 

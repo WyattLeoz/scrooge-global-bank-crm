@@ -19,7 +19,6 @@ export type FindingKind =
   | 'Trusted-source match'
   | 'Duplicate file'
   | 'Digital signature'
-  | 'Tampering indicator'
   | 'Extraction failure'
   | 'Unavailable source';
 

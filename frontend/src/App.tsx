@@ -29,7 +29,6 @@ const AuditEventPage = lazy(() => import('@/pages/audit/AuditEventPage').then((m
 const ProfilePage = lazy(() => import('@/pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })));
 const SecurityPage = lazy(() => import('@/pages/profile/SecurityPage').then((module) => ({ default: module.SecurityPage })));
 import { StoreProvider, ToastProvider as CaseToastProvider } from './api';
-const NricAnalysisPage = lazy(() => import('@/pages/requests/NricAnalysisPage').then((module) => ({ default: module.NricAnalysisPage })));
 const CaseInboxPage = lazy(() => import('@/pages/CaseInboxPage').then((module) => ({ default: module.CaseInboxPage })));
 const CaseWorkPage = lazy(() => import('@/pages/CaseWorkPage').then((module) => ({ default: module.CaseWorkPage })));
 const NewCasePage = lazy(() => import('@/pages/NewCasePage').then((module) => ({ default: module.NewCasePage })));
@@ -239,14 +238,6 @@ export function App() {
                   }
                 >
                   <Route index element={<OverviewPage />} />
-                  <Route
-                    path="cases"
-                    element={
-                      <RequireRole roles={agent}>
-                        <NricAnalysisPage />
-                      </RequireRole>
-                    }
-                  />
                   <Route
                     path="cases/inbox"
                     element={

@@ -102,9 +102,6 @@ export function ClientDetailPage() {
               >
                 Edit client
               </ButtonLink>
-              <ButtonLink to={`/app/cases?client=${c.clientId}`} className="hidden sm:inline-flex">
-                Analyse NRIC
-              </ButtonLink>
               {approved ? (
                 <ButtonLink
                   to={`/app/clients/${c.clientId}/accounts/new`}

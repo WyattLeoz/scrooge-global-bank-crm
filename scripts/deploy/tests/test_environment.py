@@ -131,7 +131,7 @@ class DeliverySafetyTests(unittest.TestCase):
 
     def test_only_enabled_services_require_images(self):
         ecr = MagicMock()
-        names = environment.enabled_services({"enable_model_endpoint": True})
+        names = environment.enabled_services({})
         environment.require_images(ecr, "a" * 40, names)
         repositories = [call.kwargs["repositoryName"] for call in ecr.describe_images.call_args_list]
         self.assertEqual(repositories, ["scrooge-crm/user-management", "scrooge-crm/client-management",

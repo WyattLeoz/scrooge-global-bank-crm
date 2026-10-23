@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Flag, FlagOff, Pencil, ScanSearch } from 'lucide-react';
+import { Flag, FlagOff, Pencil } from 'lucide-react';
 import { CasePageFrame } from '../components/layout/AppShell';
 import { Card, DataRow, PageHeader } from '../components/ui/Card';
-import { Button, ButtonLink } from '../components/ui/Button';
+import { Button } from '../components/ui/Button';
 import { CaseStatusBadge } from '../components/ui/CaseStatusBadge';
 import { Dialog } from '../components/ui/Dialog';
 import { ErrorPanel } from '../components/ui/misc';
@@ -225,14 +225,6 @@ export function CaseWorkPage() {
           </Card>
 
           <AttachmentsCard detail={detail} busy={busy} run={run} />
-
-          <Card className="p-5">
-            <h2 className="text-sm font-semibold text-ink">Document verification</h2>
-            <p className="mt-2 text-xs text-slate-500">Scan the client's NRIC and review any tampering.</p>
-            <ButtonLink to={`/app/cases?client=${encodeURIComponent(c.clientRef)}`} className="mt-3">
-              <ScanSearch size={14} /> Verify documents
-            </ButtonLink>
-          </Card>
 
           <Link to="/app/cases/inbox" className="text-xs text-slate-500 hover:underline">
             ← Back to inbox

@@ -116,13 +116,12 @@ are separate and are not copied into those databases. For real local transaction
 | `CLIENT_MANAGEMENT_URL` | Consolidated Client Management: clients, accounts and transactions |
 | `CLIENT_REQUEST_URL` | Client Request / Case Management; main defaults to `http://localhost:8085` |
 | `ACCOUNT_MANAGEMENT_URL` | Optional account-only override; otherwise accounts use `CLIENT_MANAGEMENT_URL` |
-| `DOCUMENT_ANALYSIS_URL` | Document Verification; default `http://localhost:8080` |
 
 The development proxy routes same-origin API requests to the owning service. The branch's route
 mapping is in `scripts/service-routing.mjs`: identity/staff/audit/password-reset requests go to User
 Management, client/account/transaction requests go to Client Management, and `/actuator/**` goes to
-Client Management for local operations. Main additionally routes case/mailbox, lake and
-document-analysis requests. Vite preserves these specific routes ahead of the Client Management
+Client Management for local operations. Main additionally routes case/mailbox and lake
+requests. Vite preserves these specific routes ahead of the Client Management
 fallback.
 
 ## Runtime configuration
@@ -238,32 +237,6 @@ and the API contract. The synthetic marker and standalone approval actions have 
 claims that transaction screens and promotion handover are absent predate this branch's work;
 use the core workflow sections above for those features. Review navigation and role access after
 combining both interfaces.
-
-## NRIC analysis
-
-Main's `/app/cases` workspace accepts JPEG/PNG images within backend byte/dimension limits. Select a
-client, upload a sample image, then review progress, optional OCR fields/raw text, partial/failure
-states and a tampering mask. Personal text starts masked, and the original preview remains visible.
-Jobs can be reopened by reference without another upload. Scores are evidence, not authenticity
-probabilities; analysis never automatically verifies a client. Manual reviewer attestation remains
-the separate workflow described above.
-
-Set `VITE_DOCUMENT_ANALYSIS_MODE` in `.env.local`:
-
-| Mode | Behavior |
-| --- | --- |
-| `mock` | Browser fixtures for success, partial and failure; no upload leaves the browser |
-| `dev` | Service dev profile with simulated OCR/model results; enter the local-reviewer password on the page |
-| `tester` | Real AWS processing for one configured client; enter the document-tester password on the page |
-| `crm` | CRM bearer token; requires the service's client-access integration |
-
-For tester mode, set `VITE_DOCUMENT_TEST_CLIENT_ID` to the service's configured client UUID.
-`VITE_DOCUMENT_ANALYSIS_URL` optionally selects a direct browser URL only when that target permits
-the browser origin; otherwise use the same-origin proxy. Passwords are entered at runtime, never
-compiled in or stored. Selecting a frontend mode does not start the backend profile. See
-[the tester guide](../services/document-verification/TESTER.md) for prerequisites. Service job states
-are `QUEUED`, `RUNNING`, `COMPLETED`, `PARTIAL` and `FAILED`; normal CRM access, model storage and
-processing infrastructure must be verified separately.
 
 ## Building, testing and contracts
 

@@ -25,16 +25,6 @@ on:
         description: OPTIONAL - Export to the data lake every 15 minutes (apply foundation first)
         type: boolean
         default: false
-      enable_model:
-        description: OPTIONAL - Enable GPU inference (Document Verification remains gated)
-        type: boolean
-        default: false
-      model_image_digest:
-        description: OPTIONAL - Model image digest (only for GPU; uses stored value if blank)
-        type: string
-      model_artifact_key:
-        description: OPTIONAL - Model artifact key (only for GPU; uses stored value if blank)
-        type: string
 permissions:
   contents: read
   id-token: write
@@ -68,9 +58,6 @@ jobs:
           CONFIRMATION: ${{ inputs.confirmation }}
           GMAIL: ${{ inputs.enable_gmail }}
           LAKE: ${{ inputs.enable_lake }}
-          MODEL: ${{ inputs.enable_model }}
           LEGAL_ENTITY_ID: ${{ vars.LEGAL_ENTITY_ID || 'sg' }}
           CORE_BANKING_BASE_URL: ${{ vars.CORE_BANKING_BASE_URL }}
-          MODEL_IMAGE: ${{ inputs.model_image_digest }}
-          MODEL_KEY: ${{ inputs.model_artifact_key }}
         run: python3 scripts/deploy/infrastructure.py

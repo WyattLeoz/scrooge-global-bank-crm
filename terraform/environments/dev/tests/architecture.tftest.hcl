@@ -24,15 +24,15 @@ run "default_disposable_environment" {
     error_message = "Only User, Client and the case service start by default, initially at zero tasks."
   }
   assert {
-    condition     = module.internal_alb.internal && length(aws_sagemaker_endpoint.main) == 0
-    error_message = "ALB must be private and expensive GPU inference opt-in."
+    condition     = module.internal_alb.internal
+    error_message = "ALB must be private."
   }
   assert {
-    condition     = length(aws_ecs_task_definition.migration) == 3 && length(aws_secretsmanager_secret.database) == 10
+    condition     = length(aws_ecs_task_definition.migration) == 3 && length(aws_secretsmanager_secret.database) == 8
     error_message = "Separate migrations and runtime/migrator secrets are required."
   }
   assert {
-    condition     = !contains(keys(data.aws_secretsmanager_secret.operator), "gmail") && length(data.aws_ecr_repository.model) == 0 && length(module.service) == 3 && alltrue([for service in module.service : service.configuration.suspended])
+    condition     = !contains(keys(data.aws_secretsmanager_secret.operator), "gmail") && length(module.service) == 3 && alltrue([for service in module.service : service.configuration.suspended])
     error_message = "Default provisioning must skip optional lookups and prevent premature autoscaling."
   }
 }
@@ -54,53 +54,25 @@ run "start_user_and_client_without_optional_images" {
   }
 }
 
-run "optional_workloads" {
+run "started_services" {
   command = plan
   variables {
-    enable_model_endpoint      = true
-    enable_document_service    = true
-    document_access_api_ready  = true
-    document_model_version     = "verified-v1"
-    document_checkpoint_sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     service_image_tags = {
       user-management                = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       client-management              = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-      document-verification          = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       client-request-case-management = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
-    tools_image_tag    = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    start_services     = true
-    model_image_digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    model_artifact_key = "models/verified.tar.gz"
+    tools_image_tag = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    start_services  = true
   }
   assert {
-    condition     = length(module.service) == 4 && length(aws_sagemaker_endpoint.main) == 1 && alltrue([for service in module.service : service.configuration.desired_count == 2]) && alltrue([for service in module.service : service.configuration.min_capacity == 2 && service.configuration.max_capacity == 10])
-    error_message = "Enabled workloads require two tasks and scaling capacity up to ten."
+    condition     = length(module.service) == 3 && alltrue([for service in module.service : service.configuration.desired_count == 2]) && alltrue([for service in module.service : service.configuration.min_capacity == 2 && service.configuration.max_capacity == 10])
+    error_message = "Started services run two tasks and scale up to ten."
   }
   assert {
     condition     = !contains(keys(local.service_environment["client-management"]), "CRM_TRANSACTION_TOKEN_URI")
     error_message = "Absent transaction integration must stay disabled, without partial OAuth settings."
   }
-}
-
-run "inference_does_not_enable_unready_document_service" {
-  command = plan
-  variables {
-    enable_model_endpoint = true
-    model_image_digest    = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    model_artifact_key    = "models/verified.tar.gz"
-  }
-  assert {
-    condition     = length(module.service) == 3 && length(aws_ecs_task_definition.migration) == 3 && length(aws_sagemaker_endpoint.main) == 1
-    error_message = "Inference must not activate the unfinished CRM document integration."
-  }
-}
-run "reject_unverified_document_integration" {
-  command = plan
-  variables {
-    enable_document_service = true
-  }
-  expect_failures = [var.enable_document_service]
 }
 
 run "reject_start_without_enabled_images" {

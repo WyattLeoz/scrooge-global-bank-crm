@@ -28,7 +28,3 @@ variable "routes" {
   type        = map(object({ priority = number, paths = list(string) }))
 }
 
-variable "enable_document_service" {
-  description = "Enable document service routes."
-  type        = bool
-}

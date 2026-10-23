@@ -4,7 +4,7 @@ locals {
     Project = var.project_name, Environment = "dev", ManagedBy = "Terraform"
   }
 
-  boundaries = toset(["user-management", "client-management", "document-verification", "client-request-case-management", "engagement-outreach"])
+  boundaries = toset(["user-management", "client-management", "client-request-case-management", "engagement-outreach"])
   implemented = {
     user-management = {
       database = "user_management", schema = "user_management"
@@ -14,19 +14,13 @@ locals {
       database = "client_management", schema = "client_management"
     }
 
-    document-verification = {
-      database = "document_verification", schema = "public"
-    }
-
     client-request-case-management = {
       database = "client_request_case_management", schema = "client_request"
     }
 
   }
 
-  active = {
-    for name, config in local.implemented : name => config if name != "document-verification" || var.enable_document_service
-  }
+  active = local.implemented
 
   staff_secret_arn = try(one(data.aws_secretsmanager_secrets.staff.arns), null)
 

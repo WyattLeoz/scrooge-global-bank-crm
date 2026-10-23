@@ -109,21 +109,6 @@ moved {
 }
 
 moved {
-  from = aws_sqs_queue.dead_letter["document-jobs"]
-  to   = module.queue["document-jobs"].aws_sqs_queue.dead_letter
-}
-
-moved {
-  from = aws_sqs_queue.main["document-jobs"]
-  to   = module.queue["document-jobs"].aws_sqs_queue.main
-}
-
-moved {
-  from = aws_sqs_queue_redrive_allow_policy.main["document-jobs"]
-  to   = module.queue["document-jobs"].aws_sqs_queue_redrive_allow_policy.main
-}
-
-moved {
   from = aws_security_group.ingress
   to   = module.internal_alb.aws_security_group.ingress
 }
@@ -161,11 +146,6 @@ moved {
 moved {
   from = aws_lb_listener_rule.current_user
   to   = module.internal_alb.aws_lb_listener_rule.current_user
-}
-
-moved {
-  from = aws_lb_listener_rule.document_unavailable
-  to   = module.internal_alb.aws_lb_listener_rule.document_unavailable
 }
 
 moved {
@@ -209,11 +189,6 @@ moved {
 }
 
 moved {
-  from = aws_iam_role.service["document-verification"]
-  to   = module.service["document-verification"].aws_iam_role.service
-}
-
-moved {
   from = aws_iam_role_policy.service["user-management"]
   to   = module.service["user-management"].aws_iam_role_policy.service
 }
@@ -221,11 +196,6 @@ moved {
 moved {
   from = aws_iam_role_policy.service["client-management"]
   to   = module.service["client-management"].aws_iam_role_policy.service
-}
-
-moved {
-  from = aws_iam_role_policy.service["document-verification"]
-  to   = module.service["document-verification"].aws_iam_role_policy.service
 }
 
 moved {
@@ -239,11 +209,6 @@ moved {
 }
 
 moved {
-  from = aws_service_discovery_service.main["document-verification"]
-  to   = module.service["document-verification"].aws_service_discovery_service.main
-}
-
-moved {
   from = aws_ecs_task_definition.service["user-management"]
   to   = module.service["user-management"].aws_ecs_task_definition.service
 }
@@ -251,11 +216,6 @@ moved {
 moved {
   from = aws_ecs_task_definition.service["client-management"]
   to   = module.service["client-management"].aws_ecs_task_definition.service
-}
-
-moved {
-  from = aws_ecs_task_definition.service["document-verification"]
-  to   = module.service["document-verification"].aws_ecs_task_definition.service
 }
 
 moved {
@@ -269,11 +229,6 @@ moved {
 }
 
 moved {
-  from = aws_ecs_service.main["document-verification"]
-  to   = module.service["document-verification"].aws_ecs_service.main
-}
-
-moved {
   from = aws_appautoscaling_target.service["user-management"]
   to   = module.service["user-management"].aws_appautoscaling_target.service
 }
@@ -284,11 +239,6 @@ moved {
 }
 
 moved {
-  from = aws_appautoscaling_target.service["document-verification"]
-  to   = module.service["document-verification"].aws_appautoscaling_target.service
-}
-
-moved {
   from = aws_appautoscaling_policy.cpu["user-management"]
   to   = module.service["user-management"].aws_appautoscaling_policy.cpu
 }
@@ -296,11 +246,6 @@ moved {
 moved {
   from = aws_appautoscaling_policy.cpu["client-management"]
   to   = module.service["client-management"].aws_appautoscaling_policy.cpu
-}
-
-moved {
-  from = aws_appautoscaling_policy.cpu["document-verification"]
-  to   = module.service["document-verification"].aws_appautoscaling_policy.cpu
 }
 
 moved {

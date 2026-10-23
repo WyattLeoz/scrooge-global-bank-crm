@@ -95,24 +95,3 @@ resource "aws_lb_listener_rule" "current_user" {
   }
 }
 
-resource "aws_lb_listener_rule" "document_unavailable" {
-  count        = var.enable_document_service ? 0 : 1
-  listener_arn = aws_lb_listener.main.arn
-  priority     = 10
-  condition {
-    path_pattern {
-      values = var.routes["document-verification"].paths
-    }
-  }
-
-  action {
-    type = "fixed-response"
-    fixed_response {
-      content_type = "application/json"
-      message_body = "{\"status\":503,\"title\":\"Document inference is disabled\"}"
-      status_code  = "503"
-    }
-
-  }
-
-}

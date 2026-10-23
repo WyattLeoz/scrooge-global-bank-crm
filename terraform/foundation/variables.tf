@@ -28,7 +28,6 @@ variable "repository_names" {
   default = [
     "client-management",
     "client-request-case-management",
-    "document-verification",
     "engagement-outreach",
     "lake-exporter",
     "user-management",

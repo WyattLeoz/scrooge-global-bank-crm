@@ -25,7 +25,6 @@ export function OverviewPage() {
           <ButtonLink to="/app/clients/new" variant="primary" icon={<Plus className="size-3.5" />}>
             New client
           </ButtonLink>
-          <ButtonLink to="/app/cases">Analyse NRIC</ButtonLink>
         </div>
       )}
       {me.role === 'AGENT' ? <AgentOverview /> : <AdminOverview />}

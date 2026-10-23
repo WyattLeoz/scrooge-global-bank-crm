@@ -453,7 +453,7 @@ const cases: RequestCase[] = [];
   });
 }
 
-// 4. Transaction dispute — possible alteration flagged near the amount, escalated for review.
+// 4. Transaction dispute — declared amount differs from the merchant record, escalated for review.
 {
   const caseId = 'CASE-2026-1004';
   const documents: CaseDocument[] = [
@@ -466,12 +466,11 @@ const cases: RequestCase[] = [];
       extractedFields: { 'Transaction reference': 'TXN-772019', Amount: 'SGD 4,820.00' },
       findings: [
         finding({
-          kind: 'Tampering indicator',
+          kind: 'Consistency',
           severity: 'Critical',
-          message: 'Visual inspection detector flagged inconsistent compression artefacts around the amount field.',
-          evidence: 'Region (x:412,y:220,w:180,h:40)',
+          message: 'Amount on the declaration (SGD 4,820.00) does not match the merchant email (SGD 4,280.00).',
+          evidence: 'Declaration amount field; merchant email body',
           sourceLocation: 'Page 1, amount field',
-          limitation: 'Detector is evaluated on a limited sample set; does not confirm tampering occurred before submission.',
         }),
       ],
       decision: undefined,
@@ -482,7 +481,7 @@ const cases: RequestCase[] = [];
       fileName: 'ng-merchant-email.pdf',
       submittedAt: '2026-09-24T16:06:00+08:00',
       status: 'Verified',
-      extractedFields: { From: 'billing@merchant-example.com', 'Transaction reference': 'TXN-772019' },
+      extractedFields: { From: 'billing@merchant-example.com', 'Transaction reference': 'TXN-772019', Amount: 'SGD 4,280.00' },
       findings: [
         finding({
           kind: 'Consistency',
@@ -508,8 +507,7 @@ const cases: RequestCase[] = [];
     checklist: checklistFor('Transaction dispute', ['Dispute declaration', 'Receipt or merchant email']),
     documents,
     missingItems: [],
-    decisionReason:
-      'Escalated for specialist review after a possible alteration was flagged near the transaction amount. The finding is not proof of tampering.',
+    decisionReason: 'Escalated for specialist review because the amount on the dispute declaration does not match the merchant record.',
     escalatedTo: 'Specialist Review Queue',
     specialistReviewStatus: 'Queued',
     timeline: [
@@ -522,7 +520,7 @@ const cases: RequestCase[] = [];
       event(caseId, {
         timestamp: '2026-09-24T16:20:00+08:00',
         type: 'Verification',
-        description: 'A possible alteration was flagged near the amount on the dispute declaration. The signal requires human review.',
+        description: 'The amount on the dispute declaration does not match the merchant email. The mismatch requires human review.',
         actor: 'Document Verification',
       }),
       event(caseId, {

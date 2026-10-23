@@ -1,8 +1,0 @@
-{
-  "modelVersion": "cuenet-localization-v1",
-  "sourceRevision": "81e025ab7a17f392f612f9d6ae4ae1dfafad7c6c",
-  "checkpointSha256": "a5ba7e9162d5327280732315639662d30e5e025284d319b2ca7bef209a133c6e",
-  "artifactSha256": "b7ccf8972543e34789ba4226d0d6bf87fac4458fed37f6fd8e06e1cceb732ed6",
-  "artifactBytes": 971806582,
-  "artifactKey": "models/cuenet-localization-v1/a5ba7e9162d5327280732315639662d30e5e025284d319b2ca7bef209a133c6e/model.tar.gz"
-}

@@ -12,7 +12,7 @@ import boto3
 
 ROOT = Path(__file__).resolve().parents[2]
 DEV = ROOT / "terraform/environments/dev"
-IMPLEMENTED = ("user-management", "client-management", "document-verification", "client-request-case-management")
+IMPLEMENTED = ("user-management", "client-management", "client-request-case-management")
 STATUS = "/scrooge-crm-dev/status"
 RELEASE = "/scrooge-crm-dev/release"
 
@@ -38,13 +38,7 @@ def release_variables(release):
                 service_image_tags=release["images"], tools_image_tag=release["tools"],
                 frontend_revision=release["frontend"], enable_case_gmail=release.get("gmail", False),
                 enable_lake=release.get("lake", False),
-                paused=release.get("paused", False),
-                enable_model_endpoint=release["model"], model_image_digest=release["model_image"],
-                model_artifact_key=release["model_key"],
-                enable_document_service=release.get("document", False),
-                document_access_api_ready=release.get("document_access_ready", False),
-                document_model_version=release.get("document_model_version", ""),
-                document_checkpoint_sha256=release.get("document_checkpoint", ""))
+                paused=release.get("paused", False))
 
 
 def apply(variables, destroy=False):
@@ -209,10 +203,7 @@ def resume(ssm, ecs, previous):
 
 
 def enabled_services(variables):
-    names = ["user-management", "client-management", "client-request-case-management"]
-    if variables.get("enable_document_service", False):
-        names.append("document-verification")
-    return names
+    return ["user-management", "client-management", "client-request-case-management"]
 
 
 def require_images(ecr, revision, services, include_lake=False):
@@ -228,11 +219,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("operation", choices=("start", "deploy", "destroy", "destroy-plan", "plan", "pause", "resume"))
     parser.add_argument("--revision", default=os.environ.get("GITHUB_SHA", ""))
-    parser.add_argument("--enable-model", action="store_true")
     parser.add_argument("--enable-gmail", action="store_true")
     parser.add_argument("--enable-lake", action="store_true")
-    parser.add_argument("--model-image", default="")
-    parser.add_argument("--model-key", default="")
     parser.add_argument("--confirm", default="")
     args = parser.parse_args()
     session = boto3.Session(region_name="ap-southeast-1")
@@ -278,12 +266,7 @@ def main():
     if args.operation == "deploy" or (args.operation == "plan" and previous):
         variables = release_variables(json.loads(previous))
     else:
-        if args.enable_model:
-            args.model_image = args.model_image or read_parameter(ssm, "/scrooge-crm/operator/model/image-digest") or ""
-            args.model_key = args.model_key or read_parameter(ssm, "/scrooge-crm/operator/model/artifact-key") or ""
         variables = dict(enable_case_gmail=args.enable_gmail, enable_lake=args.enable_lake,
-                         enable_model_endpoint=args.enable_model,
-                         model_image_digest=args.model_image, model_artifact_key=args.model_key,
                          legal_entity_id=os.environ.get("LEGAL_ENTITY_ID") or "sg",
                          core_banking_base_url=os.environ.get("CORE_BANKING_BASE_URL") or "https://core-banking-unconfigured.invalid")
     images = {name: args.revision for name in IMPLEMENTED}
@@ -295,15 +278,6 @@ def main():
         terraform("plan", "-input=false", "-no-color", variables=variables)
         return 0
     require_images(session.client("ecr"), args.revision, enabled_services(variables), include_lake=variables.get("enable_lake", False))
-    if variables["enable_model_endpoint"]:
-        digest = variables["model_image_digest"]
-        if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-            raise ValueError("A verified model sha256 digest is required")
-        session.client("ecr").describe_images(repositoryName="scrooge-crm/document-model", imageIds=[{"imageDigest": digest}])
-        session.client("s3").head_object(Bucket="scrooge-crm-123456789012-frontend-artifacts", Key=variables["model_artifact_key"])
-        if args.operation == "start":
-            for suffix, value in (("image-digest", digest), ("artifact-key", variables["model_artifact_key"])):
-                ssm.put_parameter(Name=f"/scrooge-crm/operator/model/{suffix}", Type="String", Value=value, Overwrite=True)
     session.client("s3").head_object(
         Bucket="scrooge-crm-123456789012-frontend-artifacts",
         Key=f"builds/{args.revision}/index.html")

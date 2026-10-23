@@ -17,13 +17,11 @@ export default defineConfig(({ command, mode }) => {
   const clientRequests = env.CLIENT_REQUEST_URL ?? 'http://localhost:8085';
   // Accounts now belong to Client Management; retain an explicit override for other environments.
   const accountManagement = env.ACCOUNT_MANAGEMENT_URL || clientManagement;
-  const documentAnalysis = env.DOCUMENT_ANALYSIS_URL ?? 'http://localhost:8080';
   const lakeAgent = env.LAKE_AGENT_URL ?? 'http://localhost:8090';
 
   // Vite matches the full request URL, so a query string is also a valid prefix boundary.
   // Specific main service routes must precede the consolidated Client Management fallback.
   const proxy: Record<string, { target: string; changeOrigin: true }> = {
-    '^/api/v1/clients/[^/]+/document-analyses(?:/|[?]|$)': { target: documentAnalysis, changeOrigin: true },
     '^/api/v1/clients/[^/]+/accounts(?:/|[?]|$)': { target: accountManagement, changeOrigin: true },
     '^/api/v1/accounts(?:/|[?]|$)': { target: accountManagement, changeOrigin: true },
     '^/api/v1/(cases|mailbox)(?:/|[?]|$)': { target: clientRequests, changeOrigin: true },

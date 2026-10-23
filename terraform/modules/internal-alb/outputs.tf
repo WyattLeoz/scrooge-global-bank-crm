@@ -13,7 +13,7 @@ output "internal" {
 output "target_groups" {
   description = "Listener-ready service targets."
   value       = { for name, target in aws_lb_target_group.service : name => { arn = target.arn, arn_suffix = target.arn_suffix } }
-  depends_on  = [aws_lb_listener_rule.service, aws_lb_listener_rule.current_user, aws_lb_listener_rule.document_unavailable]
+  depends_on  = [aws_lb_listener_rule.service, aws_lb_listener_rule.current_user]
 }
 output "origin" {
   description = "CloudFront origin, independent of ECS tasks."

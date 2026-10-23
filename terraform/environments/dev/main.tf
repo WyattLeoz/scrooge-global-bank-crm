@@ -70,7 +70,7 @@ module "cognito" {
 
 module "queue" {
   source   = "../../modules/sqs"
-  for_each = toset(["notifications", "audit", "document-jobs"])
+  for_each = toset(["notifications", "audit"])
   name     = "${local.name}-${each.key}"
 }
 
@@ -82,7 +82,6 @@ module "internal_alb" {
   application_security_group_id = aws_security_group.application.id
   services                      = toset(keys(local.active))
   routes                        = local.routes
-  enable_document_service       = var.enable_document_service
 }
 
 module "api_edge" {

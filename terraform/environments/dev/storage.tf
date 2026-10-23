@@ -39,7 +39,7 @@ resource "aws_kms_key" "main" {
 # Private object storage.
 
 resource "aws_s3_bucket" "private" {
-  for_each      = toset(["frontend", "documents", "engagement-models"])
+  for_each      = toset(["frontend", "engagement-models"])
   bucket        = "${local.name}-${data.aws_caller_identity.current.account_id}-${each.key}"
   force_destroy = true
 }
@@ -154,7 +154,7 @@ resource "aws_secretsmanager_secret" "database" {
 }
 
 resource "aws_secretsmanager_secret" "runtime" {
-  for_each                = toset(["client-machine", "document-machine", "client-crypto", "verification", "case-crypto"])
+  for_each                = toset(["client-machine", "client-crypto", "verification", "case-crypto"])
   name                    = "${local.name}/runtime/${each.key}"
   recovery_window_in_days = 0
 }
