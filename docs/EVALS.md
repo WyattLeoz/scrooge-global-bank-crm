@@ -2,6 +2,8 @@
 
 The case page's **Draft reply** button asks a model (Amazon Nova Lite on Bedrock) to write a reply that goes to a real client. Unit tests check our code. Evals check what the model actually writes. They run the real production code path against the real model, over a fixed set of client emails, and grade every draft.
 
+The **Ask the lake** agent (Admins) has its own evals: code checks with pass^k, and a rubric judge checked against labels. See [the lake README](../services/lake-exporter/README.md#evals).
+
 ## How to run
 
 You need an AWS sign-in to the dev account with Bedrock access. The dev environment does not have to be running: the evals call Bedrock directly, not the deployed services.

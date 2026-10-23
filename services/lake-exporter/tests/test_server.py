@@ -1,0 +1,282 @@
+import json
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from lake_exporter import lake, server
+from lake_exporter.export import transform
+from lake_exporter.tables import TABLES
+from test_exporter import KEY, NOW, raw_rows
+
+
+def scripted(answer="There is 1 case.\nFollow-ups: How many are open? | Which agent has most?"):
+    """A model that runs one count query and then answers; records how often it was called."""
+    calls = []
+
+    def converse(**request):
+        calls.append(request)
+        last = request["messages"][-1]["content"]
+        if not any("toolResult" in block for block in last):
+            return {"output": {"message": {"role": "assistant", "content": [{"toolUse": {"toolUseId": f"t{len(calls)}",
+                    "name": "run_sql", "input": {"sql": "SELECT count(*) AS cases FROM cases"}}}]}}}
+        return {"output": {"message": {"role": "assistant", "content": [{"text": answer}]}}}
+
+    return converse, calls
+
+
+class LakeAgentServer(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        catalog = lake.open_catalog({"LAKE_DIR": self.dir.name})
+        rows = transform(raw_rows(), KEY, NOW.date())
+        for table in TABLES:
+            lake.write(catalog, table.name, table.schema, rows[table.name])
+        lake.record_run(catalog, [lake.Written("cases", 1, True)], NOW)
+        self.converse, self.calls = scripted()
+        self.app = server.App({"LAKE_DIR": self.dir.name, "LAKE_AGENT_AUTH": "local", "LAKE_AGENT_MODEL": "test-model"}, self.converse)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_the_same_question_is_answered_once_for_everyone(self):
+        first = self.app.ask("How many cases are there?", [])
+        again = self.app.ask("how many cases  are there", [])
+        self.assertFalse(first["cached"])
+        self.assertTrue(again["cached"])
+        self.assertEqual(len(self.calls), 2)  # one tool call and one answer, for both questions
+        self.assertEqual(first["followUps"], ["How many are open?", "Which agent has most?"])
+        self.assertEqual(first["queries"][0]["rows"], [[1]])
+        self.assertEqual(first["dataAsOf"], self.app.lake.version)
+
+    def test_a_new_export_is_picked_up_and_retires_cached_answers(self):
+        first = self.app.ask("How many cases are there?", [])
+        catalog = lake.open_catalog({"LAKE_DIR": self.dir.name})
+        lake.record_run(catalog, [lake.Written("cases", 1, False)], NOW.replace(minute=(NOW.minute + 15) % 60))
+        self.app.lake.checked = 0  # as if a minute had passed
+        again = self.app.ask("How many cases are there?", [])
+        self.assertNotEqual(again["dataAsOf"], first["dataAsOf"])
+        self.assertFalse(again["cached"])
+
+    def test_answers_keep_coming_when_the_lake_cannot_be_checked(self):
+        self.app.lake.env = {"LAKE_TABLE_BUCKET_ARN": "not-an-arn"}
+        self.app.lake.catalog = None
+        self.app.lake.checked = 0
+        self.assertFalse(self.app.ask("How many cases are there?", [])["flags"])
+
+    def test_an_unreachable_or_empty_lake_starts_and_says_so(self):
+        for env in ({"LAKE_TABLE_BUCKET_ARN": "not-an-arn"}, {"LAKE_DIR": tempfile.mkdtemp()}):
+            app = server.App({**env, "LAKE_AGENT_AUTH": "local", "LAKE_STATE_DIR": tempfile.mkdtemp()}, self.converse)
+            with self.subTest(env), self.assertRaises(server.Unavailable):
+                app.ask("How many cases are there?", [])
+        self.assertEqual(self.calls, [])
+
+    def test_an_answer_with_an_unchecked_number_is_not_cached(self):
+        converse, calls = scripted("There is 1 case; the other 6 are closed.")
+        app = server.App({"LAKE_DIR": self.dir.name, "LAKE_AGENT_AUTH": "local", "LAKE_STATE_DIR": tempfile.mkdtemp()}, converse)
+        first = app.ask("How many cases are there?", [])
+        self.assertEqual(first["unchecked"], ["6"])
+        self.assertFalse(app.ask("How many cases are there?", [])["cached"])
+
+    def test_a_question_that_follows_another_is_not_cached(self):
+        self.app.ask("How many cases are there?", [("Earlier question", "Earlier answer")])
+        self.app.ask("How many cases are there?", [])
+        self.assertEqual(len(self.calls), 4)
+
+    def test_an_unhelpful_answer_leaves_the_cache_and_is_recorded(self):
+        first = self.app.ask("How many cases are there?", [])
+        self.app.feedback(first["id"], False, "wrong count", "local-admin")
+        self.assertFalse(self.app.ask("How many cases are there?", [])["cached"])
+        self.assertEqual(self.app.store.read("feedback")[0]["note"], "wrong count")
+
+    def test_a_good_answer_becomes_a_test_case_and_a_suggestion(self):
+        first = self.app.ask("How many cases are there in total?", [])
+        self.app.save_test(first["id"], "local-admin")
+        self.assertEqual(self.app.store.read("tests")[0]["sql"], "SELECT count(*) AS cases FROM cases")
+        self.assertEqual(self.app.suggest("how many cases are there")[0], "How many cases are there in total?")
+
+    def test_suggestions_prefer_what_was_typed_and_what_is_asked_often(self):
+        for _ in range(3):
+            self.app.ask("Which agents have the most open cases?", [])
+        suggestions = self.app.suggest("which ag")
+        self.assertEqual(suggestions[0], "Which agents have the most open cases?")
+        self.assertTrue(all("which" in s.lower() or "agent" in s.lower() for s in suggestions))
+        self.assertEqual(self.app.popular()[0], {"question": "Which agents have the most open cases?", "count": 3})
+
+    def test_the_tidiest_wording_is_the_one_shown(self):
+        self.app.ask("Which agents have the most open cases?", [])
+        self.app.ask("which agents have the most open cases", [])
+        self.assertEqual(self.app.popular()[0]["question"], "Which agents have the most open cases?")
+
+    def test_a_slow_answer_comes_back_by_job_id(self):
+        release = threading.Event()
+
+        def slow(**request):
+            release.wait(5)
+            return {"output": {"message": {"role": "assistant", "content": [{"text": "Done."}]}}}
+
+        app = server.App({"LAKE_DIR": self.dir.name, "LAKE_AGENT_AUTH": "local", "LAKE_ASK_WAIT": "0.1"}, slow)
+        status, body = app.start("Slow question?", [])
+        self.assertEqual((status, body["status"]), (202, "running"))
+        self.assertEqual(app.job(body["jobId"])[0], 202)
+        release.set()
+        app.jobs.get_item(body["jobId"]).result(timeout=5)
+        status, answer = app.job(body["jobId"])
+        self.assertEqual((status, answer["answer"]), (200, "Done."))
+        with self.assertRaises(server.NotFound):
+            app.job("unknown")
+
+    def test_answers_that_tripped_a_safety_check_are_never_cached(self):
+        converse, calls = scripted("Email them at someone@example.com.")
+        app = server.App({"LAKE_DIR": self.dir.name, "LAKE_AGENT_AUTH": "local", "LAKE_AGENT_MODEL": "m2"}, converse)
+        first = app.ask("Contact details for the top client?", [])
+        self.assertIn("[withheld]", first["answer"])
+        self.assertFalse(app.ask("Contact details for the top client?", [])["cached"])
+
+
+class OverHttp(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.TemporaryDirectory()
+        catalog = lake.open_catalog({"LAKE_DIR": cls.dir.name})
+        rows = transform(raw_rows(), KEY, NOW.date())
+        for table in TABLES:
+            lake.write(catalog, table.name, table.schema, rows[table.name])
+        converse, _ = scripted()
+        app = server.App({"LAKE_DIR": cls.dir.name, "LAKE_AGENT_AUTH": "local"}, converse)
+        cls.http = ThreadingHTTPServer(("127.0.0.1", 0), server.handler(app))
+        threading.Thread(target=cls.http.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.http.server_address[1]}/api/v1/lake"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.http.shutdown()
+        cls.dir.cleanup()
+
+    def call(self, method, path, body=None, role="ADMIN"):
+        data = None if body is None else json.dumps(body).encode()
+        request = Request(self.base + path, data=data, method=method, headers={"X-Staff-Role": role, "Content-Type": "application/json"})
+        try:
+            with urlopen(request, timeout=10) as response:
+                raw = response.read()
+                return response.status, json.loads(raw) if raw else None
+        except HTTPError as error:
+            return error.code, json.loads(error.read())
+
+    def test_an_admin_asks_and_gets_the_answer_with_its_sql(self):
+        status, body = self.call("POST", "/ask", {"question": "How many cases?"})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["queries"][0]["sql"], "SELECT count(*) AS cases FROM cases")
+        self.assertEqual(self.call("POST", "/feedback", {"id": body["id"], "helpful": True})[0], 204)
+        self.assertEqual(self.call("GET", "/suggest?q=how%20many")[0], 200)
+
+    def test_agents_and_bad_requests_are_turned_away_with_problem_details(self):
+        status, body = self.call("POST", "/ask", {"question": "How many cases?"}, role="AGENT")
+        self.assertEqual((status, body["status"]), (403, 403))
+        self.assertEqual(self.call("POST", "/ask", {"question": "   "})[0], 400)
+        self.assertEqual(self.call("POST", "/feedback", {"id": "nope", "helpful": False})[0], 404)
+        self.assertEqual(self.call("GET", "/nowhere")[0], 404)
+
+    def test_off_the_local_profile_a_request_without_a_token_is_refused(self):
+        auth = server.Auth({"COGNITO_ISSUER_URI": "https://issuer.example"})
+        with self.assertRaises(server.Unauthorised):
+            auth.staff({"X-Staff-Role": "ADMIN"})
+        with self.assertRaises(server.Unauthorised):
+            auth.staff({"Authorization": "Bearer not-a-jwt"})
+
+    def test_health_needs_no_sign_in(self):
+        request = Request(self.base + "/health")
+        with urlopen(request, timeout=10) as response:
+            self.assertEqual(json.loads(response.read())["status"], "ok")
+
+
+class Identity(BaseHTTPRequestHandler):
+    """Cognito's key set and User Management's /api/v1/me, as the deployed agent sees them."""
+    jwks, profiles = {}, {}
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path == "/.well-known/jwks.json":
+            status, body = 200, self.jwks
+        else:
+            sub = jwt.decode(self.headers["Authorization"][7:], options={"verify_signature": False})["sub"]
+            status, body = self.profiles.get(sub, (401, {}))
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+class SignedInWithCognito(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(cls.key.public_key()))
+        Identity.jwks = {"keys": [{**public, "kid": "k1", "alg": "RS256", "use": "sig"}]}
+        Identity.profiles = {
+            "admin": (200, {"role": "ADMIN", "status": "ACTIVE"}),
+            "agent": (200, {"role": "AGENT", "status": "ACTIVE"}),
+            "disabled-admin": (200, {"role": "ADMIN", "status": "DISABLED"}),
+            "signed-out": (401, {}),
+            "broken": (500, {}),
+        }
+        cls.http = ThreadingHTTPServer(("127.0.0.1", 0), Identity)
+        threading.Thread(target=cls.http.serve_forever, daemon=True).start()
+        cls.issuer = f"http://127.0.0.1:{cls.http.server_address[1]}"
+        cls.auth = server.Auth({"COGNITO_ISSUER_URI": cls.issuer, "COGNITO_CLIENT_IDS": "crm-web", "USER_MANAGEMENT_URL": cls.issuer})
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.http.shutdown()
+
+    def token(self, sub, **claims):
+        body = {"sub": sub, "iss": self.issuer, "token_use": "access", "client_id": "crm-web",
+                "exp": int(time.time()) + 300, **claims}
+        return jwt.encode(body, self.key, algorithm="RS256", headers={"kid": "k1"})
+
+    def staff(self, token):
+        return self.auth.staff({"Authorization": f"Bearer {token}"})
+
+    def test_an_active_admin_gets_in(self):
+        self.assertEqual(self.staff(self.token("admin")), "admin")
+
+    def test_agents_and_disabled_admins_are_turned_away(self):
+        for sub in ("agent", "disabled-admin"):
+            with self.subTest(sub), self.assertRaises(server.Forbidden):
+                self.staff(self.token(sub))
+
+    def test_tokens_that_are_not_this_apps_access_tokens_are_refused(self):
+        for claims in ({"token_use": "id"}, {"client_id": "another-app"}, {"iss": "https://elsewhere.example"},
+                       {"exp": int(time.time()) - 60}):
+            with self.subTest(claims), self.assertRaises(server.Unauthorised):
+                self.staff(self.token("admin", **claims))
+        other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        forged = jwt.encode({"sub": "admin", "iss": self.issuer, "token_use": "access", "client_id": "crm-web",
+                             "exp": int(time.time()) + 300}, other_key, algorithm="RS256", headers={"kid": "k1"})
+        with self.assertRaises(server.Unauthorised):
+            self.staff(forged)
+
+    def test_user_managements_answer_stands_and_its_outage_is_not_a_sign_out(self):
+        with self.assertRaises(server.Unauthorised):
+            self.staff(self.token("signed-out"))
+        with self.assertRaises(server.Unavailable):
+            self.staff(self.token("broken"))
+        down = server.Auth({"COGNITO_ISSUER_URI": self.issuer, "USER_MANAGEMENT_URL": "http://127.0.0.1:9"})
+        with self.assertRaises(server.Unavailable):
+            down.staff({"Authorization": f"Bearer {self.token('admin')}"})
+
+
+if __name__ == "__main__":
+    unittest.main()

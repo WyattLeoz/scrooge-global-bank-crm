@@ -20,3 +20,7 @@ output "origin" {
   value       = { arn = aws_lb.main.arn, dns_name = aws_lb.main.dns_name }
   depends_on  = [aws_lb_listener.main, aws_vpc_security_group_ingress_rule.cloudfront]
 }
+output "listener_arn" {
+  description = "HTTP listener, for routes owned outside this module (such as the optional lake agent)."
+  value       = aws_lb_listener.main.arn
+}

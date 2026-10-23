@@ -125,6 +125,22 @@ def wait_services(ecs, deployment):
             raise RuntimeError(f"{service['serviceName']} deployment failed")
 
 
+def check_lake_agent(ecs, deployment):
+    """The Ask the lake agent is optional like the lake: a failed rollout warns instead of failing dev."""
+    name = deployment.get("lake_agent_service")
+    if not name:
+        return
+    try:
+        ecs.get_waiter("services_stable").wait(cluster=deployment["cluster"], services=[name],
+                                               WaiterConfig={"Delay": 15, "MaxAttempts": 40})
+        service = ecs.describe_services(cluster=deployment["cluster"], services=[name])["services"][0]
+        if service["runningCount"] != service["desiredCount"] or any(
+                item.get("rolloutState") == "FAILED" for item in service.get("deployments", [])):
+            raise RuntimeError(f"{service['runningCount']} of {service['desiredCount']} tasks running")
+    except Exception as error:
+        print(f"::warning::The lake agent is not running ({error}). Ask the lake is unavailable; see its ECS logs.", flush=True)
+
+
 def write_summary(website):
     """Put the dev address at the top of the GitHub Actions run page."""
     path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -222,6 +238,7 @@ def resume(ssm, ecs, previous):
         ecs.update_service(cluster=deployment["cluster"], service=name, taskDefinition=definition,
                            forceNewDeployment=True, desiredCount=deployment["service_minimum_counts"][name])
     wait_services(ecs, deployment)
+    check_lake_agent(ecs, deployment)
     if deployment.get("transaction_import"):
         require_import_credentials(boto3.Session(region_name="ap-southeast-1").client("secretsmanager"), deployment, include_database=True)
     activate_imports(variables)
@@ -382,6 +399,7 @@ def main():
         ecs.update_service(cluster=deployment["cluster"], service=name, taskDefinition=definition,
                            forceNewDeployment=True, **capacity)
     wait_services(ecs, deployment)
+    check_lake_agent(ecs, deployment)
     publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, args.revision)
     require_import_credentials(store, deployment, include_database=True)
     activate_imports(variables)

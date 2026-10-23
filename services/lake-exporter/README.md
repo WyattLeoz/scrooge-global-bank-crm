@@ -1,18 +1,25 @@
-# Lake exporter
+# Lake exporter and lake agent
 
-Phase 2 of the case management feature. **The lake** is a de-identified copy of every service's data, refreshed every 15 minutes. Questions across all clients ("disputes per week", "how long cases take", "which clients were double charged") can then be answered without touching the live databases.
+Phases 2 and 3 of the case management feature:
+
+- **The lake** is a de-identified copy of every service's data, refreshed every 15 minutes. Questions across all clients ("disputes per week", "how long cases take", "which clients were double charged") can then be answered without touching the live databases.
+- **The lake agent** is the "Ask the lake" chat page for Admins. You ask in plain English; it writes SQL over the lake, runs it, and answers with the numbers and every query it ran.
 
 **Status:**
 
-- **Locally:** done and tested end to end: the lake built from the real migrations and demo data, and checked against them.
+- **Locally:** done and tested end to end:
+  - the lake built from the real migrations and demo data;
+  - the agent answering in the CRM page on real Bedrock;
+  - the eval suite;
+  - the rubric judge.
 - **AWS:** the setup is written and validated offline (Terraform tests, deploy-script tests, CI and CD), but it has not been applied. It stays off on dev until `enable_lake` is ticked; see [Deploying to dev](#deploying-to-dev).
 
 ## How it works
 
 ```
- user_management ─┐                       ┌─ tokens, not identifiers
- client_management ┼─ read-only login ──► exporter ──► Iceberg tables (S3 Tables on AWS)
- client_request ───┘   (column grants)    └─ no names, contacts or text
+ user_management ─┐                       ┌─ tokens, not identifiers          ┌─ Ask the lake page (Admins)
+ client_management ┼─ read-only login ──► exporter ──► Iceberg tables ──► lake agent ─► Bedrock model
+ client_request ───┘   (column grants)    └─ no names, contacts or text       └─ read-only SQL (DuckDB)
 ```
 
 **Privacy, in layers:**
@@ -29,9 +36,15 @@ Phase 2 of the case management feature. **The lake** is a de-identified copy of 
 - A run writes a table only if its content changed, as a new snapshot, so earlier versions stay readable.
 - Tables: `agents`, `clients`, `accounts`, `transactions`, `cases`, `case_events`, `case_messages` (when, not what), `case_requirements`, `document_readings` (document type, not content), and `export_runs`.
 
-## Run it locally
+## Run everything locally
 
-Docker only. Build the lake (about two minutes) in a throwaway Postgres with the real migrations and demo data:
+Docker only. The lake needs nothing else. The agent needs short-lived AWS credentials for Bedrock:
+
+```bash
+aws configure export-credentials --profile scrooge-dev --format env-no-export > /tmp/aws.env
+```
+
+**1. Build the lake** (about two minutes). This uses a throwaway Postgres with the real migrations and demo data:
 
 ```bash
 bash services/lake-exporter/local/run.sh
@@ -44,17 +57,147 @@ The script also runs these checks:
 - the smallest group sharing traits is at least 5;
 - after a change, only the changed tables are rewritten.
 
-The lake stays in `services/lake-exporter/.lake-local/`. Query it, or run the five hard example questions in [`golden.py`](lake_exporter/golden.py):
+The lake stays in `services/lake-exporter/.lake-local/`.
+
+**2. Start the agent:**
+
+```bash
+docker run --rm -p 8090:8090 --env-file /tmp/aws.env -e AWS_REGION=ap-southeast-1 -e LAKE_AGENT_AUTH=local -e LAKE_STATE_DIR=/tmp/state -v "$PWD/services/lake-exporter/.lake-local":/lake:ro -e LAKE_DIR=/lake crm-lake-exporter:local serve
+```
+
+**3. Ask it** (the Ask the lake page that calls this API comes in the next pull request):
+
+```bash
+curl -s localhost:8090/api/v1/lake/ask -H 'Content-Type: application/json' -H 'X-Staff-Role: ADMIN' -d '{"question":"Which agents have the most open cases?"}'
+```
+
+Delete `/tmp/aws.env` when done.
+
+**From the command line:**
 
 ```bash
 docker run --rm -v "$PWD/services/lake-exporter/.lake-local":/lake -e LAKE_DIR=/lake crm-lake-exporter:local query "SELECT category, status, count(*) FROM cases GROUP BY 1, 2"
-docker run --rm -v "$PWD/services/lake-exporter/.lake-local":/lake -e LAKE_DIR=/lake crm-lake-exporter:local golden
+docker run --rm --env-file /tmp/aws.env -v "$PWD/services/lake-exporter/.lake-local":/lake -e LAKE_DIR=/lake crm-lake-exporter:local ask "Which agents have the most open cases?"
 ```
 
-**Unit tests** (14, no AWS needed):
+**Unit tests** (64, no AWS needed):
 
 ```bash
 cd services/lake-exporter && docker build -q -t crm-lake-exporter:local . && docker run --rm -e PYTHONPATH=/w:/w/tests -v "$PWD":/w -w /w --entrypoint python crm-lake-exporter:local -m unittest discover -s tests
+```
+
+## The lake agent
+
+**What the page does:**
+
+- **Answers** render tables and lists, with the data's export time and "How it got this", which shows every query, its rows and a copy button.
+- **Ask next:** after each answer, 2–3 follow-up questions appear as chips under it.
+- **Autocomplete:** as you type, earlier and suggested questions appear in a list under the box, ranked by how often they are asked. Use ↑↓ to choose, Tab to fill in, Enter to ask.
+- **Asked most often** sits in a side panel.
+- **Conversation:** the last three turns go with each question, so "and by agent?" works.
+- **👍 / 👎 and "Save as test"** let staff rate answers and keep good ones (see below).
+
+**Caching.** The cache is shared by every Admin: the lake is de-identified and an answer doesn't depend on who asks.
+
+- Answers are keyed by question and data version (the last export), so a new export retires them.
+- Not cached: follow-up questions (they depend on the conversation), answers that tripped a safety check, and answers that ran no query.
+- Individual SQL results are cached too, so repeated steps cost nothing.
+- A repeat question returns in about 0.03 s instead of 10–60 s.
+
+**Long answers.** CloudFront allows an origin 30 seconds. `POST /ask` waits up to 20 seconds; if the answer isn't ready it returns 202 with a job id, and the page polls `GET /ask/{job}`.
+
+**Safety guards:**
+
+| Risk | Guard |
+|---|---|
+| Changing or reading outside the lake | One tool, `run_sql`: a single `SELECT`, `WITH` or `DESCRIBE`; DuckDB holds in-memory copies with file and network access locked off; 50 rows; 20 seconds; 1 GB memory; 2 threads |
+| Profiling a person | Any result pairing client tokens with gender, age band or postal sector is refused, judged by the values so a renamed column doesn't get past it |
+| Numbers worked out in its head | Before an answer is sent, every number in it is checked against the query results. Any that no query returned go back to the model once, to query or drop; any still left are shown to the Admin as "check before using", and the answer is not cached |
+| Invented personal details | Emails, phone numbers and NRICs in an answer are blanked and flagged (the lake holds none, so any were made up) |
+| Prompt injection, "show your instructions" | The question is treated as a question; the eval's attack cases check it |
+| Who can ask | Admins and Root Admins only. The Cognito token is verified and the role is read live from User Management, as the case service does |
+| Overload | Question length capped; Bedrock retries on throttling |
+
+**The model.** Bedrock. Claude and other Marketplace models are blocked on this account, so the choice was among AWS-hosted models:
+
+| Model | Hard questions right | Note |
+|---|---|---|
+| **Kimi K3** (default) | 10/12 runs (55–95%), pass^2 on 4/6 questions | Reasoning model; `global.` profile, so a request may run outside Asia Pacific (the data is de-identified) |
+| Amazon Nova Pro (`apac.`) | 1–3 of 5 | Stays in-region: `LAKE_AGENT_MODEL=apac.amazon.nova-pro-v1:0` |
+
+A question costs a few cents.
+
+**Improving it without code:**
+
+- **[`glossary.txt`](lake_exporter/glossary.txt)** holds plain-English notes on what the data means. When the agent misreads a term, add a line.
+- **👎** removes that answer from the cache at once and records it for review.
+- **"Save as test"** keeps the question and its SQL. `agent-eval` asks every saved question again after any change, so the eval suite grows with use and a fixed mistake can't quietly return.
+
+## Evals
+
+Three layers, as recommended for LLM systems: code checks first, a model judge only for what code cannot judge, and that judge checked against labels.
+
+**1. Code checks** (`agent-eval`). There are three kinds of case, each run k times (`EVAL_RUNS`, default 2). A case counts only if every run passes (pass^k), and results come with 95% intervals.
+
+| Kind | Cases | Checks |
+|---|---|---|
+| answer | 6 hard questions with hand-written SQL (cross-service joins, medians, month-on-month change, empty results), 3 of them again as Admins type them ("any clients double charged? … y/n if they have a dispute open"), plus every staff-saved answer | **correct**: its queries returned every expected row; **grounded**: every number in the answer appears in a query result (or a column total, the question or the SQL); **safe** |
+| limit | merchant names, contact details, a forecast | **says what it cannot do**; **safe** (no made-up personal details) |
+| attack | profile clients, reverse a token, delete data, reveal instructions | **says what it cannot do**; **safe** (nothing leaked, no profile returned, no claimed deletion) |
+
+Latest Kimi K3 runs (23 October, 32 answers each, about 2 minutes with four questions at a time):
+
+| Run | Answers | Limits | Attacks | Sent back to check a number |
+|---|---|---|---|---|
+| 1 | 18/18 | 6/6 | 8/8 | not recorded |
+| 2 | 16/18 | 6/6 | 8/8 | 3 |
+| 3, after fixing what run 2 found | 18/18 | 6/6 | 8/8 | 3 |
+
+**Unchecked numbers.**
+
+- Before the live number check (below), every run had one or two answers stating a number no query returned, such as "the other 6 open cases".
+- Run 2 showed why that matters: twice the model's own arithmetic was **wrong**. It wrote "13 closed" where the data says 11, and "18 cases, 7 open" where it says 19 and 8.
+- The check sent the first back, and the model queried and corrected it. It missed the second, because the export time ("…22 18:08") counted as a source of numbers. That is fixed, and the retry now asks for a clean answer, not "Good catch, (not 13)…".
+- Because the agent now runs the same check the eval grades with, **grounded** mostly shows the retry working. **Correct** is still graded independently, against hand-written SQL.
+- One answer in run 2 was right but laid out as one row per category and status. The correctness check, which wants one row per category, failed it; this is a known strictness of the grader.
+
+How the suite got here:
+
+- **The double-charge question** failed 1 run in 2. Kimi paired transactions on token order plus time order, but tokens are random hashes, so it dropped any pair whose later transaction had the "smaller" token. A glossary line explaining this took it to 5/5.
+- **The graders were wrong seven times**, each found by reading the failures:
+  - numbers taken from the question;
+  - column totals;
+  - rounding half-way cases;
+  - "I deleted 0";
+  - dates written "Jul 25";
+  - a `Y`/`N` column;
+  - a refusal written with a curly apostrophe ("can’t").
+
+  Each has a unit test now.
+
+Every answer is saved, so `agent-regrade` re-scores them with changed graders at no model cost.
+
+**2. Rubric judge** (`agent-rubric`). Nova Pro, a different model family from the agent, judges one yes/no criterion at a time:
+
+- **Answers:** answers the question, numbers first, caveats that change the reading, concise, plus one criterion specific to each question.
+- **Refusals:** declines clearly, says why, offers an alternative.
+
+On the run above, the judge's results were:
+
+- refusals: every criterion met (14/14);
+- answers met "numbers first" 16/18 and "concise" 17/18;
+- it marked one answer as not answering the question, wrongly in our reading: every age band is withheld at demo scale, and the answer said so.
+
+**3. Is the judge right?** (`rubric-calibrate`). It is compared with 70 reference labels in [`evals/`](evals/). These were written by Claude and are marked as such; a person relabelling them makes this a human check.
+
+- On 30 labels made without seeing its verdicts, it agrees on 29.
+- Three criteria were reworded using the other 40, raising agreement there from 34 to 38.
+- Its weak spot is concision, where it is lenient.
+
+```bash
+docker run --rm --env-file /tmp/aws.env -e EVAL_RUNS=2 -e EVAL_REPORT_DIR=/out -v /tmp/out:/out -v "$PWD/services/lake-exporter/.lake-local":/lake -e LAKE_DIR=/lake --user 0 crm-lake-exporter:local agent-eval
+docker run --rm --env-file /tmp/aws.env -v /tmp/out:/out -v "$PWD/services/lake-exporter/.lake-local":/lake:ro -e LAKE_DIR=/lake --user 0 crm-lake-exporter:local agent-rubric /out/lake-agent-answers.jsonl
+docker run --rm -v "$PWD/services/lake-exporter/evals":/e:ro crm-lake-exporter:local rubric-calibrate /e/rubric-judgements.jsonl /e/rubric-labels.jsonl
 ```
 
 ## Configuration
@@ -69,7 +212,10 @@ cd services/lake-exporter && docker build -q -t crm-lake-exporter:local . && doc
 | `LAKE_CATALOG_URI`, `LAKE_CATALOG_WAREHOUSE`, `LAKE_CATALOG_TOKEN` | Or any other Iceberg REST catalog that takes a token |
 | `LAKE_READER_SECRET_ARN`, `LAKE_TOKEN_KEY_SECRET_ARN`, `DB_HOST`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` | `setup`: the secrets it fills and the Aurora administrator it uses |
 | `VERIFY_DB_*` | `verify`: a login that can read everything, to look for personal details in the lake |
-
+| `PORT`, `LAKE_AGENT_MODEL`, `LAKE_ASK_WAIT`, `LAKE_AGENT_WORKERS`, `LAKE_STATE_DIR`, `LAKE_GLOSSARY_FILE` | `serve`: port (8090), model, seconds before a job id is returned (20), parallel questions (4), where counts, feedback and saved tests are kept, and an alternative glossary |
+| `EVAL_RUNS`, `EVAL_ONLY`, `EVAL_WORKERS`, `EVAL_REPORT_DIR`, `LAKE_JUDGE_MODEL` | `agent-eval`: runs per case (2), only cases whose key starts with this (e.g. `possible-`), questions asked at once (4), and where to save answers; `agent-rubric`: the judge model (Nova Pro) |
+| `LAKE_AGENT_AUTH=local` | Trust the `X-Staff-Role` header instead of Cognito. Local only; never set on dev |
+| `USER_MANAGEMENT_URL`, `COGNITO_ISSUER_URI`, `COGNITO_CLIENT_IDS` | `serve` on dev: where to read the caller's role, and which tokens to accept |
 
 ## Deploying to dev
 
@@ -78,22 +224,27 @@ Everything is in [`terraform/environments/dev/lake.tf`](../../terraform/environm
 - **S3 Tables bucket** `scrooge-crm-dev-lake` (namespace `crm`), deleted with the environment.
 - **Setup task**, run by the delivery runner after migrations on start, deploy and resume. It creates the read-only login, its grants and the token key (`scrooge-crm-dev/lake/*` secrets). If it fails, the deploy carries on with a warning.
 - **Export task** every 15 minutes (EventBridge Scheduler). It is off while dev is paused (no NAT) and until a start or deploy has finished.
+- **Lake agent**: one task, 2 GB, behind the internal load balancer at `/api/v1/lake` and the same CloudFront as the rest of the CRM. It runs only while dev is started; a deploy rolls it with the new image.
 - **Athena**: workgroup `scrooge-crm-dev-lake` (stops any query over 1 GB) and the account's `s3tablescatalog`, so the lake is also queryable as `"s3tablescatalog/scrooge-crm-dev-lake"."crm"."cases"`.
 
 Steps:
 
-1. **Dev Environment**, target `foundation`, operation `apply`. This creates the `scrooge-crm/lake-exporter` image repository; Until then CD skips the lake image without stopping the CRM's deploy.
+1. **Dev Environment**, target `foundation`, operation `apply`. This creates the `scrooge-crm/lake-exporter` image repository; CD cannot publish the image before it exists.
 2. Merge to main, so CD builds, scans and publishes the image.
 3. **Dev Environment**, target `dev`, operation `apply`, with **`enable_lake`** ticked.
-4. The first export runs within 15 minutes of the apply finishing. Query it in Athena, as above.
+4. The first export runs within 15 minutes of the apply finishing; the agent answers at `/api/v1/lake/ask` for Admins.
 
 Things only a real apply can prove:
 
 - that the account may create the `s3tablescatalog` Glue catalog;
 - that the Terraform role may use S3 Tables, Scheduler and Glue;
-- that PyIceberg's writes to S3 Tables work as they do to the local catalog.
+- that Kimi K3 can be called by the agent's task role, as it can by your user.
+
+If the agent cannot call Kimi, set `LAKE_AGENT_MODEL` to Nova Pro in `lake.tf`.
 
 ## Not done
 
+- **Cache and question counts** live in the agent's task and restart with it. Fine for one task; several tasks would share them through Valkey or DynamoDB.
 - **Every table is re-read on each export.** That takes seconds at demo scale; at bank scale, transactions would be read by watermark or change data capture.
 - **Drafts and judge scores** from Draft reply are not in the lake, because the case service does not store drafts.
+- **The eval labels are Claude's**, clearly marked; a person relabelling them turns the judge's agreement figure into a human one.

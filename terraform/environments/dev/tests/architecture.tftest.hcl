@@ -201,6 +201,10 @@ run "lake_exports_on_a_schedule_once_started" {
     condition     = aws_s3tables_namespace.crm["enabled"].namespace == "crm" && length(aws_secretsmanager_secret.lake) == 2 && length(module.service) == 3
     error_message = "The lake adds its bucket, namespace and two secrets, and none of the CRM services."
   }
+  assert {
+    condition     = aws_ecs_service.lake_agent["enabled"].desired_count == 1 && aws_lb_target_group.lake_agent["enabled"].health_check[0].path == "/api/v1/lake/health" && aws_lb_listener_rule.lake_agent["enabled"].priority == 45
+    error_message = "A started environment runs one lake agent behind /api/v1/lake."
+  }
 }
 
 run "lake_schedule_is_off_while_paused" {
@@ -212,5 +216,9 @@ run "lake_schedule_is_off_while_paused" {
   assert {
     condition     = aws_scheduler_schedule.lake_export["enabled"].state == "DISABLED"
     error_message = "A paused environment has no NAT, so the export schedule must be off."
+  }
+  assert {
+    condition     = aws_ecs_service.lake_agent["enabled"].desired_count == 0
+    error_message = "A paused environment runs no lake agent."
   }
 }

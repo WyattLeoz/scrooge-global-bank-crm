@@ -1,0 +1,16 @@
+# What the lake's data means, read by the lake agent with every question.
+# Plain English, one point per line starting with '- '. Staff can add a line when the agent misreads a term;
+# lines starting with # are ignored. Run `agent-eval` after a change.
+- Case categories: TRANSACTION_DISPUTE, PERSONAL_DETAILS_CHANGE, GENERAL_ENQUIRY.
+- Case statuses: NEW, IN_REVIEW, NEEDS_INFORMATION (waiting on the client), ESCALATED, APPROVED, REJECTED,
+  COMPLETED. Closed means COMPLETED or REJECTED; anything else is open.
+- A case's history is in case_events: each status change has to_status and occurred_at. A case was closed
+  at its last event whose to_status is COMPLETED or REJECTED.
+- A case's client token matches clients.client and transactions.client; its agent matches agents.agent.
+- Transaction types are DEPOSIT and WITHDRAWAL; statuses COMPLETED, PENDING and FAILED. Only a COMPLETED
+  WITHDRAWAL took money from the client: a FAILED one did not, so it is not a charge.
+- For durations in days, use date_diff('hour', start, end) / 24.0, not whole days.
+- A client has several accounts and many transactions: after joining to them, count DISTINCT clients.
+- Tokens are keyed hashes, so their order is random and says nothing about time. To pair rows (two
+  transactions, two events), use occurred_at for order and a different-token test such as a.x <> b.x,
+  never token order combined with time order.

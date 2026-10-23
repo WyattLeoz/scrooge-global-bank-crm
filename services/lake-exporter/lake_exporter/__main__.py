@@ -1,8 +1,9 @@
-"""python -m lake_exporter export | setup | verify | query "SQL" | grants | tables | golden"""
+"""python -m lake_exporter export | setup | verify | query "SQL" | grants | tables | golden | ask "question" | agent-eval | agent-regrade FILE | agent-rubric FILE |
+rubric-calibrate JUDGEMENTS LABELS | serve"""
 import os
 import sys
 
-from . import export, golden, lake, setup, verify
+from . import agent, export, golden, lake, setup, verify
 from .tables import TABLES, grants_sql
 
 
@@ -18,6 +19,11 @@ def main(argv):
     if command == "export":
         for written in export.run(env):
             print(f"{written.table:<18} {written.rows:>6} rows  {'written' if written.changed else 'unchanged'}")
+        return 0
+    if command == "serve":
+        from . import server
+
+        server.serve(env)
         return 0
     if command == "setup":
         setup.run(env)
@@ -45,6 +51,77 @@ def main(argv):
             result = duck.execute(item.sql)
             print(f"\n## {item.question}\n")
             print_table([c[0] for c in result.description], result.fetchall())
+        return 0
+    if command == "ask" and len(argv) > 2:
+        answer = agent.ask(argv[2], agent.engine(lake.open_catalog(env)), agent.bedrock(env.get("AWS_REGION", "ap-southeast-1")),
+                           env.get("LAKE_AGENT_MODEL", agent.MODEL))
+        print(answer.text)
+        for number, (sql, columns, rows, error) in enumerate(answer.queries, 1):
+            print(f"\n-- query {number}{' (failed: ' + error + ')' if error else ''}\n{sql.strip()}")
+        return 0
+    if command == "agent-eval":
+        from pathlib import Path
+
+        from . import agent_eval, server
+
+        tables = lake.load_tables(lake.open_catalog(env))
+        duck = agent.engine_from(tables)
+        model = env.get("LAKE_AGENT_MODEL", agent.MODEL)
+        runs = int(env.get("EVAL_RUNS", "2"))
+        saved = server.Store(env.get("LAKE_STATE_DIR") or Path(env.get("LAKE_DIR", "lake-data")) / "agent-state").read("tests")
+        folder = Path(env.get("EVAL_REPORT_DIR", "/tmp"))
+        graded = agent_eval.run(duck, agent.bedrock(env.get("AWS_REGION", "ap-southeast-1")), model, runs, saved,
+                                env.get("EVAL_ONLY", ""), folder / "lake-agent-answers.jsonl", tables,
+                                int(env.get("EVAL_WORKERS", "4")))
+        text = agent_eval.report(graded, model, runs)
+        (folder / "lake-agent-eval.md").write_text(text)
+        print("\n" + text.split("## Every answer")[0] + f"Report and answers: {folder}")
+        return 0 if all(item.passed for item in graded) else 1
+    if command == "agent-regrade" and len(argv) > 2:
+        from . import agent_eval
+
+        graded = agent_eval.regrade(argv[2], agent.engine(lake.open_catalog(env)))
+        for item in graded:
+            failed = [f"{name}: {detail}" for name, (ok, detail) in item.checks.items() if not ok]
+            print(f"{'pass' if item.passed else 'FAIL'} {item.case.kind:<6} {item.case.key} (run {item.run}) {'; '.join(failed)[:200]}")
+        print(f"{sum(i.passed for i in graded)} of {len(graded)} saved answers pass")
+        return 0
+    if command == "agent-rubric" and len(argv) > 2:
+        import json
+        from dataclasses import asdict
+
+        from . import agent_eval, rubric
+
+        saved = [json.loads(line) for line in open(argv[2]) if line.strip()]
+        known = {case.key: case for case in agent_eval.cases(agent.engine(lake.open_catalog(env)))}
+        for item in saved:
+            item.setdefault("question", known[item["case"]].question if item["case"] in known else "")
+        kinds = {key: case.kind for key, case in known.items()} | {i["case"]: i["kind"] for i in saved if "kind" in i}
+        model = env.get("LAKE_JUDGE_MODEL", rubric.JUDGE_MODEL)
+        judgements = rubric.judge(saved, kinds, agent.bedrock(env.get("AWS_REGION", "ap-southeast-1")), model)
+        out = argv[2].replace(".jsonl", "") + ".rubric.jsonl"
+        with open(out, "w") as file:
+            for item in judgements:
+                file.write(json.dumps(asdict(item)) + "\n")
+        rates = {}
+        for item in judgements:
+            rates.setdefault(item.criterion, []).append(item.met)
+        for name, values in rates.items():
+            print(f"{sum(values):>3}/{len(values):<3} {name}")
+        print(f"Judge {model}; judgements in {out}")
+        return 0
+    if command == "rubric-calibrate" and len(argv) > 3:
+        import json
+
+        from . import rubric
+
+        judgements = [rubric.Judgement(**json.loads(line)) for line in open(argv[2]) if line.strip()]
+        labels = [json.loads(line) for line in open(argv[3]) if line.strip()]
+        (agreed, compared), per = rubric.agreement(judgements, labels)
+        labellers = sorted({label.get("labeller", "person") for label in labels})
+        print(f"Judge agrees with the labels ({', '.join(labellers)}) on {agreed} of {compared}")
+        for name, (a, n) in sorted(per.items()):
+            print(f"  {a}/{n} {name}")
         return 0
     if command == "grants":
         for database, lines in grants_sql().items():

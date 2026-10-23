@@ -290,6 +290,16 @@ class LakeTests(unittest.TestCase):
             environment.setup_lake(MagicMock(), {"lake_setup_task": None})
         run.assert_not_called()
 
+    def test_a_failed_lake_agent_warns_and_never_blocks(self):
+        ecs = MagicMock()
+        ecs.describe_services.return_value = {"services": [{"runningCount": 0, "desiredCount": 1, "deployments": []}]}
+        with patch("builtins.print") as printed:
+            environment.check_lake_agent(ecs, {"cluster": "c", "lake_agent_service": "lake-agent"})
+        self.assertIn("::warning::The lake agent is not running", printed.call_args.args[0])
+        ecs = MagicMock()
+        environment.check_lake_agent(ecs, {"cluster": "c", "lake_agent_service": None})
+        ecs.get_waiter.assert_not_called()
+
     def test_lake_follows_the_stored_release_and_its_image_is_required_only_when_on(self):
         release = {"images": {}, "tools": "old", "frontend": "old", "copilot": False, "model": False, "model_image": "", "model_key": ""}
         self.assertFalse(environment.release_variables(release)["enable_lake"])

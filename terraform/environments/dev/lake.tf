@@ -265,3 +265,121 @@ resource "aws_scheduler_schedule" "lake_export" {
   }
 
 }
+
+# The lake agent: the "Ask the lake" page's backend (python -m lake_exporter serve), behind the same
+# CloudFront and internal ALB as the services at /api/v1/lake. One task while dev is started; its cache
+# and question counts live in the task and restart with it.
+resource "aws_lb_target_group" "lake_agent" {
+  for_each             = local.lake
+  name_prefix          = "lake-"
+  port                 = 8080
+  protocol             = "HTTP"
+  target_type          = "ip"
+  vpc_id               = module.network.vpc_id
+  deregistration_delay = 30
+  health_check {
+    path    = "/api/v1/lake/health"
+    matcher = "200"
+  }
+}
+
+resource "aws_lb_listener_rule" "lake_agent" {
+  for_each     = local.lake
+  listener_arn = module.internal_alb.listener_arn
+  priority     = 45
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.lake_agent["enabled"].arn
+  }
+  condition {
+    path_pattern {
+      values = ["/api/v1/lake", "/api/v1/lake/*"]
+    }
+  }
+}
+
+# Reads the lake and asks Bedrock; nothing else.
+resource "aws_iam_role" "lake_agent" {
+  for_each           = local.lake
+  name               = "${local.name}-lake-agent"
+  assume_role_policy = data.aws_iam_policy_document.tasks.json
+}
+
+resource "aws_iam_role_policy" "lake_agent" {
+  for_each = local.lake
+  role     = aws_iam_role.lake_agent["enabled"].id
+  policy = jsonencode({
+    Version = "2012-10-17", Statement = [
+      {
+        Effect = "Allow"
+        Action = ["s3tables:GetTableBucket", "s3tables:ListNamespaces", "s3tables:GetNamespace", "s3tables:ListTables", "s3tables:GetTable",
+        "s3tables:GetTableMetadataLocation", "s3tables:GetTableData"]
+        Resource = [aws_s3tables_table_bucket.lake["enabled"].arn, "${aws_s3tables_table_bucket.lake["enabled"].arn}/table/*"]
+      },
+      {
+        # Regional and global inference profiles, and the models they route to in any region.
+        Effect = "Allow", Action = ["bedrock:InvokeModel"]
+        Resource = ["arn:aws:bedrock:*::foundation-model/*", "arn:aws:bedrock:::foundation-model/*",
+        "arn:aws:bedrock:*:${data.aws_caller_identity.current.account_id}:inference-profile/*"]
+      },
+    ]
+  })
+}
+
+resource "aws_ecs_task_definition" "lake_agent" {
+  for_each                 = local.lake
+  family                   = "${local.name}-lake-agent"
+  cpu                      = 512
+  memory                   = 2048
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.lake_agent["enabled"].arn
+  container_definitions = jsonencode([{
+    name         = "lake-agent"
+    image        = "${data.aws_ecr_repository.lake["enabled"].repository_url}:${lookup(var.service_image_tags, "lake-exporter", "unpublished")}"
+    essential    = true
+    command      = ["serve"]
+    portMappings = [{ containerPort = 8080, protocol = "tcp" }]
+    environment = [
+      { name = "PORT", value = "8080" },
+      { name = "AWS_REGION", value = var.aws_region },
+      { name = "LAKE_TABLE_BUCKET_ARN", value = aws_s3tables_table_bucket.lake["enabled"].arn },
+      { name = "LAKE_STATE_DIR", value = "/tmp/lake-agent" },
+      { name = "USER_MANAGEMENT_URL", value = "http://user-management.crm.local:8080" },
+      { name = "COGNITO_ISSUER_URI", value = local.issuer },
+      { name = "COGNITO_CLIENT_IDS", value = module.cognito.human_client.id },
+    ]
+    logConfiguration = {
+      logDriver = "awslogs", options = {
+        awslogs-group = aws_cloudwatch_log_group.lake["enabled"].name, awslogs-region = var.aws_region, awslogs-stream-prefix = "agent"
+      }
+    }
+  }])
+}
+
+resource "aws_ecs_service" "lake_agent" {
+  for_each                          = local.lake
+  name                              = "lake-agent"
+  cluster                           = aws_ecs_cluster.main.id
+  task_definition                   = aws_ecs_task_definition.lake_agent["enabled"].arn
+  desired_count                     = var.start_services && !var.paused ? 1 : 0
+  launch_type                       = "FARGATE"
+  platform_version                  = "1.4.0"
+  health_check_grace_period_seconds = 120
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+  network_configuration {
+    assign_public_ip = false
+    subnets          = module.network.application_subnet_ids
+    security_groups  = [aws_security_group.application.id]
+  }
+  load_balancer {
+    target_group_arn = aws_lb_target_group.lake_agent["enabled"].arn
+    container_name   = "lake-agent"
+    container_port   = 8080
+  }
+  depends_on = [aws_lb_listener_rule.lake_agent, aws_iam_role_policy.lake_agent]
+}
