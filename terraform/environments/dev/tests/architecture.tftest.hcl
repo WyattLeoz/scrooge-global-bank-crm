@@ -172,8 +172,8 @@ run "lake_exports_on_a_schedule_once_started" {
     error_message = "The lake adds its bucket, namespace and two secrets, and none of the CRM services."
   }
   assert {
-    condition     = aws_ecs_service.lake_agent["enabled"].desired_count == 1 && aws_lb_target_group.lake_agent["enabled"].health_check[0].path == "/api/v1/lake/health" && aws_lb_listener_rule.lake_agent["enabled"].priority == 45
-    error_message = "A started environment runs one lake agent behind /api/v1/lake."
+    condition     = aws_ecs_service.lake_agent["enabled"].desired_count == 2 && aws_lb_target_group.lake_agent["enabled"].health_check[0].path == "/api/v1/lake/health" && aws_lb_listener_rule.lake_agent["enabled"].priority == 45
+    error_message = "A started environment runs two lake agents behind /api/v1/lake."
   }
   assert {
     condition     = aws_dynamodb_table.lake_agent["enabled"].name == "scrooge-crm-dev-lake-agent" && aws_dynamodb_table.lake_agent["enabled"].ttl[0].attribute_name == "expires" && aws_dynamodb_table.lake_agent["enabled"].point_in_time_recovery[0].enabled

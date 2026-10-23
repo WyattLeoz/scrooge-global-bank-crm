@@ -267,8 +267,8 @@ resource "aws_scheduler_schedule" "lake_export" {
 }
 
 # The lake agent: the "Ask the lake" page's backend (python -m lake_exporter serve), behind the same
-# CloudFront and internal ALB as the services at /api/v1/lake. One task while dev is started; what it
-# keeps between questions is in the table below, so more copies could share it.
+# CloudFront and internal ALB as the services at /api/v1/lake. Two tasks while dev is started, so a deploy
+# or a stopped task leaves one answering; what they keep between questions is shared in the table below.
 
 # Cached answers and questions still being worked out (both expire), and question counts, feedback and
 # saved tests (which stay). Partition key: the kind of record; sort key: its key within the kind.
@@ -405,7 +405,7 @@ resource "aws_ecs_service" "lake_agent" {
   name                              = "lake-agent"
   cluster                           = aws_ecs_cluster.main.id
   task_definition                   = aws_ecs_task_definition.lake_agent["enabled"].arn
-  desired_count                     = var.start_services && !var.paused ? 1 : 0
+  desired_count                     = var.start_services && !var.paused ? 2 : 0
   launch_type                       = "FARGATE"
   platform_version                  = "1.4.0"
   health_check_grace_period_seconds = 120

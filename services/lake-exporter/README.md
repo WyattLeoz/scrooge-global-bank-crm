@@ -12,7 +12,11 @@ Phases 2 and 3 of the case management feature:
   - the agent answering in the CRM page on real Bedrock;
   - the eval suite;
   - the rubric judge.
-- **AWS:** the setup is written and validated offline (Terraform tests, deploy-script tests, CI and CD), but it has not been applied. It stays off on dev until `enable_lake` is ticked; see [Deploying to dev](#deploying-to-dev).
+- **AWS:** applied and working on dev since October 2026. It is on only while `enable_lake` is ticked; see [Deploying to dev](#deploying-to-dev). Checked there:
+  - the export on its schedule;
+  - the agent answering through CloudFront, with no answer without sign-in;
+  - the agent's task role calling Kimi K3;
+  - its state in DynamoDB surviving a restart of the agent.
 
 ## How it works
 
@@ -247,7 +251,7 @@ Everything is in [`terraform/environments/dev/lake.tf`](../../terraform/environm
 - **S3 Tables bucket** `scrooge-crm-dev-lake` (namespace `crm`), deleted with the environment.
 - **Setup task**, run by the delivery runner after migrations on start, deploy and resume. It creates the read-only login, its grants and the token key (`scrooge-crm-dev/lake/*` secrets). If it fails, the deploy carries on with a warning.
 - **Export task** every 15 minutes (EventBridge Scheduler). It is off while dev is paused (no NAT) and until a start or deploy has finished.
-- **Lake agent**: one task, 2 GB, behind the internal load balancer at `/api/v1/lake` and the same CloudFront as the rest of the CRM. It runs only while dev is started; a deploy rolls it with the new image. What it keeps is in the DynamoDB table `scrooge-crm-dev-lake-agent`, deleted with the environment.
+- **Lake agent**: two tasks of 2 GB each, behind the internal load balancer at `/api/v1/lake` and the same CloudFront as the rest of the CRM. Either can answer any request, because what they keep is shared in the DynamoDB table `scrooge-crm-dev-lake-agent` (deleted with the environment); a deploy replaces them one at a time, so Ask the lake stays up. They run only while dev is started.
 - **Athena**: workgroup `scrooge-crm-dev-lake` (stops any query over 1 GB) and the account's `s3tablescatalog`, so the lake is also queryable as `"s3tablescatalog/scrooge-crm-dev-lake"."crm"."cases"`.
 
 Steps:
@@ -257,13 +261,7 @@ Steps:
 3. **Dev Environment**, target `dev`, operation `apply`, with **`enable_lake`** ticked.
 4. Sign in as an Admin and open **Ask the lake**. The first export runs within 15 minutes of the apply finishing.
 
-Things only a real apply can prove:
-
-- that the account may create the `s3tablescatalog` Glue catalog;
-- that the Terraform role may use S3 Tables, Scheduler and Glue;
-- that Kimi K3 can be called by the agent's task role, as it can by your user.
-
-If the agent cannot call Kimi, set `LAKE_AGENT_MODEL` to Nova Pro in `lake.tf`.
+The first apply on dev also proved what offline checks could not: the account may create the `s3tablescatalog` Glue catalog, the Terraform role may use S3 Tables, Scheduler and Glue, and the agent's task role may call Kimi K3. If Kimi is ever unavailable, set `LAKE_AGENT_MODEL` to Nova Pro in `lake.tf`.
 
 ## Not done
 
