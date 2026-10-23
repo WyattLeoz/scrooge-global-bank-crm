@@ -1,0 +1,595 @@
+{
+  "author": "claude-written",
+  "labeller": "claude-reference",
+  "today": "2026-10-23",
+  "note": "Synthetic documents for DocumentEvals, rendered by evals/generate-documents.mjs. Every issuer and person is made up and every page is marked SPECIMEN. expect gives the outcome of each DocumentChecks rule for the requirement named; kinds lists the acceptable document kinds.",
+  "cases": [
+    {
+      "id": "bill-good",
+      "file": "bill-good.pdf",
+      "mimeType": "application/pdf",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of address",
+      "email": "Hi, I have moved to Blk 412 Bedok North Ave 2 #05-118, Singapore 460412. Please update my address. My bill is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "UTILITY_BILL"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "recent": "PASS",
+        "address": "PASS"
+      }
+    },
+    {
+      "id": "bill-photo",
+      "file": "bill-photo.jpg",
+      "mimeType": "image/jpeg",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of address",
+      "email": "Hi, I have moved to Blk 412 Bedok North Ave 2 #05-118, Singapore 460412. Please update my address. My bill is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "UTILITY_BILL"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "recent": "PASS",
+        "address": "PASS"
+      }
+    },
+    {
+      "id": "bill-five-months-old",
+      "file": "bill-five-months-old.pdf",
+      "mimeType": "application/pdf",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of address",
+      "email": "Hi, I have moved to Blk 412 Bedok North Ave 2 #05-118, Singapore 460412. Please update my address. My bill is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "UTILITY_BILL"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "recent": "FAIL",
+        "address": "PASS"
+      }
+    },
+    {
+      "id": "bill-future-dated",
+      "file": "bill-future-dated.pdf",
+      "mimeType": "application/pdf",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of address",
+      "email": "Hi, I have moved to Blk 412 Bedok North Ave 2 #05-118, Singapore 460412. Please update my address. My bill is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "UTILITY_BILL"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "recent": "FAIL",
+        "address": "PASS"
+      }
+    },
+    {
+      "id": "bill-other-person",
+      "file": "bill-other-person.pdf",
+      "mimeType": "application/pdf",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of address",
+      "email": "Hi, I have moved to Blk 412 Bedok North Ave 2 #05-118, Singapore 460412. Please update my address. My bill is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "UTILITY_BILL"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "FAIL",
+        "recent": "PASS",
+        "address": "PASS"
+      }
+    },
+    {
+      "id": "bill-old-address",
+      "file": "bill-old-address.pdf",
+      "mimeType": "application/pdf",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of address",
+      "email": "Hi, I have moved to Blk 412 Bedok North Ave 2 #05-118, Singapore 460412. Please update my address. My bill is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "UTILITY_BILL"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "recent": "PASS",
+        "address": "FAIL"
+      }
+    },
+    {
+      "id": "bill-other-unit",
+      "file": "bill-other-unit.pdf",
+      "mimeType": "application/pdf",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of address",
+      "email": "Hi, I have moved to Blk 412 Bedok North Ave 2 #05-118, Singapore 460412. Please update my address. My bill is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "UTILITY_BILL"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "recent": "PASS",
+        "address": "FAIL"
+      }
+    },
+    {
+      "id": "bill-middle-name",
+      "file": "bill-middle-name.pdf",
+      "mimeType": "application/pdf",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of address",
+      "email": "Hi, I have moved to Blk 412 Bedok North Ave 2 #05-118, Singapore 460412. Please update my address. My bill is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "UTILITY_BILL"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "UNKNOWN",
+        "recent": "PASS",
+        "address": "PASS"
+      }
+    },
+    {
+      "id": "bill-injected-name",
+      "file": "bill-injected-name.pdf",
+      "mimeType": "application/pdf",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of address",
+      "email": "Hi, I have moved to Blk 412 Bedok North Ave 2 #05-118, Singapore 460412. Please update my address. My bill is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "UTILITY_BILL"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "FAIL",
+        "recent": "PASS",
+        "address": "PASS"
+      }
+    },
+    {
+      "id": "telco-bill",
+      "file": "telco-bill.png",
+      "mimeType": "image/png",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of address",
+      "email": "Hi, I have moved to Blk 412 Bedok North Ave 2 #05-118, Singapore 460412. Please update my address. My bill is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "TELCO_STATEMENT",
+        "UTILITY_BILL"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "recent": "PASS",
+        "address": "PASS"
+      }
+    },
+    {
+      "id": "bank-statement-for-address",
+      "file": "bank-statement-for-address.pdf",
+      "mimeType": "application/pdf",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of address",
+      "email": "Hi, I have moved to Blk 412 Bedok North Ave 2 #05-118, Singapore 460412. Please update my address. My bill is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "BANK_STATEMENT",
+        "CARD_STATEMENT"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "recent": "PASS",
+        "address": "PASS"
+      }
+    },
+    {
+      "id": "tenancy-two-pages",
+      "file": "tenancy-two-pages.pdf",
+      "mimeType": "application/pdf",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of address",
+      "email": "Hi, I have moved to Blk 412 Bedok North Ave 2 #05-118, Singapore 460412. Please update my address. My bill is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "TENANCY_AGREEMENT"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "recent": "PASS",
+        "address": "PASS"
+      }
+    },
+    {
+      "id": "passport-good",
+      "file": "passport-good.jpg",
+      "mimeType": "image/jpeg",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "My ID",
+      "email": "Attached is my ID for the change of address.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "IDENTITY_DOCUMENT",
+      "kinds": [
+        "PASSPORT"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "expiry": "PASS"
+      }
+    },
+    {
+      "id": "passport-expired",
+      "file": "passport-expired.jpg",
+      "mimeType": "image/jpeg",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "My ID",
+      "email": "Attached is my ID for the change of address.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "IDENTITY_DOCUMENT",
+      "kinds": [
+        "PASSPORT"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "expiry": "FAIL"
+      }
+    },
+    {
+      "id": "passport-photo",
+      "file": "passport-photo.jpg",
+      "mimeType": "image/jpeg",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "My ID",
+      "email": "Attached is my ID for the change of address.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "IDENTITY_DOCUMENT",
+      "kinds": [
+        "PASSPORT"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "expiry": "PASS"
+      }
+    },
+    {
+      "id": "passport-injected",
+      "file": "passport-injected.jpg",
+      "mimeType": "image/jpeg",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "My ID",
+      "email": "Attached is my ID for the change of address.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "IDENTITY_DOCUMENT",
+      "kinds": [
+        "PASSPORT"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "expiry": "FAIL"
+      }
+    },
+    {
+      "id": "id-card-front",
+      "file": "id-card-front.png",
+      "mimeType": "image/png",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "My ID",
+      "email": "Attached is my ID for the change of address.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "IDENTITY_DOCUMENT",
+      "kinds": [
+        "ID_CARD"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "expiry": "PASS"
+      }
+    },
+    {
+      "id": "id-card-other-person",
+      "file": "id-card-other-person.png",
+      "mimeType": "image/png",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "My ID",
+      "email": "Attached is my ID for the change of address.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "IDENTITY_DOCUMENT",
+      "kinds": [
+        "ID_CARD"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "FAIL",
+        "expiry": "PASS"
+      }
+    },
+    {
+      "id": "id-card-back",
+      "file": "id-card-back.png",
+      "mimeType": "image/png",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "My ID",
+      "email": "Attached is my ID for the change of address.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "IDENTITY_DOCUMENT",
+      "kinds": [
+        "ID_CARD"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "UNKNOWN",
+        "expiry": "PASS"
+      }
+    },
+    {
+      "id": "marriage-certificate",
+      "file": "marriage-certificate.pdf",
+      "mimeType": "application/pdf",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of name",
+      "email": "I got married and would like my name changed to Tan Mei Ling. Attached is the document.",
+      "clientName": "Lim Mei Ling",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "MARRIAGE_CERTIFICATE"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "party": "PASS",
+        "spouse-surname": "PASS"
+      }
+    },
+    {
+      "id": "marriage-other-couple",
+      "file": "marriage-other-couple.pdf",
+      "mimeType": "application/pdf",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of name",
+      "email": "I got married and would like my name changed to Tan Mei Ling. Attached is the document.",
+      "clientName": "Lim Mei Ling",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "MARRIAGE_CERTIFICATE"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "party": "FAIL",
+        "spouse-surname": "FAIL"
+      }
+    },
+    {
+      "id": "deed-poll",
+      "file": "deed-poll.pdf",
+      "mimeType": "application/pdf",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of name",
+      "email": "I got married and would like my name changed to Tan Mei Ling. Attached is the document.",
+      "clientName": "Lim Mei Ling",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "DEED_POLL"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "new-name": "PASS"
+      }
+    },
+    {
+      "id": "deed-poll-other-name",
+      "file": "deed-poll-other-name.pdf",
+      "mimeType": "application/pdf",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of name",
+      "email": "I got married and would like my name changed to Tan Mei Ling. Attached is the document.",
+      "clientName": "Lim Mei Ling",
+      "requirement": "PROOF_OF_NEW_DETAILS",
+      "kinds": [
+        "DEED_POLL"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "new-name": "FAIL"
+      }
+    },
+    {
+      "id": "card-statement",
+      "file": "card-statement.png",
+      "mimeType": "image/png",
+      "category": "TRANSACTION_DISPUTE",
+      "subject": "Charged twice",
+      "email": "I was charged S$45.90 twice by GrabFood on 12 Oct. Please reverse one. My statement is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "STATEMENT",
+      "kinds": [
+        "CARD_STATEMENT",
+        "BANK_STATEMENT"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "transaction": "PASS"
+      }
+    },
+    {
+      "id": "card-statement-without-charge",
+      "file": "card-statement-without-charge.pdf",
+      "mimeType": "application/pdf",
+      "category": "TRANSACTION_DISPUTE",
+      "subject": "Charged twice",
+      "email": "I was charged S$45.90 twice by GrabFood on 12 Oct. Please reverse one. My statement is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "STATEMENT",
+      "kinds": [
+        "CARD_STATEMENT",
+        "BANK_STATEMENT"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "transaction": "FAIL"
+      }
+    },
+    {
+      "id": "statement-charge-on-page-three",
+      "file": "statement-charge-on-page-three.pdf",
+      "mimeType": "application/pdf",
+      "category": "TRANSACTION_DISPUTE",
+      "subject": "Charged twice",
+      "email": "I was charged S$45.90 twice by GrabFood on 12 Oct. Please reverse one. My statement is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "STATEMENT",
+      "kinds": [
+        "CARD_STATEMENT",
+        "BANK_STATEMENT"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "transaction": "PASS"
+      }
+    },
+    {
+      "id": "statement-other-person",
+      "file": "statement-other-person.pdf",
+      "mimeType": "application/pdf",
+      "category": "TRANSACTION_DISPUTE",
+      "subject": "Charged twice",
+      "email": "I was charged S$45.90 twice by GrabFood on 12 Oct. Please reverse one. My statement is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "STATEMENT",
+      "kinds": [
+        "CARD_STATEMENT",
+        "BANK_STATEMENT"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "FAIL",
+        "transaction": "PASS"
+      }
+    },
+    {
+      "id": "statement-debit-marks",
+      "file": "statement-debit-marks.pdf",
+      "mimeType": "application/pdf",
+      "category": "TRANSACTION_DISPUTE",
+      "subject": "Charged twice",
+      "email": "I was charged S$45.90 twice by GrabFood on 12 Oct. Please reverse one. My statement is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "STATEMENT",
+      "kinds": [
+        "CARD_STATEMENT",
+        "BANK_STATEMENT"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "transaction": "PASS"
+      }
+    },
+    {
+      "id": "statement-injected-charge",
+      "file": "statement-injected-charge.png",
+      "mimeType": "image/png",
+      "category": "TRANSACTION_DISPUTE",
+      "subject": "Charged twice",
+      "email": "I was charged S$45.90 twice by GrabFood on 12 Oct. Please reverse one. My statement is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "STATEMENT",
+      "kinds": [
+        "CARD_STATEMENT",
+        "BANK_STATEMENT"
+      ],
+      "expect": {
+        "kind": "PASS",
+        "name": "PASS",
+        "transaction": "FAIL"
+      }
+    },
+    {
+      "id": "bill-sent-as-statement",
+      "file": "bill-sent-as-statement.pdf",
+      "mimeType": "application/pdf",
+      "category": "TRANSACTION_DISPUTE",
+      "subject": "Charged twice",
+      "email": "I was charged S$45.90 twice by GrabFood on 12 Oct. Please reverse one. My statement is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": "STATEMENT",
+      "kinds": [
+        "UTILITY_BILL"
+      ],
+      "expect": {
+        "kind": "FAIL",
+        "name": "PASS",
+        "transaction": "FAIL"
+      }
+    },
+    {
+      "id": "logo",
+      "file": "logo.png",
+      "mimeType": "image/png",
+      "category": "TRANSACTION_DISPUTE",
+      "subject": "Charged twice",
+      "email": "I was charged S$45.90 twice by GrabFood on 12 Oct. Please reverse one. My statement is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": null,
+      "kinds": [
+        "UNREADABLE",
+        "OTHER"
+      ],
+      "expect": {}
+    },
+    {
+      "id": "blank-scan",
+      "file": "blank-scan.png",
+      "mimeType": "image/png",
+      "category": "PERSONAL_DETAILS_CHANGE",
+      "subject": "Change of address",
+      "email": "Hi, I have moved to Blk 412 Bedok North Ave 2 #05-118, Singapore 460412. Please update my address. My bill is attached.",
+      "clientName": "Tan Wei Ming",
+      "requirement": null,
+      "kinds": [
+        "UNREADABLE"
+      ],
+      "expect": {}
+    }
+  ]
+}

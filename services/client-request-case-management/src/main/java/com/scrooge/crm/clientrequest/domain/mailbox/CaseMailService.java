@@ -33,7 +33,12 @@ public class CaseMailService {
         }
         CaseAttachment attachment = cases.attachment(caseNumber, agentId, attachmentId);
         CaseDetail detail = cases.get(caseNumber, agentId);
-        documents.read(attachment, detail.view().requestCase().category(), connections.accessToken(agentId));
+        var requestCase = detail.view().requestCase();
+        // The client's request, and the email that carried this file when it came in a later reply.
+        String emailText = requestCase.details() + detail.messages().stream()
+            .filter(m -> m.gmailMessageId().equals(attachment.gmailMessageId()) && !m.bodyText().strip().equals(requestCase.details().strip()))
+            .map(m -> "\n\n" + m.bodyText()).findFirst().orElse("");
+        documents.read(attachment, requestCase.category(), requestCase.subject(), emailText, requestCase.clientName(), connections.accessToken(agentId));
         return cases.get(caseNumber, agentId);
     }
 

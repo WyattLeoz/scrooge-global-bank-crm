@@ -257,6 +257,39 @@ class CaseLifecycleIT {
             .isInstanceOf(com.scrooge.crm.clientrequest.domain.CaseNotFoundException.class);
     }
 
+    @Autowired
+    com.scrooge.crm.clientrequest.domain.documents.AttachmentReadingRepository readingRepository;
+
+    @Autowired
+    com.scrooge.crm.clientrequest.domain.documents.DocumentCheckService documentChecks;
+
+    @Test
+    void whatWasReadOffADocumentIsStoredAndCheckedAgainstTheChecklist() {
+        String agent = "agent-docs";
+        String number = service.openFromEmail(mail("gm-doc-1", "thread-doc", "New address", "I moved to Blk 412 Bedok North Ave 2 #05-118, 460412.",
+                List.of(new MailMessage.Attachment("att-doc", "bill.pdf", "application/pdf", 1200))),
+            new ClientContact("client-doc", "Tan Wei Ming", "wm@example.com"),
+            new Classification(RequestCategory.PERSONAL_DETAILS_CHANGE, 0.9, "Address", "test-model", false), agent);
+        CaseAttachment bill = service.get(number, agent).attachments().getFirst();
+        var reading = new com.scrooge.crm.clientrequest.domain.documents.AttachmentReading(bill.id());
+        reading.read(new com.scrooge.crm.clientrequest.domain.documents.Extraction(
+            com.scrooge.crm.clientrequest.domain.documents.DocumentKind.UTILITY_BILL, List.of("MR TAN WEI MING"),
+            "BLK 412 BEDOK NORTH AVE 2 #05-118 SINGAPORE 460412", java.time.LocalDate.now().minusDays(10), null, "Lion City Utilities", null, null,
+            List.of(), "Blk 412 Bedok North Ave 2 #05-118, 460412", null, java.util.Map.of("issueDate", "page 1, top right")),
+            RequirementCode.PROOF_OF_NEW_DETAILS, List.of(), "test-model", Instant.now());
+        readingRepository.save(reading);
+
+        var stored = readingRepository.findById(bill.id()).orElseThrow();
+        assertThat(stored.kind()).isEqualTo(com.scrooge.crm.clientrequest.domain.documents.DocumentKind.UTILITY_BILL);
+        assertThat(stored.extraction().orElseThrow().foundAt()).containsEntry("issueDate", "page 1, top right");
+
+        // Client Management is not running here, so the name cannot be compared; the rest is decided.
+        var result = documentChecks.forCase(number, agent).getFirst();
+        assertThat(result.requirement()).isEqualTo(RequirementCode.PROOF_OF_NEW_DETAILS);
+        assertThat(result.checks()).extracting(c -> c.rule() + "=" + c.outcome())
+            .containsExactly("kind=PASS", "name=UNKNOWN", "recent=PASS", "address=PASS");
+    }
+
     @Test
     void aReplyIsOnlyPossibleOnACaseOpenedFromEmail() {
         String number = createCase("agent-1").view().requestCase().caseNumber();

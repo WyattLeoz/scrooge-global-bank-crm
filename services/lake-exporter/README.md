@@ -47,7 +47,7 @@ Phases 2 and 3 of the case management feature:
   Each read goes back 10 more minutes than needed, so a write still in flight at the last run isn't missed; re-reading a row that hasn't changed writes nothing. The daily full read also drops rows deleted at the source, which a changed-rows read can't see. A table whose definition gains a column is read whole at once.
 - **Read whole every run:** agents and accounts, which are small and have no "changed" time, and clients, because whether a client's traits are withheld depends on every other client.
 - `export_runs` records each run per table: rows read, whether anything was written, `full_read`, and `read_until` (the source database's time when the read began, where the next run starts).
-- Tables: `agents`, `clients`, `accounts`, `transactions`, `cases`, `case_events`, `case_messages` (when, not what), `case_requirements`, `document_readings` (document type, not content), `reply_drafts` (each use of Draft reply and how much the agent changed it, never its text), and `export_runs`.
+- Tables: `agents`, `clients`, `accounts`, `transactions`, `cases`, `case_events`, `case_messages` (when, not what), `case_requirements`, `document_readings` (the kind of document and how its checks came out, never anything read off it), `reply_drafts` (each use of Draft reply and how much the agent changed it, never its text), and `export_runs`.
 
 ## Run everything locally
 
@@ -94,7 +94,7 @@ docker run --rm -v "$PWD/services/lake-exporter/.lake-local":/lake -e LAKE_DIR=/
 docker run --rm --env-file /tmp/aws.env -v "$PWD/services/lake-exporter/.lake-local":/lake -e LAKE_DIR=/lake crm-lake-exporter:local ask "Which agents have the most open cases?"
 ```
 
-**Unit tests** (81, no AWS needed):
+**Unit tests** (82, no AWS needed):
 
 ```bash
 cd services/lake-exporter && docker build -q -t crm-lake-exporter:local . && docker run --rm -e PYTHONPATH=/w:/w/tests -v "$PWD":/w -w /w --entrypoint python crm-lake-exporter:local -m unittest discover -s tests

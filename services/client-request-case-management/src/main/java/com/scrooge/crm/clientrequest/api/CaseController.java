@@ -1,6 +1,8 @@
 package com.scrooge.crm.clientrequest.api;
 
 import com.scrooge.crm.clientrequest.api.dto.CaseContextResponse;
+import com.scrooge.crm.clientrequest.api.dto.DocumentChecksResponse;
+import com.scrooge.crm.clientrequest.domain.documents.DocumentCheckService;
 import com.scrooge.crm.clientrequest.api.dto.CaseDetailResponse;
 import com.scrooge.crm.clientrequest.api.dto.CasePageResponse;
 import com.scrooge.crm.clientrequest.api.dto.ChangeStatusRequest;
@@ -50,12 +52,15 @@ public class CaseController {
     private final CaseMailService mail;
     private final CaseContextService contexts;
     private final ReplyDraftService drafts;
+    private final DocumentCheckService documentChecks;
 
-    public CaseController(CaseService service, CaseMailService mail, CaseContextService contexts, ReplyDraftService drafts) {
+    public CaseController(CaseService service, CaseMailService mail, CaseContextService contexts, ReplyDraftService drafts,
+                          DocumentCheckService documentChecks) {
         this.service = service;
         this.mail = mail;
         this.contexts = contexts;
         this.drafts = drafts;
+        this.documentChecks = documentChecks;
     }
 
     @PostMapping
@@ -129,6 +134,12 @@ public class CaseController {
     @PostMapping("/{caseNumber}/reply-draft")
     ReplyDraftResponse replyDraft(@PathVariable String caseNumber, Authentication caller) {
         return ReplyDraftResponse.from(drafts.draft(caseNumber, caller.getName()));
+    }
+
+    /** Each attachment's reading and, for the checklist item it is evidence for, the checks with their evidence. */
+    @GetMapping("/{caseNumber}/document-checks")
+    DocumentChecksResponse documentChecks(@PathVariable String caseNumber, Authentication caller) {
+        return DocumentChecksResponse.from(documentChecks.forCase(caseNumber, caller.getName()));
     }
 
     @PostMapping("/{caseNumber}/attachments/{attachmentId}/reading")

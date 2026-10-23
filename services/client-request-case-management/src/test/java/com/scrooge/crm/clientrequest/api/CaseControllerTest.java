@@ -73,6 +73,9 @@ class CaseControllerTest {
     @MockitoBean
     ReplyDraftService drafts;
 
+    @MockitoBean
+    com.scrooge.crm.clientrequest.domain.documents.DocumentCheckService documentChecks;
+
     @Test
     void createReturns401WithoutAnAgent() {
         assertThat(mvc.post().uri("/api/v1/cases").contentType(MediaType.APPLICATION_JSON).content(VALID_CREATE))
@@ -277,6 +280,27 @@ class CaseControllerTest {
             .hasPathSatisfying("$.text", v -> v.assertThat().isEqualTo("Dear Wei Ming,"))
             .hasPathSatisfying("$.generatedBy", v -> v.assertThat().isEqualTo("template"));
         verifyNoInteractions(mail);
+    }
+
+    @Test
+    void documentChecksListEachAttachmentWithItsChecksAndEvidence() {
+        var attachment = new com.scrooge.crm.clientrequest.domain.CaseAttachment(java.util.UUID.randomUUID(), "gm-1",
+            new com.scrooge.crm.clientrequest.domain.MailMessage.Attachment("att-1", "bill.pdf", "application/pdf", 1000), NOW);
+        var extraction = new com.scrooge.crm.clientrequest.domain.documents.Extraction(
+            com.scrooge.crm.clientrequest.domain.documents.DocumentKind.UTILITY_BILL, List.of("TAN WEI MING"), "Blk 412 #05-118 Singapore 460412",
+            java.time.LocalDate.of(2026, 10, 2), null, "Lion City Utilities", null, null, List.of(), null, null, null);
+        var check = new com.scrooge.crm.clientrequest.domain.documents.DocumentChecks.Check("recent", "Dated within the last 3 months",
+            com.scrooge.crm.clientrequest.domain.documents.DocumentChecks.Outcome.PASS, "Dated 2 Oct 2026");
+        when(documentChecks.forCase("CASE-2026-1001", "agent-1")).thenReturn(List.of(new com.scrooge.crm.clientrequest.domain.documents.DocumentCheckService.DocumentResult(
+            attachment, null, extraction, RequirementCode.PROOF_OF_NEW_DETAILS, List.of(check))));
+
+        assertThat(mvc.get().uri("/api/v1/cases/CASE-2026-1001/document-checks").header("X-Agent-Id", "agent-1"))
+            .hasStatusOk().bodyJson()
+            .hasPathSatisfying("$.documents[0].kindLabel", v -> v.assertThat().isEqualTo("a utility bill"))
+            .hasPathSatisfying("$.documents[0].requirement", v -> v.assertThat().isEqualTo("PROOF_OF_NEW_DETAILS"))
+            .hasPathSatisfying("$.documents[0].read.issueDate", v -> v.assertThat().isEqualTo("2026-10-02"))
+            .hasPathSatisfying("$.documents[0].checks[0].outcome", v -> v.assertThat().isEqualTo("PASS"))
+            .hasPathSatisfying("$.documents[0].checks[0].evidence", v -> v.assertThat().isEqualTo("Dated 2 Oct 2026"));
     }
 
     private static CaseDetail detail(CaseStatus status) {

@@ -5,6 +5,7 @@ those columns (see `grants_sql`), so names, emails, phone numbers, addresses, me
 notes cannot leave the source databases even by mistake. Identifiers become tokens, a date of birth
 becomes an age band and a postal code a district sector.
 """
+import json
 from dataclasses import dataclass
 from datetime import date
 from typing import Callable
@@ -109,10 +110,15 @@ def _case_requirements(row, ctx):
 
 
 def _document_readings(row, ctx):
+    outcomes = json.loads(row["check_outcomes"]) if row["check_outcomes"] else {}
+    rules = lambda outcome: ",".join(rule for rule, got in outcomes.items() if got == outcome) or None
     return {"attachment": ctx.tokens.token("attachment", row["attachment_id"]), "case": ctx.tokens.token("case", row["case_id"]),
-            "mime_type": row["mime_type"], "size_bytes": row["size_bytes"], "status": row["status"],
+            "mime_type": row["mime_type"], "size_bytes": row["size_bytes"], "status": row["status"], "kind": row["kind"],
             "document_type": row["document_type"], "suggested_requirement": row["suggested_requirement"],
-            "read_at": row["read_at"]}
+            "checks_passed": sum(1 for got in outcomes.values() if got == "PASS"),
+            "checks_failed": sum(1 for got in outcomes.values() if got == "FAIL"),
+            "checks_unknown": sum(1 for got in outcomes.values() if got == "UNKNOWN"),
+            "failed_checks": rules("FAIL"), "unknown_checks": rules("UNKNOWN"), "read_at": row["read_at"]}
 
 
 def _reply_drafts(row, ctx):
@@ -219,19 +225,22 @@ TABLES = [
         changed="SELECT case_id, code, position, status, attachment_id, updated_by, updated_at FROM client_request.case_requirement "
                 "WHERE case_id IN (SELECT id FROM client_request.request_case WHERE updated_at > %(since)s) ORDER BY case_id, position"),
     LakeTable("document_readings", CASES,
-        {"client_request.attachment_reading": ("attachment_id", "status", "document_type", "suggested_requirement", "read_at"),
+        {"client_request.attachment_reading": ("attachment_id", "status", "kind", "document_type", "suggested_requirement", "check_outcomes",
+                                               "read_at"),
          "client_request.case_attachment": ("id", "case_id", "mime_type", "size_bytes")},
-        "SELECT r.attachment_id, a.case_id, a.mime_type, a.size_bytes, r.status, r.document_type, r.suggested_requirement, "
-        "r.read_at FROM client_request.attachment_reading r JOIN client_request.case_attachment a ON a.id = r.attachment_id "
+        "SELECT r.attachment_id, a.case_id, a.mime_type, a.size_bytes, r.status, r.kind, r.document_type, r.suggested_requirement, "
+        "r.check_outcomes, r.read_at FROM client_request.attachment_reading r JOIN client_request.case_attachment a ON a.id = r.attachment_id "
         "ORDER BY r.attachment_id",
         _schema(("attachment", pa.string()), ("case", pa.string()), ("mime_type", pa.string()), ("size_bytes", pa.int64()),
-                ("status", pa.string()), ("document_type", pa.string()), ("suggested_requirement", pa.string()),
-                ("read_at", TIMESTAMP)),
-        _document_readings, "What kind of document each attachment was, never its file name or the text read from it.",
+                ("status", pa.string()), ("kind", pa.string()), ("document_type", pa.string()), ("suggested_requirement", pa.string()),
+                ("checks_passed", pa.int32()), ("checks_failed", pa.int32()), ("checks_unknown", pa.int32()), ("failed_checks", pa.string()),
+                ("unknown_checks", pa.string()), ("read_at", TIMESTAMP)),
+        _document_readings, "What kind of document each attachment was and how its checks against the checklist came out, never "
+                            "its file name or anything read from it.",
         # A reading is stamped each time the attachment is read or read again.
         key=("attachment",),
-        changed="SELECT r.attachment_id, a.case_id, a.mime_type, a.size_bytes, r.status, r.document_type, r.suggested_requirement, "
-                "r.read_at FROM client_request.attachment_reading r JOIN client_request.case_attachment a ON a.id = r.attachment_id "
+        changed="SELECT r.attachment_id, a.case_id, a.mime_type, a.size_bytes, r.status, r.kind, r.document_type, r.suggested_requirement, "
+                "r.check_outcomes, r.read_at FROM client_request.attachment_reading r JOIN client_request.case_attachment a ON a.id = r.attachment_id "
                 "WHERE r.read_at > %(since)s ORDER BY r.attachment_id"),
 ]
 

@@ -71,25 +71,13 @@ Then, signed in as an Agent:
 4. Open the new case: category, checklist, attachments, and **Reply to client**.
 5. The **Client** card shows the client's accounts, recent transactions and earlier cases. Problems are highlighted, such as a duplicate charge or a payment pending for days. Demo clients (section 5) have these planted.
 6. **Draft reply** fills the reply box with a suggested answer (AI when Bedrock is on, otherwise a template), with the facts it used and anything to check. Edit it before sending; nothing is sent until you press **Send reply**.
-7. Under **Attachments**, each image or one-page PDF shows what was read from it (document type, masked NRIC, address, dates, amounts). Click **Use for …** to tick the matching checklist item, or the search icon to read a file again. Multi-page PDFs and Word files are not read.
+7. Each PDF or image the client attached is read when the email arrives. Under **Requirements**, the checklist item it is evidence for shows its checks: ✓, ✗ or "can't tell", each with its evidence, such as "Dated 15 May 2026, more than 3 months ago". Click **Use … for this item** to tick it. Word files are not read.
 
-### Document checks: current plan
+### Document checks
 
-| Part | State in dev |
-|---|---|
-| Reading attachments with Textract (above) | **On**: this is what we use |
-| Rule-based checks for Singapore documents | **Planned, not started** |
+A Bedrock model (Nova Pro) reads each attachment into fixed fields: the kind of document, names, address, dates and transactions. It never reads an identity number. Rules in code then check it against the checklist item: in the client's name, dated within 3 months, at the new address, not expired, showing the disputed charge. The checks say what a document shows, not that it is genuine. How they are tested: [docs/EVALS.md](EVALS.md#document-reading).
 
-The CueNet tampering model, its Document Verification service and its GPU endpoint were removed: the model did not work on Singapore NRICs (the card's background pattern, hologram and phone glare looked like tampering to it) and a GPU endpoint costs about US$1+ per hour.
-
-The plan instead, when someone picks it up, is plain checks on what Textract already reads, shown per attachment as passed / needs a look (the agent still decides):
-
-- **NRIC check letter**: the last letter must match the 7 digits (the rule already in Client Management `Nric.mismatchWith` and `frontend/src/lib/nric.ts`).
-- **Birth year vs NRIC prefix**: S/T and the first two digits must fit the client's date of birth.
-- **Matches the client record**: name and date of birth on the card vs the client in Client Management.
-- **Bill is recent**: dated within 3 months.
-- **Bill address**: matches the new address the client asked for.
-- **Editing traces**: the file's metadata names an editor such as Photoshop or Canva.
+The earlier CueNet tampering model, its Document Verification service and its GPU endpoint were removed: the model did not work on Singapore NRICs (the card's background pattern, hologram and phone glare looked like tampering to it) and a GPU endpoint costs about US$1+ per hour.
 
 ## 5. Who gets an account automatically
 

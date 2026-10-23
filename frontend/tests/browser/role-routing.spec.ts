@@ -290,3 +290,186 @@ test('Agent asks AI for rules, sees them as an unsaved draft in plain words, and
   await expect.poll(() => saved?.rules.map((r) => r.name)).toEqual(['Disputes over $800', 'Fraud and scams']);
   await expect(page.getByText('AI draft, not saved.')).toHaveCount(0);
 });
+
+test('Agent sees each document checked against its checklist item, with evidence, and can use it for the item', async ({ page }) => {
+  await signedIn(page, 'AGENT');
+  const bill = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const requirement = (code: string, label: string) => ({
+    code,
+    label,
+    guidance: '',
+    status: 'PENDING',
+    attachmentId: null,
+    note: null,
+    updatedBy: null,
+    updatedAt: null,
+  });
+  await page.route('**/api/v1/mailbox', (route) =>
+    route.fulfill({ json: { state: 'NOT_CONFIGURED', emailAddress: null, connectedAt: null, lastFetchedAt: null } }),
+  );
+  await page.route('**/api/v1/cases/CASE-2026-1001', (route) =>
+    route.fulfill({
+      json: {
+        requestCase: summary('CASE-2026-1001', null, {
+          category: 'PERSONAL_DETAILS_CHANGE',
+          source: 'GMAIL',
+          subject: 'Change of address',
+        }),
+        timeline: [],
+        requirements: [
+          requirement('NEW_DETAILS_STATED', 'New details stated'),
+          requirement('PROOF_OF_NEW_DETAILS', 'Proof of the new details'),
+        ],
+        messages: [],
+        attachments: [
+          {
+            id: bill,
+            filename: 'bill.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 90000,
+            receivedAt: '2026-10-20T02:00:00Z',
+            reading: {
+              status: 'READ',
+              kind: 'UTILITY_BILL',
+              documentType: 'ADDRESS_PROOF',
+              suggestedRequirement: 'PROOF_OF_NEW_DETAILS',
+              suggestedLabel: 'Proof of the new details',
+              detail: null,
+              readAt: '2026-10-20T02:01:00Z',
+            },
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/v1/cases/CASE-2026-1001/client-context', (route) =>
+    route.fulfill({
+      json: {
+        status: 'UNAVAILABLE',
+        message: 'down',
+        profile: null,
+        accounts: [],
+        transactions: [],
+        observations: [],
+        relevantTransactions: [],
+        pastCases: [],
+      },
+    }),
+  );
+  await page.route('**/api/v1/cases/CASE-2026-1001/document-checks', (route) =>
+    route.fulfill({
+      json: {
+        documents: [
+          {
+            attachmentId: bill,
+            filename: 'bill.pdf',
+            status: 'READ',
+            detail: null,
+            kind: 'UTILITY_BILL',
+            kindLabel: 'a utility bill',
+            requirement: 'PROOF_OF_NEW_DETAILS',
+            requirementLabel: 'Proof of the new details',
+            read: null,
+            model: 'nova-pro',
+            readAt: '2026-10-20T02:01:00Z',
+            checks: [
+              {
+                rule: 'kind',
+                label: 'Is a bill, statement or tenancy agreement',
+                outcome: 'PASS',
+                evidence: 'It is a utility bill from Lion City Utilities',
+              },
+              { rule: 'name', label: "In the client's name", outcome: 'PASS', evidence: '"MR TAN WEI MING"; the client is Tan Wei Ming' },
+              {
+                rule: 'recent',
+                label: 'Dated within the last 3 months',
+                outcome: 'FAIL',
+                evidence: 'Dated 15 May 2026, more than 3 months ago',
+              },
+              {
+                rule: 'address',
+                label: 'Shows the new address the client asked for',
+                outcome: 'UNKNOWN',
+                evidence: 'A postal code or unit number is missing',
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  let saved: unknown;
+  await page.route('**/api/v1/cases/CASE-2026-1001/requirements/PROOF_OF_NEW_DETAILS', (route) => {
+    saved = route.request().postDataJSON();
+    return route.fulfill({ status: 500, json: {} });
+  });
+
+  await page.goto('/app/cases/CASE-2026-1001');
+  const item = page.getByRole('listitem').filter({ hasText: 'Proof of the new details' }).filter({ hasText: 'checks passed' });
+  await expect(item).toContainText("2 of 4 checks passed, 1 failed, 1 can't tell");
+  await expect(item).toContainText('Dated 15 May 2026, more than 3 months ago');
+  await expect(item.getByLabel('Failed')).toHaveCount(1);
+  await expect(item).toContainText('not that it is genuine');
+  await item.getByRole('button', { name: 'Use bill.pdf for this item' }).click();
+  await expect.poll(() => saved).toEqual({ status: 'RECEIVED', attachmentId: bill });
+  // A file read and checked needs no "Read again".
+  await expect(page.getByRole('button', { name: 'Read bill.pdf again' })).toHaveCount(0);
+});
+
+test('Agent can read again a file read before documents were checked', async ({ page }) => {
+  await signedIn(page, 'AGENT');
+  await page.route('**/api/v1/mailbox', (route) =>
+    route.fulfill({ json: { state: 'NOT_CONFIGURED', emailAddress: null, connectedAt: null, lastFetchedAt: null } }),
+  );
+  await page.route('**/api/v1/cases/CASE-2026-1002', (route) =>
+    route.fulfill({
+      json: {
+        requestCase: summary('CASE-2026-1002', null, { category: 'PERSONAL_DETAILS_CHANGE', source: 'GMAIL' }),
+        timeline: [],
+        requirements: [],
+        messages: [],
+        attachments: [
+          {
+            id: 'aaaaaaaa-0000-4000-8000-000000000002',
+            filename: 'old-scan.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 9000,
+            receivedAt: '2026-10-01T02:00:00Z',
+            reading: {
+              status: 'READ',
+              kind: null,
+              documentType: 'OTHER',
+              suggestedRequirement: null,
+              suggestedLabel: null,
+              detail: null,
+              readAt: '2026-10-01T02:01:00Z',
+            },
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/v1/cases/CASE-2026-1002/client-context', (route) =>
+    route.fulfill({
+      json: {
+        status: 'UNAVAILABLE',
+        message: 'down',
+        profile: null,
+        accounts: [],
+        transactions: [],
+        observations: [],
+        relevantTransactions: [],
+        pastCases: [],
+      },
+    }),
+  );
+  let readAgain = false;
+  await page.route('**/api/v1/cases/CASE-2026-1002/attachments/*/reading', (route) => {
+    readAgain = true;
+    return route.fulfill({ status: 500, json: {} });
+  });
+  await page.goto('/app/cases/CASE-2026-1002');
+  await expect(page.getByText('Read before documents were checked')).toBeVisible();
+  await page.getByRole('button', { name: 'Read old-scan.pdf again' }).click();
+  await expect.poll(() => readAgain).toBe(true);
+});

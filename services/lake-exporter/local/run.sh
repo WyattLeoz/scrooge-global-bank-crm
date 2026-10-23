@@ -75,6 +75,7 @@ reader_password=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])
 for probe in "client_management:SELECT first_name FROM client_management.client LIMIT 1" \
              "client_request_case_management:SELECT body_text FROM client_request.case_message LIMIT 1" \
              "client_request_case_management:SELECT draft_text FROM client_request.reply_draft_use LIMIT 1" \
+             "client_request_case_management:SELECT extraction_json FROM client_request.attachment_reading LIMIT 1" \
              "client_request_case_management:INSERT INTO client_request.case_flag VALUES (gen_random_uuid(), gen_random_uuid(), 'x', now())"; do
   if docker exec -e PGPASSWORD="$reader_password" "$PG" psql -h localhost -U crm_lake_reader -d "${probe%%:*}" -qAt -c "${probe#*:}" >/dev/null 2>&1; then
     echo "ALLOWED, which it must not be: ${probe#*:}"; exit 1

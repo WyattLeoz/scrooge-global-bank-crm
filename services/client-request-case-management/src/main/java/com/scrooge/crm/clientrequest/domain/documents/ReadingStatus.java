@@ -1,12 +1,12 @@
 package com.scrooge.crm.clientrequest.domain.documents;
 
 public enum ReadingStatus {
-    /** Text was read and analysed. */
+    /** The model read it into fields. */
     READ,
-    /** Not a file type or size the reader accepts; nothing was sent to it. */
+    /** Not a file type or size the model takes; nothing was sent to it. */
     UNSUPPORTED,
-    /** The reader rejected the file, e.g. a multi-page PDF or a damaged image. */
+    /** Sent, but not a document the model could read: a logo, a blank page, an unreadable scan. */
     UNREADABLE,
-    /** The reader or mailbox failed; reading again may work. */
+    /** The model or the mailbox failed; reading again may work. */
     FAILED
 }

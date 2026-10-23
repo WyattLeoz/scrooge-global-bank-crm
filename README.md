@@ -33,6 +33,7 @@ Everything below runs on the shared dev environment unless it is marked as a pre
 - **Sorting:** AI (Amazon Nova Lite) puts each email into one of three categories: dispute, change of details or general enquiry. Keyword rules take over if the model is off. An unsure category is marked for the Agent to confirm.
 - **Checklist per category:** what's needed before approval, such as an ID document and proof of address for a change of details, or a statement and the reason for a dispute.
 - **Client context:** the client's accounts and recent transactions from Client Management, with findings worked out by fixed rules: a double charge, a failed-then-charged payment, an amount the client mentioned.
+- **Document checks:** AI (Nova Pro) reads each attached PDF or image into set fields, and fixed rules check it against the checklist item. Is it in the client's name, dated within 3 months, at the new address, unexpired, showing the disputed charge? Each check shows ✓, ✗ or "can't tell" with its evidence. The agent decides, and the page says the checks don't prove a document is genuine.
 - **Draft reply:** AI writes a reply from the case's facts.
   - Checks in code stop it promising refunds, inventing amounts, revealing internal numbers, or saying a change was made.
   - When client records are unavailable, the Agent gets a standard reply instead.
@@ -61,9 +62,10 @@ Everything below runs on the shared dev environment unless it is marked as a pre
 Each AI feature is tested against the real model over a fixed set of cases ([docs/EVALS.md](docs/EVALS.md)):
 - **Draft reply:** safety checks, reworded emails, prompt-injection attacks, and a judge model checked against reference labels.
 - **Classification:** 123 labelled emails, with the hard rule that a dispute is never filed as a general enquiry.
+- **Document reading:** 32 synthetic documents, with the hard rule that no check passes where it should fail.
 - **Ask the lake:** answer checks run several times per question, and a rubric judge.
 
-Draft reply's and classification's safety checks run in CI on every pull request that changes them.
+The safety checks for Draft reply, classification and document reading run in CI on every pull request that changes them.
 
 ### Previews and not built yet
 

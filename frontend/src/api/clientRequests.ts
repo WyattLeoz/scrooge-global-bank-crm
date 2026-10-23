@@ -139,17 +139,64 @@ export interface CaseMessage {
 export type ReadingStatus = 'READ' | 'UNSUPPORTED' | 'UNREADABLE' | 'FAILED';
 export type DocumentType = 'IDENTITY' | 'ADDRESS_PROOF' | 'STATEMENT' | 'OTHER';
 
-/** What the text reader (AWS Textract) found in an attachment. NRIC/FIN numbers arrive masked. */
+/** What a document is, as the extraction model read it. */
+export type DocumentKind =
+  | 'ID_CARD'
+  | 'PASSPORT'
+  | 'UTILITY_BILL'
+  | 'BANK_STATEMENT'
+  | 'CARD_STATEMENT'
+  | 'TELCO_STATEMENT'
+  | 'TENANCY_AGREEMENT'
+  | 'MARRIAGE_CERTIFICATE'
+  | 'DEED_POLL'
+  | 'OTHER'
+  | 'UNREADABLE';
+
 export interface AttachmentReading {
   status: ReadingStatus;
+  kind: DocumentKind | null;
   documentType: DocumentType | null;
-  /** A checklist item on this case the document looks like it satisfies; the agent decides. */
+  /** The checklist item this document is evidence for; the agent decides whether to use it. */
   suggestedRequirement: string | null;
   suggestedLabel: string | null;
-  fields: { label: string; value: string }[];
-  excerpt: string | null;
   detail: string | null;
   readAt: string;
+}
+
+export type CheckOutcome = 'PASS' | 'FAIL' | 'UNKNOWN';
+
+/** One rule a document was checked against, by code, with why it came out so. */
+export interface DocumentCheck {
+  rule: string;
+  label: string;
+  outcome: CheckOutcome;
+  evidence: string;
+}
+
+/** An attachment, what was read off it and, for the checklist item it is evidence for, every check. */
+export interface CheckedDocument {
+  attachmentId: string;
+  filename: string;
+  status: ReadingStatus | null;
+  detail: string | null;
+  kind: DocumentKind | null;
+  kindLabel: string | null;
+  requirement: string | null;
+  requirementLabel: string | null;
+  read: {
+    issuer: string | null;
+    names: string[];
+    address: string | null;
+    issueDate: string | null;
+    expiryDate: string | null;
+    periodFrom: string | null;
+    periodTo: string | null;
+    transactions: number;
+  } | null;
+  checks: DocumentCheck[];
+  model: string | null;
+  readAt: string | null;
 }
 
 export interface CaseAttachment {
@@ -360,6 +407,7 @@ export function createCasesApi(agentId: string) {
       body: { status: RequirementStatus; attachmentId?: string | null; note?: string },
     ) => call<CaseDetail>(agentId, `${cases(caseNumber)}/requirements/${encodeURIComponent(code)}`, { method: 'PUT', body }),
     clientContext: (caseNumber: string) => call<CaseClientContext>(agentId, `${cases(caseNumber)}/client-context`),
+    documentChecks: (caseNumber: string) => call<{ documents: CheckedDocument[] }>(agentId, `${cases(caseNumber)}/document-checks`),
     replyDraft: (caseNumber: string) => call<ReplyDraft>(agentId, `${cases(caseNumber)}/reply-draft`, { method: 'POST' }),
     reply: (caseNumber: string, body: string) =>
       call<CaseDetail>(agentId, `${cases(caseNumber)}/replies`, { method: 'POST', body: { body } }),

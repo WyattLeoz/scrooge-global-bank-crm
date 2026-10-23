@@ -44,10 +44,12 @@ crm:
       client-secret: ${CRM_GMAIL_GOOGLE_CLIENT_SECRET:}
       max-messages-per-fetch: ${CRM_GMAIL_MAX_MESSAGES_PER_FETCH:50}
     documents:
-      # textract: read attachments with Amazon Textract; none: leave them unread.
+      # bedrock: a model reads each attachment into fixed fields; none: leave them unread.
       provider: ${CRM_DOCUMENTS_PROVIDER:none}
       region: ${CRM_DOCUMENTS_REGION:${AWS_REGION:}}
-      max-bytes: ${CRM_DOCUMENTS_MAX_BYTES:5242880}
+      # A Bedrock model that reads PDFs and images, e.g. apac.amazon.nova-pro-v1:0
+      model-id: ${CRM_DOCUMENTS_MODEL_ID:apac.amazon.nova-pro-v1:0}
+      timeout-seconds: ${CRM_DOCUMENTS_TIMEOUT_SECONDS:60}
     classification:
       # bedrock: any Bedrock model through the Converse API; keywords: no model, keyword rules only.
       provider: ${CRM_CLASSIFICATION_PROVIDER:keywords}

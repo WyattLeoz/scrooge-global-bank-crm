@@ -11,10 +11,12 @@ import {
   type CaseDetail,
   type CaseRequirement,
   type CaseSummary,
+  type CheckedDocument,
+  type DocumentKind,
   type ReplyDraft,
-  type DocumentType,
   type RequirementStatus,
 } from '../../api/clientRequests';
+import { DocumentChecksList } from './DocumentChecks';
 import { formatCaseDate, useCasesApi } from '../../api/useCasesApi';
 
 /** Where a case came from, shown wherever cases are listed: email cases can be answered in the CRM. */
@@ -123,6 +125,21 @@ const STATUS_TEXT: Record<RequirementStatus, string> = {
 /** What the category needs before approval. The agent decides each item; nothing is ticked automatically. */
 export function RequirementsCard({ detail, busy, run }: { detail: CaseDetail; busy: boolean; run: Run }) {
   const c = detail.requestCase;
+  const api = useCasesApi();
+  const [documents, setDocuments] = useState<CheckedDocument[]>([]);
+  // Read again whenever an attachment is read, or its reading changes.
+  const readings = detail.attachments.map((a) => a.reading?.readAt ?? '').join('|');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: readings is the refresh trigger
+  useEffect(() => {
+    if (!detail.attachments.some((a) => a.reading?.status === 'READ')) {
+      setDocuments([]);
+      return;
+    }
+    api
+      .documentChecks(c.caseNumber)
+      .then((r) => setDocuments(r.documents))
+      .catch(() => setDocuments([]));
+  }, [api, c.caseNumber, readings]);
   if (detail.requirements.length === 0) {
     return (
       <Card className="p-5">
@@ -148,6 +165,7 @@ export function RequirementsCard({ detail, busy, run }: { detail: CaseDetail; bu
             caseNumber={c.caseNumber}
             requirement={requirement}
             attachments={detail.attachments}
+            documents={documents.filter((d) => d.requirement === requirement.code && d.checks.length > 0)}
             locked={busy || c.nextStatuses.length === 0}
             run={run}
           />
@@ -161,12 +179,15 @@ function RequirementRow({
   caseNumber,
   requirement,
   attachments,
+  documents,
   locked,
   run,
 }: {
   caseNumber: string;
   requirement: CaseRequirement;
   attachments: CaseAttachment[];
+  /** Documents read as evidence for this item, with their checks. */
+  documents: CheckedDocument[];
   locked: boolean;
   run: Run;
 }) {
@@ -199,6 +220,28 @@ function RequirementRow({
               <Paperclip size={11} aria-hidden /> {linked.filename}
             </div>
           )}
+          {documents.map((document) => (
+            <div key={document.attachmentId}>
+              <DocumentChecksList document={document} />
+              {requirement.attachmentId !== document.attachmentId && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="mt-1.5"
+                  disabled={locked}
+                  onClick={() =>
+                    run(
+                      () =>
+                        api.updateRequirement(caseNumber, requirement.code, { status: 'RECEIVED', attachmentId: document.attachmentId }),
+                      `${requirement.label}: received`,
+                    )
+                  }
+                >
+                  Use {document.filename} for this item
+                </Button>
+              )}
+            </div>
+          ))}
           <div className="mt-2 grid gap-2 sm:grid-cols-[150px_1fr]">
             <select
               aria-label={`${requirement.label} status`}
@@ -280,19 +323,11 @@ function RequirementRow({
   );
 }
 
-const DOCUMENT_LABEL: Record<DocumentType, string> = {
-  IDENTITY: 'Identity document',
-  ADDRESS_PROOF: 'Proof of address',
-  STATEMENT: 'Statement',
-  OTHER: 'Other document',
-};
-
-/** Files the client attached, streamed from the agent's Gmail on request, with what the text reader found. */
+/** Files the client attached, streamed from the agent's Gmail on request, with what kind of document each is. */
 export function AttachmentsCard({ detail, busy, run }: { detail: CaseDetail; busy: boolean; run: Run }) {
   const api = useCasesApi();
   const c = detail.requestCase;
   const attachments = detail.attachments;
-  const locked = busy || c.nextStatuses.length === 0;
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
 
@@ -331,14 +366,15 @@ export function AttachmentsCard({ detail, busy, run }: { detail: CaseDetail; bus
                   </div>
                 </div>
                 <div className="flex shrink-0 gap-1">
-                  {attachment.reading?.status !== 'READ' && attachment.reading?.status !== 'UNSUPPORTED' && (
+                  {/* Not read yet, failed, or read before documents were checked (no kind): offer to read it (again). */}
+                  {attachment.reading?.status !== 'UNSUPPORTED' && (attachment.reading?.status !== 'READ' || !attachment.reading.kind) && (
                     <Button
                       size="sm"
                       variant="secondary"
                       disabled={busy}
                       onClick={() => run(() => api.readAttachment(c.caseNumber, attachment.id), `Read ${attachment.filename}`)}
-                      aria-label={`Read text in ${attachment.filename}`}
-                      title="Read the text in this file"
+                      aria-label={`Read ${attachment.filename} again`}
+                      title="Read this file again"
                     >
                       <FileSearch size={13} />
                     </Button>
@@ -359,13 +395,6 @@ export function AttachmentsCard({ detail, busy, run }: { detail: CaseDetail; bus
                   attachment={attachment}
                   reading={attachment.reading}
                   requirement={detail.requirements.find((r) => r.code === attachment.reading?.suggestedRequirement)}
-                  locked={locked}
-                  onUse={(code, label) =>
-                    run(
-                      () => api.updateRequirement(c.caseNumber, code, { status: 'RECEIVED', attachmentId: attachment.id }),
-                      `${label}: received`,
-                    )
-                  }
                 />
               )}
             </li>
@@ -381,18 +410,15 @@ export function AttachmentsCard({ detail, busy, run }: { detail: CaseDetail; bus
   );
 }
 
+/** What kind of document a file is and which checklist item its checks are under; the checks show on that item. */
 function ReadingSummary({
   attachment,
   reading,
   requirement,
-  locked,
-  onUse,
 }: {
   attachment: CaseAttachment;
   reading: AttachmentReading;
   requirement: CaseRequirement | undefined;
-  locked: boolean;
-  onUse: (code: string, label: string) => void;
 }) {
   if (reading.status === 'UNSUPPORTED') {
     return <p className="mt-1 text-[11px] text-slate-400">Not read: {reading.detail ?? 'file type not supported'}</p>;
@@ -400,47 +426,43 @@ function ReadingSummary({
   if (reading.status !== 'READ') {
     return (
       <p className="mt-1 text-[11px] text-amber-700">
-        {reading.status === 'UNREADABLE' ? 'Could not read' : 'Reading failed'}: {reading.detail ?? 'try again'}
+        {reading.status === 'UNREADABLE' ? 'Not a document' : 'Reading failed'}: {reading.detail ?? 'try again'}
       </p>
     );
   }
+  if (!reading.kind) {
+    return <p className="mt-1 text-[11px] text-slate-500">Read before documents were checked: read it again to check it.</p>;
+  }
   const alreadyLinked = requirement?.status === 'RECEIVED' && requirement.attachmentId === attachment.id;
   return (
-    <div className="mt-2 rounded-md bg-slate-50 p-2 text-xs">
-      <div className="font-medium text-slate-700">Looks like: {DOCUMENT_LABEL[reading.documentType ?? 'OTHER']}</div>
-      {reading.fields.length > 0 ? (
-        <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5">
-          {reading.fields.map((field, index) => (
-            <div key={`${field.label}-${index}`} className="contents">
-              <dt className="text-slate-500">{field.label}</dt>
-              <dd className="break-words text-slate-800">{field.value}</dd>
-            </div>
-          ))}
-        </dl>
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+      <span className="text-slate-600">{KIND_LABEL[reading.kind]}</span>
+      {requirement && reading.suggestedLabel ? (
+        alreadyLinked ? (
+          <span className="text-emerald-700">· used for {reading.suggestedLabel}</span>
+        ) : (
+          <span className="text-slate-400">· checked under {reading.suggestedLabel}, in Requirements</span>
+        )
       ) : (
-        <p className="mt-1 text-slate-500">No details recognised.</p>
+        <span className="text-slate-400">· not evidence for any item on this case</span>
       )}
-      {reading.excerpt && (
-        <details className="mt-1">
-          <summary className="cursor-pointer text-slate-500">Text found</summary>
-          <p className="mt-1 whitespace-pre-wrap text-[11px] text-slate-600">{reading.excerpt}</p>
-        </details>
-      )}
-      {requirement && reading.suggestedLabel && (
-        <div className="mt-2">
-          {alreadyLinked ? (
-            <span className="text-emerald-700">Used for {reading.suggestedLabel}</span>
-          ) : (
-            <Button size="sm" variant="secondary" disabled={locked} onClick={() => onUse(requirement.code, requirement.label)}>
-              Use for {reading.suggestedLabel}
-            </Button>
-          )}
-        </div>
-      )}
-      <p className="mt-1 text-[10px] text-slate-400">Read automatically; check the file before relying on it.</p>
     </div>
   );
 }
+
+const KIND_LABEL: Record<DocumentKind, string> = {
+  ID_CARD: 'Identity card',
+  PASSPORT: 'Passport',
+  UTILITY_BILL: 'Utility bill',
+  BANK_STATEMENT: 'Bank statement',
+  CARD_STATEMENT: 'Card statement',
+  TELCO_STATEMENT: 'Telco bill',
+  TENANCY_AGREEMENT: 'Tenancy agreement',
+  MARRIAGE_CERTIFICATE: 'Marriage certificate',
+  DEED_POLL: 'Deed poll',
+  OTHER: 'Other document',
+  UNREADABLE: 'Not a document',
+};
 
 /** The emails on the case, oldest first, as plain text. */
 export function EmailThreadCard({ detail }: { detail: CaseDetail }) {

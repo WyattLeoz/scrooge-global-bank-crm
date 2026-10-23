@@ -25,7 +25,7 @@ SUB = "cognito-subject-1"
 # Columns that hold a person's identity or free text, which no lake table may read.
 PERSONAL = {"first_name", "last_name", "email_normalized", "phone_canonical", "address", "client_name", "client_email",
             "details", "subject", "body_text", "from_address", "to_address", "note", "fields_json", "excerpt", "filename",
-            "bank_transaction_id", "email", "refresh_token_enc", "draft_text"}
+            "bank_transaction_id", "email", "refresh_token_enc", "draft_text", "extraction_json"}
 
 
 def raw_rows():
@@ -54,7 +54,8 @@ def raw_rows():
         "case_requirements": [{"case_id": case_id, "code": "STATEMENT", "position": 1, "status": "PENDING", "attachment_id": None,
                                "updated_by": None, "updated_at": None}],
         "document_readings": [{"attachment_id": uuid.uuid4(), "case_id": case_id, "mime_type": "application/pdf", "size_bytes": 1024,
-                               "status": "READ", "document_type": "STATEMENT", "suggested_requirement": "STATEMENT", "read_at": at}],
+                               "status": "READ", "kind": "CARD_STATEMENT", "document_type": "STATEMENT", "suggested_requirement": "STATEMENT",
+                               "check_outcomes": '{"kind": "PASS", "name": "UNKNOWN", "transaction": "FAIL"}', "read_at": at}],
         "reply_drafts": [{"id": uuid.uuid4(), "case_id": case_id, "agent_id": SUB, "generated_by": "model", "model": "nova-lite",
                           "fallback": None, "warning_count": 1, "drafted_at": at, "reply_message_id": message_id, "sent_at": at,
                           "changed_percent": 12}],
@@ -173,6 +174,18 @@ class Lake(unittest.TestCase):
         lake.record_run(self.catalog, [lake.write(self.catalog, "transactions", self.table.schema, self.rows)], NOW)
         runs = lake.query_engine(self.catalog).execute("SELECT table_name, rows, changed FROM export_runs ORDER BY changed DESC").fetchall()
         self.assertEqual(runs, [("transactions", 1, True), ("transactions", 1, False)])
+
+
+class DocumentReadings(unittest.TestCase):
+
+    def test_a_reading_carries_its_kind_and_how_its_checks_came_out_but_nothing_read_off_it(self):
+        row = transform(raw_rows(), KEY, NOW.date())["document_readings"][0]
+        self.assertEqual((row["kind"], row["checks_passed"], row["checks_failed"], row["checks_unknown"]), ("CARD_STATEMENT", 1, 1, 1))
+        self.assertEqual((row["failed_checks"], row["unknown_checks"]), ("transaction", "name"))
+        unread = transform(dict(raw_rows(), document_readings=[dict(raw_rows()["document_readings"][0], check_outcomes=None)]), KEY, NOW.date())
+        self.assertEqual((unread["document_readings"][0]["checks_passed"], unread["document_readings"][0]["failed_checks"]), (0, None))
+        reads = next(t for t in TABLES if t.name == "document_readings").reads["client_request.attachment_reading"]
+        self.assertNotIn("extraction_json", reads)
 
 
 class ReplyDrafts(unittest.TestCase):

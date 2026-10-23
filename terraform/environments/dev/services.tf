@@ -49,13 +49,8 @@ locals {
     ]
     client-request-case-management = [
       {
-        # Request classification through the Converse API; the model is configuration.
+        # Classification, Draft reply and document reading, all through the Converse API; the models are configuration.
         Effect = "Allow", Action = ["bedrock:InvokeModel"], Resource = ["arn:aws:bedrock:*::foundation-model/*", "arn:aws:bedrock:${var.aws_region}:${data.aws_caller_identity.current.account_id}:inference-profile/*"]
-      },
-
-      {
-        # Reads the text in client attachments, sent as bytes. Textract has no resource ARNs.
-        Effect = "Allow", Action = ["textract:DetectDocumentText"], Resource = ["*"]
       }
 
     ]
@@ -131,7 +126,7 @@ locals {
       CRM_CLASSIFICATION_PROVIDER = var.case_classification_model_id == "" ? "keywords" : "bedrock"
       CRM_CLASSIFICATION_MODEL_ID = var.case_classification_model_id
       CRM_CLASSIFICATION_REGION   = var.aws_region
-      CRM_DOCUMENTS_PROVIDER      = "textract"
+      CRM_DOCUMENTS_PROVIDER      = "bedrock"
       CRM_DOCUMENTS_REGION        = var.aws_region
     }
 

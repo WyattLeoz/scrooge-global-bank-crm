@@ -32,7 +32,8 @@ ESCALATED, REJECTED and NEEDS_INFORMATION require a written reason. APPROVED als
 | PUT | `/{caseNumber}/requirements/{code}` | `{status, attachmentId, note}` for one checklist item |
 | POST | `/{caseNumber}/replies` | `{body}`: reply to the client in their Gmail thread |
 | GET | `/{caseNumber}/attachments/{id}` | Download an attachment (streamed from Gmail) |
-| POST | `/{caseNumber}/attachments/{id}/reading` | Read (or re-read) the text in an attachment |
+| POST | `/{caseNumber}/attachments/{id}/reading` | Read (or read again) an attachment |
+| GET | `/{caseNumber}/document-checks` | Each attachment's kind and, for the checklist item it is evidence for, every check with its evidence |
 | GET | `/{caseNumber}/client-context` | The client's profile, accounts, last 90 days of transactions with rule-based findings, and their other cases |
 | POST | `/{caseNumber}/reply-draft` | A suggested reply for the agent to edit; nothing is sent or stored |
 
@@ -58,7 +59,36 @@ Setup: create a Google OAuth client (web application) with the Gmail API enabled
 
 ## Reading attachments
 
-With `CRM_DOCUMENTS_PROVIDER=textract` (on in dev; `none`, the default, reads nothing), every new attachment is read at fetch time with Amazon Textract `DetectDocumentText` in `CRM_DOCUMENTS_REGION`. Only JPEG, PNG, TIFF and single-page PDF files up to `CRM_DOCUMENTS_MAX_BYTES` (5 MB) are sent; the file is fetched from Gmail and sent as bytes, never stored. From the text the service guesses the document type (identity document, proof of address, statement, other), picks out NRIC/FIN (stored masked, e.g. `S****567D`), name, address, dates and amounts, and suggests the checklist item on that case it seems to satisfy. The agent decides: nothing is ticked automatically. A failed read (for example Textract throttling) can be retried from the case page. Tampering checks are not part of this.
+With `CRM_DOCUMENTS_PROVIDER=bedrock` (on in dev; `none`, the default, reads nothing), each attachment is read when its email arrives, and again on **Read again**. The AI reads; rules in code decide.
+
+**1. The model reads** ([`DocumentExtractor`](src/main/java/com/scrooge/crm/clientrequest/domain/documents/DocumentExtractor.java)).
+- **Model and files:** `CRM_DOCUMENTS_MODEL_ID` (Nova Pro by default) reads PDFs (every page) and PNG, JPEG, WebP or GIF images, within Bedrock's per-file limits. The file is fetched from Gmail and sent as bytes; it is never stored.
+- **It answers in a fixed form:** the kind of document, issuer, names, address, dates, statement period and transactions, and where on the page each was found.
+- **What it never does:**
+  - read an identity number (any it writes anyway is masked);
+  - decide anything.
+- **The change the client asks for comes from their email, not the model:**
+  - the new address is the email's one postal code and unit;
+  - for a marriage certificate or deed poll, the new name is asked of the text model, and kept only if every word is in the email.
+
+**2. Rules check it against the checklist** ([`DocumentChecks`](src/main/java/com/scrooge/crm/clientrequest/domain/documents/DocumentChecks.java)). Each check is ✓, ✗ or "can't tell", with its evidence.
+
+| Checklist item | Rules |
+|---|---|
+| Identity document | an ID card or passport · in the client's name · not expired |
+| Proof of a new address | a bill, statement or tenancy agreement · in the client's name · dated within 3 months, not in the future · at the new address (postal code and unit) |
+| Proof of a new name | a deed poll showing the new name, or a marriage certificate naming the client, whose new surname is the spouse's |
+| Statement | a bank or card statement · in the client's name · listing the disputed amount from the email |
+
+**How names and the client compare:**
+- **Names match** whatever their case, order, punctuation or title; a name more or less is "can't tell".
+- **The client's name** comes from Client Management, read live with the agent's token. When it is down, that check is "can't tell".
+
+**3. Storage and display:**
+- **On the case page,** the checks show on the checklist item, worked out again each time. The agent still ticks the item: nothing is approved automatically.
+- **The checks do not prove a document is genuine:** a forged bill can pass them all.
+- **`attachment_reading` keeps** the kind, the fields read, and each check's outcome as worked out when it was read (for the lake). No document text is kept.
+- **How well it reads** is measured in [docs/EVALS.md](../../docs/EVALS.md#document-reading).
 
 ## Client context and reply drafts
 

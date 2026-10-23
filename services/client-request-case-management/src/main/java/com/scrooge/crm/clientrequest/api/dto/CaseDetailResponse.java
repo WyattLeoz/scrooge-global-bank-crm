@@ -7,13 +7,12 @@ import com.scrooge.crm.clientrequest.domain.CaseRequirement;
 import com.scrooge.crm.clientrequest.domain.RequirementCode;
 import com.scrooge.crm.clientrequest.domain.RequirementStatus;
 import com.scrooge.crm.clientrequest.domain.documents.AttachmentReading;
+import com.scrooge.crm.clientrequest.domain.documents.DocumentKind;
 import com.scrooge.crm.clientrequest.domain.documents.DocumentType;
 import com.scrooge.crm.clientrequest.domain.documents.ReadingStatus;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.json.JsonMapper;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -26,7 +25,6 @@ public record CaseDetailResponse(
     List<AttachmentResponse> attachments
 ) {
 
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     public static CaseDetailResponse from(CaseDetail detail) {
         Map<UUID, AttachmentReading> readings = detail.readings().stream()
@@ -67,24 +65,15 @@ public record CaseDetailResponse(
         }
     }
 
-    public record FieldResponse(String label, String value) {
-    }
-
-    /** What was read from an attachment. NRIC/FIN values are already masked. */
+    /** Whether an attachment was read and what kind of document it is; its checks come from /document-checks. */
     public record ReadingResponse(
-        ReadingStatus status, DocumentType documentType, RequirementCode suggestedRequirement, String suggestedLabel,
-        List<FieldResponse> fields, String excerpt, String detail, Instant readAt
+        ReadingStatus status, DocumentKind kind, DocumentType documentType, RequirementCode suggestedRequirement, String suggestedLabel,
+        String detail, Instant readAt
     ) {
         static ReadingResponse from(AttachmentReading r) {
-            List<FieldResponse> fields;
-            try {
-                fields = JSON.readValue(r.fieldsJson(), new TypeReference<List<FieldResponse>>() { });
-            } catch (RuntimeException e) {
-                fields = List.of();
-            }
             RequirementCode suggested = r.suggestedRequirement();
-            return new ReadingResponse(r.status(), r.documentType(), suggested, suggested == null ? null : suggested.label(),
-                fields, r.excerpt(), r.detail(), r.readAt());
+            return new ReadingResponse(r.status(), r.kind(), r.documentType(), suggested, suggested == null ? null : suggested.label(),
+                r.detail(), r.readAt());
         }
     }
 }

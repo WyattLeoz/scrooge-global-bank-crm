@@ -6,66 +6,72 @@ import com.scrooge.crm.clientrequest.domain.mailbox.GmailPort;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
 import java.time.Clock;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Reads an attachment with the configured text reader and records what was found. Never throws for
- * a bad or unreadable file: the outcome is stored as the reading's status, so intake and the case page
- * carry on. Mailbox failures that mean the agent must reconnect still propagate.
+ * Reads an attachment with the extraction model and stores what was read. Never throws for a bad or unreadable
+ * file: the outcome is stored as the reading's status, so intake and the case page carry on. Mailbox failures
+ * that mean the agent must reconnect still propagate.
  */
 @Service
 public class DocumentReadingService {
 
     private static final Logger log = LoggerFactory.getLogger(DocumentReadingService.class);
-    private static final Set<String> TYPES = Set.of("image/jpeg", "image/jpg", "image/png", "image/tiff", "application/pdf");
-    private static final Set<String> EXTENSIONS = Set.of("jpg", "jpeg", "png", "tif", "tiff", "pdf");
+    /** For files Gmail labels only by their name. */
+    private static final Map<String, String> BY_EXTENSION = Map.of("pdf", "application/pdf", "png", "image/png", "jpg", "image/jpeg",
+        "jpeg", "image/jpeg", "webp", "image/webp", "gif", "image/gif");
 
-    private final TextReaderPort reader;
+    private final DocumentExtractor extractor;
     private final GmailPort gmail;
     private final AttachmentReadingRepository readings;
     private final Clock clock;
-    private final long maxBytes;
-    private final JsonMapper json = JsonMapper.builder().build();
 
-    public DocumentReadingService(TextReaderPort reader, GmailPort gmail, AttachmentReadingRepository readings, Clock clock,
-                                  @Value("${crm.client-request.documents.max-bytes:5242880}") long maxBytes) {
-        this.reader = reader;
+    public DocumentReadingService(DocumentExtractor extractor, GmailPort gmail, AttachmentReadingRepository readings, Clock clock) {
+        this.extractor = extractor;
         this.gmail = gmail;
         this.readings = readings;
         this.clock = clock;
-        this.maxBytes = maxBytes;
     }
 
     public boolean isEnabled() {
-        return reader.isEnabled();
+        return extractor.isEnabled();
     }
 
-    /** Reads one attachment from the agent's mailbox and stores the result, replacing any earlier one. */
+    /**
+     * Reads one attachment from the agent's mailbox and stores the result, replacing any earlier one.
+     *
+     * @param emailText  what the client wrote: their request and the email that carried this file, which together
+     *                   say what change they ask for
+     * @param clientName the client's name on the case, for the checks recorded with the reading
+     */
     @Transactional
-    public AttachmentReading read(CaseAttachment attachment, RequestCategory category, String accessToken) {
+    public AttachmentReading read(CaseAttachment attachment, RequestCategory category, String emailSubject, String emailText,
+                                  String clientName, String accessToken) {
         AttachmentReading reading = readings.findById(attachment.id()).orElseGet(() -> new AttachmentReading(attachment.id()));
         var now = clock.instant();
-        if (!supported(attachment)) {
-            reading.notRead(ReadingStatus.UNSUPPORTED, "Only JPG, PNG, TIFF or single-page PDF files up to "
-                + (maxBytes / (1024 * 1024)) + " MB are read", now);
+        String type = type(attachment);
+        Long limit = DocumentExtractor.SUPPORTED.get(type);
+        if (limit == null || attachment.sizeBytes() > limit) {
+            reading.notRead(ReadingStatus.UNSUPPORTED, limit == null ? "Only PDF, PNG, JPEG, WebP and GIF files are read"
+                : "Too large to read (over " + limit / 1_000_000 + " MB)", now);
             return readings.save(reading);
         }
         try {
             byte[] bytes = gmail.attachment(accessToken, attachment.gmailMessageId(), attachment.gmailAttachmentId());
-            if (bytes.length > maxBytes) {
-                reading.notRead(ReadingStatus.UNSUPPORTED, "The file is larger than " + (maxBytes / (1024 * 1024)) + " MB", now);
-                return readings.save(reading);
+            DocumentExtractor.Outcome outcome = extractor.extract(bytes, type, emailSubject, emailText);
+            if (outcome.status() == ReadingStatus.READ) {
+                var requirement = DocumentChecks.requirementFor(outcome.extraction().kind(), category).orElse(null);
+                var facts = new DocumentChecks.Facts(clientName, com.scrooge.crm.clientrequest.domain.context.TransactionInsights.amountsMentioned(emailText),
+                    now.atZone(DocumentCheckService.SINGAPORE).toLocalDate());
+                reading.read(outcome.extraction(), requirement,
+                    requirement == null ? java.util.List.of() : DocumentChecks.check(requirement, outcome.extraction(), facts), extractor.modelId(), now);
+            } else {
+                reading.notRead(outcome.status(), outcome.detail(), now);
             }
-            DocumentAnalysis.Result result = DocumentAnalysis.analyse(reader.readText(bytes), category);
-            reading.read(result.type(), result.suggested(), json.writeValueAsString(result.fields()), result.excerpt(), now);
-        } catch (DocumentUnreadableException e) {
-            reading.notRead(ReadingStatus.UNREADABLE, e.getMessage(), now);
         } catch (MailboxException.Revoked | MailboxException.NotConnected e) {
             throw e;
         } catch (RuntimeException e) {
@@ -75,16 +81,12 @@ public class DocumentReadingService {
         return readings.save(reading);
     }
 
-    private boolean supported(CaseAttachment attachment) {
-        if (attachment.sizeBytes() > maxBytes) {
-            return false;
-        }
-        String type = attachment.mimeType() == null ? "" : attachment.mimeType().toLowerCase(Locale.ROOT);
-        if (TYPES.contains(type)) {
-            return true;
-        }
+    static String type(CaseAttachment attachment) {
+        String mime = attachment.mimeType() == null ? "" : attachment.mimeType().toLowerCase(Locale.ROOT).split(";")[0].strip();
+        if (mime.equals("image/jpg")) mime = "image/jpeg";
+        if (DocumentExtractor.SUPPORTED.containsKey(mime)) return mime;
         String name = attachment.filename() == null ? "" : attachment.filename().toLowerCase(Locale.ROOT);
         int dot = name.lastIndexOf('.');
-        return dot >= 0 && EXTENSIONS.contains(name.substring(dot + 1));
+        return dot >= 0 ? BY_EXTENSION.getOrDefault(name.substring(dot + 1), mime) : mime;
     }
 }

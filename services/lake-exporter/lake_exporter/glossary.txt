@@ -19,3 +19,7 @@
   claimed-outcome. sent is true when the agent sent a reply after it, and changed_percent (0 to 100) is how much
   of the draft they changed by words: 0 means sent as written. Unsent drafts have no changed_percent.
 - A reply sent with no draft is an OUTBOUND case_messages row that no reply_drafts.reply_message points to.
+- document_readings: kind is what the document is (UTILITY_BILL, PASSPORT, CARD_STATEMENT, ...); suggested_requirement is
+  the checklist item it was checked for. checks_passed, checks_failed and checks_unknown count how its checks came out
+  when it was read, and failed_checks and unknown_checks name them: kind, name, recent (dated within 3 months), address,
+  expiry, transaction (shows the disputed amount), party, spouse-surname, new-name.
