@@ -386,6 +386,8 @@ def handler(app):
         def route(self, method):
             url = urlparse(self.path)
             if url.path == f"{PREFIX}/health":
+                # The load balancer asks every 30 seconds, so a new export is loaded before anyone asks about it.
+                app.lake.refresh()
                 return self.send(200, {"status": "ok" if app.lake.tables else "no data yet", "dataAsOf": app.lake.version})
             if not url.path.startswith(PREFIX):
                 raise NotFound("Not found.")

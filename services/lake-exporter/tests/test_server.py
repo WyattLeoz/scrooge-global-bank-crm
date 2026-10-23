@@ -65,6 +65,27 @@ class LakeAgentServer(unittest.TestCase):
         self.assertNotEqual(again["dataAsOf"], first["dataAsOf"])
         self.assertFalse(again["cached"])
 
+    def test_health_loads_an_export_that_lands_after_start(self):
+        empty = tempfile.mkdtemp()
+        app = server.App({"LAKE_DIR": empty, "LAKE_AGENT_AUTH": "local", "LAKE_STATE_DIR": tempfile.mkdtemp()}, self.converse)
+        self.assertFalse(app.lake.tables)
+        catalog = lake.open_catalog({"LAKE_DIR": empty})
+        rows = transform(raw_rows(), KEY, NOW.date())
+        for table in TABLES:
+            lake.write(catalog, table.name, table.schema, rows[table.name])
+        lake.record_run(catalog, [lake.Written("cases", 1, True)], NOW)
+        app.lake.checked = 0  # as if a minute had passed
+        handler = server.handler(app)
+        http = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=http.serve_forever, daemon=True).start()
+        try:
+            with urlopen(f"http://127.0.0.1:{http.server_address[1]}/api/v1/lake/health", timeout=10) as response:
+                health = json.loads(response.read())
+        finally:
+            http.shutdown()
+        self.assertEqual(health["status"], "ok")
+        self.assertNotEqual(health["dataAsOf"], "unknown")
+
     def test_answers_keep_coming_when_the_lake_cannot_be_checked(self):
         self.app.lake.env = {"LAKE_TABLE_BUCKET_ARN": "not-an-arn"}
         self.app.lake.catalog = None
