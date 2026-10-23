@@ -42,6 +42,12 @@ variable "document_model_version" {
   default     = ""
 }
 
+variable "enable_lake" {
+  description = "Run the data lake exporter every 15 minutes into an S3 Tables bucket that Athena can query."
+  type        = bool
+  default     = false
+}
+
 variable "enable_case_gmail" {
   description = "Give the case service Gmail OAuth credentials; requires the operator/gmail secret."
   type        = bool

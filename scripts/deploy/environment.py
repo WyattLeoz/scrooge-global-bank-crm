@@ -41,6 +41,7 @@ def release_variables(release):
                 core_banking_source_system=release.get("core_banking_source", "CORE-BANK"),
                 service_image_tags=release["images"], tools_image_tag=release["tools"],
                 frontend_revision=release["frontend"], enable_copilot=release["copilot"], enable_case_gmail=release.get("gmail", False),
+                enable_lake=release.get("lake", False),
                 paused=release.get("paused", False),
                 enable_model_endpoint=release["model"], model_image_digest=release["model_image"],
                 model_artifact_key=release["model_key"],
@@ -79,6 +80,18 @@ def run_task(ecs, deployment, task_definition):
     containers = result["tasks"][0].get("containers", [])
     if not containers or any(container.get("exitCode") != 0 for container in containers):
         raise RuntimeError(f"Task {arn} failed; inspect its CloudWatch log stream")
+
+
+def setup_lake(ecs, deployment):
+    """The lake exporter's read-only login and column grants, which need the migrated tables. Optional
+    like the demo data: a failure warns and the next deploy or resume retries."""
+    task = deployment.get("lake_setup_task")
+    if not task:
+        return
+    try:
+        run_task(ecs, deployment, task)
+    except Exception as error:
+        print(f"::warning::The data lake login was not set up ({error}). Exports fail until the next deploy or resume.", flush=True)
 
 
 def seed_demo_data(ecs, deployment):
@@ -204,6 +217,7 @@ def resume(ssm, ecs, previous):
     # Idempotent: invites only root or staff emails added to the lists while dev was paused.
     run_task(ecs, deployment, deployment["bootstrap_root_task"])
     seed_demo_data(ecs, deployment)
+    setup_lake(ecs, deployment)
     for name, definition in deployment["service_tasks"].items():
         ecs.update_service(cluster=deployment["cluster"], service=name, taskDefinition=definition,
                            forceNewDeployment=True, desiredCount=deployment["service_minimum_counts"][name])
@@ -225,13 +239,15 @@ def enabled_services(variables):
     return names
 
 
-def require_images(ecr, revision, services, include_importer=False):
+def require_images(ecr, revision, services, include_importer=False, include_lake=False):
     for service in services:
         ecr.describe_images(repositoryName=f"scrooge-crm/{service}",
                             imageIds=[{"imageTag": revision}, {"imageTag": revision + "-migration"}])
     ecr.describe_images(repositoryName="scrooge-crm/database-tools", imageIds=[{"imageTag": revision}])
     if include_importer:
         ecr.describe_images(repositoryName="scrooge-crm/client-management", imageIds=[{"imageTag": revision + "-importer"}])
+    if include_lake:
+        ecr.describe_images(repositoryName="scrooge-crm/lake-exporter", imageIds=[{"imageTag": revision}])
 
 
 def main():
@@ -241,6 +257,7 @@ def main():
     parser.add_argument("--enable-copilot", action="store_true")
     parser.add_argument("--enable-model", action="store_true")
     parser.add_argument("--enable-gmail", action="store_true")
+    parser.add_argument("--enable-lake", action="store_true")
     parser.add_argument("--enable-transaction-import", action="store_true")
     parser.add_argument("--model-image", default="")
     parser.add_argument("--model-key", default="")
@@ -292,7 +309,8 @@ def main():
         if args.enable_model:
             args.model_image = args.model_image or read_parameter(ssm, "/scrooge-crm/operator/model/image-digest") or ""
             args.model_key = args.model_key or read_parameter(ssm, "/scrooge-crm/operator/model/artifact-key") or ""
-        variables = dict(enable_copilot=args.enable_copilot, enable_case_gmail=args.enable_gmail, enable_model_endpoint=args.enable_model,
+        variables = dict(enable_copilot=args.enable_copilot, enable_case_gmail=args.enable_gmail, enable_lake=args.enable_lake,
+                         enable_model_endpoint=args.enable_model,
                          model_image_digest=args.model_image, model_artifact_key=args.model_key,
                          legal_entity_id=os.environ.get("LEGAL_ENTITY_ID") or "sg",
                          enable_transaction_import=args.enable_transaction_import,
@@ -300,14 +318,17 @@ def main():
                          core_banking_base_url=os.environ.get("CORE_BANKING_BASE_URL") or "https://core-banking-unconfigured.invalid",
                          core_banking_token_uri=os.environ.get("CORE_BANKING_TOKEN_URI") or "https://core-banking-unconfigured.invalid/oauth/token",
                          core_banking_source_system=os.environ.get("CORE_BANKING_SOURCE_SYSTEM") or "CORE-BANK")
-    variables.update(service_image_tags={name: args.revision for name in IMPLEMENTED},
-                     tools_image_tag=args.revision, frontend_revision=args.revision)
+    images = {name: args.revision for name in IMPLEMENTED}
+    if variables.get("enable_lake", False):
+        images["lake-exporter"] = args.revision
+    variables.update(service_image_tags=images, tools_image_tag=args.revision, frontend_revision=args.revision)
     variables["start_services"] = args.operation == "deploy" or status == "running"
     if args.operation == "plan":
         variables["transaction_import_ready"] = status == "running"
         terraform("plan", "-input=false", "-no-color", variables=variables)
         return 0
-    require_images(session.client("ecr"), args.revision, enabled_services(variables), include_importer=variables.get("enable_transaction_import", False))
+    require_images(session.client("ecr"), args.revision, enabled_services(variables), include_importer=variables.get("enable_transaction_import", False),
+                   include_lake=variables.get("enable_lake", False))
     if variables["enable_model_endpoint"]:
         digest = variables["model_image_digest"]
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
@@ -351,6 +372,7 @@ def main():
         run_task(ecs, deployment, deployment["bootstrap_root_task"])
     # Agents invited since the last run get their demo clients; others are skipped.
     seed_demo_data(ecs, deployment)
+    setup_lake(ecs, deployment)
     if args.operation == "start":
         variables["start_services"] = True
         apply(variables)

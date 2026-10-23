@@ -7,6 +7,7 @@ output "deployment" {
     provision_task             = aws_ecs_task_definition.provision.arn
     bootstrap_root_task        = aws_ecs_task_definition.bootstrap_root.arn
     seed_demo_task             = aws_ecs_task_definition.seed_demo.arn
+    lake_setup_task            = var.enable_lake ? aws_ecs_task_definition.lake_setup["enabled"].arn : null
     previous_release_parameter = aws_ssm_parameter.previous_release.name
     migration_tasks = {
       for name, task in aws_ecs_task_definition.migration : name => task.arn

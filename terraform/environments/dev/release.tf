@@ -2,7 +2,7 @@ resource "aws_ssm_parameter" "release" {
   name = "/${local.name}/release"
   type = "String"
   value = jsonencode({
-    document = var.enable_document_service, document_access_ready = var.document_access_api_ready, document_model_version = var.document_model_version, document_checkpoint = var.document_checkpoint_sha256, images = var.service_image_tags, tools = var.tools_image_tag, frontend = var.frontend_revision, copilot = var.enable_copilot, gmail = var.enable_case_gmail, paused = var.paused, model = var.enable_model_endpoint, model_image = var.model_image_digest, model_key = var.model_artifact_key
+    document = var.enable_document_service, document_access_ready = var.document_access_api_ready, document_model_version = var.document_model_version, document_checkpoint = var.document_checkpoint_sha256, images = var.service_image_tags, tools = var.tools_image_tag, frontend = var.frontend_revision, copilot = var.enable_copilot, gmail = var.enable_case_gmail, lake = var.enable_lake, paused = var.paused, model = var.enable_model_endpoint, model_image = var.model_image_digest, model_key = var.model_artifact_key
     }
   )
 }

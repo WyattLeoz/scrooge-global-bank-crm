@@ -1,0 +1,139 @@
+"""The lake: Apache Iceberg tables in a catalog.
+
+Locally the catalog is a SQLite file and the data a folder of Parquet files. On AWS it is an S3 Tables
+table bucket (LAKE_TABLE_BUCKET_ARN), reached through its Iceberg REST endpoint with requests signed by
+the task's own role, so no key is stored anywhere. LAKE_CATALOG_URI, LAKE_CATALOG_WAREHOUSE and
+LAKE_CATALOG_TOKEN point it at any other Iceberg REST catalog. Every write is an Iceberg snapshot, so
+earlier versions of a table stay queryable.
+"""
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+import duckdb
+import pyarrow as pa
+from pyiceberg.catalog import load_catalog
+from pyiceberg.catalog.sql import SqlCatalog
+from pyiceberg.exceptions import NoSuchNamespaceError, NoSuchTableError
+
+NAMESPACE = "crm"
+CONTENT_HASH = "crm.content-sha256"
+RUNS_TABLE = "export_runs"
+RUNS_SCHEMA = pa.schema([
+    pa.field("run_at", pa.timestamp("us", tz="UTC")), pa.field("table_name", pa.string()),
+    pa.field("rows", pa.int64()), pa.field("changed", pa.bool_()),
+])
+
+
+@dataclass(frozen=True)
+class Written:
+    table: str
+    rows: int
+    changed: bool
+
+
+def catalog_properties(env):
+    """Connection settings for the S3 Tables Iceberg REST endpoint, as AWS documents them."""
+    arn = env["LAKE_TABLE_BUCKET_ARN"]
+    region = arn.split(":")[3]
+    return {"type": "rest", "uri": f"https://s3tables.{region}.amazonaws.com/iceberg", "warehouse": arn,
+            "rest.sigv4-enabled": "true", "rest.signing-name": "s3tables", "rest.signing-region": region,
+            "s3.region": region}
+
+
+def open_catalog(env):
+    if env.get("LAKE_TABLE_BUCKET_ARN"):
+        return load_catalog("lake", **catalog_properties(env))
+    if env.get("LAKE_CATALOG_URI"):
+        return load_catalog("lake", type="rest", uri=env["LAKE_CATALOG_URI"],
+                            warehouse=env["LAKE_CATALOG_WAREHOUSE"], token=env["LAKE_CATALOG_TOKEN"])
+    root = Path(env.get("LAKE_DIR", "lake-data")).resolve()
+    (root / "warehouse").mkdir(parents=True, exist_ok=True)
+    return SqlCatalog("lake", uri=f"sqlite:///{root / 'catalog.db'}", warehouse=f"file://{root / 'warehouse'}")
+
+
+def content_hash(rows):
+    """Rows arrive ordered by key, so the same content always hashes the same."""
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def write(catalog, name, schema, rows):
+    """Replace the table's content, but only when it changed, so an idle 15 minutes adds no snapshot."""
+    catalog.create_namespace_if_not_exists(NAMESPACE)
+    identifier = (NAMESPACE, name)
+    digest = content_hash(rows)
+    try:
+        table = catalog.load_table(identifier)
+    except NoSuchTableError:
+        table = catalog.create_table(identifier, schema=schema)
+    current = table.current_snapshot()
+    # Kept in the snapshot's own summary rather than a table property: every Iceberg catalog stores it.
+    if current is not None and current.summary is not None and current.summary.additional_properties.get(CONTENT_HASH) == digest:
+        return Written(name, len(rows), False)
+    # A column added to the definition since the last run is added to the table; nothing is dropped.
+    with table.update_schema() as update:
+        update.union_by_name(schema)
+    table = catalog.load_table(identifier)
+    data = pa.Table.from_pylist(rows, schema=schema)
+    summary = {CONTENT_HASH: digest}
+    if table.current_snapshot() is None:
+        table.append(data, snapshot_properties=summary)
+    else:
+        table.overwrite(data, snapshot_properties=summary)
+    return Written(name, len(rows), True)
+
+
+def record_run(catalog, written, run_at: datetime):
+    """One row per table per run, so the lake says how fresh each table is."""
+    identifier = (NAMESPACE, RUNS_TABLE)
+    try:
+        table = catalog.load_table(identifier)
+    except NoSuchTableError:
+        table = catalog.create_table(identifier, schema=RUNS_SCHEMA)
+    table.append(pa.Table.from_pylist(
+        [{"run_at": run_at, "table_name": w.table, "rows": w.rows, "changed": w.changed} for w in written], schema=RUNS_SCHEMA))
+
+
+def export_marker(catalog):
+    """The export log's current snapshot id, which changes with every export run: a metadata read, no data.
+    None before the first export."""
+    try:
+        snapshot = catalog.load_table((NAMESPACE, RUNS_TABLE)).current_snapshot()
+    except (NoSuchTableError, NoSuchNamespaceError):
+        return None
+    return snapshot.snapshot_id if snapshot else None
+
+
+def snapshots(catalog, name):
+    return list(catalog.load_table((NAMESPACE, name)).snapshots())
+
+
+def load_tables(catalog, snapshot_ids=None):
+    """Every lake table as an in-memory Arrow table. `snapshot_ids` maps a table to an earlier snapshot."""
+    tables = {}
+    try:
+        identifiers = catalog.list_tables(NAMESPACE)
+    except NoSuchNamespaceError:  # nothing exported yet
+        return tables
+    for identifier in identifiers:
+        name = identifier[-1]
+        table = catalog.load_table(identifier)
+        snapshot = (snapshot_ids or {}).get(name)
+        tables[name] = (table.scan(snapshot_id=snapshot) if snapshot else table.scan()).to_arrow()
+    return tables
+
+
+def engine_over(tables):
+    """A new DuckDB connection with each table as a view of the same name. Registering Arrow is zero-copy."""
+    connection = duckdb.connect()
+    connection.execute("SET TimeZone = 'UTC'")
+    for name, data in tables.items():
+        connection.register(name, data)
+    return connection
+
+
+def query_engine(catalog, snapshot_ids=None):
+    """DuckDB over the lake, the local SQL engine."""
+    return engine_over(load_tables(catalog, snapshot_ids))

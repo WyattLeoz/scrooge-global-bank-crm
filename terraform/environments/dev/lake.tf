@@ -1,0 +1,267 @@
+# The data lake (services/lake-exporter), off unless enable_lake. Every 15 minutes a task reads the
+# service databases through a read-only login granted only the exported columns, replaces identifiers
+# with keyed tokens and writes Iceberg tables to an S3 Tables bucket that Athena can query. The setup
+# task, run by the delivery runner after migrations, makes that login and the token key.
+
+locals {
+  lake = var.enable_lake ? { enabled = true } : {}
+}
+
+data "aws_ecr_repository" "lake" {
+  for_each = local.lake
+  name     = "${var.project_name}/lake-exporter"
+}
+
+resource "aws_s3tables_table_bucket" "lake" {
+  for_each = local.lake
+  name     = "${local.name}-lake"
+  # Disposable with the environment, like its databases.
+  force_destroy = true
+}
+
+resource "aws_s3tables_namespace" "crm" {
+  for_each         = local.lake
+  namespace        = "crm"
+  table_bucket_arn = aws_s3tables_table_bucket.lake["enabled"].arn
+}
+
+# Athena and Glue see every table bucket in the account through this one catalog, with access
+# decided by IAM alone (no Lake Formation grants), as AWS's S3 Tables integration guide sets it up.
+resource "aws_glue_catalog" "s3tables" {
+  for_each                              = local.lake
+  name                                  = "s3tablescatalog"
+  allow_full_table_external_data_access = "True"
+  federated_catalog {
+    identifier      = "arn:aws:s3tables:${var.aws_region}:${data.aws_caller_identity.current.account_id}:bucket/*"
+    connection_name = "aws:s3tables"
+  }
+
+  create_database_default_permissions {
+    permissions = ["ALL"]
+    principal {
+      data_lake_principal_identifier = "IAM_ALLOWED_PRINCIPALS"
+    }
+  }
+
+  create_table_default_permissions {
+    permissions = ["ALL"]
+    principal {
+      data_lake_principal_identifier = "IAM_ALLOWED_PRINCIPALS"
+    }
+  }
+
+  depends_on = [aws_s3tables_namespace.crm]
+}
+
+# Query with: SELECT ... FROM "s3tablescatalog/scrooge-crm-dev-lake"."crm"."cases". Results are kept by
+# Athena itself, and a query that would scan more than 1 GB is stopped.
+resource "aws_athena_workgroup" "lake" {
+  for_each      = local.lake
+  name          = "${local.name}-lake"
+  force_destroy = true
+  configuration {
+    enforce_workgroup_configuration    = true
+    bytes_scanned_cutoff_per_query     = 1073741824
+    publish_cloudwatch_metrics_enabled = true
+    engine_version {
+      selected_engine_version = "Athena engine version 3"
+    }
+
+    managed_query_results_configuration {
+      enabled = true
+    }
+
+  }
+
+}
+
+resource "aws_secretsmanager_secret" "lake" {
+  for_each                = var.enable_lake ? toset(["reader", "token-key"]) : toset([])
+  name                    = "${local.name}/lake/${each.key}"
+  recovery_window_in_days = 0
+}
+
+resource "aws_cloudwatch_log_group" "lake" {
+  for_each          = local.lake
+  name              = "/ecs/${local.name}/lake-exporter"
+  retention_in_days = 30
+  kms_key_id        = aws_kms_key.main.arn
+}
+
+# The exporter's own role: tables in the lake bucket, nothing else.
+resource "aws_iam_role" "lake_export" {
+  for_each           = local.lake
+  name               = "${local.name}-lake-export"
+  assume_role_policy = data.aws_iam_policy_document.tasks.json
+}
+
+resource "aws_iam_role_policy" "lake_export" {
+  for_each = local.lake
+  role     = aws_iam_role.lake_export["enabled"].id
+  policy = jsonencode({
+    Version = "2012-10-17", Statement = [{
+      Effect = "Allow"
+      Action = [
+        "s3tables:GetTableBucket", "s3tables:ListNamespaces", "s3tables:GetNamespace", "s3tables:CreateNamespace",
+        "s3tables:ListTables", "s3tables:GetTable", "s3tables:CreateTable", "s3tables:GetTableMetadataLocation",
+        "s3tables:UpdateTableMetadataLocation", "s3tables:GetTableData", "s3tables:PutTableData"
+      ]
+      Resource = [aws_s3tables_table_bucket.lake["enabled"].arn, "${aws_s3tables_table_bucket.lake["enabled"].arn}/table/*"]
+    }]
+  })
+}
+
+# The setup task's role: write the two lake secrets, nothing else. It logs in to Aurora as the
+# administrator through the execution role's secret injection, as database provisioning does.
+resource "aws_iam_role" "lake_setup" {
+  for_each           = local.lake
+  name               = "${local.name}-lake-setup"
+  assume_role_policy = data.aws_iam_policy_document.tasks.json
+}
+
+resource "aws_iam_role_policy" "lake_setup" {
+  for_each = local.lake
+  role     = aws_iam_role.lake_setup["enabled"].id
+  policy = jsonencode({
+    Version = "2012-10-17", Statement = [{
+      Effect   = "Allow"
+      Action   = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"]
+      Resource = [for secret in aws_secretsmanager_secret.lake : secret.arn]
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "execution_lake" {
+  for_each = local.lake
+  role     = aws_iam_role.execution.id
+  policy = jsonencode({
+    Version = "2012-10-17", Statement = [{
+      Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [for secret in aws_secretsmanager_secret.lake : secret.arn]
+    }]
+  })
+}
+
+resource "aws_ecs_task_definition" "lake_setup" {
+  for_each                 = local.lake
+  family                   = "${local.name}-lake-setup"
+  cpu                      = 256
+  memory                   = 512
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.lake_setup["enabled"].arn
+  container_definitions = jsonencode([{
+    name      = "lake-setup"
+    image     = "${data.aws_ecr_repository.lake["enabled"].repository_url}:${lookup(var.service_image_tags, "lake-exporter", "unpublished")}"
+    essential = true
+    command   = ["setup"]
+    environment = [
+      { name = "AWS_REGION", value = var.aws_region },
+      { name = "DB_HOST", value = module.aurora.endpoint },
+      { name = "LAKE_READER_SECRET_ARN", value = aws_secretsmanager_secret.lake["reader"].arn },
+      { name = "LAKE_TOKEN_KEY_SECRET_ARN", value = aws_secretsmanager_secret.lake["token-key"].arn },
+    ]
+    secrets = [for field in ["username", "password"] : {
+      name = "ADMIN_${upper(field)}", valueFrom = "${module.aurora.master_secret_arn}:${field}::"
+    }]
+    logConfiguration = {
+      logDriver = "awslogs", options = {
+        awslogs-group = aws_cloudwatch_log_group.lake["enabled"].name, awslogs-region = var.aws_region, awslogs-stream-prefix = "setup"
+      }
+    }
+  }])
+}
+
+resource "aws_ecs_task_definition" "lake_export" {
+  for_each                 = local.lake
+  family                   = "${local.name}-lake-export"
+  cpu                      = 512
+  memory                   = 1024
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.lake_export["enabled"].arn
+  container_definitions = jsonencode([{
+    name      = "lake-export"
+    image     = "${data.aws_ecr_repository.lake["enabled"].repository_url}:${lookup(var.service_image_tags, "lake-exporter", "unpublished")}"
+    essential = true
+    command   = ["export"]
+    environment = [
+      { name = "AWS_REGION", value = var.aws_region },
+      { name = "LAKE_DB_HOST", value = module.aurora.endpoint },
+      { name = "LAKE_TABLE_BUCKET_ARN", value = aws_s3tables_table_bucket.lake["enabled"].arn },
+    ]
+    secrets = [
+      { name = "LAKE_DB_USER", valueFrom = "${aws_secretsmanager_secret.lake["reader"].arn}:username::" },
+      { name = "LAKE_DB_PASSWORD", valueFrom = "${aws_secretsmanager_secret.lake["reader"].arn}:password::" },
+      { name = "LAKE_TOKEN_KEY", valueFrom = "${aws_secretsmanager_secret.lake["token-key"].arn}:key::" },
+    ]
+    logConfiguration = {
+      logDriver = "awslogs", options = {
+        awslogs-group = aws_cloudwatch_log_group.lake["enabled"].name, awslogs-region = var.aws_region, awslogs-stream-prefix = "export"
+      }
+    }
+  }])
+}
+
+resource "aws_iam_role" "lake_schedule" {
+  for_each = local.lake
+  name     = "${local.name}-lake-schedule"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17", Statement = [{
+      Effect    = "Allow", Principal = { Service = "scheduler.amazonaws.com" }, Action = "sts:AssumeRole"
+      Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id } }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "lake_schedule" {
+  for_each = local.lake
+  role     = aws_iam_role.lake_schedule["enabled"].id
+  policy = jsonencode({
+    Version = "2012-10-17", Statement = [
+      {
+        Effect    = "Allow", Action = ["ecs:RunTask"]
+        Resource  = ["${aws_ecs_task_definition.lake_export["enabled"].arn_without_revision}:*"]
+        Condition = { ArnEquals = { "ecs:cluster" = aws_ecs_cluster.main.arn } }
+      },
+      {
+        Effect   = "Allow", Action = ["iam:PassRole"]
+        Resource = [aws_iam_role.execution.arn, aws_iam_role.lake_export["enabled"].arn]
+      },
+    ]
+  })
+}
+
+# Off while dev is paused (no NAT, so a run could not reach AWS) and until a start or deploy has
+# finished, when the setup task has made the login the export uses.
+resource "aws_scheduler_schedule" "lake_export" {
+  for_each            = local.lake
+  name                = "${local.name}-lake-export"
+  schedule_expression = "rate(15 minutes)"
+  state               = var.start_services && !var.paused ? "ENABLED" : "DISABLED"
+  flexible_time_window {
+    mode = "OFF"
+  }
+
+  target {
+    arn      = aws_ecs_cluster.main.arn
+    role_arn = aws_iam_role.lake_schedule["enabled"].arn
+    ecs_parameters {
+      task_definition_arn = aws_ecs_task_definition.lake_export["enabled"].arn
+      launch_type         = "FARGATE"
+      platform_version    = "1.4.0"
+      network_configuration {
+        subnets          = module.network.application_subnet_ids
+        security_groups  = [aws_security_group.application.id]
+        assign_public_ip = false
+      }
+    }
+
+    retry_policy {
+      maximum_retry_attempts = 0
+    }
+
+  }
+
+}

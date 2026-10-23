@@ -280,6 +280,25 @@ class PauseResumeTests(unittest.TestCase):
         terraform.assert_not_called()
 
 
+class LakeTests(unittest.TestCase):
+    def test_lake_login_is_set_up_after_migrations_and_never_blocks(self):
+        deployment = {"lake_setup_task": "lake-setup"}
+        with patch.object(environment, "run_task", side_effect=RuntimeError("no image")) as run:
+            environment.setup_lake(MagicMock(), deployment)
+        run.assert_called_once()
+        with patch.object(environment, "run_task") as run:
+            environment.setup_lake(MagicMock(), {"lake_setup_task": None})
+        run.assert_not_called()
+
+    def test_lake_follows_the_stored_release_and_its_image_is_required_only_when_on(self):
+        release = {"images": {}, "tools": "old", "frontend": "old", "copilot": False, "model": False, "model_image": "", "model_key": ""}
+        self.assertFalse(environment.release_variables(release)["enable_lake"])
+        self.assertTrue(environment.release_variables(dict(release, lake=True))["enable_lake"])
+        ecr = MagicMock()
+        environment.require_images(ecr, "a" * 40, [], include_lake=True)
+        self.assertIn("scrooge-crm/lake-exporter", [call.kwargs["repositoryName"] for call in ecr.describe_images.call_args_list])
+
+
 class TransactionImportSafetyTests(unittest.TestCase):
     def setUp(self):
         self.deployment = {"transaction_import": {"schedule_name": "crm-import", "oauth_secret_arn": "bank", "database_secret_arn": "db"}}

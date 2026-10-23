@@ -171,3 +171,46 @@ run "paused_keeps_state_and_stops_paid_compute" {
     error_message = "Pausing keeps the services defined (and the website address) with no running tasks."
   }
 }
+
+run "lake_is_opt_in" {
+  command = plan
+  assert {
+    condition     = length(aws_s3tables_table_bucket.lake) == 0 && length(aws_scheduler_schedule.lake_export) == 0 && length(aws_glue_catalog.s3tables) == 0 && output.deployment.lake_setup_task == null
+    error_message = "Without enable_lake there is no table bucket, schedule, catalog or setup task."
+  }
+}
+
+run "lake_exports_on_a_schedule_once_started" {
+  command = plan
+  variables {
+    enable_lake     = true
+    start_services  = true
+    tools_image_tag = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    service_image_tags = {
+      user-management                = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      client-management              = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      client-request-case-management = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      lake-exporter                  = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+  assert {
+    condition     = aws_scheduler_schedule.lake_export["enabled"].state == "ENABLED" && aws_scheduler_schedule.lake_export["enabled"].schedule_expression == "rate(15 minutes)"
+    error_message = "A started environment with the lake exports every 15 minutes."
+  }
+  assert {
+    condition     = aws_s3tables_namespace.crm["enabled"].namespace == "crm" && length(aws_secretsmanager_secret.lake) == 2 && length(module.service) == 3
+    error_message = "The lake adds its bucket, namespace and two secrets, and none of the CRM services."
+  }
+}
+
+run "lake_schedule_is_off_while_paused" {
+  command = plan
+  variables {
+    enable_lake = true
+    paused      = true
+  }
+  assert {
+    condition     = aws_scheduler_schedule.lake_export["enabled"].state == "DISABLED"
+    error_message = "A paused environment has no NAT, so the export schedule must be off."
+  }
+}

@@ -25,6 +25,10 @@ on:
         description: OPTIONAL - Give the case service Gmail access (requires operator/gmail secret)
         type: boolean
         default: false
+      enable_lake:
+        description: OPTIONAL - Export to the data lake every 15 minutes (apply foundation first)
+        type: boolean
+        default: false
       enable_transaction_import:
         description: OPTIONAL - Enable transaction imports after configuring bank endpoints and the importer OAuth secret
         type: boolean
@@ -72,6 +76,7 @@ jobs:
           CONFIRMATION: ${{ inputs.confirmation }}
           COPILOT: ${{ inputs.enable_copilot }}
           GMAIL: ${{ inputs.enable_gmail }}
+          LAKE: ${{ inputs.enable_lake }}
           MODEL: ${{ inputs.enable_model }}
           TRANSACTION_IMPORT: ${{ inputs.enable_transaction_import }}
           LEGAL_ENTITY_ID: ${{ vars.LEGAL_ENTITY_ID || 'sg' }}
