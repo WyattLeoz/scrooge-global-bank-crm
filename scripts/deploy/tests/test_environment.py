@@ -24,7 +24,7 @@ class DeliverySafetyTests(unittest.TestCase):
                           service_tasks={"user-management": "user:2", "client-management": "client:2"},
                           service_minimum_counts={"user-management": 2, "client-management": 2}, website="https://example.test")
         # A release recorded before Meeting Copilot was removed still carries its flag, which is ignored.
-        release = {"images": {}, "tools": "old", "frontend": "old", "copilot": False,
+        release = {"images": {"engagement-outreach": "old"}, "tools": "old", "frontend": "old", "copilot": False,
                    "model": False, "model_image": "", "model_key": "", "ses_sender_identity": "example.test"}
         with ExitStack() as stack:
             session = stack.enter_context(patch.object(environment.boto3, "Session"))
@@ -135,7 +135,7 @@ class DeliverySafetyTests(unittest.TestCase):
         environment.require_images(ecr, "a" * 40, names)
         repositories = [call.kwargs["repositoryName"] for call in ecr.describe_images.call_args_list]
         self.assertEqual(repositories, ["scrooge-crm/user-management", "scrooge-crm/client-management",
-                                        "scrooge-crm/client-request-case-management", "scrooge-crm/database-tools"])
+                                    "scrooge-crm/client-request-case-management", "scrooge-crm/engagement-outreach", "scrooge-crm/database-tools"])
 
     @patch.object(environment, "terraform")
     @patch.object(environment, "read_parameter", return_value=None)
@@ -170,7 +170,7 @@ class DeliverySafetyTests(unittest.TestCase):
     @patch.object(environment, "read_parameter")
     @patch.object(environment.boto3, "Session")
     def test_migration_failure_never_switches_services_or_frontend(self, session, parameter, terraform, images, apply, task, frontend):
-        parameter.side_effect = ["running", json.dumps({"images": {}, "tools": "old", "frontend": "old",
+        parameter.side_effect = ["running", json.dumps({"images": {"engagement-outreach": "old"}, "tools": "old", "frontend": "old",
             "model": False, "model_image": "", "model_key": "", "ses_sender_identity": "example.test", "ses_test_recipient": ""})]
         terraform.return_value = json.dumps({"migration_tasks": {"user-management": "migration:2"}, "previous_release_parameter": "/dev/previous-release"})
         session.return_value.client.return_value.describe_secret.return_value = {"VersionIdsToStages": {"version": ["AWSCURRENT"]}}
@@ -210,11 +210,59 @@ if __name__ == "__main__":
 class SummaryTests(unittest.TestCase):
     def test_ready_address_goes_to_the_run_summary(self):
         import tempfile
-        with tempfile.NamedTemporaryFile("r+", suffix=".md") as summary:
-            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": summary.name}):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "summary.md"
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(path)}):
                 environment.write_summary("https://example.cloudfront.net")
-            summary.seek(0)
-            self.assertIn("https://example.cloudfront.net", summary.read())
+            self.assertIn("https://example.cloudfront.net", path.read_text())
+
+
+class OutreachDeliveryTests(unittest.TestCase):
+    def test_plan_previews_explicit_sync_enable_and_disable(self):
+        release = {"images": {"engagement-outreach": "old"}, "tools": "old", "frontend": "old", "outreach_sync": True}
+        for flag, enabled in (("--enable-outreach-sync", True), ("--no-enable-outreach-sync", False)):
+            with self.subTest(flag=flag), patch.object(environment.boto3, "Session"), \
+                    patch.object(environment, "read_parameter", side_effect=["running", json.dumps(release)]), \
+                    patch.object(environment, "terraform") as terraform, \
+                    patch("sys.argv", ["environment.py", "plan", "--revision", "a" * 40, flag]):
+                self.assertEqual(environment.main(), 0)
+                self.assertEqual(terraform.call_args.kwargs["variables"]["enable_outreach_sync"], enabled)
+
+    def test_sync_setting_survives_deploy_pause_and_resume(self):
+        release = {"images": {}, "tools": "revision", "frontend": "revision", "outreach_sync": True}
+        self.assertTrue(environment.release_variables(release)["enable_outreach_sync"])
+        release.pop("outreach_sync")
+        self.assertFalse(environment.release_variables(release)["enable_outreach_sync"])
+
+    def test_receivers_are_healthy_before_outreach_is_updated(self):
+        events = []
+        ecs = MagicMock()
+        ecs.update_service.side_effect = lambda **kwargs: events.append(("update", kwargs["service"]))
+        deployment = dict(cluster="dev", services=["engagement-outreach", "user-management", "client-management"],
+                          service_tasks={name: name + ":2" for name in environment.IMPLEMENTED},
+                          service_minimum_counts={name: 2 for name in environment.IMPLEMENTED})
+        with patch.object(environment, "wait_services", side_effect=lambda ecs, d: events.append(("healthy", d["services"]))):
+            environment.rollout_services(ecs, deployment, restore_minimum=True)
+        self.assertLess(events.index(("healthy", ["user-management", "client-management"])),
+                        events.index(("update", "engagement-outreach")))
+
+    def test_old_release_requires_full_setup_before_automatic_deploy(self):
+        with patch.object(environment.boto3, "Session"), \
+                patch.object(environment, "read_parameter", side_effect=["running", json.dumps({"images": {}})]), \
+                patch.object(environment, "apply") as apply, \
+                patch("sys.argv", ["environment.py", "deploy", "--revision", "a" * 40]):
+            with self.assertRaisesRegex(RuntimeError, "first database/runtime setup"):
+                environment.main()
+            apply.assert_not_called()
+
+    def test_receiver_failure_prevents_outreach_rollout(self):
+        ecs = MagicMock()
+        deployment = dict(cluster="dev", services=["user-management", "engagement-outreach"],
+                          service_tasks={"user-management": "user:2", "engagement-outreach": "outreach:2"})
+        with patch.object(environment, "wait_services", side_effect=RuntimeError("receiver unhealthy")):
+            with self.assertRaisesRegex(RuntimeError, "receiver unhealthy"):
+                environment.rollout_services(ecs, deployment)
+        self.assertEqual([call.kwargs["service"] for call in ecs.update_service.call_args_list], ["user-management"])
 
     def test_no_summary_file_outside_actions(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -228,7 +276,7 @@ class PauseResumeTests(unittest.TestCase):
                       migration_tasks={"user-management": "migrate-user", "client-management": "migrate-client"},
                       service_tasks={"user-management": "user:2", "client-management": "client:2"},
                       service_minimum_counts={"user-management": 2, "client-management": 2}, website="https://example.test")
-    release = {"images": {}, "tools": "old", "frontend": "old", "gmail": True,
+    release = {"images": {"engagement-outreach": "old"}, "tools": "old", "frontend": "old", "gmail": True,
                "model": False, "model_image": "", "model_key": ""}
 
     def run_operation(self, operation, status):
@@ -302,7 +350,7 @@ class LakeTests(unittest.TestCase):
         ecs.get_waiter.assert_not_called()
 
     def test_lake_follows_the_stored_release_and_its_image_is_required_only_when_on(self):
-        release = {"images": {}, "tools": "old", "frontend": "old", "model": False, "model_image": "", "model_key": ""}
+        release = {"images": {"engagement-outreach": "old"}, "tools": "old", "frontend": "old", "model": False, "model_image": "", "model_key": ""}
         self.assertFalse(environment.release_variables(release)["enable_lake"])
         self.assertTrue(environment.release_variables(dict(release, lake=True))["enable_lake"])
         ecr = MagicMock()

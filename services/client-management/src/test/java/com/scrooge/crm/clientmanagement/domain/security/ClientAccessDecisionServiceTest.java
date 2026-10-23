@@ -23,6 +23,13 @@ class ClientAccessDecisionServiceTest {
     private final UUID clientId = UUID.randomUUID();
 
     @Test
+    void outreachRetainsOwnershipEntityAndDeletedClientChecks() {
+        assertThat(service(Optional.of(mock(Client.class))).decide(clientId, "actor", "SG", ClientAccessAction.RECORD_OUTREACH).allowed()).isTrue();
+        assertThat(service(Optional.empty()).decide(clientId, "actor", "SG", ClientAccessAction.RECORD_OUTREACH).allowed()).isFalse();
+        assertThat(ClientAccessAction.RECORD_OUTREACH.isReadOnly()).isFalse();
+    }
+
+    @Test
     void allowsAnOwnedVisibleClientWithoutReturningProfileData() {
         var service = service(Optional.of(mock(Client.class)));
 

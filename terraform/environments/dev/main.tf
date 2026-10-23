@@ -64,7 +64,7 @@ module "cognito" {
   account_id     = data.aws_caller_identity.current.account_id
   machine_scopes = local.machine_scopes
   # Client Management requires these on every staff request.
-  human_scopes = ["client-management/clients.read", "client-management/clients.write", "client-management/accounts.read", "client-management/accounts.write"]
+  human_scopes = ["client-management/clients.read", "client-management/clients.write", "client-management/accounts.read", "client-management/accounts.write", "engagement-outreach/outreach.read", "engagement-outreach/outreach.write"]
   website_url  = "https://${module.api_edge.domain_name}"
 }
 
@@ -82,6 +82,7 @@ module "internal_alb" {
   application_security_group_id = aws_security_group.application.id
   services                      = toset(keys(local.active))
   routes                        = local.routes
+  additional_routes             = local.additional_routes
 }
 
 module "api_edge" {

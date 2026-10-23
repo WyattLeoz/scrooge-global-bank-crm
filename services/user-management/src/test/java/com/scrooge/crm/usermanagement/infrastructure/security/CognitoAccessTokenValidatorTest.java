@@ -46,6 +46,18 @@ class CognitoAccessTokenValidatorTest {
 
     private final JwtDecoder decoder = decoder();
 
+    @Test
+    void signedOutreachMachineTokenIsOptInWithoutHumanSessionClaims() throws Exception {
+        var clients = new java.util.EnumMap<>(ServiceAuthFixtures.machineClients());
+        clients.put(com.scrooge.crm.usermanagement.domain.bootstrap.CallingService.OUTREACH_SERVICE, "outreach");
+        var auth = new ServiceAuthProperties(java.net.URI.create(ISSUER), HUMAN_CLIENT, INTERNAL_SCOPE, clients);
+        var configured = NimbusJwtDecoder.withPublicKey(SIGNING_KEY.toRSAPublicKey()).build();
+        configured.setJwtValidator(CognitoAccessTokenValidator.forProperties(auth));
+        String token = sign(machineAccessToken().claim("client_id", "outreach"));
+        assertThat(configured.decode(token).getClaimAsString("client_id")).isEqualTo("outreach");
+        assertRejected(token);
+    }
+
     private static RSAKey generateKey(String keyId) {
         try {
             return new RSAKeyGenerator(2048).keyID(keyId).generate();

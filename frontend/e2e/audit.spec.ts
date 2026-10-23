@@ -3,7 +3,7 @@ import { expect, openClient, signIn, test, users } from './fixtures';
 test('a profile edit appears in client activity with before and after values', async ({ page }) => {
   await signIn(page, users.agent);
   await openClient(page, 'Charlotte Lee');
-  await page.getByRole('link', { name: 'Edit client' }).click();
+  await page.getByRole('link', { name: 'Edit client', exact: true }).click();
   await page.getByLabel('Address').fill('2 Raffles Place, #10-01');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Client profile saved.')).toBeVisible();
@@ -24,4 +24,37 @@ test('an administrator sees the decrypted entry for a client audit event', async
   await expect(page.getByText('Verification Status|Lifecycle|NRIC')).toBeVisible();
   await expect(page.getByText('UNVERIFIED|INACTIVE|', { exact: true })).toBeVisible();
   await expect(page.getByRole('rowheader', { name: 'Verification Status' })).toBeVisible();
+});
+
+test('outreach audit events show their service boundary in the overview, audit list and detail', async ({ page }) => {
+  await signIn(page, users.admin);
+  const eventId = 'e0600000-0000-4000-8000-000000000001';
+  await page.evaluate((id) => {
+    const key = 'precision-ledger-mock-db-v2';
+    const db = JSON.parse(localStorage.getItem(key) ?? '{}');
+    db.audit.unshift({
+      eventId: id,
+      sourceService: 'ENGAGEMENT_OUTREACH',
+      legalEntityId: 'sg',
+      actorId: db.users.find((user: { role: string }) => user.role === 'ADMIN').id,
+      userId: null,
+      clientId: db.clients[0].clientId,
+      accountId: null,
+      action: 'OUTREACH_ATTEMPT_LOGGED',
+      outcome: 'SUCCEEDED',
+      reasonCode: null,
+      occurredAt: new Date().toISOString(),
+      correlationId: 'outreach-audit-source-regression',
+    });
+    localStorage.setItem(key, JSON.stringify(db));
+  }, eventId);
+  await page.reload();
+  await expect(page.getByRole('link').filter({ hasText: 'OUTREACH_ATTEMPT_LOGGED' }).getByText('engagement-outreach')).toBeVisible();
+  await page.goto('/app/audit');
+  const row = page.getByRole('row').filter({ hasText: 'OUTREACH_ATTEMPT_LOGGED' });
+  await expect(row.getByText('engagement-outreach')).toBeVisible();
+  await row.getByRole('link').first().click();
+  await expect(page.getByRole('heading', { name: 'OUTREACH_ATTEMPT_LOGGED', exact: true })).toBeVisible();
+  await expect(page.getByText('engagement-outreach', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Client audit log entry' })).toHaveCount(0);
 });

@@ -1,0 +1,23 @@
+# Local development database only. `mvnw verify` does not use it: the integration tests start
+# their own throwaway Testcontainers PostgreSQL.
+#
+# CRM_OUTREACH_DB_USERNAME / CRM_OUTREACH_DB_PASSWORD must be in the environment (see
+# .env.example).
+services:
+  postgres:
+    image: postgres:17.7-alpine@sha256:bb377b7239d2774ac8cc76f481596ce96c5a6b5e9d141f6d0a0ee371a6e7c0f2
+    environment:
+      POSTGRES_DB: outreach
+      POSTGRES_USER: ${CRM_OUTREACH_DB_USERNAME}
+      POSTGRES_PASSWORD: ${CRM_OUTREACH_DB_PASSWORD}
+    ports:
+      # Not 5432 (the other services' compose files) and not 5434 (meeting-copilot), so the
+      # whole stack can run side by side.
+      - "${CRM_OUTREACH_DB_HOST_PORT:-5435}:5432"
+    volumes:
+      # PostgreSQL 17's image declares PGDATA here. Never attach the old PG18 volume.
+      - engagement-outreach-postgres-17-7:/var/lib/postgresql/data
+
+volumes:
+  # A new local database; the previous engagement-outreach-postgres volume stays untouched.
+  engagement-outreach-postgres-17-7:

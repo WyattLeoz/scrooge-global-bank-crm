@@ -705,6 +705,118 @@
         } ]
       }
     },
+    "/internal/v1/outreach-client-snapshots" : {
+      "post" : {
+        "tags" : [ "outreach-snapshot-controller" ],
+        "summary" : "Capture consistent minimal client facts",
+        "operationId" : "createOutreachClientSnapshot",
+        "parameters" : [ {
+          "name" : "Idempotency-Key",
+          "in" : "header",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : { }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "400" : {
+            "description" : "Invalid empty-body, key, cursor or page size",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing or invalid machine access token",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Not the registered Outreach machine or lacks facts scope",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Unknown or foreign export",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Expired export/key; persist a new run/key",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Capture/storage unavailable; Retry-After: 5",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "201" : {
+            "description" : "New immutable export",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OutreachSnapshotManifest"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Same-key replay of the original manifest",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OutreachSnapshotManifest"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/outreach-facts.read" ]
+        } ]
+      }
+    },
     "/internal/v1/import-maintenance/cursor" : {
       "post" : {
         "tags" : [ "import-maintenance-controller" ],
@@ -1717,6 +1829,205 @@
         },
         "security" : [ {
           "bearerAuth" : [ "accounts.write" ]
+        } ]
+      }
+    },
+    "/internal/v1/outreach-client-snapshots/{snapshotId}" : {
+      "get" : {
+        "tags" : [ "outreach-snapshot-controller" ],
+        "summary" : "Read a captured export manifest",
+        "operationId" : "getOutreachClientSnapshot",
+        "parameters" : [ {
+          "name" : "snapshotId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Invalid empty-body, key, cursor or page size",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing or invalid machine access token",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Not the registered Outreach machine or lacks facts scope",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Unknown or foreign export",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Expired export/key; persist a new run/key",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Capture/storage unavailable; Retry-After: 5",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Original live manifest",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OutreachSnapshotManifest"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/outreach-facts.read" ]
+        } ]
+      }
+    },
+    "/internal/v1/outreach-client-snapshots/{snapshotId}/clients" : {
+      "get" : {
+        "tags" : [ "outreach-snapshot-controller" ],
+        "summary" : "Page immutable minimal client facts",
+        "operationId" : "pageOutreachClientSnapshot",
+        "parameters" : [ {
+          "name" : "snapshotId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "cursor",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 100
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "description" : "Invalid empty-body, key, cursor or page size",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Missing or invalid machine access token",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Not the registered Outreach machine or lacks facts scope",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Unknown or foreign export",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "Expired export/key; persist a new run/key",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Capture/storage unavailable; Retry-After: 5",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Stable page ordered by database UUID ordering",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OutreachSnapshotPage"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/outreach-facts.read" ]
         } ]
       }
     },
@@ -2865,6 +3176,35 @@
           }
         }
       },
+      "OutreachSnapshotManifest" : {
+        "type" : "object",
+        "properties" : {
+          "schemaVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "snapshotId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "legalEntityId" : {
+            "type" : "string"
+          },
+          "capturedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "expiresAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "totalClients" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "capturedAt", "expiresAt", "legalEntityId", "schemaVersion", "snapshotId", "totalClients" ]
+      },
       "ImportCursorResetRequest" : {
         "type" : "object",
         "properties" : {
@@ -3059,7 +3399,7 @@
           },
           "action" : {
             "type" : "string",
-            "enum" : [ "READ_ACCOUNTS", "DELETE_ACCOUNT", "READ_CLIENT_TRANSACTIONS", "READ_ACCOUNT_TRANSACTIONS", "READ_TRANSACTION" ]
+            "enum" : [ "READ_ACCOUNTS", "DELETE_ACCOUNT", "RECORD_OUTREACH", "READ_CLIENT_TRANSACTIONS", "READ_ACCOUNT_TRANSACTIONS", "READ_TRANSACTION" ]
           }
         },
         "required" : [ "action", "clientId", "legalEntityId", "requestingActorId" ]
@@ -3367,6 +3707,94 @@
             "example" : 0
           }
         }
+      },
+      "OutreachClientFacts" : {
+        "type" : "object",
+        "properties" : {
+          "clientId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "legalEntityId" : {
+            "type" : "string"
+          },
+          "owningAgentId" : {
+            "type" : "string"
+          },
+          "displayName" : {
+            "type" : "string"
+          },
+          "dateOfBirth" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "relationshipStart" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "clientLifecycle" : {
+            "type" : "string"
+          },
+          "verificationStatus" : {
+            "type" : "string"
+          },
+          "accountTypes" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "activeAccountCount" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "All non-deleted accounts for the same client and entity, regardless of status",
+            "minimum" : 0
+          },
+          "totalInitialDeposit" : {
+            "type" : "string",
+            "description" : "Exact sum of original non-deleted SGD deposits, including zero; decimal string with four fractional digits"
+          }
+        },
+        "required" : [ "accountTypes", "activeAccountCount", "clientId", "clientLifecycle", "dateOfBirth", "displayName", "legalEntityId", "owningAgentId", "relationshipStart", "totalInitialDeposit", "verificationStatus" ]
+      },
+      "OutreachSnapshotPage" : {
+        "type" : "object",
+        "properties" : {
+          "schemaVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "snapshotId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "legalEntityId" : {
+            "type" : "string"
+          },
+          "capturedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "expiresAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "totalClients" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OutreachClientFacts"
+            }
+          },
+          "nextCursor" : {
+            "type" : [ "string", "null" ],
+            "description" : "Opaque cursor; null at the terminal page"
+          }
+        },
+        "required" : [ "capturedAt", "expiresAt", "items", "legalEntityId", "nextCursor", "schemaVersion", "snapshotId", "totalClients" ]
       },
       "TransactionResponse" : {
         "type" : "object",

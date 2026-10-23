@@ -33,7 +33,7 @@ class ClientAccessDecisionControllerTest {
         var controller = new ClientAccessDecisionController(service);
 
         var response = controller.decide(
-            new ClientAccessDecisionRequest(clientId, "actor", "SG", ClientAccessAction.READ_ACCOUNTS)
+            new ClientAccessDecisionRequest(clientId, "actor", "SG", ClientAccessAction.READ_ACCOUNTS), null
         );
 
         assertThat(response.allowed()).isTrue();

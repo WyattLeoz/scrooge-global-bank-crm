@@ -519,7 +519,7 @@ components:
       required: [ eventId, sourceService, legalEntityId, actorId, action, outcome, occurredAt, correlationId ]
       properties:
         eventId: { type: string, format: uuid }
-        sourceService: { type: string, enum: [ USER_MANAGEMENT, CLIENT_MANAGEMENT, ACCOUNT_MANAGEMENT ] }
+        sourceService: { type: string, enum: [ USER_MANAGEMENT, CLIENT_MANAGEMENT, ACCOUNT_MANAGEMENT, ENGAGEMENT_OUTREACH ] }
         legalEntityId: { type: string }
         actorId: { type: string }
         userId: { type: [ string, 'null' ], format: uuid }

@@ -17,6 +17,16 @@ class CognitoPropertiesTest {
     );
 
     @Test
+    void outreachIsAbsentByDefaultAndCannotReuseAnExistingCallerId() {
+        var existing = properties(ISSUER, JWK_SET);
+        assertThat(existing.isOutreachClient("test-outreach")).isFalse();
+        assertThat(new CognitoProperties(ISSUER, JWK_SET, existing.allowedClientIds(), scopes(), " ")
+                .isOutreachClient(" ")).isFalse();
+        assertThatIllegalArgumentException().isThrownBy(() -> new CognitoProperties(ISSUER, JWK_SET,
+                existing.allowedClientIds(), scopes(), existing.allowedClientIds().iterator().next()));
+    }
+
+    @Test
     void atLeastOneAllowedClientIsRequired() {
         assertThatIllegalArgumentException().isThrownBy(() -> new CognitoProperties(
             ISSUER,

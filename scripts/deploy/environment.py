@@ -12,7 +12,7 @@ import boto3
 
 ROOT = Path(__file__).resolve().parents[2]
 DEV = ROOT / "terraform/environments/dev"
-IMPLEMENTED = ("user-management", "client-management", "client-request-case-management")
+IMPLEMENTED = ("user-management", "client-management", "client-request-case-management", "engagement-outreach")
 STATUS = "/scrooge-crm-dev/status"
 RELEASE = "/scrooge-crm-dev/release"
 
@@ -38,6 +38,7 @@ def release_variables(release):
                 service_image_tags=release["images"], tools_image_tag=release["tools"],
                 frontend_revision=release["frontend"], enable_case_gmail=release.get("gmail", False),
                 enable_lake=release.get("lake", False),
+                enable_outreach_sync=release.get("outreach_sync", False),
                 paused=release.get("paused", False))
 
 
@@ -113,6 +114,18 @@ def wait_services(ecs, deployment):
             raise RuntimeError(f"{service['serviceName']} did not deploy the expected task revision (possible rollback)")
         if any(item.get("rolloutState") == "FAILED" for item in service.get("deployments", [])):
             raise RuntimeError(f"{service['serviceName']} deployment failed")
+
+
+def rollout_services(ecs, deployment, restore_minimum=False):
+    """Update receivers and prove their revision healthy before starting Outreach."""
+    receivers = [name for name in deployment["services"] if name != "engagement-outreach"]
+    for names in (receivers, ["engagement-outreach"] if "engagement-outreach" in deployment["services"] else []):
+        for name in names:
+            capacity = {"desiredCount": deployment["service_minimum_counts"][name]} if restore_minimum else {}
+            ecs.update_service(cluster=deployment["cluster"], service=name,
+                               taskDefinition=deployment["service_tasks"][name], forceNewDeployment=True, **capacity)
+        if names:
+            wait_services(ecs, dict(deployment, services=names))
 
 
 def check_lake_agent(ecs, deployment):
@@ -192,10 +205,7 @@ def resume(ssm, ecs, previous):
     run_task(ecs, deployment, deployment["bootstrap_root_task"])
     seed_demo_data(ecs, deployment)
     setup_lake(ecs, deployment)
-    for name, definition in deployment["service_tasks"].items():
-        ecs.update_service(cluster=deployment["cluster"], service=name, taskDefinition=definition,
-                           forceNewDeployment=True, desiredCount=deployment["service_minimum_counts"][name])
-    wait_services(ecs, deployment)
+    rollout_services(ecs, deployment, restore_minimum=True)
     check_lake_agent(ecs, deployment)
     ssm.put_parameter(Name=STATUS, Value="running", Type="String", Overwrite=True)
     print(f"Ready: {deployment['website']}")
@@ -203,7 +213,7 @@ def resume(ssm, ecs, previous):
 
 
 def enabled_services(variables):
-    return ["user-management", "client-management", "client-request-case-management"]
+    return list(IMPLEMENTED)
 
 
 def require_images(ecr, revision, services, include_lake=False):
@@ -221,12 +231,15 @@ def main():
     parser.add_argument("--revision", default=os.environ.get("GITHUB_SHA", ""))
     parser.add_argument("--enable-gmail", action="store_true")
     parser.add_argument("--enable-lake", action="store_true")
+    parser.add_argument("--enable-outreach-sync", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--confirm", default="")
     args = parser.parse_args()
     session = boto3.Session(region_name="ap-southeast-1")
     ssm, ecs = session.client("ssm"), session.client("ecs")
     status = read_parameter(ssm, STATUS)
     previous = read_parameter(ssm, RELEASE)
+    if ((args.operation == "deploy" and status == "running") or (args.operation == "resume" and status == "paused")) and previous and "engagement-outreach" not in json.loads(previous).get("images", {}):
+        raise RuntimeError("Outreach needs its first database/runtime setup. Run Dev Environment operation=apply with sync off before deploy or resume.")
     if args.operation == "deploy" and status is None:
         print("Environment absent: artifacts published; deployment skipped.")
         return 0
@@ -267,8 +280,11 @@ def main():
         variables = release_variables(json.loads(previous))
     else:
         variables = dict(enable_case_gmail=args.enable_gmail, enable_lake=args.enable_lake,
+                         enable_outreach_sync=bool(args.enable_outreach_sync),
                          legal_entity_id=os.environ.get("LEGAL_ENTITY_ID") or "sg",
                          core_banking_base_url=os.environ.get("CORE_BANKING_BASE_URL") or "https://core-banking-unconfigured.invalid")
+    if args.operation in {"plan", "start"} and args.enable_outreach_sync is not None:
+        variables["enable_outreach_sync"] = args.enable_outreach_sync
     images = {name: args.revision for name in IMPLEMENTED}
     if variables.get("enable_lake", False):
         images["lake-exporter"] = args.revision
@@ -313,11 +329,7 @@ def main():
         variables["start_services"] = True
         apply(variables)
     # Preserve live autoscaled capacity on deploy; Start explicitly restores the minimum.
-    for name, definition in deployment["service_tasks"].items():
-        capacity = {"desiredCount": deployment["service_minimum_counts"][name]} if args.operation == "start" else {}
-        ecs.update_service(cluster=deployment["cluster"], service=name, taskDefinition=definition,
-                           forceNewDeployment=True, **capacity)
-    wait_services(ecs, deployment)
+    rollout_services(ecs, deployment, restore_minimum=args.operation == "start")
     check_lake_agent(ecs, deployment)
     publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, args.revision)
     ssm.put_parameter(Name=STATUS, Value="running", Type="String", Overwrite=True)

@@ -8,6 +8,7 @@ package com.scrooge.crm.clientmanagement.domain.security;
 public enum ClientAccessAction {
     READ_ACCOUNTS,
     DELETE_ACCOUNT,
+    RECORD_OUTREACH,
     READ_CLIENT_TRANSACTIONS,
     READ_ACCOUNT_TRANSACTIONS,
     READ_TRANSACTION;
@@ -15,7 +16,7 @@ public enum ClientAccessAction {
     public boolean isReadOnly() {
         return switch (this) {
             case READ_ACCOUNTS, READ_CLIENT_TRANSACTIONS, READ_ACCOUNT_TRANSACTIONS, READ_TRANSACTION -> true;
-            case DELETE_ACCOUNT -> false;
+            case DELETE_ACCOUNT, RECORD_OUTREACH -> false;
         };
     }
 }

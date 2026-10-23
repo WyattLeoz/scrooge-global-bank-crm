@@ -25,6 +25,10 @@ on:
         description: OPTIONAL - Export to the data lake every 15 minutes (apply foundation first)
         type: boolean
         default: false
+      enable_outreach_sync:
+        description: Enable automatic Outreach sync only after receiver and database acceptance
+        type: boolean
+        default: false
 permissions:
   contents: read
   id-token: write
@@ -58,6 +62,7 @@ jobs:
           CONFIRMATION: ${{ inputs.confirmation }}
           GMAIL: ${{ inputs.enable_gmail }}
           LAKE: ${{ inputs.enable_lake }}
+          OUTREACH_SYNC: ${{ inputs.enable_outreach_sync }}
           LEGAL_ENTITY_ID: ${{ vars.LEGAL_ENTITY_ID || 'sg' }}
           CORE_BANKING_BASE_URL: ${{ vars.CORE_BANKING_BASE_URL }}
         run: python3 scripts/deploy/infrastructure.py

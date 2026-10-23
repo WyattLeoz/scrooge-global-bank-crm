@@ -300,3 +300,55 @@ and [integrity migration](../src/main/resources/db/migration/client-management/V
 for the guard/attempt tables and constraints. Assignment-writer behavior is implemented by
 [the assignment store](../src/main/java/com/scrooge/crm/clientmanagement/infrastructure/promotion/JdbcPromotionAssignmentStore.java)
 and [guard locking](../src/main/java/com/scrooge/crm/clientmanagement/infrastructure/promotion/AgentAssignmentGuardLocks.java).
+
+
+## Outreach machine access (checkpoint 1)
+
+`CRM_COGNITO_OUTREACH_CLIENT_ID` optionally registers a dedicated outreach machine client.
+Keep it separate from `CRM_COGNITO_ALLOWED_CLIENT_IDS`; blank/missing leaves it denied.
+POST `/internal/v1/client-access-decisions` is permitted for this identity with
+`client-management/internal.access`, action `RECORD_OUTREACH`, and the configured
+`CRM_LEGAL_ENTITY_ID`. Its client-credentials token needs no human session claims. Existing
+callers and public user/session checks retain their current behavior. The response carries
+no profile data and checks current owner/entity/non-deleted status. Snapshot APIs are not
+part of checkpoint 1. See the repository's Feature 6 checkpoint review and infrastructure handoff.
+
+
+### Checkpoint 3 Stage A: Outreach facts source
+
+The same optional dedicated machine registration can use **only** the additional routes below
+with the separate `client-management/outreach-facts.read` scope. It does not need the human
+claims/scopes; human tokens and all existing callers remain denied even if given this scope.
+The existing access-decision permission and public API authentication do not change.
+
+- POST `/internal/v1/outreach-client-snapshots`, JSON `{}`, required UUID `Idempotency-Key`:
+  201 on creation, 200 on identical replay; immutable manifest with source capture/expiry time.
+- GET `/internal/v1/outreach-client-snapshots/{snapshotId}`: original live manifest.
+- GET `/internal/v1/outreach-client-snapshots/{snapshotId}/clients?size=100&cursor=...`:
+  stable UUID-ordered rows, default size 100 / maximum 500, opaque export-bound cursor.
+
+V19 creates `outreach_snapshot_receipt` and `outreach_snapshot_client` in Client Management's
+own schema. Apply it through the normal migration workflow before releasing this API; no shared
+infrastructure is modified here. The source uses existing `CRM_LEGAL_ENTITY_ID` and optional
+`CRM_COGNITO_OUTREACH_CLIENT_ID`; it introduces no required environment variables, secret, remote
+URL or database connection. Every source/account join filters the same client and legal entity.
+
+Capture/materialization is one repeatable-read transaction (30-second transaction budget), not
+an open transaction across HTTP pages. Original deposits are decimal strings, include valid zero,
+and aggregate only non-deleted SGD accounts. Count all non-deleted accounts regardless of status;
+keep exact source types. Deleted clients remain explicit tombstones. No contact details, NRIC,
+current balances or transaction history are exported. All responses are no-store.
+
+Payloads expire at capture + 24 hours. Known expired exports/keys return 410; foreign/unknown
+exports return 404. Cleanup runs hourly in batches of at most 20 exports and removes **payloads
+only**, so physical deletion may lag logical expiry during backlog. Receipts have no TTL and
+remain after cleanup/restart and local validation fixture resets; unexpired export pages also
+survive those fixture resets. Never prune them or reuse an expired key. New runs require new
+persisted keys. Storage failures return sanitized problem+json 503 with Retry-After, without
+recapturing under a failed receipt lookup. Metadata storage grows with successful captures.
+
+Signed production-validator tests and `OutreachSnapshotExportIT` cover the source contract;
+run `JAVA_HOME=/opt/homebrew/opt/openjdk@25 mvn verify` in this service. The required source test
+fails rather than skips if Docker is absent. Use disposable test resources. This source does
+not populate Outreach queues: consumer/publication/campaign isolation/freshness guards remain
+Stage B/later work and must not be advertised as implemented. See the Feature 6 contract/ADR.

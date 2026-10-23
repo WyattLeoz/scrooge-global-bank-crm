@@ -24,6 +24,9 @@ public final class CognitoAccessTokenValidator implements OAuth2TokenValidator<J
         try {
             String tokenUse = token.getClaimAsString("token_use");
             String clientId = token.getClaimAsString("client_id");
+            if ("access".equals(tokenUse) && properties.isOutreachClient(clientId) && token.getExpiresAt() != null) {
+                return OAuth2TokenValidatorResult.success();
+            }
             String subject = token.getSubject();
             String originJti = token.getClaimAsString("origin_jti");
 

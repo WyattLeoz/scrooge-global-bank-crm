@@ -28,6 +28,20 @@ class ServiceAuthPropertiesTest {
     }
 
     @Test
+    void outreachIsOptionalAndBlankRegistrationRemainsDenied() {
+        var clients = new EnumMap<>(ServiceAuthFixtures.machineClients());
+        assertThat(withMachineClients(clients).callingServiceFor("outreach")).isEmpty();
+        clients.put(CallingService.OUTREACH_SERVICE, "");
+        assertThat(withMachineClients(clients).machineClients()).doesNotContainKey(CallingService.OUTREACH_SERVICE);
+        clients.put(CallingService.OUTREACH_SERVICE, "outreach");
+        assertThat(withMachineClients(clients).callingServiceFor("outreach")).contains(CallingService.OUTREACH_SERVICE);
+        clients.put(CallingService.OUTREACH_SERVICE, HUMAN_CLIENT);
+        assertThatIllegalArgumentException().isThrownBy(() -> withMachineClients(clients));
+        clients.put(CallingService.OUTREACH_SERVICE, ServiceAuthFixtures.CLIENT_SERVICE_CLIENT);
+        assertThatIllegalArgumentException().isThrownBy(() -> withMachineClients(clients));
+    }
+
+    @Test
     void bindsFromKebabCaseConfigurationKeys() {
         Map<String, String> source = Map.of(
                 "crm.service-auth.issuer-uri", ISSUER,

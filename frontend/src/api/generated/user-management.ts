@@ -722,7 +722,7 @@ export interface components {
             /** Format: uuid */
             eventId: string;
             /** @enum {string} */
-            sourceService: "USER_MANAGEMENT" | "CLIENT_MANAGEMENT" | "ACCOUNT_MANAGEMENT";
+            sourceService: "USER_MANAGEMENT" | "CLIENT_MANAGEMENT" | "ACCOUNT_MANAGEMENT" | "ENGAGEMENT_OUTREACH";
             legalEntityId: string;
             actorId: string;
             /** Format: uuid */

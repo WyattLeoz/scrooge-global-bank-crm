@@ -1,4 +1,5 @@
 // Mirrors the public /api/v1 contracts in services/*/openapi.
+import type { components as UserManagementComponents } from './generated/user-management';
 
 export type UserRole = 'ROOT_ADMIN' | 'ADMIN' | 'AGENT';
 export type UserStatus = 'PENDING' | 'ACTIVE' | 'DISABLED' | 'DELETED';
@@ -39,7 +40,7 @@ export interface EmailChangeRequest {
   expiresAt: string;
 }
 
-export type SourceService = 'USER_MANAGEMENT' | 'CLIENT_MANAGEMENT' | 'ACCOUNT_MANAGEMENT';
+export type SourceService = UserManagementComponents['schemas']['AuditEventResponse']['sourceService'];
 export type AuditOutcome = 'SUCCEEDED' | 'DENIED' | 'FAILED';
 
 export interface AuditEvent {

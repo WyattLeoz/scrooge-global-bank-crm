@@ -1,0 +1,594 @@
+{
+  "mode" : "stress",
+  "runAt" : "2026-10-13T15:22:59.356556Z",
+  "gitRevision" : "c41ed7b",
+  "environment" : {
+    "hikariPool" : 15,
+    "jvmMaxHeapMiB" : 6144,
+    "java" : "OpenJDK 64-Bit Server VM 25.0.1",
+    "postgres" : "18.6 (Testcontainers)",
+    "os" : "Mac OS X 26.6.2 aarch64",
+    "logicalProcessors" : 10
+  },
+  "measurementBoundary" : "MockMvc in process: real security filters with RS256 token validation, controllers, domain, JPA, PostgreSQL. User and Client Management stubbed at their ports with 20 ms latency. No TCP, ALB, Cognito or AWS.",
+  "settings" : {
+    "warmupSeconds" : 30,
+    "latencyMeasuredFrom" : "the scheduled send time (includes queueing)",
+    "mix" : "45% Today queue, 20% campaign queue, 15% profile, 10% history, 10% log attempt (inbound visit)",
+    "workerThreads" : 200
+  },
+  "dataset" : {
+    "fixture" : "seed-tools/generate_seed.py --load 100 50",
+    "agents" : 100,
+    "clients" : 5000,
+    "campaigns" : 5,
+    "attempts" : 31117,
+    "callbacks" : 1607,
+    "closures" : 39,
+    "memberships" : 15000,
+    "eligibleMemberships" : 5257,
+    "loadSeconds" : 193.94
+  },
+  "steps" : [ {
+    "name" : "step-100",
+    "targetRps" : 100,
+    "seconds" : 30,
+    "requests" : 3000,
+    "achievedRps" : 99.94,
+    "errors" : 0,
+    "statusCounts" : {
+      "200" : 2703,
+      "201" : 297
+    },
+    "overall" : {
+      "count" : 3000,
+      "p50Ms" : 30.76,
+      "p90Ms" : 44.16,
+      "p95Ms" : 61.69,
+      "p99Ms" : 66.01,
+      "maxMs" : 72.34
+    },
+    "reads" : {
+      "count" : 2703,
+      "p50Ms" : 30.36,
+      "p90Ms" : 33.53,
+      "p95Ms" : 34.83,
+      "p99Ms" : 37.25,
+      "maxMs" : 56.69
+    },
+    "byEndpoint" : {
+      "TODAY_QUEUE" : {
+        "count" : 1349,
+        "p50Ms" : 30.92,
+        "p90Ms" : 34.19,
+        "p95Ms" : 35.44,
+        "p99Ms" : 38.04,
+        "maxMs" : 56.69
+      },
+      "CAMPAIGN_QUEUE" : {
+        "count" : 635,
+        "p50Ms" : 30.69,
+        "p90Ms" : 33.45,
+        "p95Ms" : 34.7,
+        "p99Ms" : 38.13,
+        "maxMs" : 43.64
+      },
+      "PROFILE" : {
+        "count" : 432,
+        "p50Ms" : 30.23,
+        "p90Ms" : 32.9,
+        "p95Ms" : 33.69,
+        "p99Ms" : 36.13,
+        "maxMs" : 38.63
+      },
+      "HISTORY" : {
+        "count" : 287,
+        "p50Ms" : 27.84,
+        "p90Ms" : 29.87,
+        "p95Ms" : 30.63,
+        "p99Ms" : 33.14,
+        "maxMs" : 34.9
+      },
+      "LOG_ATTEMPT" : {
+        "count" : 297,
+        "p50Ms" : 61.7,
+        "p90Ms" : 66.04,
+        "p95Ms" : 67.88,
+        "p99Ms" : 71.42,
+        "maxMs" : 72.34
+      }
+    },
+    "resources" : {
+      "hikariPeakActive" : 2,
+      "hikariPoolLimit" : 15,
+      "hikariPeakPending" : 0,
+      "hikariPendingSamplesPercent" : 0.0,
+      "processCpuAvgPercent" : 4.35,
+      "processCpuPeakPercent" : 13.3,
+      "systemCpuAvgPercent" : 22.29,
+      "peakSessionsWaitingOnLocks" : 0
+    },
+    "withinTarget" : true
+  }, {
+    "name" : "step-150",
+    "targetRps" : 150,
+    "seconds" : 30,
+    "requests" : 4500,
+    "achievedRps" : 149.89,
+    "errors" : 0,
+    "statusCounts" : {
+      "200" : 4037,
+      "201" : 463
+    },
+    "overall" : {
+      "count" : 4500,
+      "p50Ms" : 28.32,
+      "p90Ms" : 51.96,
+      "p95Ms" : 58.38,
+      "p99Ms" : 63.02,
+      "maxMs" : 71.23
+    },
+    "reads" : {
+      "count" : 4037,
+      "p50Ms" : 27.9,
+      "p90Ms" : 30.93,
+      "p95Ms" : 31.71,
+      "p99Ms" : 34.23,
+      "maxMs" : 46.71
+    },
+    "byEndpoint" : {
+      "TODAY_QUEUE" : {
+        "count" : 2038,
+        "p50Ms" : 28.27,
+        "p90Ms" : 31.18,
+        "p95Ms" : 31.89,
+        "p99Ms" : 34.19,
+        "maxMs" : 40.97
+      },
+      "CAMPAIGN_QUEUE" : {
+        "count" : 878,
+        "p50Ms" : 28.07,
+        "p90Ms" : 30.9,
+        "p95Ms" : 31.73,
+        "p99Ms" : 34.32,
+        "maxMs" : 46.71
+      },
+      "PROFILE" : {
+        "count" : 689,
+        "p50Ms" : 27.95,
+        "p90Ms" : 30.59,
+        "p95Ms" : 31.45,
+        "p99Ms" : 34.8,
+        "maxMs" : 36.97
+      },
+      "HISTORY" : {
+        "count" : 432,
+        "p50Ms" : 25.86,
+        "p90Ms" : 28.57,
+        "p95Ms" : 28.94,
+        "p99Ms" : 30.85,
+        "maxMs" : 33.35
+      },
+      "LOG_ATTEMPT" : {
+        "count" : 463,
+        "p50Ms" : 58.27,
+        "p90Ms" : 62.98,
+        "p95Ms" : 63.95,
+        "p99Ms" : 68.65,
+        "maxMs" : 71.23
+      }
+    },
+    "resources" : {
+      "hikariPeakActive" : 3,
+      "hikariPoolLimit" : 15,
+      "hikariPeakPending" : 0,
+      "hikariPendingSamplesPercent" : 0.0,
+      "processCpuAvgPercent" : 5.25,
+      "processCpuPeakPercent" : 13.64,
+      "systemCpuAvgPercent" : 21.25,
+      "peakSessionsWaitingOnLocks" : 0
+    },
+    "withinTarget" : true
+  }, {
+    "name" : "step-200",
+    "targetRps" : 200,
+    "seconds" : 30,
+    "requests" : 6000,
+    "achievedRps" : 199.86,
+    "errors" : 0,
+    "statusCounts" : {
+      "200" : 5400,
+      "201" : 600
+    },
+    "overall" : {
+      "count" : 6000,
+      "p50Ms" : 27.94,
+      "p90Ms" : 39.58,
+      "p95Ms" : 57.55,
+      "p99Ms" : 62.25,
+      "maxMs" : 69.9
+    },
+    "reads" : {
+      "count" : 5400,
+      "p50Ms" : 27.55,
+      "p90Ms" : 30.24,
+      "p95Ms" : 30.98,
+      "p99Ms" : 33.29,
+      "maxMs" : 39.58
+    },
+    "byEndpoint" : {
+      "TODAY_QUEUE" : {
+        "count" : 2692,
+        "p50Ms" : 27.97,
+        "p90Ms" : 30.47,
+        "p95Ms" : 31.12,
+        "p99Ms" : 33.5,
+        "maxMs" : 39.58
+      },
+      "CAMPAIGN_QUEUE" : {
+        "count" : 1208,
+        "p50Ms" : 27.55,
+        "p90Ms" : 30.09,
+        "p95Ms" : 30.9,
+        "p99Ms" : 33.89,
+        "maxMs" : 36.31
+      },
+      "PROFILE" : {
+        "count" : 897,
+        "p50Ms" : 27.89,
+        "p90Ms" : 30.17,
+        "p95Ms" : 30.78,
+        "p99Ms" : 33.27,
+        "maxMs" : 36.89
+      },
+      "HISTORY" : {
+        "count" : 603,
+        "p50Ms" : 25.47,
+        "p90Ms" : 27.83,
+        "p95Ms" : 28.15,
+        "p99Ms" : 29.41,
+        "maxMs" : 31.86
+      },
+      "LOG_ATTEMPT" : {
+        "count" : 600,
+        "p50Ms" : 57.55,
+        "p90Ms" : 62.25,
+        "p95Ms" : 63.75,
+        "p99Ms" : 66.63,
+        "maxMs" : 69.9
+      }
+    },
+    "resources" : {
+      "hikariPeakActive" : 5,
+      "hikariPoolLimit" : 15,
+      "hikariPeakPending" : 0,
+      "hikariPendingSamplesPercent" : 0.0,
+      "processCpuAvgPercent" : 4.96,
+      "processCpuPeakPercent" : 13.79,
+      "systemCpuAvgPercent" : 21.34,
+      "peakSessionsWaitingOnLocks" : 0
+    },
+    "withinTarget" : true
+  }, {
+    "name" : "step-250",
+    "targetRps" : 250,
+    "seconds" : 30,
+    "requests" : 7500,
+    "achievedRps" : 249.82,
+    "errors" : 0,
+    "statusCounts" : {
+      "200" : 6756,
+      "201" : 744
+    },
+    "overall" : {
+      "count" : 7500,
+      "p50Ms" : 27.35,
+      "p90Ms" : 34.9,
+      "p95Ms" : 56.49,
+      "p99Ms" : 60.89,
+      "maxMs" : 72.87
+    },
+    "reads" : {
+      "count" : 6756,
+      "p50Ms" : 26.88,
+      "p90Ms" : 29.38,
+      "p95Ms" : 29.98,
+      "p99Ms" : 31.96,
+      "maxMs" : 37.67
+    },
+    "byEndpoint" : {
+      "TODAY_QUEUE" : {
+        "count" : 3349,
+        "p50Ms" : 27.41,
+        "p90Ms" : 29.65,
+        "p95Ms" : 30.19,
+        "p99Ms" : 32.22,
+        "maxMs" : 35.16
+      },
+      "CAMPAIGN_QUEUE" : {
+        "count" : 1473,
+        "p50Ms" : 26.61,
+        "p90Ms" : 29.06,
+        "p95Ms" : 29.67,
+        "p99Ms" : 31.23,
+        "maxMs" : 37.67
+      },
+      "PROFILE" : {
+        "count" : 1190,
+        "p50Ms" : 27.62,
+        "p90Ms" : 29.52,
+        "p95Ms" : 30.07,
+        "p99Ms" : 32.18,
+        "maxMs" : 35.23
+      },
+      "HISTORY" : {
+        "count" : 744,
+        "p50Ms" : 25.07,
+        "p90Ms" : 27.14,
+        "p95Ms" : 27.59,
+        "p99Ms" : 28.56,
+        "maxMs" : 32.52
+      },
+      "LOG_ATTEMPT" : {
+        "count" : 744,
+        "p50Ms" : 56.5,
+        "p90Ms" : 61.04,
+        "p95Ms" : 62.88,
+        "p99Ms" : 66.59,
+        "maxMs" : 72.87
+      }
+    },
+    "resources" : {
+      "hikariPeakActive" : 5,
+      "hikariPoolLimit" : 15,
+      "hikariPeakPending" : 0,
+      "hikariPendingSamplesPercent" : 0.0,
+      "processCpuAvgPercent" : 4.82,
+      "processCpuPeakPercent" : 14.05,
+      "systemCpuAvgPercent" : 26.05,
+      "peakSessionsWaitingOnLocks" : 0
+    },
+    "withinTarget" : true
+  }, {
+    "name" : "step-300",
+    "targetRps" : 300,
+    "seconds" : 30,
+    "requests" : 9000,
+    "achievedRps" : 299.76,
+    "errors" : 0,
+    "statusCounts" : {
+      "200" : 8156,
+      "201" : 844
+    },
+    "overall" : {
+      "count" : 9000,
+      "p50Ms" : 26.77,
+      "p90Ms" : 32.05,
+      "p95Ms" : 55.9,
+      "p99Ms" : 60.33,
+      "maxMs" : 68.97
+    },
+    "reads" : {
+      "count" : 8156,
+      "p50Ms" : 26.48,
+      "p90Ms" : 28.82,
+      "p95Ms" : 29.48,
+      "p99Ms" : 31.4,
+      "maxMs" : 38.33
+    },
+    "byEndpoint" : {
+      "TODAY_QUEUE" : {
+        "count" : 4114,
+        "p50Ms" : 26.82,
+        "p90Ms" : 29.02,
+        "p95Ms" : 29.63,
+        "p99Ms" : 31.44,
+        "maxMs" : 37.5
+      },
+      "CAMPAIGN_QUEUE" : {
+        "count" : 1784,
+        "p50Ms" : 26.54,
+        "p90Ms" : 28.74,
+        "p95Ms" : 29.34,
+        "p99Ms" : 31.46,
+        "maxMs" : 38.33
+      },
+      "PROFILE" : {
+        "count" : 1321,
+        "p50Ms" : 26.79,
+        "p90Ms" : 29.04,
+        "p95Ms" : 29.77,
+        "p99Ms" : 31.75,
+        "maxMs" : 35.89
+      },
+      "HISTORY" : {
+        "count" : 937,
+        "p50Ms" : 24.58,
+        "p90Ms" : 26.57,
+        "p95Ms" : 27.03,
+        "p99Ms" : 28.18,
+        "maxMs" : 31.32
+      },
+      "LOG_ATTEMPT" : {
+        "count" : 844,
+        "p50Ms" : 56.19,
+        "p90Ms" : 60.47,
+        "p95Ms" : 61.73,
+        "p99Ms" : 64.72,
+        "maxMs" : 68.97
+      }
+    },
+    "resources" : {
+      "hikariPeakActive" : 4,
+      "hikariPoolLimit" : 15,
+      "hikariPeakPending" : 0,
+      "hikariPendingSamplesPercent" : 0.0,
+      "processCpuAvgPercent" : 5.44,
+      "processCpuPeakPercent" : 14.55,
+      "systemCpuAvgPercent" : 27.72,
+      "peakSessionsWaitingOnLocks" : 0
+    },
+    "withinTarget" : true
+  }, {
+    "name" : "step-350",
+    "targetRps" : 350,
+    "seconds" : 30,
+    "requests" : 10500,
+    "achievedRps" : 349.49,
+    "errors" : 0,
+    "statusCounts" : {
+      "200" : 9469,
+      "201" : 1031
+    },
+    "overall" : {
+      "count" : 10500,
+      "p50Ms" : 26.43,
+      "p90Ms" : 33.5,
+      "p95Ms" : 55.49,
+      "p99Ms" : 59.96,
+      "maxMs" : 82.79
+    },
+    "reads" : {
+      "count" : 9469,
+      "p50Ms" : 26.14,
+      "p90Ms" : 28.68,
+      "p95Ms" : 29.38,
+      "p99Ms" : 31.2,
+      "maxMs" : 54.11
+    },
+    "byEndpoint" : {
+      "TODAY_QUEUE" : {
+        "count" : 4839,
+        "p50Ms" : 26.5,
+        "p90Ms" : 28.81,
+        "p95Ms" : 29.54,
+        "p99Ms" : 31.43,
+        "maxMs" : 54.11
+      },
+      "CAMPAIGN_QUEUE" : {
+        "count" : 2081,
+        "p50Ms" : 26.12,
+        "p90Ms" : 28.63,
+        "p95Ms" : 29.23,
+        "p99Ms" : 31.2,
+        "maxMs" : 48.3
+      },
+      "PROFILE" : {
+        "count" : 1541,
+        "p50Ms" : 26.28,
+        "p90Ms" : 28.86,
+        "p95Ms" : 29.49,
+        "p99Ms" : 31.2,
+        "maxMs" : 43.64
+      },
+      "HISTORY" : {
+        "count" : 1008,
+        "p50Ms" : 24.26,
+        "p90Ms" : 26.46,
+        "p95Ms" : 27.08,
+        "p99Ms" : 28.39,
+        "maxMs" : 39.3
+      },
+      "LOG_ATTEMPT" : {
+        "count" : 1031,
+        "p50Ms" : 55.54,
+        "p90Ms" : 60.03,
+        "p95Ms" : 61.58,
+        "p99Ms" : 65.82,
+        "maxMs" : 82.79
+      }
+    },
+    "resources" : {
+      "hikariPeakActive" : 7,
+      "hikariPoolLimit" : 15,
+      "hikariPeakPending" : 1,
+      "hikariPendingSamplesPercent" : 0.68,
+      "processCpuAvgPercent" : 6.03,
+      "processCpuPeakPercent" : 15.9,
+      "systemCpuAvgPercent" : 30.3,
+      "peakSessionsWaitingOnLocks" : 0
+    },
+    "withinTarget" : true
+  }, {
+    "name" : "step-400",
+    "targetRps" : 400,
+    "seconds" : 30,
+    "requests" : 12000,
+    "achievedRps" : 399.55,
+    "errors" : 0,
+    "statusCounts" : {
+      "200" : 10852,
+      "201" : 1148
+    },
+    "overall" : {
+      "count" : 12000,
+      "p50Ms" : 28.72,
+      "p90Ms" : 36.64,
+      "p95Ms" : 59.21,
+      "p99Ms" : 65.48,
+      "maxMs" : 97.04
+    },
+    "reads" : {
+      "count" : 10852,
+      "p50Ms" : 28.07,
+      "p90Ms" : 32.66,
+      "p95Ms" : 33.75,
+      "p99Ms" : 35.53,
+      "maxMs" : 55.61
+    },
+    "byEndpoint" : {
+      "TODAY_QUEUE" : {
+        "count" : 5360,
+        "p50Ms" : 28.46,
+        "p90Ms" : 32.87,
+        "p95Ms" : 33.94,
+        "p99Ms" : 35.59,
+        "maxMs" : 54.56
+      },
+      "CAMPAIGN_QUEUE" : {
+        "count" : 2443,
+        "p50Ms" : 27.97,
+        "p90Ms" : 32.58,
+        "p95Ms" : 33.68,
+        "p99Ms" : 35.42,
+        "maxMs" : 55.59
+      },
+      "PROFILE" : {
+        "count" : 1864,
+        "p50Ms" : 28.45,
+        "p90Ms" : 33.0,
+        "p95Ms" : 34.0,
+        "p99Ms" : 36.01,
+        "maxMs" : 55.61
+      },
+      "HISTORY" : {
+        "count" : 1185,
+        "p50Ms" : 26.2,
+        "p90Ms" : 30.57,
+        "p95Ms" : 31.54,
+        "p99Ms" : 32.69,
+        "maxMs" : 35.52
+      },
+      "LOG_ATTEMPT" : {
+        "count" : 1148,
+        "p50Ms" : 59.42,
+        "p90Ms" : 65.63,
+        "p95Ms" : 67.55,
+        "p99Ms" : 72.54,
+        "maxMs" : 97.04
+      }
+    },
+    "resources" : {
+      "hikariPeakActive" : 8,
+      "hikariPoolLimit" : 15,
+      "hikariPeakPending" : 0,
+      "hikariPendingSamplesPercent" : 0.0,
+      "processCpuAvgPercent" : 6.57,
+      "processCpuPeakPercent" : 18.74,
+      "systemCpuAvgPercent" : 30.45,
+      "peakSessionsWaitingOnLocks" : 0
+    },
+    "withinTarget" : true
+  } ],
+  "knee" : "not reached up to 400 req/s"
+}

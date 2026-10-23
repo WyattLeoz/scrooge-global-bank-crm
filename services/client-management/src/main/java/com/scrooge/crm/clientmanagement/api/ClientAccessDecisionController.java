@@ -3,6 +3,10 @@ package com.scrooge.crm.clientmanagement.api;
 import com.scrooge.crm.clientmanagement.api.dto.ClientAccessDecisionRequest;
 import com.scrooge.crm.clientmanagement.api.dto.ClientAccessDecisionResponse;
 import com.scrooge.crm.clientmanagement.domain.security.ClientAccessDecisionService;
+import com.scrooge.crm.clientmanagement.domain.security.ClientAccessAction;
+import com.scrooge.crm.clientmanagement.domain.client.ClientForbiddenException;
+import com.scrooge.crm.clientmanagement.domain.security.OutreachMachineIdentity;
+import org.springframework.security.core.Authentication;
 import com.scrooge.crm.clientmanagement.infrastructure.config.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -81,7 +85,18 @@ public class ClientAccessDecisionController {
             )
         )
     })
-    public ClientAccessDecisionResponse decide(@Valid @RequestBody ClientAccessDecisionRequest request) {
+    public ClientAccessDecisionResponse decide(@Valid @RequestBody ClientAccessDecisionRequest request,
+            Authentication authentication) {
+        Object caller = authentication == null ? null : authentication.getPrincipal();
+        if (caller instanceof OutreachMachineIdentity machine) {
+            if (request.action() != ClientAccessAction.RECORD_OUTREACH
+                    || !machine.legalEntityId().equals(request.legalEntityId())) {
+                throw new ClientForbiddenException();
+            }
+        } else if (request.action() == ClientAccessAction.RECORD_OUTREACH) {
+            // This new action is reserved for the dedicated outreach machine caller.
+            throw new ClientForbiddenException();
+        }
         return ClientAccessDecisionResponse.from(decisions.decide(
             request.clientId(),
             request.requestingActorId(),

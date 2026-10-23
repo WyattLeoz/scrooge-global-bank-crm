@@ -1,5 +1,6 @@
 import { getRuntimeConfig as runtimeConfig, type RuntimeConfig } from '../runtime-config';
 import { buildUrl, type QueryValue } from './url';
+import type { Violation } from './outreachTypes';
 
 // Vite previews default to mock; non-Vite callers use the real/injected transport.
 export const API_MODE: 'mock' | 'gateway' = import.meta.env && import.meta.env.VITE_API_MODE !== 'gateway' ? 'mock' : 'gateway';
@@ -18,6 +19,9 @@ export class ApiError extends Error {
   readonly detail: string | undefined;
   readonly correlationId: string | undefined;
   readonly fieldErrors: FieldError[];
+  readonly violations: Violation[];
+  readonly pointer?: string;
+  readonly retryAfterSeconds?: number;
 
   constructor(init: {
     status: number;
@@ -26,6 +30,9 @@ export class ApiError extends Error {
     detail?: string;
     correlationId?: string;
     fieldErrors?: FieldError[];
+    violations?: Violation[];
+    pointer?: string;
+    retryAfterSeconds?: number;
   }) {
     super(init.detail ?? init.title ?? `Request failed (${init.status})`);
     this.name = 'ApiError';
@@ -35,6 +42,9 @@ export class ApiError extends Error {
     this.detail = init.detail;
     this.correlationId = init.correlationId;
     this.fieldErrors = init.fieldErrors ?? [];
+    this.violations = init.violations ?? [];
+    this.pointer = init.pointer;
+    this.retryAfterSeconds = init.retryAfterSeconds;
   }
 
   /** An unknown outcome; safe retries depend on the operation's own idempotency contract. */
@@ -173,7 +183,10 @@ function parseProblem(response: TransportResponse, correlationId: string): ApiEr
       (typeof problem.correlationId === 'string' ? problem.correlationId : undefined) ??
       response.headers['x-correlation-id'] ??
       correlationId,
-    fieldErrors: Array.isArray(problem.errors) ? (problem.errors as FieldError[]) : [],
+    fieldErrors: Array.isArray(problem.fields ?? problem.errors) ? ((problem.fields ?? problem.errors) as FieldError[]) : [],
+    violations: Array.isArray(problem.violations) ? (problem.violations as Violation[]) : [],
+    pointer: typeof problem.pointer === 'string' ? problem.pointer : undefined,
+    retryAfterSeconds: parseRetryAfter(response.headers['retry-after']),
   });
 }
 
@@ -232,4 +245,10 @@ async function sendRequest(path: string, options: RequestOptions): Promise<unkno
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   return (await sendRequest(path, options)) as T;
+}
+
+export function parseRetryAfter(value?: string): number | undefined {
+  if (!value) return undefined;
+  const seconds = /^\d+$/.test(value) ? Number(value) : Math.ceil((Date.parse(value) - Date.now()) / 1000);
+  return Number.isFinite(seconds) ? Math.max(0, seconds) : undefined;
 }

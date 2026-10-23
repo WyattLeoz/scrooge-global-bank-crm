@@ -12,6 +12,25 @@ mock_provider "aws" {
 run "default_disposable_environment" {
   command = plan
   assert {
+    condition     = local.implemented["engagement-outreach"].database == "engagement_outreach" && local.implemented["engagement-outreach"].schema == "engagement_outreach" && local.routes["engagement-outreach"].priority == 40 && toset(local.routes["engagement-outreach"].paths) == toset(["/api/v1/outreach", "/api/v1/outreach/*"])
+    error_message = "Outreach needs its isolated Aurora database/schema and public-only ALB route."
+  }
+  assert {
+    condition     = local.service_environment["engagement-outreach"].CRM_OUTREACH_MODE == "integrated" && local.service_environment["engagement-outreach"].CRM_OUTREACH_SNAPSHOT_SYNC_ENABLED == "false" && local.service_environment["engagement-outreach"].CRM_OUTREACH_DEMO_SEED == "false" && local.common_environment.SPRING_FLYWAY_ENABLED == "false" && local.service_environment["engagement-outreach"].SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE == "3"
+    error_message = "Outreach must start integrated without demo data, runtime DDL or unapproved sync, and with capacity for its sync lock."
+  }
+  assert {
+    condition     = toset(local.machine_scopes["outreach-service"]) == toset(["user-management/authorization.check", "user-management/audit-events.write", "client-management/internal.access", "client-management/outreach-facts.read"]) && alltrue([for scope in ["engagement-outreach/outreach.read", "engagement-outreach/outreach.write"] : contains(module.cognito.pre_token_scopes, scope)])
+    error_message = "Outreach must use dedicated machine scopes and staff read/write scopes."
+  }
+  assert {
+    condition = local.additional_routes == {
+      client-accounts     = { service = "client-management", priority = 31, paths = ["/api/v1/accounts", "/api/v1/accounts/*"] }
+      client-transactions = { service = "client-management", priority = 32, paths = ["/api/v1/transactions", "/api/v1/transactions/*"] }
+    }
+    error_message = "Dev must route accounts and transactions to consolidated Client Management."
+  }
+  assert {
     condition     = module.aurora.configuration.skip_final_snapshot && !module.aurora.configuration.writer_public
     error_message = "Dev must have one private disposable Aurora writer."
   }
@@ -20,19 +39,19 @@ run "default_disposable_environment" {
     error_message = "Database and cache replicas must support failover across both AZs."
   }
   assert {
-    condition     = length(module.service) == 3 && contains(keys(module.service), "client-request-case-management") && alltrue([for service in module.service : service.configuration.desired_count == 0])
-    error_message = "Only User, Client and the case service start by default, initially at zero tasks."
+    condition     = length(module.service) == 4 && contains(keys(module.service), "client-request-case-management") && alltrue([for service in module.service : service.configuration.desired_count == 0])
+    error_message = "User, Client, Case and Outreach services are provisioned by default, initially at zero tasks."
   }
   assert {
     condition     = module.internal_alb.internal
     error_message = "ALB must be private."
   }
   assert {
-    condition     = length(aws_ecs_task_definition.migration) == 3 && length(aws_secretsmanager_secret.database) == 8
+    condition     = length(aws_ecs_task_definition.migration) == 4 && length(aws_secretsmanager_secret.database) == 8
     error_message = "Separate migrations and runtime/migrator secrets are required."
   }
   assert {
-    condition     = !contains(keys(data.aws_secretsmanager_secret.operator), "gmail") && length(module.service) == 3 && alltrue([for service in module.service : service.configuration.suspended])
+    condition     = !contains(keys(data.aws_secretsmanager_secret.operator), "gmail") && length(module.service) == 4 && alltrue([for service in module.service : service.configuration.suspended])
     error_message = "Default provisioning must skip optional lookups and prevent premature autoscaling."
   }
 }
@@ -46,10 +65,11 @@ run "start_user_and_client_without_optional_images" {
       user-management                = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       client-management              = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       client-request-case-management = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      engagement-outreach            = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
   }
   assert {
-    condition     = length(module.service) == 3 && alltrue([for service in module.service : service.configuration.desired_count == 2]) && contains(module.cognito.human_client.explicit_auth_flows, "ALLOW_USER_PASSWORD_AUTH") && !module.cognito.human_client.generate_secret
+    condition     = length(module.service) == 4 && alltrue([for service in module.service : service.configuration.desired_count == 2]) && contains(module.cognito.human_client.explicit_auth_flows, "ALLOW_USER_PASSWORD_AUTH") && !module.cognito.human_client.generate_secret
     error_message = "The minimal dev release must support the real frontend login and two tasks per enabled service."
   }
 }
@@ -61,12 +81,13 @@ run "started_services" {
       user-management                = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       client-management              = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       client-request-case-management = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      engagement-outreach            = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
     tools_image_tag = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     start_services  = true
   }
   assert {
-    condition     = length(module.service) == 3 && alltrue([for service in module.service : service.configuration.desired_count == 2]) && alltrue([for service in module.service : service.configuration.min_capacity == 2 && service.configuration.max_capacity == 10])
+    condition     = length(module.service) == 4 && alltrue([for service in module.service : service.configuration.desired_count == 2]) && alltrue([for service in module.service : service.configuration.min_capacity == 2 && service.configuration.max_capacity == 10])
     error_message = "Started services run two tasks and scale up to ten."
   }
   assert {
@@ -98,8 +119,23 @@ run "case_service_gmail_is_opt_in" {
 run "staff_tokens_carry_client_management_scopes" {
   command = plan
   assert {
-    condition     = join(" ", module.cognito.pre_token_scopes) == "client-management/clients.read client-management/clients.write client-management/accounts.read client-management/accounts.write"
+    condition     = join(" ", module.cognito.pre_token_scopes) == "client-management/clients.read client-management/clients.write client-management/accounts.read client-management/accounts.write engagement-outreach/outreach.read engagement-outreach/outreach.write"
     error_message = "Staff sign-in tokens must carry the scopes Client Management requires."
+  }
+}
+
+run "outreach_sync_opt_in" {
+  command = plan
+  variables {
+    enable_outreach_sync = true
+  }
+  assert {
+    condition     = local.service_environment["engagement-outreach"].CRM_OUTREACH_SNAPSHOT_SYNC_ENABLED == "true" && jsondecode(aws_ssm_parameter.release.value).outreach_sync
+    error_message = "Explicit sync enablement must reach the task environment and survive release persistence."
+  }
+  assert {
+    condition     = local.service_environment["engagement-outreach"].CRM_OUTREACH_ALLOWED_PRIVATE_HTTP_ORIGINS == "http://user-management.crm.local:8080,http://client-management.crm.local:8080" && toset(keys(local.extra_secrets["engagement-outreach"])) == toset(["CRM_OUTREACH_MACHINE_CLIENT_SECRET", "CRM_OUTREACH_AUDIT_KEY"]) && local.database_environment["engagement-outreach"].password == "CRM_OUTREACH_DB_PASSWORD" && contains(keys(aws_secretsmanager_secret.runtime), "outreach-audit") && contains(keys(aws_secretsmanager_secret.runtime), "outreach-machine")
+    error_message = "Outreach needs exact private origins and runtime secret injection rather than plaintext credentials."
   }
 }
 
@@ -137,7 +173,7 @@ run "paused_keeps_state_and_stops_paid_compute" {
     error_message = "Pausing must remove NAT and cache and let Aurora scale to zero."
   }
   assert {
-    condition     = length(module.service) == 3 && alltrue([for service in module.service : service.configuration.desired_count == 0])
+    condition     = length(module.service) == 4 && alltrue([for service in module.service : service.configuration.desired_count == 0])
     error_message = "Pausing keeps the services defined (and the website address) with no running tasks."
   }
 }
@@ -160,6 +196,7 @@ run "lake_exports_on_a_schedule_once_started" {
       user-management                = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       client-management              = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       client-request-case-management = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      engagement-outreach            = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       lake-exporter                  = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
   }
@@ -168,7 +205,7 @@ run "lake_exports_on_a_schedule_once_started" {
     error_message = "A started environment with the lake exports every 15 minutes."
   }
   assert {
-    condition     = aws_s3tables_namespace.crm["enabled"].namespace == "crm" && length(aws_secretsmanager_secret.lake) == 2 && length(module.service) == 3
+    condition     = aws_s3tables_namespace.crm["enabled"].namespace == "crm" && length(aws_secretsmanager_secret.lake) == 2 && length(module.service) == 4
     error_message = "The lake adds its bucket, namespace and two secrets, and none of the CRM services."
   }
   assert {

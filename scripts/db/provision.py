@@ -80,6 +80,20 @@ def provision_importer(config, secret_store, secret_arn=""):
         secret_store.put_secret_value(SecretId=secret_arn, SecretString=json.dumps({"username": role, "password": password}))
 
 
+def provision_runtime(secret_store, cognito, runtime, machine_clients, pool_id):
+    """Keep existing credentials/keys stable on repeated setup; never return their values."""
+    for name, client_id in machine_clients.items():
+        metadata = secret_store.describe_secret(SecretId=runtime[name])
+        if any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
+            continue
+        client = cognito.describe_user_pool_client(UserPoolId=pool_id, ClientId=client_id)["UserPoolClient"]
+        secret_store.put_secret_value(SecretId=runtime[name], SecretString=json.dumps({"client_secret": client["ClientSecret"]}))
+    for name in ("client-crypto", "case-crypto", "verification", "outreach-audit"):
+        metadata = secret_store.describe_secret(SecretId=runtime[name])
+        if not any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
+            secret_store.put_secret_value(SecretId=runtime[name], SecretString=base64.b64encode(secrets.token_bytes(32)).decode())
+
+
 def main():
     session = boto3.Session(region_name=os.environ["AWS_REGION"])
     secret_store, cognito = session.client("secretsmanager"), session.client("cognito-idp")
@@ -89,13 +103,7 @@ def main():
             if name == "client-management":
                 provision_importer(config, secret_store, os.environ.get("IMPORTER_DB_SECRET_ARN", ""))
         runtime = json.loads(os.environ["RUNTIME_SECRETS"])
-        for name, client_id in json.loads(os.environ["MACHINE_CLIENTS"]).items():
-            client = cognito.describe_user_pool_client(UserPoolId=os.environ["USER_POOL_ID"], ClientId=client_id)["UserPoolClient"]
-            secret_store.put_secret_value(SecretId=runtime[name], SecretString=json.dumps({"client_secret": client["ClientSecret"]}))
-        for name in ("client-crypto", "case-crypto", "verification"):
-            metadata = secret_store.describe_secret(SecretId=runtime[name])
-            if not any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
-                secret_store.put_secret_value(SecretId=runtime[name], SecretString=base64.b64encode(secrets.token_bytes(32)).decode())
+        provision_runtime(secret_store, cognito, runtime, json.loads(os.environ["MACHINE_CLIENTS"]), os.environ["USER_POOL_ID"])
         return 0
     except Exception as error:
         # SQL errors can include password literals. Never print their text.

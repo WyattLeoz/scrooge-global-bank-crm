@@ -28,3 +28,9 @@ variable "routes" {
   type        = map(object({ priority = number, paths = list(string) }))
 }
 
+variable "additional_routes" {
+  description = "Additional listener rules keyed by stable route name, forwarding to enabled services."
+  type        = map(object({ service = string, priority = number, paths = list(string) }))
+  default     = {}
+}
+

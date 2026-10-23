@@ -86,7 +86,7 @@ jobs:
           all_services='[
             {"service":"client-management","java":true},
             {"service":"client-request-case-management","java":true},
-            {"service":"engagement-outreach","java":false},
+            {"service":"engagement-outreach","java":true},
             {"service":"lake-exporter","java":false},
             {"service":"user-management","java":true}
           ]'
@@ -373,7 +373,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [user-management, client-management, client-request-case-management]
+        service: [user-management, client-management, client-request-case-management, engagement-outreach]
     services:
       postgres:
         image: postgres:17

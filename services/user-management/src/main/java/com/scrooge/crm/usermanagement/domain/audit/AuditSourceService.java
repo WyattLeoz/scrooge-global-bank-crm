@@ -8,10 +8,12 @@ import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
 public enum AuditSourceService {
     USER_MANAGEMENT,
     CLIENT_MANAGEMENT,
-    ACCOUNT_MANAGEMENT;
+    ACCOUNT_MANAGEMENT,
+    ENGAGEMENT_OUTREACH;
 
     public static AuditSourceService from(CallingService caller) {
         return switch (caller) {
+            case OUTREACH_SERVICE -> ENGAGEMENT_OUTREACH;
             case CLIENT_SERVICE -> CLIENT_MANAGEMENT;
             case ACCOUNT_SERVICE -> ACCOUNT_MANAGEMENT;
             case TRANSACTION_SERVICE -> throw new ProblemException(Problem.FORBIDDEN);

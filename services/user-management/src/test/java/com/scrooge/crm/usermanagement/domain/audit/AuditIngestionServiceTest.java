@@ -25,6 +25,31 @@ class AuditIngestionServiceTest {
         return nextOutcome;
     }, new SharedAuditOwnerProperties("SG", 4));
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"OUTREACH_ATTEMPT_LOGGED", "CONTACT_RULE_OVERRIDDEN",
+        "ENGAGEMENT_STATE_CHANGED", "CLIENT_OUTREACH_CLOSED", "CLIENT_OUTREACH_REOPENED",
+        "CAMPAIGN_CREATED", "CAMPAIGN_UPDATED", "CAMPAIGN_STATUS_CHANGED"})
+    void outreachActionsRequireTheirOwnSourceEncryptedPayloadAndCorrectResource(String action) {
+        UUID client = action.startsWith("CAMPAIGN_") ? null : CLIENT_ID;
+        var request = new AuditIngestionCommand(1, EVENT_ID, "key", "SG", "corr", "actor", null,
+                client, null, null, action, AuditOutcome.SUCCEEDED, null,
+                Instant.parse("2026-09-21T00:00:00Z"), "key-1", new byte[]{1, 2, 3, 4});
+        service.ingest(CallingService.OUTREACH_SERVICE, request);
+        assertThat(stored.get().sourceService()).isEqualTo(AuditSourceService.ENGAGEMENT_OUTREACH);
+        assertThatIllegalArgumentException().isThrownBy(() -> service.ingest(CallingService.CLIENT_SERVICE, request));
+        var wrongResource = new AuditIngestionCommand(1, EVENT_ID, "key", "SG", "corr", "actor", null,
+                client == null ? CLIENT_ID : null, null, null, action, AuditOutcome.SUCCEEDED, null,
+                request.occurredAt(), "key-1", new byte[]{1});
+        assertThatIllegalArgumentException().isThrownBy(() -> service.ingest(CallingService.OUTREACH_SERVICE, wrongResource));
+    }
+
+    @Test
+    void outreachCannotSubmitAnotherSourcesActionsOrWrongEntity() {
+        assertThatIllegalArgumentException().isThrownBy(() -> service.ingest(CallingService.OUTREACH_SERVICE, accountRequest("SG")));
+        assertThatThrownBy(() -> service.ingest(CallingService.OUTREACH_SERVICE, accountRequest("OTHER")))
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.FORBIDDEN);
+    }
+
     @Test
     void sourceComesFromMachineIdentityAndAccountPayloadIsAbsent() {
         AuditDeliveryOutcome outcome = service.ingest(CallingService.ACCOUNT_SERVICE, accountRequest("SG"));

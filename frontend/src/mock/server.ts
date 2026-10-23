@@ -1,4 +1,5 @@
 import type { TransactionResponse } from '@/api/schema';
+import { outreachMock } from './outreachRoutes';
 import type { TransportRequest, TransportResponse } from '@/api/http';
 import type { AuditEvent, AuditOutcome, Client, ClientAuditRecord, ClientProfile, CrmUser, SourceService } from '@/api/types';
 import { isNricFormat, maskNric, nricMismatch } from '@/lib/nric';
@@ -1213,7 +1214,10 @@ export async function mockTransport(req: TransportRequest): Promise<TransportRes
   await new Promise((r) => setTimeout(r, 120 + Math.random() * 220));
   const [pathname, qs] = req.path.split('?');
   const query = new URLSearchParams(qs ?? '');
-  for (const [method, pattern, handler] of routes) {
+  const routeTable: typeof routes = pathname.startsWith('/api/v1/outreach')
+    ? [[req.method, /^\/api\/v1\/outreach(?:\/.*)?$/, (r) => outreachMock(r, authenticate(r))]]
+    : routes;
+  for (const [method, pattern, handler] of routeTable) {
     if (method !== req.method) continue;
     const match = pattern.exec(pathname);
     if (!match) continue;

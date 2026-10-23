@@ -49,6 +49,8 @@ class LocalValidationWorkspaceIT {
 
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
+    @Autowired tools.jackson.databind.ObjectMapper mapper;
     @Autowired com.scrooge.crm.clientmanagement.domain.promotion.AssignmentGuardPort assignments;
 
     @BeforeEach
@@ -62,7 +64,27 @@ class LocalValidationWorkspaceIT {
             "SELECT tablename FROM pg_tables WHERE schemaname = 'client_management' ORDER BY tablename", String.class);
         assertThat(actual)
             .filteredOn(table -> !table.equals("flyway_schema_history"))
-            .containsExactlyInAnyOrderElementsOf(LocalDatabaseResetService.TABLES);
+            .containsExactlyInAnyOrderElementsOf(java.util.stream.Stream.concat(
+                LocalDatabaseResetService.TABLES.stream(), LocalDatabaseResetService.PRESERVED_TABLES.stream()).toList());
+    }
+
+    @Test
+    void fixtureResetPreservesPermanentReceiptsAndUnexpiredExportPages() throws Exception {
+        mvc.perform(post("/local-validation/v1/seed")
+                .header(LocalIdentityAuthenticationFilter.HEADER, "agent.active-assigned")).andExpect(status().isOk());
+        var exports = new com.scrooge.crm.clientmanagement.infrastructure.outreach.JdbcOutreachSnapshotStore(
+                jdbc, transactions, java.time.Clock.systemUTC(), mapper);
+        UUID key = UUID.randomUUID();
+        var manifest = exports.capture(ENTITY, "reset-test-machine", key).manifest();
+        var page = exports.page(ENTITY, "reset-test-machine", manifest.snapshotId(), null, 100);
+        assertThat(page.items()).isNotEmpty();
+        mvc.perform(post("/local-validation/v1/reset")
+                .header(LocalIdentityAuthenticationFilter.HEADER, "agent.active-assigned")
+                .contentType("application/json").content("{\"confirm\":true,\"reason\":\"isolated regression test\"}"))
+                .andExpect(status().isOk());
+        assertThat(count("client")).isZero();
+        assertThat(exports.capture(ENTITY, "reset-test-machine", key).manifest()).isEqualTo(manifest);
+        assertThat(exports.page(ENTITY, "reset-test-machine", manifest.snapshotId(), null, 100)).isEqualTo(page);
     }
 
     @Test

@@ -17,5 +17,6 @@
     <modules>
         <module>services/user-management</module>
         <module>services/client-management</module>
+        <module>services/engagement-outreach</module>
     </modules>
 </project>

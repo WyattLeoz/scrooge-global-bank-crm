@@ -11,14 +11,25 @@ public record CognitoProperties(
     URI issuerUri,
     URI jwkSetUri,
     Set<String> allowedClientIds,
-    Scopes scopes
+    Scopes scopes,
+    String outreachClientId
 ) {
+
+    /** Source compatibility for existing callers and tests; outreach remains unregistered. */
+    public CognitoProperties(URI issuerUri, URI jwkSetUri, Set<String> allowedClientIds, Scopes scopes) {
+        this(issuerUri, jwkSetUri, allowedClientIds, scopes, null);
+    }
+
+    public boolean isOutreachClient(String clientId) {
+        return outreachClientId != null && outreachClientId.equals(clientId);
+    }
 
     private static final Pattern COGNITO_HOST = Pattern.compile(
         "^(?:issuer-)?cognito-idp\\.[a-z0-9-]+\\.amazonaws\\.com(?:\\.cn)?$"
     );
     private static final Pattern USER_POOL_PATH = Pattern.compile("^/[a-z0-9-]+_[A-Za-z0-9]+$");
 
+    @org.springframework.boot.context.properties.bind.ConstructorBinding
     public CognitoProperties {
         Objects.requireNonNull(issuerUri, "Cognito issuer URI is required");
         Objects.requireNonNull(jwkSetUri, "Cognito JWK set URI is required");
@@ -34,6 +45,10 @@ public record CognitoProperties(
             throw new IllegalArgumentException("At least one non-blank Cognito client ID is required");
         }
         Objects.requireNonNull(scopes, "Cognito scopes are required");
+        outreachClientId = outreachClientId == null || outreachClientId.isBlank() ? null : outreachClientId;
+        if (outreachClientId != null && allowedClientIds.contains(outreachClientId)) {
+            throw new IllegalArgumentException("Outreach machine client must be separate from existing allowed clients");
+        }
     }
 
     private static void validateIssuer(URI issuerUri) {

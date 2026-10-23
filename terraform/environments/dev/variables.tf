@@ -24,6 +24,12 @@ variable "aws_region" {
   }
 }
 
+variable "enable_outreach_sync" {
+  description = "Enable automatic Outreach fact synchronization only after receiver and database acceptance."
+  type        = bool
+  default     = false
+}
+
 variable "enable_lake" {
   description = "Run the data lake exporter every 15 minutes into an S3 Tables bucket that Athena can query."
   type        = bool

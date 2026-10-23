@@ -24,7 +24,8 @@ public class SecurityConfig {
         CognitoProperties properties,
         SecurityProblemHandler problemHandler,
         ClientOperationAuthorizationService liveAuthorization,
-        TransactionReadAuditRecorder transactionReadAudit
+        TransactionReadAuditRecorder transactionReadAudit,
+        @org.springframework.beans.factory.annotation.Value("${crm.user-management.legal-entity-id}") String legalEntityId
     ) throws Exception {
         String readAuthority = "SCOPE_" + properties.scopes().clientsRead();
         String writeAuthority = "SCOPE_" + properties.scopes().clientsWrite();
@@ -68,6 +69,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/accounts").hasAuthority(accountsWriteAuthority)
                 .requestMatchers(HttpMethod.GET, "/api/**").hasAuthority(readAuthority)
                 .requestMatchers("/api/**").hasAuthority(writeAuthority)
+                .requestMatchers("/internal/v1/outreach-client-snapshots",
+                    "/internal/v1/outreach-client-snapshots/**")
+                    .hasAuthority("SCOPE_" + com.scrooge.crm.clientmanagement.domain.outreach.OutreachSnapshotService.FACTS_SCOPE)
                 .requestMatchers("/internal/v1/promotion-transitions/**").authenticated()
                 .requestMatchers("/internal/**").hasAuthority(internalAuthority)
                 .anyRequest().denyAll()
@@ -75,12 +79,13 @@ public class SecurityConfig {
             .oauth2ResourceServer(oauth2 -> oauth2
                 .authenticationEntryPoint(problemHandler)
                 .accessDeniedHandler(problemHandler)
-                .jwt(jwt -> jwt.jwtAuthenticationConverter(new ActorJwtAuthenticationConverter()))
+                .jwt(jwt -> jwt.jwtAuthenticationConverter(new ActorJwtAuthenticationConverter(properties, legalEntityId)))
             )
             .exceptionHandling(exceptions -> exceptions
                 .authenticationEntryPoint(problemHandler)
                 .accessDeniedHandler(problemHandler)
             )
+            .addFilterBefore(new OutreachMachineBoundaryFilter(problemHandler), AuthorizationFilter.class)
             .addFilterAfter(
                 new LiveUserAuthorizationFilter(liveAuthorization, problemHandler, transactionReadAudit),
                 AuthorizationFilter.class

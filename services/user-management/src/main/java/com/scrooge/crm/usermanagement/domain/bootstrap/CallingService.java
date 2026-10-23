@@ -11,5 +11,6 @@ package com.scrooge.crm.usermanagement.domain.bootstrap;
 public enum CallingService {
     CLIENT_SERVICE,
     ACCOUNT_SERVICE,
-    TRANSACTION_SERVICE
+    TRANSACTION_SERVICE,
+    OUTREACH_SERVICE
 }

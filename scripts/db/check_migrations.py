@@ -23,6 +23,7 @@ class LocalSecrets:
 
 # Mirrors local.implemented in terraform/environments/dev/locals.tf.
 SCHEMAS = {
+    'engagement-outreach': 'engagement_outreach',
     'user-management': 'user_management',
     'client-management': 'client_management',
     'client-request-case-management': 'client_request',
@@ -68,6 +69,15 @@ def check(service):
         tables = connection.execute('SELECT tablename FROM pg_tables WHERE schemaname=%s AND tablename <> %s', (schema, 'flyway_schema_history')).fetchall()
         assert tables, 'No application tables were migrated'
         connection.execute(sql.SQL('SELECT * FROM {}.{} LIMIT 1').format(sql.Identifier(schema), sql.Identifier(tables[0][0])))
+        if service == 'engagement-outreach':
+            # Sync holds an advisory lock while another connection commits staging/publication.
+            assert connection.execute('SELECT current_schema()').fetchone()[0] == schema
+            assert connection.execute('SELECT pg_try_advisory_lock(1397637456)').fetchone()[0]
+            assert connection.execute('SELECT pg_advisory_unlock(1397637456)').fetchone()[0]
+            with connection.transaction():
+                connection.execute("INSERT INTO snapshot_sync_run(run_id, request_key, legal_entity_id, caller_id, phase, created_at) VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', 'sg', 'test-only', 'CREATE', now())")
+                connection.execute("UPDATE snapshot_sync_run SET phase='ABANDONED' WHERE caller_id='test-only'")
+                connection.execute("DELETE FROM snapshot_sync_run WHERE caller_id='test-only'")
         for forbidden in (sql.SQL('CREATE TABLE {}.permission_probe(id int)').format(sql.Identifier(schema)),
                           sql.SQL('SELECT * FROM {}.flyway_schema_history').format(sql.Identifier(schema))):
             try:

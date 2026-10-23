@@ -154,7 +154,7 @@ resource "aws_secretsmanager_secret" "database" {
 }
 
 resource "aws_secretsmanager_secret" "runtime" {
-  for_each                = toset(["client-machine", "client-crypto", "verification", "case-crypto"])
+  for_each                = toset(["client-machine", "client-crypto", "verification", "case-crypto", "outreach-machine", "outreach-audit"])
   name                    = "${local.name}/runtime/${each.key}"
   recovery_window_in_days = 0
 }

@@ -81,6 +81,8 @@ def main():
     for variable, flag in (("GMAIL", "--enable-gmail"), ("LAKE", "--enable-lake")):
         if os.environ.get(variable) == "true":
             command.append(flag)
+    if os.environ.get("OUTREACH_SYNC") in {"true", "false"}:
+        command.append("--enable-outreach-sync" if os.environ["OUTREACH_SYNC"] == "true" else "--no-enable-outreach-sync")
     subprocess.run(command, check=True)
     return 0
 

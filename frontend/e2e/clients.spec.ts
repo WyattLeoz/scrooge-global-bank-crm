@@ -69,7 +69,7 @@ test('creating a client with a duplicate email shows the server conflict', async
 
 test('editing a client saves the new address', async ({ page }) => {
   await openClient(page, 'Charlotte Lee');
-  await page.getByRole('link', { name: 'Edit client' }).click();
+  await page.getByRole('link', { name: 'Edit client', exact: true }).click();
   await page.getByLabel('Address').fill('2 Raffles Place, #10-01');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Client profile saved.')).toBeVisible();

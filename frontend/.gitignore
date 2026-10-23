@@ -23,6 +23,6 @@ dist-ssr
 *.sln
 *.sw?
 
-# Playwright
-test-results
-playwright-report
+# Browser test output (includes local verification screenshots)
+test-results/
+playwright-report/

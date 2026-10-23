@@ -4,7 +4,7 @@ import { CheckCircle2, Info } from 'lucide-react';
 interface Toast {
   id: number;
   message: string;
-  tone: 'success' | 'info';
+  tone: 'success' | 'info' | 'warning';
 }
 
 const ToastContext = createContext<(message: string, tone?: Toast['tone']) => void>(() => undefined);
@@ -25,7 +25,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className="pointer-events-auto flex max-w-sm items-start gap-2.5 rounded-lg border border-line bg-white px-4 py-3 text-[13px] text-ink shadow-lg"
+            className={`pointer-events-auto flex max-w-sm items-start gap-2.5 rounded-lg border px-4 py-3 text-[13px] shadow-lg ${t.tone === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-line bg-white text-ink'}`}
           >
             {t.tone === 'success' ? (
               <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden />

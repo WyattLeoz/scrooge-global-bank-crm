@@ -66,7 +66,8 @@ resource "aws_ecs_task_definition" "provision" {
 
       {
         name = "MACHINE_CLIENTS", value = jsonencode({
-          client-machine = module.cognito.machine_client_ids["client-service"]
+          client-machine   = module.cognito.machine_client_ids["client-service"]
+          outreach-machine = module.cognito.machine_client_ids["outreach-service"]
           }
         )
       }

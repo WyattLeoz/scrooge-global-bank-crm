@@ -298,3 +298,7 @@ the hosting requirement.
   use older labels/routes and need review before the complete suite becomes a release gate.
 - A successful build does not establish production readiness. Infrastructure provisioning belongs
   outside the frontend; no setup or test command above provisions infrastructure.
+
+## Engagement & Outreach
+
+See [the outreach frontend guide](engagement-outreach.md) for setup and validation. The local Vite proxy forwards `/api/v1/outreach` to `OUTREACH_MANAGEMENT_URL` (default port 8086).

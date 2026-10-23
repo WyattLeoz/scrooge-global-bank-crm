@@ -24,7 +24,11 @@ const DIST = process.env.DIST_DIR ?? fileURLToPath(new URL('../dist', import.met
 const PORT = Number(process.env.PORT ?? 4317);
 const USER_MANAGEMENT_URL = process.env.USER_MANAGEMENT_URL ?? 'http://localhost:8081';
 const CLIENT_MANAGEMENT_URL = process.env.CLIENT_MANAGEMENT_URL ?? 'http://localhost:8080';
-const ORIGINS = { userManagement: USER_MANAGEMENT_URL, clientManagement: CLIENT_MANAGEMENT_URL };
+const ORIGINS = {
+  userManagement: USER_MANAGEMENT_URL,
+  clientManagement: CLIENT_MANAGEMENT_URL,
+  engagementOutreach: process.env.OUTREACH_MANAGEMENT_URL ?? 'http://localhost:8086',
+};
 const PROXY_PREFIXES = ['/api/', '/actuator/'];
 const NEVER_FALLBACK = ['/runtime-config.json'];
 const MIME = {

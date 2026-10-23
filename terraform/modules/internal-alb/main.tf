@@ -81,6 +81,24 @@ resource "aws_lb_listener_rule" "service" {
 
 }
 
+resource "aws_lb_listener_rule" "additional" {
+  for_each = {
+    for name, route in var.additional_routes : name => route
+    if contains(var.services, route.service)
+  }
+  listener_arn = aws_lb_listener.main.arn
+  priority     = each.value.priority
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.service[each.value.service].arn
+  }
+  condition {
+    path_pattern {
+      values = each.value.paths
+    }
+  }
+}
+
 resource "aws_lb_listener_rule" "current_user" {
   listener_arn = aws_lb_listener.main.arn
   priority     = 21

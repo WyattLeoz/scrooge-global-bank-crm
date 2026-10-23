@@ -134,6 +134,18 @@ public record CanonicalAuditEvent(
     private static void validateSource(AuditSourceService source, String action, UUID clientId, UUID accountId,
             UUID transactionId, CanonicalAuditPayload payload) {
         switch (source) {
+            case ENGAGEMENT_OUTREACH -> {
+                boolean campaign = Set.of("CAMPAIGN_CREATED", "CAMPAIGN_UPDATED", "CAMPAIGN_STATUS_CHANGED")
+                        .contains(action);
+                boolean client = Set.of("OUTREACH_ATTEMPT_LOGGED", "CONTACT_RULE_OVERRIDDEN",
+                        "ENGAGEMENT_STATE_CHANGED", "CLIENT_OUTREACH_CLOSED", "CLIENT_OUTREACH_REOPENED")
+                        .contains(action);
+                if ((!campaign && !client) || (client && clientId == null) || (campaign && clientId != null)
+                        || accountId != null || transactionId != null
+                        || !(payload instanceof CanonicalAuditPayload.Encrypted)) {
+                    throw new IllegalArgumentException("invalid Engagement Outreach audit action, resource or payload");
+                }
+            }
             case USER_MANAGEMENT -> {
                 try {
                     AuditAction.valueOf(action);

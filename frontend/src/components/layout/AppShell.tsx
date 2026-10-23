@@ -1,3 +1,4 @@
+import { outreach } from '@/api/outreach';
 import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
@@ -17,6 +18,8 @@ import {
   Inbox,
   ListChecks,
   Megaphone,
+  ShieldOff,
+  RotateCcw,
   DatabaseZap,
 } from 'lucide-react';
 import { API_MODE } from '@/api/http';
@@ -42,7 +45,13 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
   const user = useCurrentUser();
   const isAgent = user.role === 'AGENT';
   const isAdmin = user.role === 'ADMIN' || user.role === 'ROOT_ADMIN';
+  const outreachVisible = useLocation().pathname.startsWith('/app/outreach');
 
+  const outreachQueue = useQuery({
+    queryKey: ['outreach', 'queue', ''],
+    queryFn: () => outreach.today({ limit: 50 }),
+    enabled: isAgent && outreachVisible,
+  });
   const clients = useQuery({
     queryKey: ['clients', 'count'],
     queryFn: () => clientManagement.list({ page: 0, size: 1 }),
@@ -59,13 +68,15 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
   const core: NavItem[] = [{ to: '/app', label: 'Overview', icon: LayoutGrid, end: true }];
   if (isAgent || isAdmin) core.push({ to: '/app/cases/inbox', label: 'Client requests', icon: Inbox });
   if (isAgent || isAdmin) core.push({ to: '/app/clients', label: 'Clients', icon: Users, count: clients.data });
-  if (isAgent || isAdmin) {
-    core.push({ to: '/app/outreach', label: 'Outreach queue', icon: ListChecks, preview: true });
-    core.push({ to: '/app/outreach/clients', label: 'Outreach clients', icon: Users, preview: true });
-    core.push({ to: '/app/outreach/campaigns', label: 'Campaigns', icon: Megaphone, preview: true });
+  if (isAgent) {
+    core.push({ to: '/app/outreach', label: 'Outreach Today', icon: ListChecks, end: true, count: outreachQueue.data?.items.length });
+    core.push({ to: '/app/outreach/campaigns', label: 'Campaigns', icon: Megaphone });
   }
   const admin: NavItem[] = [];
   if (isAdmin) {
+    admin.push({ to: '/app/outreach/admin/campaigns', label: 'Campaign Admin', icon: Megaphone });
+    admin.push({ to: '/app/outreach/admin/closures', label: 'Outreach Closures', icon: ShieldOff });
+    admin.push({ to: '/app/outreach/admin/demo', label: 'Demo Controls', icon: RotateCcw });
     admin.push({ to: '/app/team', label: 'Team', icon: UsersRound, count: team.data });
     admin.push({ to: '/app/audit', label: 'Audit log', icon: FileLock2 });
     admin.push({ to: '/app/lake', label: 'Ask the lake', icon: DatabaseZap });
@@ -281,18 +292,18 @@ export function AppShell() {
                 <span>Features configured for live services can still send requests.</span>
               </div>
             )}
-            {(location.pathname.startsWith('/app/outreach') ||
-              location.pathname.startsWith('/app/specialist') ||
-              (location.pathname.startsWith('/app/cases/') && isSpecialist)) && (
+            {(location.pathname.startsWith('/app/specialist') || (location.pathname.startsWith('/app/cases/') && isSpecialist)) && (
               <div role="note" className="mb-6 border-l-2 border-line pl-3 text-sm text-ink-secondary">
-                Workflow preview. Outreach and specialist handover actions use sample data; no messages are sent or real accounts changed.
+                Workflow preview. Specialist handover actions use sample data; no messages are sent or real accounts changed.
               </div>
             )}
-            {readOnlyAdmin && (location.pathname.startsWith('/app/cases') || location.pathname.startsWith('/app/outreach')) && (
-              <div role="note" className="mb-6 rounded-lg border border-line bg-slate-50 p-3 text-sm text-ink-secondary">
-                Read-only administrator access. Actions are restricted to Agents.
-              </div>
-            )}
+            {readOnlyAdmin &&
+              (location.pathname.startsWith('/app/cases') ||
+                (location.pathname.startsWith('/app/outreach') && !location.pathname.startsWith('/app/outreach/admin/'))) && (
+                <div role="note" className="mb-6 rounded-lg border border-line bg-slate-50 p-3 text-sm text-ink-secondary">
+                  Read-only administrator access. Actions are restricted to Agents.
+                </div>
+              )}
             <Outlet />
           </main>
           <ComplianceFooter />

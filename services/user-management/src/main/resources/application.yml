@@ -74,6 +74,7 @@ crm:
       client-service: ${COGNITO_CLIENT_SERVICE_CLIENT_ID}
       account-service: ${COGNITO_ACCOUNT_SERVICE_CLIENT_ID}
       transaction-service: ${COGNITO_TRANSACTION_SERVICE_CLIENT_ID}
+      outreach-service: ${COGNITO_OUTREACH_SERVICE_CLIENT_ID:}
     # Scope a consuming service must present on /internal/**, obtained through
     # the client-credentials grant. Deliberately a scope no end-user token
     # carries, so a forwarded user token can never satisfy it.

@@ -1,5 +1,17 @@
 locals {
+  additional_routes = {
+    client-accounts = {
+      service = "client-management", priority = 31, paths = ["/api/v1/accounts", "/api/v1/accounts/*"]
+    }
+    client-transactions = {
+      service = "client-management", priority = 32, paths = ["/api/v1/transactions", "/api/v1/transactions/*"]
+    }
+  }
+
   routes = {
+    engagement-outreach = {
+      priority = 40, paths = ["/api/v1/outreach", "/api/v1/outreach/*"]
+    }
     user-management = {
       priority = 20, paths = ["/api/v1/users", "/api/v1/users/*", "/api/v1/audit-events*"]
     }
@@ -18,6 +30,7 @@ locals {
 
 locals {
   service_policy = {
+    engagement-outreach = []
     user-management = [
       {
         Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query"], Resource = [aws_dynamodb_table.audit.arn, "${aws_dynamodb_table.audit.arn}/index/*"]
@@ -61,6 +74,25 @@ locals {
   }
 
   service_environment = {
+    engagement-outreach = {
+      CRM_OUTREACH_MODE                              = "integrated"
+      CRM_OUTREACH_DB_URL                            = "jdbc:postgresql://${module.aurora.endpoint}:5432/engagement_outreach?sslmode=require&currentSchema=engagement_outreach"
+      SPRING_JPA_PROPERTIES_HIBERNATE_DEFAULT_SCHEMA = "engagement_outreach"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE          = "3"
+      SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT     = "3000"
+      CRM_OUTREACH_COGNITO_ISSUER_URI                = local.issuer
+      CRM_OUTREACH_COGNITO_JWK_SET_URI               = "${local.issuer}/.well-known/jwks.json"
+      CRM_OUTREACH_COGNITO_ALLOWED_CLIENT_IDS        = module.cognito.human_client.id
+      CRM_OUTREACH_MACHINE_CLIENT_ID                 = module.cognito.machine_client_ids["outreach-service"]
+      CRM_OUTREACH_MACHINE_TOKEN_URI                 = local.token_endpoint
+      CRM_OUTREACH_USER_MANAGEMENT_BASE_URL          = "http://user-management.crm.local:8080"
+      CRM_OUTREACH_CLIENT_MANAGEMENT_BASE_URL        = "http://client-management.crm.local:8080"
+      CRM_OUTREACH_ALLOWED_PRIVATE_HTTP_ORIGINS      = "http://user-management.crm.local:8080,http://client-management.crm.local:8080"
+      CRM_OUTREACH_LEGAL_ENTITY_ID                   = "sg"
+      CRM_OUTREACH_AUDIT_KEY_ID                      = "dev-v1"
+      CRM_OUTREACH_SNAPSHOT_SYNC_ENABLED             = tostring(var.enable_outreach_sync)
+      CRM_OUTREACH_DEMO_SEED                         = "false"
+    }
     user-management = merge(local.staff_secret_arn == null ? {} : { STAFF_SEED_SECRET_ID = local.staff_secret_arn }, {
       DB_URL = "jdbc:postgresql://${module.aurora.endpoint}:5432/user_management?sslmode=require"
       # The service's 250 ms pool wait cannot open a first TLS + SCRAM connection to
@@ -80,6 +112,7 @@ locals {
       COGNITO_CLIENT_SERVICE_CLIENT_ID      = module.cognito.machine_client_ids["client-service"]
       COGNITO_ACCOUNT_SERVICE_CLIENT_ID     = module.cognito.machine_client_ids["account-service"]
       COGNITO_TRANSACTION_SERVICE_CLIENT_ID = module.cognito.machine_client_ids["transaction-service"]
+      COGNITO_OUTREACH_SERVICE_CLIENT_ID    = module.cognito.machine_client_ids["outreach-service"]
       LEGAL_ENTITY_ID                       = "sg"
       VERIFICATION_SECRET_ID                = aws_secretsmanager_secret.runtime["verification"].arn
       ROOT_BOOTSTRAP_EMAIL_SECRET_ID        = data.aws_secretsmanager_secret.operator["root-email"].arn
@@ -95,6 +128,7 @@ locals {
       CRM_COGNITO_ISSUER_URI         = local.issuer
       CRM_COGNITO_JWK_SET_URI        = "${local.issuer}/.well-known/jwks.json"
       CRM_COGNITO_ALLOWED_CLIENT_IDS = join(",", [module.cognito.human_client.id, module.cognito.machine_client_ids["transaction-service"]])
+      CRM_COGNITO_OUTREACH_CLIENT_ID = module.cognito.machine_client_ids["outreach-service"]
       CRM_USER_MANAGEMENT_BASE_URL   = "http://user-management.crm.local:8080"
       CRM_LEGAL_ENTITY_ID            = "sg"
       CRM_USER_MANAGEMENT_CLIENT_ID  = module.cognito.machine_client_ids["client-service"]
@@ -134,6 +168,9 @@ locals {
   }
 
   database_environment = {
+    engagement-outreach = {
+      username = "CRM_OUTREACH_DB_USERNAME", password = "CRM_OUTREACH_DB_PASSWORD"
+    }
     user-management = {
       username = "DB_USERNAME", password = "DB_PASSWORD"
     }
@@ -149,6 +186,10 @@ locals {
   }
 
   extra_secrets = {
+    engagement-outreach = {
+      CRM_OUTREACH_MACHINE_CLIENT_SECRET = "${aws_secretsmanager_secret.runtime["outreach-machine"].arn}:client_secret::"
+      CRM_OUTREACH_AUDIT_KEY             = aws_secretsmanager_secret.runtime["outreach-audit"].arn
+    }
     user-management = {
       NOTIFICATION_SENDER_ADDRESS = data.aws_secretsmanager_secret.operator["sender-address"].arn
     }

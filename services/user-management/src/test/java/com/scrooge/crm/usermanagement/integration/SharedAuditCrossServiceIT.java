@@ -86,6 +86,22 @@ class SharedAuditCrossServiceIT {
 
     @Test
     void producerEventsAppearOnceReplaysConvergeAndConflictsPreserveTheOriginal() throws IOException {
+        IngestAuditEventRequest outreach = new IngestAuditEventRequest(1, UUID.randomUUID(), "outreach-replay", "SG",
+                "outreach-corr", "agent", null, CLIENT_ID, null, null, "OUTREACH_ATTEMPT_LOGGED",
+                com.scrooge.crm.usermanagement.domain.audit.AuditOutcome.SUCCEEDED, null,
+                java.time.Instant.parse("2026-10-20T00:00:00Z"),
+                new com.scrooge.crm.usermanagement.api.dto.EncryptedAuditPayloadRequest("outreach-key", "AQIDBA=="));
+        assertThat(ingestion.ingest(CallingService.OUTREACH_SERVICE, outreach).getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        // A lost HTTP response must converge on the original record on redelivery.
+        assertThat(ingestion.ingest(CallingService.OUTREACH_SERVICE, outreach).getStatusCode()).isEqualTo(HttpStatus.OK);
+        var changedCiphertext = new IngestAuditEventRequest(1, outreach.eventId(), outreach.idempotencyKey(), "SG",
+                outreach.correlationId(), outreach.actorId(), null, CLIENT_ID, null, null, outreach.action(),
+                outreach.outcome(), null, outreach.occurredAt(),
+                new com.scrooge.crm.usermanagement.api.dto.EncryptedAuditPayloadRequest("outreach-key", "BQYHCA=="));
+        assertThatThrownBy(() -> ingestion.ingest(CallingService.OUTREACH_SERVICE, changedCiphertext))
+                .isInstanceOf(ProblemException.class).hasFieldOrPropertyWithValue("problem", Problem.AUDIT_EVENT_CONFLICT);
+        assertThat(reads.findById(outreach.eventId())).get()
+                .extracting(AuditReadRecord::sourceService).isEqualTo(AuditSourceService.ENGAGEMENT_OUTREACH);
         IngestAuditEventRequest account = fixture("account-created.json");
         IngestAuditEventRequest client = fixture("client-updated.json");
         IngestAuditEventRequest consolidatedAccount = fixture("consolidated-account-created.json");
@@ -113,7 +129,7 @@ class SharedAuditCrossServiceIT {
 
         List<AuditReadRecord> combined = reads.list(PageRequest.of(0, 20)).getContent();
         assertThat(combined).extracting(AuditReadRecord::eventId)
-                .containsExactlyInAnyOrder(account.eventId(), client.eventId(), consolidatedAccount.eventId());
+                .containsExactlyInAnyOrder(account.eventId(), client.eventId(), consolidatedAccount.eventId(), outreach.eventId());
         assertThat(reads.findById(account.eventId())).get()
                 .satisfies(stored -> {
                     assertThat(stored.sourceService()).isEqualTo(AuditSourceService.ACCOUNT_MANAGEMENT);

@@ -1,0 +1,305 @@
+{
+  "mode" : "load",
+  "runAt" : "2026-10-13T15:15:23.450773Z",
+  "gitRevision" : "c41ed7b",
+  "environment" : {
+    "postgres" : "18.6 (Testcontainers)",
+    "os" : "Mac OS X 26.6.2 aarch64",
+    "logicalProcessors" : 10,
+    "hikariPool" : 15,
+    "jvmMaxHeapMiB" : 6144,
+    "java" : "OpenJDK 64-Bit Server VM 25.0.1"
+  },
+  "measurementBoundary" : "MockMvc in process: real security filters with RS256 token validation, controllers, domain, JPA, PostgreSQL. User and Client Management stubbed at their ports with 20 ms latency. No TCP, ALB, Cognito or AWS.",
+  "settings" : {
+    "workerThreads" : 200,
+    "warmupSeconds" : 30,
+    "latencyMeasuredFrom" : "the scheduled send time (includes queueing)",
+    "mix" : "45% Today queue, 20% campaign queue, 15% profile, 10% history, 10% log attempt (inbound visit)"
+  },
+  "dataset" : {
+    "fixture" : "seed-tools/generate_seed.py --load 100 50",
+    "agents" : 100,
+    "clients" : 5000,
+    "campaigns" : 5,
+    "attempts" : 31117,
+    "callbacks" : 1607,
+    "closures" : 39,
+    "memberships" : 15000,
+    "eligibleMemberships" : 5257,
+    "loadSeconds" : 198.75
+  },
+  "phases" : [ {
+    "name" : "warm-up",
+    "targetRps" : 100,
+    "seconds" : 30,
+    "requests" : 3000,
+    "achievedRps" : 99.87,
+    "errors" : 0,
+    "statusCounts" : {
+      "200" : 2700,
+      "201" : 300
+    },
+    "overall" : {
+      "count" : 3000,
+      "p50Ms" : 31.19,
+      "p90Ms" : 56.79,
+      "p95Ms" : 63.17,
+      "p99Ms" : 69.95,
+      "maxMs" : 268.91
+    },
+    "reads" : {
+      "count" : 2700,
+      "p50Ms" : 30.78,
+      "p90Ms" : 34.29,
+      "p95Ms" : 35.81,
+      "p99Ms" : 46.22,
+      "maxMs" : 268.91
+    },
+    "byEndpoint" : {
+      "TODAY_QUEUE" : {
+        "count" : 1352,
+        "p50Ms" : 31.22,
+        "p90Ms" : 34.48,
+        "p95Ms" : 35.74,
+        "p99Ms" : 46.22,
+        "maxMs" : 268.91
+      },
+      "CAMPAIGN_QUEUE" : {
+        "count" : 607,
+        "p50Ms" : 30.98,
+        "p90Ms" : 35.02,
+        "p95Ms" : 37.26,
+        "p99Ms" : 48.74,
+        "maxMs" : 177.99
+      },
+      "PROFILE" : {
+        "count" : 467,
+        "p50Ms" : 30.98,
+        "p90Ms" : 33.56,
+        "p95Ms" : 34.45,
+        "p99Ms" : 37.48,
+        "maxMs" : 106.63
+      },
+      "HISTORY" : {
+        "count" : 274,
+        "p50Ms" : 28.33,
+        "p90Ms" : 30.92,
+        "p95Ms" : 31.76,
+        "p99Ms" : 47.57,
+        "maxMs" : 107.53
+      },
+      "LOG_ATTEMPT" : {
+        "count" : 300,
+        "p50Ms" : 62.59,
+        "p90Ms" : 67.56,
+        "p95Ms" : 69.84,
+        "p99Ms" : 75.38,
+        "maxMs" : 200.89
+      }
+    },
+    "resources" : {
+      "hikariPeakActive" : 4,
+      "hikariPoolLimit" : 15,
+      "hikariPeakPending" : 0,
+      "hikariPendingSamplesPercent" : 0.0,
+      "processCpuAvgPercent" : 8.24,
+      "processCpuPeakPercent" : 62.62,
+      "systemCpuAvgPercent" : 21.62,
+      "peakSessionsWaitingOnLocks" : 0
+    }
+  }, {
+    "name" : "steady",
+    "targetRps" : 100,
+    "seconds" : 120,
+    "requests" : 12000,
+    "achievedRps" : 99.99,
+    "errors" : 0,
+    "statusCounts" : {
+      "200" : 10810,
+      "201" : 1190
+    },
+    "overall" : {
+      "count" : 12000,
+      "p50Ms" : 30.52,
+      "p90Ms" : 43.03,
+      "p95Ms" : 61.0,
+      "p99Ms" : 65.7,
+      "maxMs" : 90.59
+    },
+    "reads" : {
+      "count" : 10810,
+      "p50Ms" : 30.11,
+      "p90Ms" : 33.61,
+      "p95Ms" : 34.9,
+      "p99Ms" : 37.31,
+      "maxMs" : 57.39
+    },
+    "byEndpoint" : {
+      "TODAY_QUEUE" : {
+        "count" : 5384,
+        "p50Ms" : 30.78,
+        "p90Ms" : 34.25,
+        "p95Ms" : 35.52,
+        "p99Ms" : 37.69,
+        "maxMs" : 48.47
+      },
+      "CAMPAIGN_QUEUE" : {
+        "count" : 2391,
+        "p50Ms" : 30.18,
+        "p90Ms" : 33.39,
+        "p95Ms" : 34.54,
+        "p99Ms" : 37.03,
+        "maxMs" : 46.76
+      },
+      "PROFILE" : {
+        "count" : 1825,
+        "p50Ms" : 30.05,
+        "p90Ms" : 32.89,
+        "p95Ms" : 33.67,
+        "p99Ms" : 36.89,
+        "maxMs" : 57.39
+      },
+      "HISTORY" : {
+        "count" : 1210,
+        "p50Ms" : 27.63,
+        "p90Ms" : 30.06,
+        "p95Ms" : 30.59,
+        "p99Ms" : 31.82,
+        "maxMs" : 35.05
+      },
+      "LOG_ATTEMPT" : {
+        "count" : 1190,
+        "p50Ms" : 61.02,
+        "p90Ms" : 65.7,
+        "p95Ms" : 67.06,
+        "p99Ms" : 71.83,
+        "maxMs" : 90.59
+      }
+    },
+    "resources" : {
+      "hikariPeakActive" : 3,
+      "hikariPoolLimit" : 15,
+      "hikariPeakPending" : 0,
+      "hikariPendingSamplesPercent" : 0.0,
+      "processCpuAvgPercent" : 4.0,
+      "processCpuPeakPercent" : 16.46,
+      "systemCpuAvgPercent" : 20.07,
+      "peakSessionsWaitingOnLocks" : 0
+    }
+  }, {
+    "name" : "with-nightly-job",
+    "targetRps" : 100,
+    "seconds" : 120,
+    "requests" : 12000,
+    "achievedRps" : 99.98,
+    "errors" : 0,
+    "statusCounts" : {
+      "200" : 10748,
+      "201" : 1252
+    },
+    "overall" : {
+      "count" : 12000,
+      "p50Ms" : 32.33,
+      "p90Ms" : 54.78,
+      "p95Ms" : 63.93,
+      "p99Ms" : 72.07,
+      "maxMs" : 574.39
+    },
+    "reads" : {
+      "count" : 10748,
+      "p50Ms" : 31.63,
+      "p90Ms" : 37.99,
+      "p95Ms" : 39.49,
+      "p99Ms" : 41.87,
+      "maxMs" : 51.47
+    },
+    "byEndpoint" : {
+      "TODAY_QUEUE" : {
+        "count" : 5420,
+        "p50Ms" : 32.23,
+        "p90Ms" : 38.64,
+        "p95Ms" : 40.24,
+        "p99Ms" : 42.51,
+        "maxMs" : 51.47
+      },
+      "CAMPAIGN_QUEUE" : {
+        "count" : 2324,
+        "p50Ms" : 31.75,
+        "p90Ms" : 37.84,
+        "p95Ms" : 39.34,
+        "p99Ms" : 41.56,
+        "maxMs" : 51.32
+      },
+      "PROFILE" : {
+        "count" : 1800,
+        "p50Ms" : 31.3,
+        "p90Ms" : 37.41,
+        "p95Ms" : 38.47,
+        "p99Ms" : 40.85,
+        "maxMs" : 45.2
+      },
+      "HISTORY" : {
+        "count" : 1204,
+        "p50Ms" : 29.13,
+        "p90Ms" : 34.74,
+        "p95Ms" : 35.76,
+        "p99Ms" : 37.75,
+        "maxMs" : 41.84
+      },
+      "LOG_ATTEMPT" : {
+        "count" : 1252,
+        "p50Ms" : 63.64,
+        "p90Ms" : 71.99,
+        "p95Ms" : 74.39,
+        "p99Ms" : 78.82,
+        "maxMs" : 574.39
+      }
+    },
+    "nightlyJob" : {
+      "startedAtSecond" : 30.0,
+      "status" : "RAN",
+      "endedAtSecond" : 49.96,
+      "clients" : 4961,
+      "seconds" : 19.96
+    },
+    "resources" : {
+      "hikariPeakActive" : 5,
+      "hikariPoolLimit" : 15,
+      "hikariPeakPending" : 0,
+      "hikariPendingSamplesPercent" : 0.0,
+      "processCpuAvgPercent" : 3.42,
+      "processCpuPeakPercent" : 12.85,
+      "systemCpuAvgPercent" : 22.37,
+      "peakSessionsWaitingOnLocks" : 1
+    }
+  } ],
+  "outbox" : {
+    "subscriber" : "SHARED_AUDIT (demo logging subscriber)",
+    "pendingBefore" : 3915,
+    "delivered" : 3915,
+    "pendingAfter" : 0,
+    "drainSeconds" : 2.93
+  },
+  "verdicts" : {
+    "qaP1" : {
+      "errors" : 0,
+      "target" : "reads p95 <= 300 ms, log attempt p95 <= 500 ms, at 100 req/s for 120 s, 0 errors",
+      "readP95Ms" : 34.9,
+      "writeP95Ms" : 67.06,
+      "met" : true,
+      "achievedRps" : 99.99
+    },
+    "qaP2" : {
+      "apiP95BeforeMs" : 61.0,
+      "requestsDuringJob" : 1996,
+      "apiP95DuringJobMs" : 60.18,
+      "jobSeconds" : 19.96,
+      "jobStatus" : "RAN",
+      "p95RisePercent" : -1.34,
+      "jobClients" : 4961,
+      "met" : true,
+      "target" : "nightly job <= 2 min; API p95 rises <= 20% during it"
+    }
+  }
+}

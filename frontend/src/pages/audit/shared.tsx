@@ -8,6 +8,7 @@ const serviceLabel: Record<SourceService, string> = {
   USER_MANAGEMENT: 'user-management',
   CLIENT_MANAGEMENT: 'client-management',
   ACCOUNT_MANAGEMENT: 'account-management',
+  ENGAGEMENT_OUTREACH: 'engagement-outreach',
 };
 
 export function ServiceChip({ service }: { service: SourceService }) {

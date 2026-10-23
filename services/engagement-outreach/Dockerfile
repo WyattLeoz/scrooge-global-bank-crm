@@ -1,6 +1,50 @@
-FROM scratch
+# Engagement & Outreach service image.
+#
+# Built independently of the other CRM services: releasing it never requires rebuilding or
+# redeploying User, Client or Account Management. Same shape as meeting-copilot's image.
 
-LABEL org.opencontainers.image.title="engagement-outreach-placeholder"
-LABEL org.opencontainers.image.description="Non-runnable placeholder; Engagement & Outreach is not implemented"
+# ---- build ----
+FROM maven:3.9-eclipse-temurin-25 AS build
+WORKDIR /build
 
-COPY PLACEHOLDER /PLACEHOLDER
+# Dependencies resolve in their own layer, so a source-only change does not re-download them.
+COPY pom.xml .
+RUN mvn -B -q dependency:go-offline
+
+COPY src ./src
+# Tests run in CI, not here: Testcontainers needs a Docker daemon this stage lacks.
+RUN mvn -B -q clean package -DskipTests
+
+# Split the fat jar so dependencies and application code land in separate layers.
+# --launcher keeps Spring Boot's loader classes and BOOT-INF layout, which the JarLauncher
+# entrypoint below needs. Without it, Boot 4 extracts a plain jar plus lib/ and the image
+# fails at start with "Could not find or load main class ...JarLauncher".
+RUN java -Djarmode=tools -jar target/engagement-outreach.jar extract --layers --launcher --destination extracted
+
+# ---- runtime ----
+FROM eclipse-temurin:25.0.4_7-jre-alpine-3.24 AS runtime
+
+# Upgrade the vulnerable libexpat version bundled in the pinned base image.
+RUN apk add --no-cache 'libexpat>=2.8.5-r0'
+
+# Unprivileged: nothing in this service needs root.
+RUN addgroup -S app && adduser -S -G app app
+
+WORKDIR /app
+
+COPY --from=build --chown=app:app /build/extracted/dependencies/ ./
+COPY --from=build --chown=app:app /build/extracted/spring-boot-loader/ ./
+COPY --from=build --chown=app:app /build/extracted/snapshot-dependencies/ ./
+COPY --from=build --chown=app:app /build/extracted/application/ ./
+
+USER app
+
+EXPOSE 8080
+
+# Container-aware heap sizing: the task's memory limit is the real limit.
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"
+
+# No HEALTHCHECK: the platform's load balancer and container health checks own liveness and
+# readiness (/actuator/health/liveness, /actuator/health/readiness).
+
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS org.springframework.boot.loader.launch.JarLauncher"]

@@ -55,6 +55,23 @@ class ClientPersistenceIT {
     }
 
     @Test
+    void outreachDecisionTracksPersistedOwnershipEntityReassignmentAndDeletion() {
+        Client saved = clients.saveAndFlush(client("entity-sg", "agent-1", "outreach@example.com", "+6581234567"));
+        var decisions = new com.scrooge.crm.clientmanagement.domain.security.ClientAccessDecisionService(
+                clients, java.time.Clock.systemUTC());
+        var action = com.scrooge.crm.clientmanagement.domain.security.ClientAccessAction.RECORD_OUTREACH;
+        UUID id = saved.clientId().value();
+        assertThat(decisions.decide(id, "agent-1", "entity-sg", action).allowed()).isTrue();
+        assertThat(decisions.decide(id, "agent-2", "entity-sg", action).allowed()).isFalse();
+        assertThat(decisions.decide(id, "agent-1", "entity-hk", action).allowed()).isFalse();
+        jdbc.update("UPDATE client SET owning_agent_id = 'agent-2' WHERE record_id = ?", saved.recordId());
+        assertThat(decisions.decide(id, "agent-1", "entity-sg", action).allowed()).isFalse();
+        assertThat(decisions.decide(id, "agent-2", "entity-sg", action).allowed()).isTrue();
+        jdbc.update("UPDATE client SET lifecycle = 'DELETED', deleted_at = now() WHERE record_id = ?", saved.recordId());
+        assertThat(decisions.decide(id, "agent-2", "entity-sg", action).allowed()).isFalse();
+    }
+
+    @Test
     void migrationAndJpaMappingPersistAClient() {
         Client saved = clients.saveAndFlush(client("entity-sg", "agent-1", "person@example.com", "+6581234567"));
 

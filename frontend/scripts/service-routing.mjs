@@ -10,6 +10,7 @@
 export const SERVICE = Object.freeze({
   USER_MANAGEMENT: 'user-management',
   CLIENT_MANAGEMENT: 'client-management',
+  ENGAGEMENT_OUTREACH: 'engagement-outreach',
 });
 
 // User Management owns identity, staff administration, audit reads and the public password reset.
@@ -38,6 +39,9 @@ function matchesPrefix(pathname, prefix) {
 
 /** Which service owns a browser-visible path. Unknown `/api` paths default to Client Management. */
 export function classifyServicePath(pathname) {
+  if (matchesPrefix(pathname, '/api/v1/outreach')) {
+    return SERVICE.ENGAGEMENT_OUTREACH;
+  }
   if (USER_MANAGEMENT_PATH_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix))) {
     return SERVICE.USER_MANAGEMENT;
   }
@@ -46,5 +50,8 @@ export function classifyServicePath(pathname) {
 
 /** The upstream origin a pathname must be proxied to. */
 export function resolveServiceOrigin(pathname, origins) {
+  if (classifyServicePath(pathname) === SERVICE.ENGAGEMENT_OUTREACH) {
+    return origins.engagementOutreach;
+  }
   return classifyServicePath(pathname) === SERVICE.USER_MANAGEMENT ? origins.userManagement : origins.clientManagement;
 }

@@ -60,6 +60,10 @@ public record ServiceAuthProperties(
         Set<String> seen = new HashSet<>();
         for (CallingService service : CallingService.values()) {
             String clientId = machineClients.get(service);
+            // New integrations are opt-in. Keep the original three registrations mandatory.
+            if (service == CallingService.OUTREACH_SERVICE && (clientId == null || clientId.isBlank())) {
+                continue;
+            }
             requireText(clientId, "crm.service-auth.machine-clients for " + service);
             if (!seen.add(clientId)) {
                 throw new IllegalArgumentException(

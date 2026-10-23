@@ -12,6 +12,7 @@ export default defineConfig(({ command, mode }) => {
   if (command === 'build' && env.VITE_API_MODE !== 'gateway' && env.VITE_ALLOW_MOCK_BUILD !== 'true') {
     throw new Error('Refusing to build without VITE_API_MODE=gateway. Set VITE_ALLOW_MOCK_BUILD=true only for a local demo build.');
   }
+  const outreach = env.OUTREACH_MANAGEMENT_URL ?? 'http://localhost:8086';
   const userManagement = env.USER_MANAGEMENT_URL ?? 'http://localhost:8081';
   const clientManagement = env.CLIENT_MANAGEMENT_URL ?? 'http://localhost:8082';
   const clientRequests = env.CLIENT_REQUEST_URL ?? 'http://localhost:8085';
@@ -22,6 +23,7 @@ export default defineConfig(({ command, mode }) => {
   // Vite matches the full request URL, so a query string is also a valid prefix boundary.
   // Specific main service routes must precede the consolidated Client Management fallback.
   const proxy: Record<string, { target: string; changeOrigin: true }> = {
+    '^/api/v1/outreach(?:/|[?]|$)': { target: outreach, changeOrigin: true },
     '^/api/v1/clients/[^/]+/accounts(?:/|[?]|$)': { target: accountManagement, changeOrigin: true },
     '^/api/v1/accounts(?:/|[?]|$)': { target: accountManagement, changeOrigin: true },
     '^/api/v1/(cases|mailbox)(?:/|[?]|$)': { target: clientRequests, changeOrigin: true },

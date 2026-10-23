@@ -8,7 +8,19 @@ import {
   resolveServiceOrigin,
 } from '../scripts/service-routing.mjs';
 
-const ORIGINS = { userManagement: 'http://user:8081', clientManagement: 'http://client:8080' };
+const ORIGINS = {
+  userManagement: 'http://user:8081',
+  clientManagement: 'http://client:8080',
+  engagementOutreach: 'http://outreach:8086',
+};
+
+test('outreach requests bypass the consolidated Client Management fallback', () => {
+  for (const pathname of ['/api/v1/outreach', '/api/v1/outreach/me', '/api/v1/outreach/clients/abc/attempts']) {
+    assert.equal(classifyServicePath(pathname), SERVICE.ENGAGEMENT_OUTREACH);
+    assert.equal(resolveServiceOrigin(pathname, ORIGINS), ORIGINS.engagementOutreach);
+  }
+  assert.equal(classifyServicePath('/api/v1/outreach-export'), SERVICE.CLIENT_MANAGEMENT);
+});
 
 test('public identity, staff, audit and password-reset paths go to User Management', () => {
   for (const pathname of [

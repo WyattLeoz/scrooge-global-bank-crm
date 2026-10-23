@@ -1,0 +1,170 @@
+spring:
+  application:
+    name: engagement-outreach
+
+  datasource:
+    # Every value comes from the environment. Nothing sensitive is committed. Service-specific
+    # names so this service and meeting-copilot can share one shell or one repo-root .env.
+    url: ${CRM_OUTREACH_DB_URL}
+    username: ${CRM_OUTREACH_DB_USERNAME}
+    password: ${CRM_OUTREACH_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${CRM_OUTREACH_DB_POOL_MAX:15}
+      minimum-idle: ${CRM_OUTREACH_DB_POOL_MIN:3}
+      connection-timeout: ${CRM_OUTREACH_DB_CONNECTION_TIMEOUT_MS:1000}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema. Hibernate must never alter it.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    # Migrations must roll forward. A container rollback does not reverse one.
+    clean-disabled: true
+
+  jackson:
+    deserialization:
+      # Request bodies reject unknown fields, so a client can never smuggle in values the
+      # server must derive itself (agent ID, priority score) - spec QA-S2.
+      fail-on-unknown-properties: true
+
+  cache:
+    # ACTIVE campaign definitions with parsed criteria (CampaignCatalog). Evicted on every
+    # campaign write on this replica; other replicas see an edit within 60 s (spec §24.2).
+    type: caffeine
+    cache-names: activeCampaigns
+    caffeine:
+      spec: maximumSize=100,expireAfterWrite=60s
+
+  lifecycle:
+    # In-flight transactions finish before the replica stops (spec §23.1).
+    timeout-per-shutdown-phase: ${CRM_OUTREACH_SHUTDOWN_TIMEOUT:20s}
+
+crm:
+  outreach:
+    # demo: a local roster stands in for User Management (and, from step 11, the seeded
+    # snapshot for Client Management). Tokens are validated in full either way. No default:
+    # an unset mode stops startup. Demo mode also refuses to start on AWS (DemoModeGuard).
+    mode: ${CRM_OUTREACH_MODE}
+
+    security:
+      # The Cognito user pool whose access tokens are accepted: the same pool and app client the
+      # other CRM services trust. Identifiers only; no secret. Required.
+      issuer-uri: ${CRM_OUTREACH_COGNITO_ISSUER_URI}
+      jwk-set-uri: ${CRM_OUTREACH_COGNITO_JWK_SET_URI}
+      allowed-client-ids: ${CRM_OUTREACH_COGNITO_ALLOWED_CLIENT_IDS}
+      # GET needs the read scope; every other method needs the write scope.
+      read-scope: ${CRM_OUTREACH_READ_SCOPE:engagement-outreach/outreach.read}
+      write-scope: ${CRM_OUTREACH_WRITE_SCOPE:engagement-outreach/outreach.write}
+
+    # Integrated mode only (crm.outreach.mode=integrated). Every value is required there and has no
+    # default; the service refuses to start and names what is missing. Demo mode ignores them.
+    integration:
+      allowed-private-http-origins: ${CRM_OUTREACH_ALLOWED_PRIVATE_HTTP_ORIGINS:}
+      user-management-base-url: ${CRM_OUTREACH_USER_MANAGEMENT_BASE_URL:}
+      client-management-base-url: ${CRM_OUTREACH_CLIENT_MANAGEMENT_BASE_URL:}
+      token-uri: ${CRM_OUTREACH_MACHINE_TOKEN_URI:}
+      client-id: ${CRM_OUTREACH_MACHINE_CLIENT_ID:}
+      client-secret: ${CRM_OUTREACH_MACHINE_CLIENT_SECRET:}
+      legal-entity-id: ${CRM_OUTREACH_LEGAL_ENTITY_ID:}
+      audit-key-id: ${CRM_OUTREACH_AUDIT_KEY_ID:}
+      audit-key: ${CRM_OUTREACH_AUDIT_KEY:}
+
+    snapshot-sync:
+      enabled: ${CRM_OUTREACH_SNAPSHOT_SYNC_ENABLED:false}
+
+    # Business zone: "today", "this month" and the daily limit are judged in SGT.
+    zone: Asia/Singapore
+
+    # Every business threshold. All are validated at startup (OutreachProperties), so a bad
+    # value stops the service. Changing one needs no code change (spec QA-M2).
+    rules:                                # spec §6, §7
+      quiet-after-months: 6
+      dormant-after-months: 12
+      unreachable-after-failures: 3       # unanswered outbound PHONE calls while dormant
+      not-interested-cooldown-days: 30    # across all campaigns
+      rolling-limit: 4                    # outbound attempts per rolling window
+      rolling-window-days: 30
+      daily-limit: 1                      # per SGT day, across different campaigns
+
+    logging:                              # spec §9
+      max-backdate-days: 30
+      future-skew-minutes: 5
+      backdated-limit-skip-hours: 24      # older attempts get hard blocks only
+      max-callback-days: 30
+      rate-limit-per-minute: 30           # per agent
+
+    scoring:                              # spec §8.3
+      base: 40
+      recent-interest: { points: 25, within-days: 30 }
+      prior-conversion: { points: 15, within-months: 24 }
+      product-fit: { points-each: 10, max-rules: 2 }
+      responsiveness:
+        min-attempts: 3
+        lookback-months: 12
+        responsive-rate-percent: 50       # reach rate at or above this: RESPONSIVE
+        responsive-points: 10
+        unresponsive-rate-percent: 25     # reach rate below this: UNRESPONSIVE
+        unresponsive-points: -10
+      engagement: { active-points: 5, quiet-points: 0, dormant-points: -5 }      # SALES only
+      at-risk: { quiet-points: 10, dormant-points: 20, high-value-points: 10, high-value-deposit-sgd: 50000 }  # LIFECYCLE only
+      campaign-fatigue: { points-per-attempt: -8 }
+      recent-contact: { points: -10, within-days: 7 }
+      tiers: { high-from: 70, medium-from: 45 }
+      top-reasons: 3
+
+    demo:
+      # Load seed/outreach-demo.json at startup (demo mode only; idempotent).
+      seed-on-startup: ${CRM_OUTREACH_DEMO_SEED:true}
+      # Demo mode only. Subjects match the personas of the local token stand-in
+      # (services/meeting-copilot/dev). Anyone not listed, such as the disabled persona Dora, is
+      # refused with 403.
+      roster:
+        - subject: a1111111-1111-4111-8111-111111111111   # Maya
+          role: AGENT
+        - subject: b2222222-2222-4222-8222-222222222222   # Ben
+          role: AGENT
+        - subject: c3333333-3333-4333-8333-333333333333   # Nadia
+          role: ADMIN
+        - subject: d4444444-4444-4444-8444-444444444444   # root
+          role: ROOT_ADMIN
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        # Readiness is the process plus its own database. It deliberately excludes User, Client
+        # and Account Management: if one of them is down, every replica would otherwise report
+        # unready and be drained at once (spec §23.1).
+        readiness:
+          include: readinessState,db
+      # Health is open to unauthenticated callers, so it must not leak dependency detail.
+      show-details: never
+
+server:
+  # 8080 is what the Dockerfile exposes. Local runs set SERVER_PORT=8086 (user, client and
+  # account management take 8081-8083, meeting-copilot 8084).
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+logging:
+  level:
+    root: INFO
+    com.scrooge.crm.engagementoutreach: INFO
+    # PostgreSQL constraint messages can echo row values; keep them out of the logs.
+    org.hibernate.orm.jdbc.error: OFF

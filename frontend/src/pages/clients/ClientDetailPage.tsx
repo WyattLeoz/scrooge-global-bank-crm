@@ -95,6 +95,7 @@ export function ClientDetailPage() {
         actions={
           canWrite && (
             <>
+              <ButtonLink to={`/app/outreach/clients/${c.clientId}`}>Outreach history</ButtonLink>
               <ButtonLink
                 to={`/app/clients/${c.clientId}/edit`}
                 icon={<PencilLine className="size-3.5" />}

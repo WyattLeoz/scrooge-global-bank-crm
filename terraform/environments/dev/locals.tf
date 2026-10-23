@@ -6,6 +6,9 @@ locals {
 
   boundaries = toset(["user-management", "client-management", "client-request-case-management", "engagement-outreach"])
   implemented = {
+    engagement-outreach = {
+      database = "engagement_outreach", schema = "engagement_outreach"
+    }
     user-management = {
       database = "user_management", schema = "user_management"
     }
@@ -27,6 +30,7 @@ locals {
   issuer         = "https://cognito-idp.${var.aws_region}.amazonaws.com/${module.cognito.user_pool_id}"
   token_endpoint = "https://${module.cognito.domain}.auth.${var.aws_region}.amazoncognito.com/oauth2/token"
   machine_scopes = {
+    outreach-service    = ["user-management/authorization.check", "user-management/audit-events.write", "client-management/internal.access", "client-management/outreach-facts.read"]
     client-service      = ["user-management/authorization.check", "user-management/audit-events.write", "user-management/audit-events.read"]
     account-service     = ["user-management/authorization.check", "user-management/audit-events.write"]
     transaction-service = ["user-management/authorization.check", "client-management/internal.access"]

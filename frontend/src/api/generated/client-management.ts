@@ -80,6 +80,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/v1/outreach-client-snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Capture consistent minimal client facts */
+        post: operations["createOutreachClientSnapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/v1/import-maintenance/cursor": {
         parameters: {
             query?: never;
@@ -255,6 +272,40 @@ export interface paths {
          * @description Requires accounts.write, a fresh User Management decision, Client eligibility, and a lifecycle reservation. Account state, audit intent, notification intent, and a durable reservation-commit command are persisted atomically; retries return the original account.
          */
         post: operations["openAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/outreach-client-snapshots/{snapshotId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a captured export manifest */
+        get: operations["getOutreachClientSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/outreach-client-snapshots/{snapshotId}/clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Page immutable minimal client facts */
+        get: operations["pageOutreachClientSnapshot"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -677,6 +728,19 @@ export interface components {
             /** Format: uuid */
             operationId?: string;
         };
+        OutreachSnapshotManifest: {
+            /** Format: int32 */
+            schemaVersion: number;
+            /** Format: uuid */
+            snapshotId: string;
+            legalEntityId: string;
+            /** Format: date-time */
+            capturedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: int32 */
+            totalClients: number;
+        };
         ImportCursorResetRequest: {
             sourceSystem: string;
             targetCursor?: string;
@@ -819,7 +883,7 @@ export interface components {
             requestingActorId: string;
             legalEntityId: string;
             /** @enum {string} */
-            action: "READ_ACCOUNTS" | "DELETE_ACCOUNT" | "READ_CLIENT_TRANSACTIONS" | "READ_ACCOUNT_TRANSACTIONS" | "READ_TRANSACTION";
+            action: "READ_ACCOUNTS" | "DELETE_ACCOUNT" | "RECORD_OUTREACH" | "READ_CLIENT_TRANSACTIONS" | "READ_ACCOUNT_TRANSACTIONS" | "READ_TRANSACTION";
         };
         ClientAccessDecisionResponse: {
             allowed: boolean;
@@ -997,6 +1061,43 @@ export interface components {
              * @example 0
              */
             recordVersion?: number;
+        };
+        OutreachClientFacts: {
+            /** Format: uuid */
+            clientId: string;
+            legalEntityId: string;
+            owningAgentId: string;
+            displayName: string;
+            /** Format: date */
+            dateOfBirth: string;
+            /** Format: date */
+            relationshipStart: string;
+            clientLifecycle: string;
+            verificationStatus: string;
+            accountTypes: string[];
+            /**
+             * Format: int32
+             * @description All non-deleted accounts for the same client and entity, regardless of status
+             */
+            activeAccountCount: number;
+            /** @description Exact sum of original non-deleted SGD deposits, including zero; decimal string with four fractional digits */
+            totalInitialDeposit: string;
+        };
+        OutreachSnapshotPage: {
+            /** Format: int32 */
+            schemaVersion: number;
+            /** Format: uuid */
+            snapshotId: string;
+            legalEntityId: string;
+            /** Format: date-time */
+            capturedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: int32 */
+            totalClients: number;
+            items: components["schemas"]["OutreachClientFacts"][];
+            /** @description Opaque cursor; null at the terminal page */
+            nextCursor: string | null;
         };
         /** @description Public read-only transaction view. Internal import metadata is excluded. */
         TransactionResponse: {
@@ -1682,6 +1783,97 @@ export interface operations {
                 };
             };
             /** @description User Management authorization or promotion intent is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createOutreachClientSnapshot: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Same-key replay of the original manifest */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutreachSnapshotManifest"];
+                };
+            };
+            /** @description New immutable export */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutreachSnapshotManifest"];
+                };
+            };
+            /** @description Invalid empty-body, key, cursor or page size */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid machine access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not the registered Outreach machine or lacks facts scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unknown or foreign export */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Expired export/key; persist a new run/key */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Capture/storage unavailable; Retry-After: 5 */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2425,6 +2617,161 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountResponse"];
+                };
+            };
+        };
+    };
+    getOutreachClientSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                snapshotId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Original live manifest */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutreachSnapshotManifest"];
+                };
+            };
+            /** @description Invalid empty-body, key, cursor or page size */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid machine access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not the registered Outreach machine or lacks facts scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unknown or foreign export */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Expired export/key; persist a new run/key */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Capture/storage unavailable; Retry-After: 5 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    pageOutreachClientSnapshot: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                snapshotId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stable page ordered by database UUID ordering */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutreachSnapshotPage"];
+                };
+            };
+            /** @description Invalid empty-body, key, cursor or page size */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid machine access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not the registered Outreach machine or lacks facts scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unknown or foreign export */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Expired export/key; persist a new run/key */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Capture/storage unavailable; Retry-After: 5 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

@@ -13,7 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Clears the owned Client Management tables in the dedicated validation database.
+ * Clears resettable Client Management tables in the dedicated validation database.
  *
  * <p>Every table is truncated explicitly from an allowlisted inventory — never a wildcard, never a
  * schema drop, and never Flyway's metadata. {@code TRUNCATE ... RESTART IDENTITY} is used because
@@ -26,7 +26,12 @@ public class LocalDatabaseResetService {
 
     static final String SCHEMA = "client_management";
 
-    /** Exact reset inventory; a test asserts it matches the migrated schema. */
+    /** Immutable exports and permanent key receipts must survive even local fixture resets. */
+    public static final List<String> PRESERVED_TABLES = List.of(
+        "outreach_snapshot_receipt", "outreach_snapshot_client"
+    );
+
+    /** Reset inventory; together with PRESERVED_TABLES it covers the migrated schema exactly. */
     public static final List<String> TABLES = List.of(
         "client",
         "bank_account",

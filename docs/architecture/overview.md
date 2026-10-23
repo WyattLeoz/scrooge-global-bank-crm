@@ -42,6 +42,7 @@ Each service is a Spring Boot 4.1 application with the same internal shape
 | --- | --- |
 | `services/client-management/` | Consolidated **Client, Account, and Transaction** service — client profiles, bank accounts, and read-only imported transaction history. See `services/client-management/docs/README.md`. |
 | `services/user-management/` | Identity, roles, sessions, agent→client authorization checks. OAuth2 **resource server** only — validates tokens, never issues them. Identity provider behind `IdentityProviderPort` (Cognito today, Keycloak permitted) — no AWS SDK type escapes `infrastructure/cognito/`. |
+| `services/engagement-outreach/` | Client engagement states, outreach attempt logging with contact rules, rules-based (no ML) campaign targeting and agents' call queues, campaign statistics. See `docs/features/engagement-outreach/`. |
 
 Branches in flight: `microservice/account-mgmt`, `microservice/client-mgmt`,
 `microservice/transactions`. `microservice/user-mgmt` is merged to `main`.
