@@ -23,8 +23,8 @@ RUN java -Djarmode=tools -jar target/client-request-case-management-*.jar extrac
 FROM eclipse-temurin:25.0.4_7-jre-alpine-3.24 AS runtime
 WORKDIR /app
 
-# Upgrade the vulnerable libexpat version bundled in the pinned base image.
-RUN apk add --no-cache 'libexpat>=2.8.5-r0'
+# Upgrade the vulnerable libexpat and brotli-libs versions bundled in the pinned base image.
+RUN apk add --no-cache 'libexpat>=2.8.5-r0' 'brotli-libs>=1.2.1-r0'
 
 # Create unprivileged system group and user (UID/GID 10001)
 RUN addgroup -g 10001 -S appgroup && \
