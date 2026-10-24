@@ -12,8 +12,11 @@ locals {
     engagement-outreach = {
       priority = 40, paths = ["/api/v1/outreach", "/api/v1/outreach/*"]
     }
+    # The two password reset routes are anonymous: staff use them before they can sign in.
+    # Five values is the most one listener rule can match.
     user-management = {
-      priority = 20, paths = ["/api/v1/users", "/api/v1/users/*", "/api/v1/audit-events*"]
+      priority = 20, paths = ["/api/v1/users", "/api/v1/users/*", "/api/v1/audit-events*",
+      "/api/v1/password-reset-requests", "/api/v1/password-reset-completions"]
     }
 
     client-management = {

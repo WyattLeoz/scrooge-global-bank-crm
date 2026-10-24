@@ -31,6 +31,10 @@ run "default_disposable_environment" {
     error_message = "Dev must route accounts and transactions to consolidated Client Management."
   }
   assert {
+    condition     = toset(local.routes["user-management"].paths) == toset(["/api/v1/users", "/api/v1/users/*", "/api/v1/audit-events*", "/api/v1/password-reset-requests", "/api/v1/password-reset-completions"])
+    error_message = "Dev must route the anonymous password reset requests to User Management, or Forgot password returns 404."
+  }
+  assert {
     condition     = module.aurora.configuration.skip_final_snapshot && !module.aurora.configuration.writer_public
     error_message = "Dev must have one private disposable Aurora writer."
   }
