@@ -3,6 +3,7 @@ package com.scrooge.crm.clientrequest.domain.priority;
 import com.scrooge.crm.clientrequest.domain.CaseValidationException;
 import com.scrooge.crm.clientrequest.domain.classification.LanguageModelPort;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -39,6 +40,8 @@ public class PriorityRuleDrafter {
         - "amountAtLeast": the email mentions an amount of at least this many dollars (a number)
         - "categoryUnconfirmed": true when the automatic category still needs confirming
         - "flagged": true when the manager flagged the case
+        Every rule needs at least one condition. Do not add a rule for everything else: cases that match no rule \
+        already come last.
         At most 20 rules. Names are plain English, up to 80 characters, saying what the rule catches.
         If something they ask for cannot be written with these conditions, leave it out and say so in "notes".
 
@@ -101,6 +104,31 @@ public class PriorityRuleDrafter {
         }
         List<PriorityRule> parsed = PriorityService.JSON.readValue(rules.toString(), RULES);
         JsonNode notes = node.get("notes");
-        return new Draft(PriorityRules.validate(parsed), notes != null && notes.isString() ? notes.asString().strip() : "");
+        String said = notes != null && notes.isString() ? notes.asString().strip() : "";
+        // Models like to end with a rule for "everything else". It would match every case, and cases that match no
+        // rule already come last, so it is left out rather than failing the whole draft.
+        List<PriorityRule> kept = parsed.stream().filter(PriorityRuleDrafter::hasCondition).toList();
+        if (kept.isEmpty()) {
+            throw new CaseValidationException("rules", "Every rule needs at least one condition.");
+        }
+        if (kept.size() == parsed.size()) {
+            return new Draft(PriorityRules.validate(parsed), said);
+        }
+        String left = parsed.stream().filter(rule -> !hasCondition(rule))
+            .map(rule -> rule == null || rule.name() == null || rule.name().isBlank()
+                ? "a rule with no conditions" : "\"" + rule.name().strip() + "\"")
+            .collect(Collectors.joining(", "));
+        String note = "Left out " + left + ": cases that match no rule already come last.";
+        return new Draft(PriorityRules.validate(kept), said.isEmpty() ? note : said + " " + note);
+    }
+
+    private static boolean hasCondition(PriorityRule rule) {
+        if (rule == null || rule.when() == null) {
+            return false;
+        }
+        PriorityRule.Conditions c = rule.when();
+        return c.categories() != null || c.statuses() != null || c.words() != null || c.clientWaitingHours() != null
+            || c.openForDays() != null || c.noChangeForDays() != null || c.amountAtLeast() != null
+            || c.categoryUnconfirmed() != null || c.flagged() != null;
     }
 }

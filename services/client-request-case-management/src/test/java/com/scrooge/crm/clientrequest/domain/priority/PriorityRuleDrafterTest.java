@@ -74,6 +74,22 @@ class PriorityRuleDrafterTest {
     }
 
     @Test
+    void aRuleForEverythingElseIsLeftOutInsteadOfSinkingTheDraft() {
+        Scripted model = new Scripted("""
+            {"rules": [
+              {"name": "Fraud and stolen cards", "when": {"words": ["fraud", "stolen"]}},
+              {"name": "Everything else", "when": {}},
+              {"name": "Disputes over $2000", "when": {"categories": ["TRANSACTION_DISPUTE"], "amountAtLeast": 2000}}
+            ], "notes": "Days open is counted from when the case was opened."}""");
+        PriorityRuleDrafter.Draft draft = new PriorityRuleDrafter(model).draft("fraud first, then big disputes", List.of());
+
+        assertThat(draft.rules()).extracting(PriorityRule::name).containsExactly("Fraud and stolen cards", "Disputes over $2000");
+        assertThat(draft.notes()).isEqualTo("Days open is counted from when the case was opened. "
+            + "Left out \"Everything else\": cases that match no rule already come last.");
+        assertThat(model.asked).hasSize(1);
+    }
+
+    @Test
     void withNoModelOrNoRequestNothingIsAsked() {
         Scripted off = new Scripted();
         off.enabled = false;
