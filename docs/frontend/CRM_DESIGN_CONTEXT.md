@@ -210,7 +210,7 @@ User response fields:
 - `POST /api/v1/users/{userId}/enable`; requires `Idempotency-Key`.
 - `DELETE /api/v1/users/{userId}`; irreversible soft deletion; requires `Idempotency-Key`.
 - `POST /api/v1/users/{userId}/password-resets`; requires `Idempotency-Key`.
-- `POST /api/v1/users/{userId}/mfa-recoveries`; body contains `verificationReference`; requires `Idempotency-Key`.
+- `POST /api/v1/users/{userId}/mfa-recoveries`; body is `{identityVerified: true}`; requires `Idempotency-Key`; returns a server-generated `recoveryReference`.
 
 Destructive and session-ending actions must explain their effect before submission. User deletion is terminal, retains audit attribution and the email reservation, ends sessions, and disables rather than deletes the external identity-provider profile.
 

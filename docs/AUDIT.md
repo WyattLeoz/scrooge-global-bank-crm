@@ -202,7 +202,7 @@ not returned by ordinary reads). `UserCommandResponse` is
 | `DELETE /api/v1/users/{userId}/promotion-transitions/{transitionId}` | Root | `200` cancelled transition shape if not completed. |
 | `POST /api/v1/users/{userId}/email-change-requests` | Authorized administrator/root, idempotency key; `{email}` | `202 {requestId,status,expiresAt}`. |
 | `POST /api/v1/users/{userId}/email-change-requests/{requestId}/verifications` | Token-bound target; `{code}` | `202 {requestId,status,expiresAt}`; code is exactly eight digits. |
-| `POST /api/v1/users/{userId}/mfa-recoveries` | Authorized administrator/root, idempotency key; `{verificationReference}` | `202 UserCommandResponse`; starts lost-TOTP recovery. |
+| `POST /api/v1/users/{userId}/mfa-recoveries` | Authorized administrator/root, idempotency key; `{identityVerified: true}` | `202 MfaRecoveryResponse` with a server-generated `recoveryReference`; starts lost-TOTP recovery. |
 | `GET /api/v1/me` | Authenticated user | `200 UserResponse` for own account. |
 | `PATCH /api/v1/me` | Authenticated user, idempotency key; `{firstName,lastName}` | `200 UserResponse`. |
 | `POST /api/v1/me/onboarding-completions` | Token-bound pending user, idempotency key | `200 UserResponse` now active only after Cognito password+TOTP verification. |

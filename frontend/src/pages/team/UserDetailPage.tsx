@@ -16,6 +16,7 @@ import { useToast } from '@/components/ui/Toast';
 import { fieldErrorMap, isCode } from '@/lib/errors';
 import { formatDateTime, roleLabel } from '@/lib/format';
 import { CommandDialog } from './CommandDialog';
+import { MfaRecoveryDialog } from './MfaRecoveryDialog';
 
 type Action =
   | 'name'
@@ -69,7 +70,6 @@ function UserDetail({ user }: { user: CrmUser }) {
   const [action, setAction] = useState<Action | null>(null);
   const [firstName, setFirstName] = useState(user.firstName);
   const [lastName, setLastName] = useState(user.lastName);
-  const [reference, setReference] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [code, setCode] = useState('');
   const [confirmText, setConfirmText] = useState('');
@@ -400,31 +400,7 @@ function UserDetail({ user }: { user: CrmUser }) {
         onDone={() => accepted('Password reset')}
       />
 
-      <CommandDialog
-        open={action === 'mfa'}
-        onClose={close}
-        title={`Recover authenticator for ${name}`}
-        description="Record the reference for the out-of-band identity check you performed. The user re-enrols TOTP at their next sign-in."
-        confirmLabel="Start recovery"
-        canSubmit={Boolean(reference.trim())}
-        input={reference.trim()}
-        run={(key) => userManagement.startMfaRecovery(user.id, reference.trim(), { idempotencyKey: key })}
-        onDone={() => {
-          setReference('');
-          accepted('Authenticator recovery');
-        }}
-      >
-        {(error) => (
-          <TextField
-            label="Verification reference"
-            value={reference}
-            onChange={(e) => setReference(e.target.value)}
-            maxLength={128}
-            error={fieldErrorMap(error).verificationReference}
-            placeholder="e.g. Service desk ticket SD-20417"
-          />
-        )}
-      </CommandDialog>
+      <MfaRecoveryDialog open={action === 'mfa'} onClose={close} user={user} invalidate={refresh} />
 
       <CommandDialog
         open={action === 'email'}

@@ -485,13 +485,14 @@ route('POST', '/api/v1/users/:id/mfa-recoveries', (req, [id]) => {
   const target = findUser(id);
   requireAdministers(actor, target);
   return withIdempotency(req, actor, () => {
-    const { verificationReference } = (req.body ?? {}) as { verificationReference?: string };
-    if (!verificationReference?.trim())
-      throw new Problem(400, 'validation-error', 'Reference required', undefined, [
-        { field: 'verificationReference', message: 'Record the identity-verification reference.' },
+    const { identityVerified } = (req.body ?? {}) as { identityVerified?: boolean };
+    if (identityVerified !== true)
+      throw new Problem(400, 'validation-error', 'Identity verification required', undefined, [
+        { field: 'identityVerified', message: 'Identity verification must be confirmed' },
       ]);
+    const recoveryReference = crypto.randomUUID();
     audit('USER_MANAGEMENT', actor, 'MFA_RECOVERY_STARTED', 'SUCCEEDED', { userId: id }, req.headers['X-Correlation-ID']);
-    return command('ACCEPTED');
+    return ok({ commandId: crypto.randomUUID(), status: 'ACCEPTED', recoveryReference }, 202);
   });
 });
 

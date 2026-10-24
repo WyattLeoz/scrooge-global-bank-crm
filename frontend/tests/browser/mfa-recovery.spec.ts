@@ -69,10 +69,7 @@ async function openRecovery(page: Page) {
 
 test.afterEach(async ({ page }) => expect(await page.pageErrors()).toEqual([]));
 
-// FIXME (app bug): the routed team-member page (UserDetailPage) asks for a typed "Verification reference" and sends
-// { verificationReference }, but the user-management contract (MfaRecoveryRequest) accepts only
-// { identityVerified: true } with additionalProperties: false, so the real service would reject it.
-test.fixme('administrator confirms verification and receives the generated reference without typing one', async ({ page }) => {
+test('administrator confirms verification and receives the generated reference without typing one', async ({ page }) => {
   const bodies: unknown[] = [];
   await page.route('**/api/v1/users/test-agent/mfa-recoveries', (route) => {
     bodies.push(route.request().postDataJSON());
@@ -93,8 +90,7 @@ test.fixme('administrator confirms verification and receives the generated refer
   await expect(page.getByRole('checkbox', { name: CONFIRMATION, exact: true })).not.toBeChecked();
 });
 
-// Same request-body defect as above: the routed page cannot send { identityVerified: true }.
-test.fixme('retry after an uncertain response keeps the same idempotency key', async ({ page }) => {
+test('retry after an uncertain response keeps the same idempotency key', async ({ page }) => {
   const keys: (string | undefined)[] = [];
   await page.route('**/api/v1/users/test-agent/mfa-recoveries', (route) => {
     keys.push(route.request().headers()['idempotency-key']);

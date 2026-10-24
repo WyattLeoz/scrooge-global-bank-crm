@@ -46,13 +46,6 @@ export const userManagement = {
       idempotencyKey,
       userInitiated: true,
     }),
-  startMfaRecovery: (userId: string, verificationReference: string, { idempotencyKey }: Mutation) =>
-    request<UserCommandResponse>(`/api/v1/users/${userId}/mfa-recoveries`, {
-      method: 'POST',
-      body: { verificationReference },
-      idempotencyKey,
-      userInitiated: true,
-    }),
   requestEmailChange: (userId: string, email: string, { idempotencyKey }: Mutation) =>
     request<EmailChangeRequest>(`/api/v1/users/${userId}/email-change-requests`, {
       method: 'POST',
