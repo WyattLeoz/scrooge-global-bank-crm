@@ -59,17 +59,16 @@ Setup: create a Google OAuth client (web application) with the Gmail API enabled
 
 ## Reading attachments
 
-With `CRM_DOCUMENTS_PROVIDER=bedrock` (on in dev; `none`, the default, reads nothing), each attachment is read when its email arrives, and again on **Read again**. The AI reads; rules in code decide.
+With `CRM_DOCUMENTS_PROVIDER=reader` (on in dev; `none`, the default, reads nothing and leaves files in Gmail), each attachment is read in the background when its email arrives, and again on **Read again**. The AI reads; rules in code decide.
 
-**1. The model reads** ([`DocumentExtractor`](src/main/java/com/scrooge/crm/clientrequest/domain/documents/DocumentExtractor.java)).
-- **Model and files:** `CRM_DOCUMENTS_MODEL_ID` (Nova Pro by default) reads PDFs (every page) and PNG, JPEG, WebP or GIF images, within Bedrock's per-file limits. The file is fetched from Gmail and sent as bytes; it is never stored.
-- **It answers in a fixed form:** the kind of document, issuer, names, address, dates, statement period and transactions, and where on the page each was found.
-- **What it never does:**
-  - read an identity number (any it writes anyway is masked);
-  - decide anything.
-- **The change the client asks for comes from their email, not the model:**
+**1. The file is stored and read** ([`DocumentReadingService`](src/main/java/com/scrooge/crm/clientrequest/domain/documents/DocumentReadingService.java)).
+- **Stored:** on Fetch, the file is copied from the agent's Gmail into the documents bucket under `cases/<case>/<attachment>` (KMS-encrypted, private, deleted after the retention period), and the reading shows "Reading the document…". Fetch does not wait for it. Agents download stored files from the bucket; once the retention period has deleted one, it comes from Gmail again and is copied back in on **Read again**.
+- **Read by the document reader Lambda** ([`services/document-reader`](../document-reader/README.md)): storing the file queues a read; the Lambda reads it with Nova Pro and sends back what is on it, in a fixed form: the kind of document, issuer, names, address, dates, statement period and transactions, and where on the page each was found. It reads PDFs (every page) and PNG, JPEG, WebP or GIF images within Bedrock's per-file limits, never an identity number (any the model writes anyway is masked), and decides nothing.
+- **Taken back:** a poller long-polls the readings queue and applies each result; one it cannot parse or apply is left for the queue's dead-letter queue. A reading with no result after 45 minutes (longer than the reader's retries) is marked failed, so it can be read again.
+- **The change the client asks for comes from their email, not the document** ([`RequestedChanges`](src/main/java/com/scrooge/crm/clientrequest/domain/documents/RequestedChanges.java)):
   - the new address is the email's one postal code and unit;
   - for a marriage certificate or deed poll, the new name is asked of the text model, and kept only if every word is in the email.
+- **Settings:** `CRM_DOCUMENTS_BUCKET`, `CRM_DOCUMENTS_READS_QUEUE_URL` and `CRM_DOCUMENTS_READINGS_QUEUE_URL`, set by Terraform on dev.
 
 **2. Rules check it against the checklist** ([`DocumentChecks`](src/main/java/com/scrooge/crm/clientrequest/domain/documents/DocumentChecks.java)). Each check is ✓, ✗ or "can't tell", with its evidence.
 

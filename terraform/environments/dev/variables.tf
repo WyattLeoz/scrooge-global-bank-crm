@@ -54,6 +54,17 @@ variable "case_classification_model_id" {
   default     = "apac.amazon.nova-lite-v1:0"
 }
 
+variable "document_retention_days" {
+  description = "Days a document clients send is kept in the documents bucket before it is deleted."
+  type        = number
+  default     = 90
+  validation {
+    condition     = var.document_retention_days >= 1
+    error_message = "Keep documents for at least a day."
+  }
+
+}
+
 variable "frontend_revision" {
   description = "Immutable frontend artifact revision."
   type        = string

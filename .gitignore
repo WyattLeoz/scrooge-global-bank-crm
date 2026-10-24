@@ -85,3 +85,4 @@ skills-lock.json
 /localdocs
 # Lambda bundles built by Terraform archive_file
 terraform/modules/*/.build/
+terraform/environments/*/.build/

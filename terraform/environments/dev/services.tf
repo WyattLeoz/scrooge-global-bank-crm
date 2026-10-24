@@ -65,8 +65,23 @@ locals {
     ]
     client-request-case-management = [
       {
-        # Classification, Draft reply and document reading, all through the Converse API; the models are configuration.
+        # Classification, Draft reply and the new name a name-change email asks for, through the Converse API.
         Effect = "Allow", Action = ["bedrock:InvokeModel"], Resource = ["arn:aws:bedrock:*::foundation-model/*", "arn:aws:bedrock:${var.aws_region}:${data.aws_caller_identity.current.account_id}:inference-profile/*"]
+      },
+      {
+        # Attachments it stores and agents download; documents are encrypted with the main key (granted below).
+        Effect = "Allow", Action = ["s3:PutObject", "s3:GetObject"], Resource = ["${aws_s3_bucket.documents.arn}/${local.document_read_prefix}*"]
+      },
+      {
+        # So a file no longer stored is a 404 it can fall back from, not a 403.
+        Effect = "Allow", Action = ["s3:ListBucket"], Resource = [aws_s3_bucket.documents.arn]
+      },
+      {
+        Effect = "Allow", Action = ["sqs:SendMessage"], Resource = [module.document_queue["document-reads"].queue.arn]
+      },
+      {
+        Effect   = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"],
+        Resource = [module.document_queue["document-readings"].queue.arn]
       }
 
     ]
@@ -166,8 +181,12 @@ locals {
       CRM_CLASSIFICATION_PROVIDER = var.case_classification_model_id == "" ? "keywords" : "bedrock"
       CRM_CLASSIFICATION_MODEL_ID = var.case_classification_model_id
       CRM_CLASSIFICATION_REGION   = var.aws_region
-      CRM_DOCUMENTS_PROVIDER      = "bedrock"
-      CRM_DOCUMENTS_REGION        = var.aws_region
+      # Attachments are stored in the documents bucket and read by the document reader Lambda.
+      CRM_DOCUMENTS_PROVIDER           = "reader"
+      CRM_DOCUMENTS_REGION             = var.aws_region
+      CRM_DOCUMENTS_BUCKET             = aws_s3_bucket.documents.bucket
+      CRM_DOCUMENTS_READS_QUEUE_URL    = module.document_queue["document-reads"].queue.url
+      CRM_DOCUMENTS_READINGS_QUEUE_URL = module.document_queue["document-readings"].queue.url
     }
 
 

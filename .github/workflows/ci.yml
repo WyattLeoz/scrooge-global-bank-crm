@@ -57,6 +57,7 @@ jobs:
             # What document reading depends on: the extractor and its checks, the Bedrock adapter, the eval and its documents.
             documents:
               - 'services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/documents/**'
+              - 'services/document-reader/**'
               - 'services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/documents/**'
               - 'services/client-request-case-management/src/test/java/com/scrooge/crm/clientrequest/evals/Document*'
               - 'services/client-request-case-management/src/test/java/com/scrooge/crm/clientrequest/infrastructure/documents/**'
@@ -243,6 +244,9 @@ jobs:
         run: |
           python3 -m pip install -r scripts/db/requirements.txt
           python3 -m unittest discover -s scripts/db/tests -v
+      - name: Test the document reader Lambda
+        working-directory: services/document-reader
+        run: python3 -m unittest discover -s tests -v
 
   secrets:
     runs-on: ubuntu-24.04
@@ -356,17 +360,28 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE }}
           aws-region: ap-southeast-1
-      - name: Read every synthetic document once with the real model; fail if any check passes where it should fail
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Read every synthetic document once with the document reader and the real model; fail if an identity number leaks
+        working-directory: services/document-reader
+        env:
+          EVAL_RUNS: '1'
+        run: |
+          python -m pip install --quiet boto3
+          python evals/read_documents.py --out "$RUNNER_TEMP/readings.json"
+      - name: Check what was read with the case service's checks; fail if any check passes where it should fail
         env:
           RUN_EVALS: 'true'
-          EVAL_RUNS: '1'
-        run: mvn --batch-mode --no-transfer-progress test -Dtest='DocumentEvals#readAndCheckDocuments' -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true
+        run: EVAL_READINGS="$RUNNER_TEMP/readings.json" mvn --batch-mode --no-transfer-progress test -Dtest='DocumentEvals#readAndCheckDocuments' -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: document-eval
-          path: services/client-request-case-management/target/evals/
+          path: |
+            services/client-request-case-management/target/evals/
+            ${{ runner.temp }}/readings.json
 
   database-migrations:
     runs-on: ubuntu-24.04

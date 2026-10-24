@@ -136,7 +136,8 @@ export interface CaseMessage {
   sentBy: string | null;
 }
 
-export type ReadingStatus = 'READ' | 'UNSUPPORTED' | 'UNREADABLE' | 'FAILED';
+/** READING: sent to the document reader, no result yet. */
+export type ReadingStatus = 'READING' | 'READ' | 'UNSUPPORTED' | 'UNREADABLE' | 'FAILED';
 export type DocumentType = 'IDENTITY' | 'ADDRESS_PROOF' | 'STATEMENT' | 'OTHER';
 
 /** What a document is, as the extraction model read it. */

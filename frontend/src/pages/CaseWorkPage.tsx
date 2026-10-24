@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Flag, FlagOff, Pencil } from 'lucide-react';
 import { CasePageFrame } from '../components/layout/AppShell';
@@ -53,11 +53,20 @@ function describe(event: CaseEvent) {
   }
 }
 
+const READING_REFRESH_MS = 4000;
+const READING_REFRESH_LIMIT_MS = 50 * 60 * 1000;
+
 export function CaseWorkPage() {
   const { caseId = '' } = useParams<{ caseId: string }>();
   const api = useCasesApi();
   const toast = useToast();
-  const [detail, setDetail] = useState<CaseDetail | null>(null);
+  const [detail, setShownDetail] = useState<CaseDetail | null>(null);
+  // Counts every case the page has shown, so a background refresh that comes back late never replaces a newer one.
+  const shown = useRef(0);
+  const setDetail = useCallback((next: CaseDetail) => {
+    shown.current += 1;
+    setShownDetail(next);
+  }, []);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -68,9 +77,37 @@ export function CaseWorkPage() {
   const load = useCallback(() => {
     setError(null);
     api.get(caseId).then(setDetail).catch(setError);
-  }, [api, caseId]);
+  }, [api, caseId, setDetail]);
 
   useEffect(load, [load]);
+
+  // Documents are read in the background; refresh quietly, one request at a time, until every reading has come back.
+  // The service gives up on a reading after 45 minutes, so the page stops asking a little after that.
+  const reading = detail?.attachments.some((a) => a.reading?.status === 'READING') ?? false;
+  useEffect(() => {
+    if (!reading) return;
+    let stopped = false;
+    let timer: number | undefined;
+    const started = Date.now();
+    const refresh = () => {
+      if (stopped || Date.now() - started > READING_REFRESH_LIMIT_MS) return;
+      const asked = shown.current;
+      api
+        .get(caseId)
+        .then((fresh) => {
+          if (!stopped && asked === shown.current) setDetail(fresh);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!stopped) timer = window.setTimeout(refresh, READING_REFRESH_MS);
+        });
+    };
+    timer = window.setTimeout(refresh, READING_REFRESH_MS);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [api, caseId, reading, setDetail]);
 
   async function run(action: () => Promise<CaseDetail>, message: string) {
     setBusy(true);

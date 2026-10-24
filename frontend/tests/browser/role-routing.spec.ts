@@ -473,3 +473,64 @@ test('Agent can read again a file read before documents were checked', async ({ 
   await page.getByRole('button', { name: 'Read old-scan.pdf again' }).click();
   await expect.poll(() => readAgain).toBe(true);
 });
+
+test('Agent sees a document being read, and the case refreshes when its reading comes back', async ({ page }) => {
+  await signedIn(page, 'AGENT');
+  await page.route('**/api/v1/mailbox', (route) =>
+    route.fulfill({ json: { state: 'NOT_CONFIGURED', emailAddress: null, connectedAt: null, lastFetchedAt: null } }),
+  );
+  // Still being read for the first few seconds (React loads the page twice in development), then read.
+  let firstLoad = 0;
+  const reading = (status: 'READING' | 'READ') => ({
+    status,
+    kind: status === 'READ' ? 'UTILITY_BILL' : null,
+    documentType: status === 'READ' ? 'ADDRESS_PROOF' : null,
+    suggestedRequirement: null,
+    suggestedLabel: null,
+    detail: null,
+    readAt: '2026-10-24T02:01:00Z',
+  });
+  await page.route('**/api/v1/cases/CASE-2026-1003', (route) => {
+    firstLoad ||= Date.now();
+    return route.fulfill({
+      json: {
+        requestCase: summary('CASE-2026-1003', null, { category: 'PERSONAL_DETAILS_CHANGE', source: 'GMAIL' }),
+        timeline: [],
+        requirements: [],
+        messages: [],
+        attachments: [
+          {
+            id: 'aaaaaaaa-0000-4000-8000-000000000003',
+            filename: 'bill.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 9000,
+            receivedAt: '2026-10-24T02:00:00Z',
+            reading: reading(Date.now() - firstLoad < 3000 ? 'READING' : 'READ'),
+          },
+        ],
+      },
+    });
+  });
+  await page.route('**/api/v1/cases/CASE-2026-1003/client-context', (route) =>
+    route.fulfill({
+      json: {
+        status: 'UNAVAILABLE',
+        message: 'down',
+        profile: null,
+        accounts: [],
+        transactions: [],
+        observations: [],
+        relevantTransactions: [],
+        pastCases: [],
+      },
+    }),
+  );
+  await page.route('**/api/v1/cases/CASE-2026-1003/document-checks', (route) => route.fulfill({ json: { documents: [] } }));
+
+  await page.goto('/app/cases/CASE-2026-1003');
+  await expect(page.getByRole('status').filter({ hasText: 'Reading the document' })).toBeVisible();
+  // Nothing to read again while it is being read.
+  await expect(page.getByRole('button', { name: 'Read bill.pdf again' })).toHaveCount(0);
+  await expect(page.getByText('Utility bill')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText('Reading the document')).toHaveCount(0);
+});

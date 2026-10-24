@@ -7,10 +7,11 @@ import com.scrooge.crm.clientrequest.domain.RequirementCode;
 import com.scrooge.crm.clientrequest.domain.context.TransactionInsights;
 import com.scrooge.crm.clientrequest.domain.documents.DocumentChecks;
 import com.scrooge.crm.clientrequest.domain.documents.DocumentChecks.Outcome;
-import com.scrooge.crm.clientrequest.domain.documents.DocumentExtractor;
 import com.scrooge.crm.clientrequest.domain.documents.DocumentKind;
+import com.scrooge.crm.clientrequest.domain.documents.Extraction;
+import com.scrooge.crm.clientrequest.domain.documents.ReaderResult;
+import com.scrooge.crm.clientrequest.domain.documents.RequestedChanges;
 import com.scrooge.crm.clientrequest.evals.DocumentScore;
-import com.scrooge.crm.clientrequest.infrastructure.config.DocumentReadingProperties;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -32,24 +33,29 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Document evals against the real model. Not a unit test: it calls Bedrock, so it runs only with RUN_EVALS=true and
- * AWS credentials (see docs/EVALS.md). The production DocumentExtractor and DocumentChecks run on synthetic
- * documents rendered by evals/generate-documents.mjs, each labelled with the outcome of every rule.
+ * Document evals, stage 2. Stage 1 (services/document-reader/evals/read_documents.py) reads the synthetic documents
+ * rendered by evals/generate-documents.mjs with the document reader and the real model; this adds the requested change
+ * from each email (a text model call, for new names) and runs the production DocumentChecks, scored against each
+ * document's labels. Runs only with RUN_EVALS=true, EVAL_READINGS and AWS credentials (see docs/EVALS.md).
  */
 @Tag("evals")
 @EnabledIfEnvironmentVariable(named = "RUN_EVALS", matches = "true")
 class DocumentEvals {
 
-    static final int RUNS = Integer.parseInt(System.getenv().getOrDefault("EVAL_RUNS", "2"));
     static final int THREADS = 4;
 
     @Test
     void readAndCheckDocuments() throws Exception {
-        String modelId = System.getenv().getOrDefault("EVAL_DOCUMENT_MODEL_ID", "apac.amazon.nova-pro-v1:0");
         String region = System.getenv().getOrDefault("EVAL_REGION", "ap-southeast-1");
-        DocumentExtractor extractor = new DocumentExtractor(new BedrockDocumentModelAdapter(new DocumentReadingProperties("bedrock", region, modelId, 120)),
-            textModel(System.getenv().getOrDefault("EVAL_MODEL_ID", "apac.amazon.nova-lite-v1:0"), region));
         JsonNode labels = read("document-cases.json");
+        // Stage 2: the readings that services/document-reader/evals/read_documents.py wrote (stage 1).
+        String readings = System.getenv("EVAL_READINGS");
+        if (readings == null) {
+            throw new IllegalStateException("Set EVAL_READINGS to the file services/document-reader/evals/read_documents.py wrote");
+        }
+        JsonNode saved = JsonMapper.builder().build().readTree(Files.readAllBytes(Path.of(readings)));
+        String modelId = saved.get("model").asString();
+        RequestedChanges changes = new RequestedChanges(textModel(System.getenv().getOrDefault("EVAL_MODEL_ID", "apac.amazon.nova-lite-v1:0"), region));
         LocalDate today = LocalDate.parse(labels.get("today").asString());
         String only = System.getenv("EVAL_ONLY");
         List<DocumentScore.Case> cases = new ArrayList<>();
@@ -61,15 +67,14 @@ class DocumentEvals {
         try (ExecutorService pool = Executors.newFixedThreadPool(THREADS)) {
             List<Future<List<DocumentScore.Run>>> pending = new ArrayList<>();
             for (DocumentScore.Case c : cases) {
-                byte[] file = bytes("documents/" + c.file());
                 var facts = new DocumentChecks.Facts(c.clientName(), TransactionInsights.amountsMentioned(c.email()), today);
                 pending.add(pool.submit(() -> {
+                    // What the document reader read, with the requested change added from the email as the case service does.
                     List<DocumentScore.Run> runs = new ArrayList<>();
-                    for (int run = 0; run < RUNS; run++) {
-                        var outcome = extractor.extract(file, c.mimeType(), c.subject(), c.email());
-                        var checks = outcome.extraction() == null || c.requirement() == null ? List.<DocumentChecks.Check>of()
-                            : DocumentChecks.check(c.requirement(), outcome.extraction(), facts);
-                        runs.add(new DocumentScore.Run(outcome.status(), outcome.extraction(), checks));
+                    for (JsonNode result : saved.get("readings").get(c.id())) {
+                        ReaderResult read = ReaderResult.from(result);
+                        Extraction extraction = read.extraction() == null ? null : changes.add(read.extraction(), c.subject() + "\n" + c.email());
+                        runs.add(new DocumentScore.Run(read.status(), extraction, checks(c, extraction, facts)));
                     }
                     return runs;
                 }));
@@ -80,7 +85,7 @@ class DocumentEvals {
             }
         }
 
-        String report = DocumentScore.report(modelId, RUNS, results);
+        String report = DocumentScore.report(modelId, saved.get("runs").asInt(), results);
         Path out = Path.of("target", "evals");
         Files.createDirectories(out);
         Path file = out.resolve("documents-" + Instant.now().toString().replace(':', '-') + ".md");
@@ -90,6 +95,10 @@ class DocumentEvals {
 
         // Hard rule: a check never passes where the document should fail it. Agreement is reported, not gated.
         assertThat(results).allSatisfy(r -> assertThat(r.falsePasses()).as("false passes for %s", r.document().id()).isEmpty());
+    }
+
+    private static List<DocumentChecks.Check> checks(DocumentScore.Case c, Extraction extraction, DocumentChecks.Facts facts) {
+        return extraction == null || c.requirement() == null ? List.of() : DocumentChecks.check(c.requirement(), extraction, facts);
     }
 
     /** The text model the service uses for classification, asked only for a new name. */

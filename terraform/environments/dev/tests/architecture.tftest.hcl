@@ -35,6 +35,28 @@ run "default_disposable_environment" {
     error_message = "Dev must route the anonymous password reset requests to User Management, or Forgot password returns 404."
   }
   assert {
+    condition = alltrue([
+      aws_s3_bucket_public_access_block.documents.block_public_acls, aws_s3_bucket_public_access_block.documents.block_public_policy,
+      aws_s3_bucket_public_access_block.documents.ignore_public_acls, aws_s3_bucket_public_access_block.documents.restrict_public_buckets,
+      one(aws_s3_bucket_server_side_encryption_configuration.documents.rule).apply_server_side_encryption_by_default[0].sse_algorithm == "aws:kms",
+      one(aws_s3_bucket_lifecycle_configuration.documents.rule).expiration[0].days == 90,
+    ])
+    error_message = "Documents must be private, encrypted with the main key and deleted after the retention period."
+  }
+  assert {
+    condition = (one(aws_s3_bucket_notification.documents.queue).filter_prefix == "cases/"
+      && aws_lambda_function.document_reader.runtime == "python3.13" && aws_lambda_function.document_reader.handler == "reader.handler.handler"
+      && aws_lambda_function.document_reader.environment[0].variables.MODEL_ID == "apac.amazon.nova-pro-v1:0"
+      && contains(aws_lambda_event_source_mapping.document_reader.function_response_types, "ReportBatchItemFailures")
+      && aws_lambda_function.document_reader.timeout >= 240 && aws_lambda_function.document_reader.timeout < 300
+    && one(aws_lambda_event_source_mapping.document_reader.scaling_config).maximum_concurrency == 5)
+    error_message = "New attachments must queue a read by the document reader Lambda, which retries only the files that failed."
+  }
+  assert {
+    condition     = local.service_environment["client-request-case-management"].CRM_DOCUMENTS_PROVIDER == "reader"
+    error_message = "The case service must read attachments through the document reader."
+  }
+  assert {
     condition     = module.aurora.configuration.skip_final_snapshot && !module.aurora.configuration.writer_public
     error_message = "Dev must have one private disposable Aurora writer."
   }

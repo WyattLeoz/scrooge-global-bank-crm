@@ -39,6 +39,10 @@ public class CaseAttachment {
     @Column(name = "received_at", nullable = false, updatable = false)
     private Instant receivedAt;
 
+    /** Where the file is kept in the documents bucket once copied there for reading; null while only in Gmail. */
+    @Column(name = "stored_key")
+    private String storedKey;
+
     protected CaseAttachment() {
     }
 
@@ -82,5 +86,13 @@ public class CaseAttachment {
 
     public Instant receivedAt() {
         return receivedAt;
+    }
+
+    public String storedKey() {
+        return storedKey;
+    }
+
+    public void stored(String key) {
+        this.storedKey = key;
     }
 }

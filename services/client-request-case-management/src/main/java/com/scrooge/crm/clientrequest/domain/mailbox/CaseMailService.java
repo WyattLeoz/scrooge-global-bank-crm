@@ -32,13 +32,8 @@ public class CaseMailService {
             throw new CaseValidationException("attachmentId", "Document reading is not switched on for this environment");
         }
         CaseAttachment attachment = cases.attachment(caseNumber, agentId, attachmentId);
-        CaseDetail detail = cases.get(caseNumber, agentId);
-        var requestCase = detail.view().requestCase();
-        // The client's request, and the email that carried this file when it came in a later reply.
-        String emailText = requestCase.details() + detail.messages().stream()
-            .filter(m -> m.gmailMessageId().equals(attachment.gmailMessageId()) && !m.bodyText().strip().equals(requestCase.details().strip()))
-            .map(m -> "\n\n" + m.bodyText()).findFirst().orElse("");
-        documents.read(attachment, requestCase.category(), requestCase.subject(), emailText, requestCase.clientName(), connections.accessToken(agentId));
+        // A file already in the documents bucket is read from there, so Gmail is only asked for one that is not.
+        documents.read(attachment, () -> connections.accessToken(agentId));
         return cases.get(caseNumber, agentId);
     }
 
@@ -67,7 +62,7 @@ public class CaseMailService {
 
     public AttachmentContent attachment(String caseNumber, String agentId, UUID attachmentId) {
         CaseAttachment attachment = cases.attachment(caseNumber, agentId, attachmentId);
-        byte[] bytes = gmail.attachment(connections.accessToken(agentId), attachment.gmailMessageId(), attachment.gmailAttachmentId());
-        return new AttachmentContent(attachment.filename(), attachment.mimeType(), bytes);
+        return new AttachmentContent(attachment.filename(), attachment.mimeType(),
+            documents.content(attachment, () -> connections.accessToken(agentId)));
     }
 }

@@ -89,9 +89,8 @@ public class MailIntakeService {
                 if (openCase.isPresent() && mail.fromAddress().equalsIgnoreCase(openCase.get().clientEmail())) {
                     cases.recordClientReply(openCase.get().id(), mail);
                     updated.add(openCase.get().caseNumber());
-                    // The change the client asks for is usually in their first email, the documents in a reply.
-                    readAttachments(mail, openCase.get().category(), openCase.get().details() + "\n\n" + mail.bodyText(), openCase.get().clientName(),
-                        accessToken);
+                    // Documents often come in a reply; the change they support is read from the case's first email.
+                    readAttachments(mail, accessToken);
                     continue;
                 }
                 ClientContact client = clientsByEmail.get(mail.fromAddress());
@@ -101,7 +100,7 @@ public class MailIntakeService {
                 }
                 Classification classification = classifier.classify(mail.subject(), mail.bodyText());
                 created.add(cases.openFromEmail(mail, client, classification, agentId));
-                readAttachments(mail, classification.category(), mail.bodyText(), client.name(), accessToken);
+                readAttachments(mail, accessToken);
             } catch (DataIntegrityViolationException e) {
                 // Another fetch imported it between the check and the insert.
                 alreadyImported++;
@@ -117,14 +116,13 @@ public class MailIntakeService {
     }
 
     /** Best effort: a file that cannot be read never fails the fetch. */
-    private void readAttachments(MailMessage mail, com.scrooge.crm.clientrequest.domain.RequestCategory category, String emailText,
-                                 String clientName, String accessToken) {
+    private void readAttachments(MailMessage mail, String accessToken) {
         if (mail.attachments().isEmpty() || !documents.isEnabled()) {
             return;
         }
         for (var attachment : cases.attachmentsOf(mail.id())) {
             try {
-                documents.read(attachment, category, mail.subject(), emailText, clientName, accessToken);
+                documents.read(attachment, () -> accessToken);
             } catch (MailboxException e) {
                 throw e;
             } catch (RuntimeException e) {

@@ -33,7 +33,7 @@ Everything below runs on the shared dev environment unless it is marked as a pre
 - **Sorting:** AI (Amazon Nova Lite) puts each email into one of three categories: dispute, change of details or general enquiry. Keyword rules take over if the model is off. An unsure category is marked for the Agent to confirm.
 - **Checklist per category:** what's needed before approval, such as an ID document and proof of address for a change of details, or a statement and the reason for a dispute.
 - **Client context:** the client's accounts and recent transactions from Client Management, with findings worked out by fixed rules: a double charge, a failed-then-charged payment, an amount the client mentioned.
-- **Document checks:** AI (Nova Pro) reads each attached PDF or image into set fields, and fixed rules check it against the checklist item. Is it in the client's name, dated within 3 months, at the new address, unexpired, showing the disputed charge? Each check shows ✓, ✗ or "can't tell" with its evidence. The agent decides, and the page says the checks don't prove a document is genuine.
+- **Document checks:** attachments are stored encrypted in S3, and a separate document reader (a Lambda using Nova Pro) reads each PDF or image into set fields in the background. Fixed rules then check it against the checklist item. Is it in the client's name, dated within 3 months, at the new address, unexpired, showing the disputed charge? Each check shows ✓, ✗ or "can't tell" with its evidence. The agent decides, and the page says the checks don't prove a document is genuine.
 - **Draft reply:** AI writes a reply from the case's facts.
   - Checks in code stop it promising refunds, inventing amounts, revealing internal numbers, or saying a change was made.
   - When client records are unavailable, the Agent gets a standard reply instead.
@@ -81,6 +81,7 @@ Start, sign in to, test on and stop the shared AWS dev environment: **[docs/DEV-
 - [Client Management](services/client-management/docs/README.md) — clients, their bank accounts, and transactions imported from core banking.
 - [Client Request & Case Management](services/client-request-case-management) — client requests as cases: Gmail intake, classification, checklists, client context, Draft reply, priority rules.
 - [Lake exporter](services/lake-exporter) — the de-identified data lake and the Ask the lake agent (Python).
+- [Document reader](services/document-reader) — a Lambda that reads documents clients send into set fields with Bedrock (Python).
 - [Engagement & Outreach](services/engagement-outreach) — reserved; not built yet.
 - [Frontend](frontend) — the React CRM for Agents and Admins.
 

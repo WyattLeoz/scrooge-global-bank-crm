@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Circle, Download, FileSearch, Mail, MinusCircle, Paperclip, PenLine, Send, Sparkles } from 'lucide-react';
+import { CheckCircle2, Circle, Download, FileSearch, Loader2, Mail, MinusCircle, Paperclip, PenLine, Send, Sparkles } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/misc';
@@ -367,18 +367,20 @@ export function AttachmentsCard({ detail, busy, run }: { detail: CaseDetail; bus
                 </div>
                 <div className="flex shrink-0 gap-1">
                   {/* Not read yet, failed, or read before documents were checked (no kind): offer to read it (again). */}
-                  {attachment.reading?.status !== 'UNSUPPORTED' && (attachment.reading?.status !== 'READ' || !attachment.reading.kind) && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => run(() => api.readAttachment(c.caseNumber, attachment.id), `Read ${attachment.filename}`)}
-                      aria-label={`Read ${attachment.filename} again`}
-                      title="Read this file again"
-                    >
-                      <FileSearch size={13} />
-                    </Button>
-                  )}
+                  {attachment.reading?.status !== 'UNSUPPORTED' &&
+                    attachment.reading?.status !== 'READING' &&
+                    (attachment.reading?.status !== 'READ' || !attachment.reading.kind) && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => run(() => api.readAttachment(c.caseNumber, attachment.id), `Read ${attachment.filename}`)}
+                        aria-label={`Read ${attachment.filename} again`}
+                        title="Read this file again"
+                      >
+                        <FileSearch size={13} />
+                      </Button>
+                    )}
                   <Button
                     size="sm"
                     variant="secondary"
@@ -422,6 +424,13 @@ function ReadingSummary({
 }) {
   if (reading.status === 'UNSUPPORTED') {
     return <p className="mt-1 text-[11px] text-slate-400">Not read: {reading.detail ?? 'file type not supported'}</p>;
+  }
+  if (reading.status === 'READING') {
+    return (
+      <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-500" role="status">
+        <Loader2 size={11} className="animate-spin" aria-hidden /> Reading the document…
+      </p>
+    );
   }
   if (reading.status !== 'READ') {
     return (

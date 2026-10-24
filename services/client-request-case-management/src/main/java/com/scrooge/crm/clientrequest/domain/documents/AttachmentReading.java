@@ -76,6 +76,11 @@ public class AttachmentReading {
         this.readAt = now;
     }
 
+    /** Sent to the reader; the result replaces this when it comes back. */
+    public void reading(Instant now) {
+        notRead(ReadingStatus.READING, null, now);
+    }
+
     public void notRead(ReadingStatus status, String detail, Instant now) {
         this.status = status;
         this.kind = null;

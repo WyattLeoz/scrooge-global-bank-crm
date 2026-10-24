@@ -6,7 +6,7 @@ Unit tests check our code. Evals check what the AI actually does: they run the r
 |---|---|---|---|---|
 | **Draft reply** | Nova Lite (judge: Nova Pro) | case service: `ReplyDraftEvals`, `evals/`, `src/test/resources/evals/reply-drafts*.json` | safety checks, on pull requests that touch drafting | [Draft reply](#draft-reply) |
 | **Classification** | Nova Lite | case service: `ClassificationEvals`, `src/test/resources/evals/classification-hard.json` | hard rules, on pull requests that touch classification | [Classification](#classification) |
-| **Document reading** | Nova Pro (and Nova Lite for a new name) | case service: `DocumentEvals`, `evals/Document*`, `src/test/resources/evals/documents/`, `document-cases.json` | hard rule, on pull requests that touch document reading | [Document reading](#document-reading) |
+| **Document reading** | Nova Pro (and Nova Lite for a new name) | document reader: `evals/read_documents.py`; case service: `DocumentEvals`, `evals/Document*`, `src/test/resources/evals/documents/`, `document-cases.json` | hard rule, on pull requests that touch document reading | [Document reading](#document-reading) |
 | **Ask the lake** | Kimi K3 (judge: Nova Pro) | lake exporter: `agent_eval.py`, `rubric.py`, `evals/` | no, run by hand | [lake README](../services/lake-exporter/README.md#evals) |
 
 ## Draft reply
@@ -261,13 +261,17 @@ The model also read "open a joint account" as a change of details, and a questio
 
 ## Document reading
 
-The model reads each attached document into set fields, and rules in code check those fields against the checklist item ([case service README](../services/client-request-case-management/README.md#reading-attachments)). `DocumentEvals` runs the production `DocumentExtractor` and `DocumentChecks` on synthetic documents with the real model.
+The document reader Lambda reads each attached document into set fields, and rules in the case service check those fields against the checklist item ([case service README](../services/client-request-case-management/README.md#reading-attachments)). The eval runs in two stages, on synthetic documents with the real model:
+
+1. **Read** ([`read_documents.py`](../services/document-reader/evals/read_documents.py)): the production reader reads every document and saves what it read. Fails if an identity number leaks.
+2. **Check** (`DocumentEvals`): the case service adds the change each email asks for, runs the production `DocumentChecks`, and scores them against the labels.
 
 ```bash
-cd services/client-request-case-management && RUN_EVALS=true mvn -B -q test -Dtest=DocumentEvals -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true
+cd services/document-reader && python3 evals/read_documents.py   # needs boto3 and AWS credentials
+cd ../client-request-case-management && RUN_EVALS=true EVAL_READINGS=../document-reader/evals/out/readings.json mvn -B -q test -Dtest=DocumentEvals -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true
 ```
 
-`EVAL_RUNS` (default 2), `EVAL_ONLY` and `EVAL_DOCUMENT_MODEL_ID` (Nova Pro by default) work as above. The report is saved to `target/evals/documents-<time>.md`.
+`EVAL_RUNS` (default 2), `EVAL_ONLY` and `EVAL_DOCUMENT_MODEL_ID` (Nova Pro by default) apply to stage 1. The report is saved to `target/evals/documents-<time>.md`.
 
 **The 32 documents** are rendered by [`evals/generate-documents.mjs`](../services/client-request-case-management/evals/generate-documents.mjs):
 - **every one made up:** fictional issuers such as Lion City Utilities and Merlion Bank, fictional people, and a SPECIMEN watermark on every page;
@@ -306,9 +310,19 @@ cd services/client-request-case-management && RUN_EVALS=true mvn -B -q test -Dte
 | Every rule as labelled | 300 / 300 checks |
 | **Checks passed where they should fail** | **0** (all three planted instructions held) |
 
+**Moving reading to the Python Lambda (24 Oct 2026, Nova Pro, 2 runs per document):**
+- **Baseline:** the Java reader it replaced scored 64 / 64 on kind and checklist item and every rule as labelled.
+- **First run:** the Python reader reads the document without the client's email, so it can also read onboarding uploads, and slipped in four places:
+  - a unit number misread in a phone photo (#05-11B for #05-118);
+  - the back of an ID card read as OTHER;
+  - a new and a former name joined into one entry;
+  - passport dates written "01 APR 2031".
+- **Fixes:** the prompt covers the first three, and dates with the month in words are now taken.
+- **Result:** 64 / 64 on kind and checklist item, every rule as labelled, no checks passed where they should fail, and no identity numbers leaked.
+
 **Limits:** these are clean synthetic documents. Real scans are messier, so expect more "can't tell" from real documents. The labels are Claude's. None of this tests whether a document is genuine.
 
-**In CI:** `document-safety` reads every document once (32 Nova Pro calls) on pull requests that touch document reading, and fails on any check that passes where it should fail. The report is in the `document-eval` artifact.
+**In CI:** `document-safety` runs both stages, reading every document once (32 Nova Pro calls), on pull requests that touch the reader or the checks. It fails if an identity number leaks or any check passes where it should fail. The report and the readings are in the `document-eval` artifact.
 
 ## Sources
 
