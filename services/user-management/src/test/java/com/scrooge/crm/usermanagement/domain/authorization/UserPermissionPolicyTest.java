@@ -58,6 +58,7 @@ class UserPermissionPolicyTest {
             entry(DISABLE_USER, ADMINISTERED),
             entry(ENABLE_USER, ADMINISTERED),
             entry(DELETE_USER, ADMINISTERED),
+            entry(UserOperation.DEMOTE_USER, Set.of("ROOT_ADMIN>ADMIN", "ROOT_ADMIN>AGENT")),
             entry(INITIATE_PASSWORD_RESET, ADMINISTERED),
             entry(START_MFA_RECOVERY, ADMINISTERED),
             entry(RESEND_INVITATION, ADMINISTERED),

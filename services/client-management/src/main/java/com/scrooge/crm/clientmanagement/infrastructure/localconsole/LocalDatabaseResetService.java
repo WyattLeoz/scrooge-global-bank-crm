@@ -60,7 +60,8 @@ public class LocalDatabaseResetService {
         "verification_evidence_reference",
         "agent_assignment_guard",
         "agent_promotion_transition",
-        "promotion_transfer_receipt"
+        "promotion_transfer_receipt",
+        "client_reassignment_receipt"
     );
 
     private final JdbcTemplate jdbc;

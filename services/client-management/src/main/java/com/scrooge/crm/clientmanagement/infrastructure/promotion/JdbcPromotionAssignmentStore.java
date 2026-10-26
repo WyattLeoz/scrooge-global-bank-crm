@@ -11,7 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Assignment creation and block changes lock the same persistent per-Agent guard first.
  * Successful promotion deliberately retains the block: an Admin cannot receive clients.
- * Cancellation alone releases it; cancelled attempts remain as durable retry tombstones.
+ * Cancellation or Root-authorized demotion releases it; released attempts remain retry tombstones.
  */
 @Component
 public class JdbcPromotionAssignmentStore implements AssignmentGuardPort {

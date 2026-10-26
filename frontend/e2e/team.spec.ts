@@ -111,12 +111,10 @@ test.describe('as the root admin', () => {
       .getByRole('link', { name: /Maya Lim/ })
       .first()
       .click();
-    await page.getByRole('button', { name: 'Start' }).nth(1).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Start handover' }).click();
-    await expect(page.getByText('Promotion handover in progress')).toBeVisible();
-
-    await page.getByRole('button', { name: 'Complete', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Complete promotion' }).click();
-    await expect(page.getByRole('dialog').getByText(/still owns \d+ client record/)).toBeVisible();
+    await page.getByRole('button', { name: 'Start handover', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: /BLOCKED.*\d+ clients remaining/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Complete promotion', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Transfer remaining clients', exact: true })).toBeEnabled();
   });
 });

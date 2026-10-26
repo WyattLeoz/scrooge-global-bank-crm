@@ -335,6 +335,15 @@ public class CrmUser {
         updatedAt = changedAt;
     }
 
+    public void demoteToAgent(Instant now) {
+        if (role != Role.ADMIN || status != AccountStatus.ACTIVE || credentialTransitionId != null) {
+            throw new IllegalStateException("Only an active Admin without a credential transition can be demoted");
+        }
+        role = Role.AGENT;
+        updatedAt = Objects.requireNonNull(now, "now");
+        revokeAuthenticationAt(now);
+    }
+
     public UUID id() {
         return id;
     }

@@ -401,6 +401,7 @@ public class ClientController {
         )
     })
     public ResponseEntity<ClientPageResponse> listClients(
+        @RequestParam(name = "owningAgentId", required = false) UUID owningAgentId,
         @RequestParam(name = "search", required = false) String search,
         @RequestParam(name = "lifecycle", required = false) String lifecycleParam,
         @RequestParam(name = "verificationStatus", required = false) String verificationStatusParam,
@@ -436,7 +437,7 @@ public class ClientController {
             }
         }
 
-        ClientSearchCriteria criteria = new ClientSearchCriteria(search, lifecycle, verificationStatus);
+        ClientSearchCriteria criteria = new ClientSearchCriteria(search, lifecycle, verificationStatus, owningAgentId);
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("clientId")));
 
         Page<Client> clientPage = clientService.searchClients(actor, criteria, pageable);

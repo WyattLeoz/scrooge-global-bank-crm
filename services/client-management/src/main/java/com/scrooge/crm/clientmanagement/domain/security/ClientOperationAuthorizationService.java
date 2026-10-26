@@ -41,6 +41,18 @@ public class ClientOperationAuthorizationService {
         return reauthorize(actor, resourceLegalEntityId, correlationId, false, true);
     }
 
+    public Actor authorizeReassignment(AccessTokenIdentity identity, boolean userInitiated, String correlationId) {
+        Actor actor = authorize(identity, userInitiated, legalEntity.id(), correlationId, true);
+        if (!actor.isAdministrator()) throw new ClientForbiddenException();
+        return actor;
+    }
+
+    public Actor reauthorizeReassignment(Actor actor, String correlationId) {
+        Actor current = reauthorizeRead(actor, actor.legalEntityId(), correlationId);
+        if (!current.isAdministrator()) throw new ClientForbiddenException();
+        return current;
+    }
+
     public Actor reauthorizeMutation(Actor actor, String resourceLegalEntityId, String correlationId) {
         return reauthorize(actor, resourceLegalEntityId, correlationId, true, false);
     }

@@ -52,7 +52,7 @@ class AuditTableTerraformContractTest {
     }
 
     private static String auditTable() throws IOException {
-        String storage = Files.readString(STORAGE);
+        String storage = Files.readString(STORAGE).replace("\r\n", "\n");
         int start = storage.indexOf("resource \"aws_dynamodb_table\" \"audit\"");
         assertThat(start).as("the audit table in storage.tf").isNotNegative();
         int end = storage.indexOf("\n}\n", start);

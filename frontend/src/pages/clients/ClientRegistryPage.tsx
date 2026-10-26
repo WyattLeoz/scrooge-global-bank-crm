@@ -17,6 +17,7 @@ import { Pagination } from '@/components/ui/Pagination';
 import { Segmented } from '@/components/ui/Tabs';
 import { formatDate, formatRelative, initials } from '@/lib/format';
 import { AccountCount } from './shared';
+import { ClientHandover } from './ClientHandover';
 
 type Segment = 'all' | 'active' | 'inactive';
 const PAGE_SIZE = 20;
@@ -36,10 +37,10 @@ function useDebounced<T>(value: T, ms = 300) {
   return debounced;
 }
 
-function useSegmentCount(segment: Segment, search: string) {
+function useSegmentCount(segment: Segment, search: string, owningAgentId?: string) {
   return useQuery({
-    queryKey: ['clients', 'segment-count', segment, search],
-    queryFn: () => clientManagement.list({ search: search || undefined, ...segmentFilter[segment], page: 0, size: 1 }),
+    queryKey: ['clients', 'segment-count', segment, search, owningAgentId],
+    queryFn: () => clientManagement.list({ owningAgentId, search: search || undefined, ...segmentFilter[segment], page: 0, size: 1 }),
     select: (p) => p.page.totalElements,
   }).data;
 }
@@ -64,6 +65,7 @@ export function ClientRegistryPage() {
   const canWrite = canWriteClients(useCurrentUser().role);
   // Filters live in the URL so returning from a detail page restores the view.
   const [params, setParams] = useSearchParams();
+  const owner = canWrite ? undefined : params.get('owner') || undefined;
   const segment = (params.get('status') as Segment) || 'all';
   const page = Number(params.get('page') ?? 0);
   const [search, setSearch] = useState(params.get('q') ?? '');
@@ -83,7 +85,13 @@ export function ClientRegistryPage() {
     if (debouncedSearch !== (params.get('q') ?? '')) update({ q: debouncedSearch, page: '0' });
   }, [debouncedSearch]);
 
-  const query: ClientQuery = { search: debouncedSearch || undefined, ...segmentFilter[segment], page, size: PAGE_SIZE };
+  const query: ClientQuery = {
+    owningAgentId: owner,
+    search: debouncedSearch || undefined,
+    ...segmentFilter[segment],
+    page,
+    size: PAGE_SIZE,
+  };
   const list = useQuery({
     queryKey: ['clients', 'list', query],
     queryFn: () => clientManagement.list(query),
@@ -91,9 +99,9 @@ export function ClientRegistryPage() {
   });
 
   const counts = {
-    all: useSegmentCount('all', debouncedSearch),
-    active: useSegmentCount('active', debouncedSearch),
-    inactive: useSegmentCount('inactive', debouncedSearch),
+    all: useSegmentCount('all', debouncedSearch, owner),
+    active: useSegmentCount('active', debouncedSearch, owner),
+    inactive: useSegmentCount('inactive', debouncedSearch, owner),
   };
   const fmt = (n?: number) => (n === undefined ? '' : ` (${n})`);
 
@@ -168,6 +176,14 @@ export function ClientRegistryPage() {
         />
       </div>
 
+      {!canWrite && (
+        <ClientHandover
+          key={owner ?? ''}
+          rows={list.isPlaceholderData ? [] : (list.data?.items ?? [])}
+          owner={owner ?? ''}
+          onOwnerChange={(value) => update({ owner: value, page: '0' })}
+        />
+      )}
       {list.isError ? (
         <ErrorPanel error={list.error} onRetry={() => void list.refetch()} />
       ) : (

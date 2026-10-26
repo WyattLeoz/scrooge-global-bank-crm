@@ -60,6 +60,7 @@ public final class UserPermissionPolicy {
         boolean self = actorUserId.equals(targetUserId);
 
         return switch (operation) {
+            case DEMOTE_USER -> !self && actorRole == Role.ROOT_ADMIN && targetRole != Role.ROOT_ADMIN;
             case VIEW_USER -> permitsViewing(actorRole, actorUserId, targetUserId);
             case UPDATE_USER_NAME -> self || administers(actorRole, targetRole);
             case START_PROMOTION, COMPLETE_PROMOTION, CANCEL_PROMOTION, TRANSFER_PROMOTION_CLIENTS -> actorRole == Role.ROOT_ADMIN && targetRole == Role.AGENT;

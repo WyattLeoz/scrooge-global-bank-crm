@@ -190,9 +190,12 @@ public class ClientService {
         if (actor == null) {
             throw new IllegalArgumentException("Actor is required");
         }
+        if (!actor.isAdministrator() && criteria.owningAgentId() != null) {
+            throw new ClientForbiddenException();
+        }
         ClientSearchSpecification spec = new ClientSearchSpecification(
             actor.legalEntityId(),
-            actor.isAdministrator() ? null : actor.userId().toString(),
+            actor.isAdministrator() ? (criteria.owningAgentId() == null ? null : criteria.owningAgentId().toString()) : actor.userId().toString(),
             criteria
         );
         return clients.findAll(spec, pageable);

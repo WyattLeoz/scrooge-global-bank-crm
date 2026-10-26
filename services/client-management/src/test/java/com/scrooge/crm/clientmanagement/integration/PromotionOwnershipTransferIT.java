@@ -66,6 +66,7 @@ class PromotionOwnershipTransferIT {
     @Autowired ClientRepository clients;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactionManager;
+    @Autowired com.scrooge.crm.clientmanagement.domain.client.ClientReassignmentPort manual;
 
     private static final String ENTITY = "SG-TEST-ENTITY";
     private static final UUID ACTOR = UUID.fromString("00000000-0000-4000-8000-0000000000a1");
@@ -235,6 +236,68 @@ class PromotionOwnershipTransferIT {
 
         assertThat(mvc.post().uri(path()).with(caller()).contentType("application/json").content(body()))
                 .hasStatus(403);
+    }
+
+    private com.scrooge.crm.clientmanagement.domain.security.Actor adminActor() {
+        return new com.scrooge.crm.clientmanagement.domain.security.Actor("root-sub", "root-family", Instant.now(),
+                "human-client", Set.of(), ACTOR, ENTITY, UserRole.ROOT_ADMIN);
+    }
+
+    @Test void manualSelectionIsAtomicAndReplayCannotMoveClientsTwice() {
+        Client a = saved(1, ClientLifecycle.ACTIVE, source);
+        Client b = saved(2, ClientLifecycle.INACTIVE, source);
+        var command = new com.scrooge.crm.clientmanagement.domain.client.ClientReassignment(source, target,
+                List.of(a.clientId().value()), false);
+        String key = UUID.randomUUID().toString();
+        assertThat(manual.transfer(adminActor(), command, key, "manual-test")).isEqualTo(1);
+        assertThat(manual.transfer(adminActor(), command, key, "manual-retry")).isEqualTo(1);
+        assertThat(ownerOf(a.recordId())).isEqualTo(target.toString());
+        assertThat(ownerOf(b.recordId())).isEqualTo(source.toString());
+        assertThat(updateAuditRowsFor(a.clientId().value(), ACTOR)).isEqualTo(1);
+        assertThat(clients.findByClientId(a.clientId().value()).orElseThrow().lifecycle()).isEqualTo(ClientLifecycle.ACTIVE);
+        assertThatThrownBy(() -> manual.transfer(adminActor(),
+            new com.scrooge.crm.clientmanagement.domain.client.ClientReassignment(source, target, List.of(b.clientId().value()), false), key, "different-input"))
+            .isInstanceOf(com.scrooge.crm.clientmanagement.domain.shared.DomainException.class);
+        assertThat(ownerOf(b.recordId())).isEqualTo(source.toString());
+    }
+
+    @Test void staleSelectionRollsBackEveryClient() {
+        Client a = saved(1, ClientLifecycle.INACTIVE, source);
+        Client elsewhere = saved(2, ClientLifecycle.INACTIVE, UUID.randomUUID());
+        assertThatThrownBy(() -> manual.transfer(adminActor(),
+            new com.scrooge.crm.clientmanagement.domain.client.ClientReassignment(source, target,
+                List.of(a.clientId().value(), elsewhere.clientId().value()), false), UUID.randomUUID().toString(), "stale-test"))
+            .isInstanceOf(com.scrooge.crm.clientmanagement.domain.shared.DomainException.class);
+        assertThat(ownerOf(a.recordId())).isEqualTo(source.toString());
+        assertThat(updateAuditRowsFor(a.clientId().value(), ACTOR)).isZero();
+    }
+
+    @Test void manualAllIncludesOwnersMissingFromTheUserDirectoryAndExcludesDeletedClients() {
+        Client a = saved(1, ClientLifecycle.INACTIVE, source);
+        Client b = saved(2, ClientLifecycle.DELETED, source);
+        assertThat(manual.owners(adminActor(), "owner-test")).contains(source.toString());
+        assertThat(manual.transfer(adminActor(), new com.scrooge.crm.clientmanagement.domain.client.ClientReassignment(
+            source, target, List.of(), true), UUID.randomUUID().toString(), "all-test")).isEqualTo(1);
+        assertThat(ownerOf(a.recordId())).isEqualTo(target.toString());
+        assertThat(ownerOf(b.recordId())).isEqualTo(source.toString());
+    }
+
+    @Test void manualTransferCannotBypassPromotionGuards() {
+        Client client = saved(1, ClientLifecycle.INACTIVE, source);
+        assignments.block(ENTITY, transition, source);
+        assertThatThrownBy(() -> manual.transfer(adminActor(), new com.scrooge.crm.clientmanagement.domain.client.ClientReassignment(
+            source, target, List.of(), true), UUID.randomUUID().toString(), "guard-test"))
+            .isInstanceOf(com.scrooge.crm.clientmanagement.domain.shared.DomainException.class);
+        assertThat(ownerOf(client.recordId())).isEqualTo(source.toString());
+    }
+
+    @Test void releasingACompletedPromotionAllowsAssignmentAndKeepsTheOldBlockTerminal() {
+        assignments.block(ENTITY, transition, source);
+        when(intents.current(source)).thenReturn(new PromotionIntentPort.PromotionIntent("ADMIN", transition, source, "COMPLETED"));
+        promotions.releaseCompleted(ROOT, transition, source);
+        promotions.releaseCompleted(ROOT, transition, source);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> assignments.assertCanAssign(ENTITY, source.toString()));
+        assertThat(assignments.block(ENTITY, transition, source).blockActive()).isFalse();
     }
 
     @Test

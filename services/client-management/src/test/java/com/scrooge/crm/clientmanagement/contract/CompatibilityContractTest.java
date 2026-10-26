@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -57,10 +58,11 @@ class CompatibilityContractTest {
         assertThat(generated.path("components").path("schemas").path("SubmitVerificationReviewRequest")
             .path("properties").has("reviewedBy")).isFalse();
 
-        // Byte-stable freeze of the deterministic artifact (paths and components are sorted).
+        // Hash canonical repository bytes; Windows checkouts may convert LF to CRLF.
         String frozenHash = readFixtureText("client-management-v1.sha256");
         String actualHash = java.util.HexFormat.of().formatHex(
-            MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(GENERATED_CONTRACT)));
+            MessageDigest.getInstance("SHA-256").digest(Files.readString(GENERATED_CONTRACT)
+                .replace("\r\n", "\n").getBytes(StandardCharsets.UTF_8)));
         assertThat(actualHash)
             .as("the full generated Client API baseline, including paths, security, schemas and examples")
             .isEqualTo(frozenHash);

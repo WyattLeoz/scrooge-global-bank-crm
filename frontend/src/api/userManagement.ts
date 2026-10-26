@@ -5,6 +5,24 @@ type Mutation = { idempotencyKey: string };
 type Name = { firstName: string; lastName: string };
 
 export const userManagement = {
+  demote: (userId: string, idempotencyKey: string) =>
+    request<void>(`/api/v1/users/${userId}/demotions`, { method: 'POST', idempotencyKey, userInitiated: true }),
+  currentPromotion: (userId: string) =>
+    request<{ targetRole: string; transition: PromotionTransition | null }>(`/api/v1/users/${userId}/promotion-transitions/current`),
+  refreshPromotion: (userId: string, transitionId: string) =>
+    request<PromotionTransition>(`/api/v1/users/${userId}/promotion-transitions/${transitionId}/refresh`, {
+      method: 'POST',
+      userInitiated: true,
+    }),
+  transferPromotionClients: (userId: string, transitionId: string, targetAgentId: string) =>
+    request<{ transition: PromotionTransition; transferredCount: number }>(
+      `/api/v1/users/${userId}/promotion-transitions/${transitionId}/client-transfers`,
+      {
+        method: 'POST',
+        body: { targetAgentId },
+        userInitiated: true,
+      },
+    ),
   me: (userInitiated = false) => request<CrmUser>('/api/v1/me', { userInitiated }),
   updateMe: (body: Name, { idempotencyKey }: Mutation) =>
     request<CrmUser>('/api/v1/me', { method: 'PATCH', body, idempotencyKey, userInitiated: true }),

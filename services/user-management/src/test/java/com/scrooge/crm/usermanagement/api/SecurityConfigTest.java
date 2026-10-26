@@ -550,7 +550,8 @@ class SecurityConfigTest {
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, PASSWORD_RESET_REQUEST_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, PASSWORD_RESET_COMPLETION_PATH)))
                 .toList();
-        assertThat(others).hasSize(23).contains(new ApiOperation(HttpMethod.POST, "/api/v1/users"));
+        assertThat(others).hasSize(24).contains(new ApiOperation(HttpMethod.POST, "/api/v1/users"),
+                new ApiOperation(HttpMethod.POST, "/api/v1/users/33333333-3333-3333-3333-333333333333/demotions"));
 
         for (ApiOperation operation : others) {
             assertThat(mvc.method(operation.method()).uri(operation.path())

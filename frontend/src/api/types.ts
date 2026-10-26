@@ -27,11 +27,14 @@ export interface UserCommandResponse {
   status: 'ACCEPTED' | 'COMPLETED';
 }
 
-export type PromotionStatus = 'PENDING' | 'BLOCKED' | 'READY' | 'COMPLETED' | 'CANCELLED';
+export type PromotionStatus = 'PENDING' | 'BLOCKED' | 'READY' | 'TRANSFERRING' | 'COMPLETING' | 'CANCELLING' | 'COMPLETED' | 'CANCELLED';
 
 export interface PromotionTransition {
   transitionId: string;
   status: PromotionStatus;
+  remainingAssignmentCount?: number;
+  blockActive?: boolean;
+  transferTargetAgentId?: string | null;
 }
 
 export interface EmailChangeRequest {

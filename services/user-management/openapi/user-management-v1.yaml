@@ -21,6 +21,19 @@ servers:
 security:
   - humanBearer: []
 paths:
+  /api/v1/users/{userId}/demotions:
+    post:
+      operationId: demoteUser
+      summary: Root-only demotion of an active Admin to Agent, ending all sessions
+      parameters: [ { $ref: '#/components/parameters/UserId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/UserInitiated' } ]
+      responses:
+        '204': { description: Demotion completed; retrying the same key never demotes the user again }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/UserNotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { description: Completed promotion block could not be released; role remains Admin }
   /api/v1/users:
     get:
       operationId: listUsers

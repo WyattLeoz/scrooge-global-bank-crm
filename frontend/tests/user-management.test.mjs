@@ -10,6 +10,7 @@ import {
 // The public operation ids published in services/user-management/openapi/user-management-v1.yaml
 // (the /internal/v1 machine operations are not browser-reachable and are intentionally excluded).
 const CANONICAL_PUBLIC = [
+  'demoteUser',
   'listUsers',
   'createUser',
   'getUser',
@@ -44,8 +45,8 @@ const CANONICAL_PUBLIC = [
 ];
 
 test('manifest accounts for every public User Management operation', () => {
-  assert.equal(USER_MANAGEMENT_OPERATION_COUNT, 31);
-  assert.equal(USER_MANAGEMENT_OPERATIONS.length, 31);
+  assert.equal(USER_MANAGEMENT_OPERATION_COUNT, 32);
+  assert.equal(USER_MANAGEMENT_OPERATIONS.length, 32);
   assert.deepEqual([...USER_MANAGEMENT_OPERATIONS.map((o) => o.operationId)].sort(), [...CANONICAL_PUBLIC].sort());
 });
 
@@ -75,6 +76,7 @@ test('idempotency requirements follow the frozen contract', () => {
     'completeOnboarding',
     'createUser',
     'deleteUser',
+    'demoteUser',
     'disableUser',
     'enableUser',
     'initiatePasswordReset',

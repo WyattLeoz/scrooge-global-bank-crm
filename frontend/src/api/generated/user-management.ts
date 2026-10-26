@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/users/{userId}/demotions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Root-only demotion of an active Admin to Agent, ending all sessions */
+        post: operations["demoteUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -941,6 +958,43 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    demoteUser: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable caller-generated key. Replays return the original accepted result and never duplicate local or provider effects. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Send the value true only for a request the user initiated. Any other value is accepted but, like an absent header, means the request does not count as user activity. Never send it for polling, prefetching or token refresh. */
+                "X-CRM-User-Initiated"?: components["parameters"]["UserInitiated"];
+            };
+            path: {
+                userId: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Demotion completed; retrying the same key never demotes the user again */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["UserNotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description Completed promotion block could not be released; role remains Admin */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listUsers: {
         parameters: {
             query?: {

@@ -74,6 +74,26 @@ class ClientOperationAuthorizationServiceTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.EnumSource(value = UserRole.class, names = {"ADMIN", "ROOT_ADMIN"})
+    void reassignmentIsAnExplicitAdministratorExceptionAndRechecksCurrentRole(UserRole role) {
+        when(authorization.check(any())).thenReturn(granted(role, UserAccountStatus.ACTIVE));
+        Actor admin = service.authorizeReassignment(identity(), true, "handover");
+        assertThat(admin.role()).isEqualTo(role);
+        assertThat(service.reauthorizeReassignment(admin, "handover-recheck").role()).isEqualTo(role);
+        assertThatThrownBy(() -> service.reauthorizeMutation(admin, legalEntity.id(), "profile-edit"))
+                .isInstanceOf(ClientForbiddenException.class);
+        when(authorization.check(any())).thenReturn(granted(UserRole.AGENT, UserAccountStatus.ACTIVE));
+        assertThatThrownBy(() -> service.reauthorizeReassignment(admin, "demoted-admin"))
+                .isInstanceOf(ClientForbiddenException.class);
+    }
+
+    @Test
+    void agentsCannotUseReassignmentEvenForTheirOwnClients() {
+        assertThatThrownBy(() -> service.authorizeReassignment(identity(), true, "agent-handover"))
+                .isInstanceOf(ClientForbiddenException.class);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = UserRole.class, names = {"ADMIN", "ROOT_ADMIN"})
     void administratorsReadWithTheirLiveRoleButCannotMutateEvenWithActivityHeader(UserRole role) {
         when(authorization.check(any())).thenReturn(granted(role, UserAccountStatus.ACTIVE));
         Actor reader = service.authorizeApiRequest(identity(), true, "admin-read", true);

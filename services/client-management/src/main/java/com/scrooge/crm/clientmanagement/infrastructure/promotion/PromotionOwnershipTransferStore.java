@@ -5,17 +5,10 @@ import com.scrooge.crm.clientmanagement.domain.promotion.ClientOwnershipTargetIn
 import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import java.util.Optional;
 
-import com.scrooge.crm.clientmanagement.domain.audit.AuditAction;
-import com.scrooge.crm.clientmanagement.domain.audit.AuditEvent;
-import com.scrooge.crm.clientmanagement.domain.audit.AuditOutcome;
-import com.scrooge.crm.clientmanagement.domain.audit.AuditOutboxPort;
 import com.scrooge.crm.clientmanagement.domain.client.Client;
 import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycle;
 import com.scrooge.crm.clientmanagement.domain.client.ClientRepository;
 import com.scrooge.crm.clientmanagement.domain.promotion.ClientOwnershipTransferPort;
-import com.scrooge.crm.clientmanagement.domain.shared.PayloadEncryptionPort;
-import java.time.Clock;
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,19 +29,15 @@ public class PromotionOwnershipTransferStore implements ClientOwnershipTransferP
     private final JdbcTemplate jdbc;
     private final AgentAssignmentGuardLocks guards;
     private final ClientRepository clients;
-    private final AuditOutboxPort audits;
-    private final PayloadEncryptionPort encryption;
-    private final Clock clock;
+    private final OwnershipChangeWriter writer;
     private final AgentEligibilityPort eligibility;
 
     public PromotionOwnershipTransferStore(JdbcTemplate jdbc, AgentAssignmentGuardLocks guards, ClientRepository clients,
-            AuditOutboxPort audits, PayloadEncryptionPort encryption, Clock clock, AgentEligibilityPort eligibility) {
+            OwnershipChangeWriter writer, AgentEligibilityPort eligibility) {
         this.jdbc = jdbc;
         this.guards = guards;
         this.clients = clients;
-        this.audits = audits;
-        this.encryption = encryption;
-        this.clock = clock;
+        this.writer = writer;
         this.eligibility = eligibility;
     }
 
@@ -100,14 +89,7 @@ public class PromotionOwnershipTransferStore implements ClientOwnershipTransferP
             return refuse(legalEntityId, transitionId, sourceAgentId, targetAgentId, operationId, Refusal.CONFLICT);
         }
 
-        Instant now = clock.instant();
-        for (Client client : held) {
-            client.transferOwnership(targetAgentId.toString(), now);
-        }
-        clients.saveAllAndFlush(held);
-        for (Client client : held) {
-            audits.append(auditEvent(client, legalEntityId, sourceAgentId, targetAgentId, actorUserId, correlationId, now));
-        }
+        writer.transfer(held, legalEntityId, sourceAgentId, targetAgentId, actorUserId, correlationId);
 
         jdbc.update("INSERT INTO promotion_transfer_receipt (legal_entity_id, operation_id, transition_id, source_agent_id, target_agent_id, transferred_count) VALUES (?, ?, ?, ?, ?, ?)",
                 legalEntityId, operationId, transitionId, source, target, held.size());
@@ -115,22 +97,4 @@ public class PromotionOwnershipTransferStore implements ClientOwnershipTransferP
         return new TransferOutcome(held.size(), Math.toIntExact(remaining == null ? 0L : remaining));
     }
 
-    private AuditEvent auditEvent(Client client, String legalEntityId, UUID sourceAgentId, UUID targetAgentId,
-            UUID actorUserId, String correlationId, Instant now) {
-        UUID eventId = UUID.randomUUID();
-        String payload = "{\"clientId\":\"" + client.clientId().value()
-                + "\",\"changes\":[{\"attribute\":\"owningAgentId\",\"before\":\"" + sourceAgentId
-                + "\",\"after\":\"" + targetAgentId + "\"}]}";
-        return new AuditEvent(
-                eventId,
-                "audit:transfer:" + client.clientId().value() + ":" + eventId,
-                correlationId,
-                legalEntityId,
-                actorUserId.toString(),
-                client.clientId().value(),
-                AuditAction.UPDATE,
-                AuditOutcome.SUCCESS,
-                now,
-                encryption.encrypt(payload));
-    }
 }

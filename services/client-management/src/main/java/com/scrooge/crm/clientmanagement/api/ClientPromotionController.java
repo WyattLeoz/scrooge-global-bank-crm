@@ -230,5 +230,14 @@ public class ClientPromotionController {
 
     public record BlockRequest(@NotNull UUID agentUserId) {}
 
+    @PostMapping("/{transitionId}/release")
+    @Operation(operationId = "releaseCompletedPromotion", summary = "Root-only release of a completed promotion block before demotion",
+        security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void release(@AuthenticationPrincipal AccessTokenIdentity caller, @PathVariable UUID transitionId,
+            @Valid @RequestBody BlockRequest body) {
+        promotions.releaseCompleted(caller, transitionId, body.agentUserId());
+    }
+
     public record TransferRequest(@NotNull UUID agentUserId, @NotNull UUID targetAgentId, @NotNull UUID operationId) {}
 }

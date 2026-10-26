@@ -66,7 +66,11 @@ final class LiveUserAuthorizationFilter extends OncePerRequestFilter {
         }
 
         try {
-            Actor actor = authorization.authorizeApiRequest(
+            boolean reassignment = "POST".equals(request.getMethod()) &&
+                (request.getContextPath() + "/api/v1/client-reassignments").equals(request.getRequestURI());
+            Actor actor = reassignment ? authorization.authorizeReassignment(identity,
+                "true".equalsIgnoreCase(request.getHeader(USER_INITIATED_HEADER)),
+                CorrelationIdFilter.correlationId(request)) : authorization.authorizeApiRequest(
                 identity,
                 "true".equalsIgnoreCase(request.getHeader(USER_INITIATED_HEADER)),
                 CorrelationIdFilter.correlationId(request),

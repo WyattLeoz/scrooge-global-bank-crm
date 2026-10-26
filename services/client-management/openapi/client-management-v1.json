@@ -32,6 +32,315 @@
     "description" : "Agent client-profile lifecycle management"
   } ],
   "paths" : {
+"/api/v1/client-reassignments": {
+    "post": {
+      "operationId": "reassignClients",
+      "summary": "Admin or Root Admin reassignment of selected clients or all clients of one owner",
+      "security": [
+        {
+          "bearerAuth": [
+            "client-management/clients.write"
+          ]
+        }
+      ],
+      "parameters": [
+        {
+          "name": "Idempotency-Key",
+          "in": "header",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "sourceAgentId",
+                "targetAgentId",
+                "allClients"
+              ],
+              "properties": {
+                "sourceAgentId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "targetAgentId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "clientIds": {
+                  "type": "array",
+                  "maxItems": 100,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "allClients": {
+                  "type": "boolean",
+                  "description": "True transfers every non-deleted client of the source at execution time; otherwise clientIds must be nonempty."
+                }
+              }
+            }
+          }
+        }
+      },
+      "responses": {
+        "200": {
+          "description": "Atomic transfer completed or original receipt replayed",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "transferredCount"
+                ],
+                "properties": {
+                  "transferredCount": {
+                    "type": "integer",
+                    "format": "int32"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "400": {
+          "description": "Request refused",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "401": {
+          "description": "Request refused",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Request refused",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "409": {
+          "description": "Request refused",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "503": {
+          "description": "Authorization dependency unavailable",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "/api/v1/client-reassignments/owners": {
+    "get": {
+      "operationId": "listClientOwners",
+      "summary": "Administrator list of owners with remaining clients, including disabled or deleted owners",
+      "security": [
+        {
+          "bearerAuth": [
+            "client-management/clients.read"
+          ]
+        }
+      ],
+      "responses": {
+        "200": {
+          "description": "Stable owner IDs within the current legal entity",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "400": {
+          "description": "Request refused",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "401": {
+          "description": "Request refused",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Request refused",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "409": {
+          "description": "Request refused",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "503": {
+          "description": "Authorization dependency unavailable",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "/internal/v1/promotion-transitions/{transitionId}/release": {
+    "post": {
+      "operationId": "releaseCompletedPromotion",
+      "summary": "Root-only release of a completed promotion block before demotion",
+      "security": [
+        {
+          "bearerAuth": []
+        }
+      ],
+      "parameters": [
+        {
+          "name": "transitionId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "agentUserId"
+              ],
+              "properties": {
+                "agentUserId": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      },
+      "responses": {
+        "204": {
+          "description": "Completed block released idempotently"
+        },
+        "400": {
+          "description": "Request refused",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "401": {
+          "description": "Request refused",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Request refused",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "409": {
+          "description": "Request refused",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "503": {
+          "description": "Authorization dependency unavailable",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+
     "/api/v1/clients/{clientId}" : {
       "get" : {
         "tags" : [ "Clients" ],
@@ -1254,7 +1563,7 @@
         "summary" : "List and search client profiles",
         "description" : "Retrieves client profiles within the legal entity: assigned clients for Agents, or all clients for read-only administrators. Supports searching across name, email, and phone, and filtering by lifecycle and verification status. Excludes soft-deleted clients.",
         "operationId" : "listClients",
-        "parameters" : [ {
+        "parameters" : [{"name":"owningAgentId","in":"query","required":false,"schema":{"type":"string","format":"uuid"}}, {
           "name" : "search",
           "in" : "query",
           "description" : "Case-insensitive substring search across client name, email, or phone",

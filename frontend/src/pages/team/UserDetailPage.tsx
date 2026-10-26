@@ -1,13 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpCircle, Ban, KeyRound, Mail, MailPlus, PencilLine, Power, ShieldQuestion, Trash2, UserCheck } from 'lucide-react';
+import { Ban, KeyRound, Mail, MailPlus, PencilLine, Power, ShieldQuestion, Trash2, UserCheck } from 'lucide-react';
 import { API_MODE } from '@/api/http';
-import type { CrmUser, EmailChangeRequest, PromotionTransition } from '@/api/types';
+import type { CrmUser, EmailChangeRequest } from '@/api/types';
 import { userManagement } from '@/api/userManagement';
 import { useCurrentUser } from '@/auth/session';
 import { TopBar } from '@/components/layout/TopBarSlot';
-import { Chip, Pill, UserStatusPill } from '@/components/ui/Badge';
+import { Chip, UserStatusPill } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, DataRow, MetricCard, PageHeader } from '@/components/ui/Card';
 import { TextField } from '@/components/ui/Field';
@@ -17,20 +17,9 @@ import { fieldErrorMap, isCode } from '@/lib/errors';
 import { formatDateTime, roleLabel } from '@/lib/format';
 import { CommandDialog } from './CommandDialog';
 import { MfaRecoveryDialog } from './MfaRecoveryDialog';
+import { PromotionHandover } from './PromotionHandover';
 
-type Action =
-  | 'name'
-  | 'resend'
-  | 'reset'
-  | 'mfa'
-  | 'email'
-  | 'emailVerify'
-  | 'disable'
-  | 'enable'
-  | 'delete'
-  | 'promote'
-  | 'promoteComplete'
-  | 'promoteCancel';
+type Action = 'name' | 'resend' | 'reset' | 'mfa' | 'email' | 'emailVerify' | 'disable' | 'enable' | 'delete' | 'demote';
 
 function usePersisted<T>(key: string): [T | null, (value: T | null) => void] {
   const [value, setValue] = useState<T | null>(() => {
@@ -73,7 +62,6 @@ function UserDetail({ user }: { user: CrmUser }) {
   const [newEmail, setNewEmail] = useState('');
   const [code, setCode] = useState('');
   const [confirmText, setConfirmText] = useState('');
-  const [promotion, setPromotion] = usePersisted<PromotionTransition>(`precision-ledger-promotion:${user.id}`);
   const [emailChange, setEmailChange] = usePersisted<EmailChangeRequest>(`precision-ledger-email-change:${user.id}`);
 
   const self = user.id === me.id;
@@ -255,42 +243,12 @@ function UserDetail({ user }: { user: CrmUser }) {
             </Card>
           )}
 
-          {canPromote && (
-            <Card className="divide-y divide-line-subtle lg:col-span-2">
-              <h2 className="eyebrow px-5 pt-5 pb-3">Agent-to-Admin promotion · Root only</h2>
-              <ActionRow
-                icon={<ArrowUpCircle className="size-4" />}
-                title={promotion ? 'Promotion handover in progress' : 'Promote to Admin'}
-                text={
-                  API_MODE !== 'mock' ? (
-                    'Client handover integration is pending. Promotion is available in the demo only.'
-                  ) : promotion ? (
-                    <span className="flex flex-wrap items-center gap-2">
-                      Transition <CopyId id={promotion.transitionId} />{' '}
-                      <Pill tone={promotion.status === 'READY' ? 'emerald' : 'amber'}>{promotion.status}</Pill>
-                      <span>Completion requires zero client assignments.</span>
-                    </span>
-                  ) : (
-                    'Starts a handover. The Agent keeps their role until every client assignment has been handed over.'
-                  )
-                }
-                action={
-                  promotion ? (
-                    <div className="flex gap-2">
-                      <Button size="sm" onClick={() => setAction('promoteCancel')}>
-                        Cancel
-                      </Button>
-                      <Button size="sm" variant="primary" onClick={() => setAction('promoteComplete')}>
-                        Complete
-                      </Button>
-                    </div>
-                  ) : (
-                    <Button size="sm" disabled={API_MODE !== 'mock'} onClick={() => setAction('promote')}>
-                      Start
-                    </Button>
-                  )
-                }
-              />
+          {canPromote && <PromotionHandover user={user} />}
+
+          {isRoot && !self && user.role === 'ADMIN' && user.status === 'ACTIVE' && (
+            <Card className="p-5 lg:col-span-2">
+              <h2 className="eyebrow mb-3">Admin-to-Agent demotion · Root only</h2>
+              <Button onClick={() => setAction('demote')}>Demote to Agent</Button>
             </Card>
           )}
 
@@ -469,47 +427,16 @@ function UserDetail({ user }: { user: CrmUser }) {
       </CommandDialog>
 
       <CommandDialog
-        open={action === 'promote'}
+        open={action === 'demote'}
         onClose={close}
-        title={`Start promotion for ${name}?`}
-        description="This begins an Agent-to-Admin handover. The user keeps the Agent role until you complete it, which requires zero client assignments."
-        confirmLabel="Start handover"
-        run={(key) => userManagement.startPromotion(user.id, { idempotencyKey: key })}
-        onDone={(t) => {
-          setPromotion(t);
-          toast('Promotion handover started.');
-        }}
-      />
-
-      <CommandDialog
-        open={action === 'promoteComplete'}
-        onClose={close}
-        title={`Complete promotion for ${name}?`}
-        description="Client Management must report zero client assignments. On success the user becomes an Admin and loses all client and account access."
-        confirmLabel="Complete promotion"
-        run={(key) =>
-          userManagement.completePromotion(user.id, promotion!.transitionId, { idempotencyKey: key }).catch((e) => {
-            if (isCode(e, 'CLIENT_ASSIGNMENTS_REMAIN')) setPromotion({ ...promotion!, status: 'BLOCKED' });
-            throw e;
-          })
-        }
+        title={`Demote ${name} to Agent?`}
+        description="Administrative access will be removed and all sessions ended. The user must sign in again as an Agent. No clients are assigned automatically."
+        confirmLabel="Demote to Agent"
+        tone="danger"
+        run={(key) => userManagement.demote(user.id, key)}
         onDone={() => {
-          setPromotion(null);
           refresh();
-          toast(`${name} is now an Admin.`);
-        }}
-      />
-
-      <CommandDialog
-        open={action === 'promoteCancel'}
-        onClose={close}
-        title="Cancel promotion handover?"
-        description="The user remains an Agent with their current client assignments."
-        confirmLabel="Cancel handover"
-        run={() => userManagement.cancelPromotion(user.id, promotion!.transitionId)}
-        onDone={() => {
-          setPromotion(null);
-          toast('Promotion cancelled.');
+          toast(`${name} is now an Agent.`);
         }}
       />
 
@@ -518,7 +445,7 @@ function UserDetail({ user }: { user: CrmUser }) {
         onClose={close}
         tone="danger"
         title={`Disable ${name}?`}
-        description="Access is withdrawn and every active session ends immediately. You can re-enable the user later; they must sign in again."
+        description="Access is withdrawn and every active session ends immediately. Reassign any clients afterward from the client registry using the owning Agent filter. You can re-enable the user later."
         confirmLabel="Disable user"
         run={(key) =>
           userManagement.disableUser(user.id, { idempotencyKey: key }).catch((e) => {
@@ -552,7 +479,7 @@ function UserDetail({ user }: { user: CrmUser }) {
         }}
         tone="danger"
         title={`Permanently delete ${name}?`}
-        description="This cannot be undone. The user is removed from the directory, every session ends, the email stays reserved, and audit attribution is retained."
+        description="This cannot be undone. The user is removed from the directory and every session ends. Reassign any clients afterward from the client registry using the owning Agent filter. Audit attribution is retained."
         confirmLabel="Delete permanently"
         canSubmit={confirmText.trim().toLowerCase() === user.email.toLowerCase()}
         run={(key) => userManagement.deleteUser(user.id, { idempotencyKey: key })}

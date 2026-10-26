@@ -3,8 +3,13 @@ package com.scrooge.crm.clientmanagement.domain.client;
 public record ClientSearchCriteria(
     String search,
     ClientLifecycle lifecycle,
-    VerificationStatus verificationStatus
+    VerificationStatus verificationStatus,
+    java.util.UUID owningAgentId
 ) {
+
+    public ClientSearchCriteria(String search, ClientLifecycle lifecycle, VerificationStatus verificationStatus) {
+        this(search, lifecycle, verificationStatus, null);
+    }
 
     public ClientSearchCriteria {
         if (search != null) {

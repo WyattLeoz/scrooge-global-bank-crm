@@ -25,7 +25,7 @@ import org.springframework.web.client.RestClient;
 
 /** Delegates the validated Root sign-in; redirects never receive its bearer token. */
 @Component
-public class HttpClientTransitionAdapter implements ClientTransitionPort {
+public class HttpClientTransitionAdapter implements ClientTransitionPort, com.scrooge.crm.usermanagement.domain.clienttransition.CompletedPromotionReleasePort {
     private final RestClient client;
     private final Supplier<String> token;
 
@@ -103,6 +103,15 @@ public class HttpClientTransitionAdapter implements ClientTransitionPort {
         if (response == null || !id.equals(response.transitionId()) || response.agentUserId() == null
                 || response.blockActive() == null || response.remainingAssignmentCount() == null) throw unavailable();
         return new ClientTransitionState(response.blockActive(), response.remainingAssignmentCount());
+    }
+
+    @Override
+    public void releaseCompletedTransition(UUID transitionId, UUID agentUserId) {
+        try {
+            client.post().uri("/internal/v1/promotion-transitions/{id}/release", transitionId)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token.get())
+                    .body(new BlockRequest(agentUserId)).retrieve().toBodilessEntity();
+        } catch (RuntimeException failure) { throw unavailable(); }
     }
 
     private static ProblemException unavailable() {

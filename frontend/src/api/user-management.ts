@@ -58,6 +58,7 @@ export interface UserOperationSpec {
  * treated as authoritative here (see task 01's reconciliation note).
  */
 export const USER_MANAGEMENT_OPERATIONS: readonly UserOperationSpec[] = [
+  { operationId: 'demoteUser', method: 'POST', path: '/v1/users/{userId}/demotions', idempotencyKey: true, successStatus: 204 },
   { operationId: 'getMfaRecoveryStatus', method: 'GET', path: '/v1/me/mfa-recovery-status', idempotencyKey: false, successStatus: 200 },
   { operationId: 'getMyEmailChangeRequest', method: 'GET', path: '/v1/me/email-change-request', idempotencyKey: false, successStatus: 200 },
   {

@@ -45,6 +45,17 @@ public class ClientPromotionService {
         assignments.cancel(entity.id(), id, agent);
     }
 
+    public void releaseCompleted(AccessTokenIdentity identity, UUID id, UUID agent) {
+        requireRoot(identity);
+        var intent = intents.current(agent);
+        if (intent == null || !"ADMIN".equals(intent.targetRole()) || !"COMPLETED".equals(intent.status())
+                || !id.equals(intent.transitionId()) || !agent.equals(intent.targetUserId())) {
+            throw DomainException.conflict("Only a completed promotion of a current Admin may be released");
+        }
+        // Retain the terminal tombstone so a delayed block call cannot reactivate this transition.
+        assignments.cancel(entity.id(), id, agent);
+    }
+
     /** Moves the promoted Agent's remaining clients to a receiving Agent while the handover is open. */
     public TransferState transfer(AccessTokenIdentity identity, UUID transitionId, UUID sourceAgentId, UUID targetAgentId,
             String correlationId, UUID operationId) {

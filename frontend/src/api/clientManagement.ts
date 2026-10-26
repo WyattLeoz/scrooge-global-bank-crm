@@ -10,6 +10,7 @@ import type {
 } from './types';
 
 export interface ClientQuery {
+  owningAgentId?: string;
   search?: string;
   lifecycle?: Exclude<ClientLifecycle, 'DELETED'>;
   verificationStatus?: VerificationStatus;
@@ -18,6 +19,9 @@ export interface ClientQuery {
 }
 
 export const clientManagement = {
+  owners: () => request<string[]>('/api/v1/client-reassignments/owners'),
+  reassign: (body: { sourceAgentId: string; targetAgentId: string; clientIds: string[]; allClients: boolean }, idempotencyKey: string) =>
+    request<{ transferredCount: number }>('/api/v1/client-reassignments', { method: 'POST', body, idempotencyKey, userInitiated: true }),
   list: (query: ClientQuery) => request<ClientPage>('/api/v1/clients', { query: { ...query } }),
   get: (clientId: string) => request<Client>(`/api/v1/clients/${clientId}`),
   create: (body: ClientProfile) => request<Client>('/api/v1/clients', { method: 'POST', body, userInitiated: true }),

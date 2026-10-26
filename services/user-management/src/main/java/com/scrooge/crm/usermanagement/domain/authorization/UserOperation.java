@@ -28,6 +28,7 @@ public enum UserOperation {
     ENABLE_USER(TargetKind.USER),
     DELETE_USER(TargetKind.USER),
     START_PROMOTION(TargetKind.USER),
+    DEMOTE_USER(TargetKind.USER),
     COMPLETE_PROMOTION(TargetKind.USER),
     COMPLETE_PROMOTION_REPLAY(TargetKind.USER),
     CANCEL_PROMOTION(TargetKind.USER),

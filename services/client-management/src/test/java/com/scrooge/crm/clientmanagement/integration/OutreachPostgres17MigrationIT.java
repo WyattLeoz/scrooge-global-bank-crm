@@ -39,10 +39,11 @@ class OutreachPostgres17MigrationIT {
               opening_date,initial_deposit,currency,branch_id,created_at)
             VALUES (?,?,'pg17-fixture','Savings','Inactive',current_date,0,'SGD','synthetic',now())
             """,account,client);
-        var latest = configuration.target("latest").load();
-        assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
-        latest.validate();
-        assertThat(latest.migrate().migrationsExecuted).isZero();
+        // This regression covers the V19 upgrade; later feature migrations have their own checks.
+        var v19 = configuration.target("19").load();
+        assertThat(v19.migrate().migrationsExecuted).isEqualTo(1);
+        v19.validate();
+        assertThat(v19.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("SELECT first_name FROM client_management.client WHERE client_id=?",String.class,client)).isEqualTo("Synthetic");
         assertThat(jdbc.queryForObject("SELECT initial_deposit FROM client_management.bank_account WHERE account_id=?",BigDecimal.class,account)).isEqualByComparingTo("0");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM client_management.flyway_schema_history WHERE success AND version IS NOT NULL",Integer.class)).isEqualTo(19);

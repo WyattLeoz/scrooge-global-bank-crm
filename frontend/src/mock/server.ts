@@ -86,7 +86,8 @@ class Problem {
 }
 
 const now = () => new Date().toISOString();
-const ok = (body: unknown, status = 200): TransportResponse => ({ status, headers: {}, body });
+// HTTP responses are snapshots: sharing mutable database objects hides changes from query caches.
+const ok = (body: unknown, status = 200): TransportResponse => ({ status, headers: {}, body: structuredClone(body) });
 const noContent = (): TransportResponse => ({ status: 204, headers: {}, body: undefined });
 
 function audit(
@@ -539,6 +540,120 @@ function requireRoot(actor: CrmUser) {
 
 const assignedClients = (agentId: string) => db.clients.filter((c) => c.owningAgentId === agentId && c.lifecycle !== 'DELETED').length;
 
+const activeHandover = (agentId: string) =>
+  Object.values(db.promotions).some((t) => t.userId === agentId && !['CANCELLED', 'COMPLETED'].includes(t.status));
+
+function promotionView(id: string, transitionId: string) {
+  const transition = db.promotions[transitionId];
+  if (!transition || transition.userId !== id) throw new Problem(409, 'PROMOTION_CONFLICT', 'Refresh handover');
+  return {
+    transitionId,
+    status: transition.status,
+    targetUserId: id,
+    blockActive: !['CANCELLED', 'COMPLETED'].includes(transition.status),
+    remainingAssignmentCount: assignedClients(id),
+  };
+}
+
+function moveClients(actor: CrmUser, source: string, target: string, clients: Client[], correlationId: string) {
+  const receiver = findUser(target);
+  if (source === target || receiver.role !== 'AGENT' || receiver.status !== 'ACTIVE' || activeHandover(target))
+    throw new Problem(409, 'INELIGIBLE_TRANSFER_TARGET', 'Choose a different active Agent');
+  for (const client of clients) {
+    client.owningAgentId = target;
+    client.updatedAt = new Date().toISOString();
+    client.recordVersion++;
+    audit(
+      'CLIENT_MANAGEMENT',
+      actor,
+      'UPDATE',
+      'SUCCEEDED',
+      { clientId: client.clientId },
+      correlationId,
+      updateRecord([{ attribute: 'owningAgentId', before: source, after: target }], client.clientId, actor.id, now()),
+    );
+  }
+}
+
+route('GET', '/api/v1/users/:id/promotion-transitions/current', (req, [id]) => {
+  const actor = authenticate(req);
+  requireRoot(actor);
+  const entry = Object.entries(db.promotions)
+    .filter(([, t]) => t.userId === id)
+    .at(-1);
+  return ok({ targetRole: findUser(id).role, transition: entry ? promotionView(id, entry[0]) : null });
+});
+
+route('POST', '/api/v1/users/:id/promotion-transitions/:id/refresh', (req, [id, transitionId]) => {
+  requireRoot(authenticate(req));
+  const view = promotionView(id, transitionId);
+  if (!['COMPLETED', 'CANCELLED'].includes(view.status)) db.promotions[transitionId].status = assignedClients(id) ? 'BLOCKED' : 'READY';
+  return ok(promotionView(id, transitionId));
+});
+
+route('POST', '/api/v1/users/:id/promotion-transitions/:id/client-transfers', (req, [id, transitionId]) => {
+  const actor = authenticate(req);
+  requireRoot(actor);
+  const view = promotionView(id, transitionId);
+  if (!['BLOCKED', 'READY', 'PENDING'].includes(view.status)) throw new Problem(409, 'PROMOTION_CONFLICT', 'Refresh handover');
+  const target = (req.body as { targetAgentId: string }).targetAgentId;
+  const clients = db.clients.filter((c) => c.owningAgentId === id && c.lifecycle !== 'DELETED');
+  moveClients(actor, id, target, clients, req.headers['X-Correlation-ID']);
+  db.promotions[transitionId].status = 'READY';
+  return ok({ transition: promotionView(id, transitionId), transferredCount: clients.length });
+});
+
+route('POST', '/api/v1/users/:id/demotions', (req, [id]) => {
+  const actor = authenticate(req);
+  requireRoot(actor);
+  return withIdempotency(req, actor, () => {
+    const user = findUser(id);
+    if (user.role !== 'ADMIN' || user.status !== 'ACTIVE')
+      throw new Problem(409, 'USER_STATUS_CONFLICT', 'Only active Admins can be demoted');
+    user.role = 'AGENT';
+    for (const [sid, uid] of Object.entries(db.sessions)) if (uid === id) delete db.sessions[sid];
+    audit('USER_MANAGEMENT', actor, 'USER_ROLE_CHANGED', 'SUCCEEDED', { userId: id }, req.headers['X-Correlation-ID']);
+    return ok(undefined, 204);
+  });
+});
+
+route('GET', '/api/v1/client-reassignments/owners', (req) => {
+  requireAdmin(authenticate(req));
+  return ok(
+    [
+      ...new Set(db.clients.filter((c) => c.lifecycle !== 'DELETED' && c.legalEntityId === LEGAL_ENTITY).map((c) => c.owningAgentId)),
+    ].sort(),
+  );
+});
+
+route('POST', '/api/v1/client-reassignments', (req) => {
+  const actor = authenticate(req);
+  requireAdmin(actor);
+  return withIdempotency(req, actor, () => {
+    const body = req.body as { sourceAgentId: string; targetAgentId: string; clientIds: string[]; allClients: boolean };
+    if (
+      !body.sourceAgentId ||
+      !body.targetAgentId ||
+      (body.allClients ? body.clientIds.length !== 0 : body.clientIds.length === 0) ||
+      body.clientIds.length > 100 ||
+      new Set(body.clientIds).size !== body.clientIds.length
+    )
+      throw new Problem(400, 'invalid-request', 'Choose clients or transfer all');
+    if (activeHandover(body.sourceAgentId)) throw new Problem(409, 'PROMOTION_CONFLICT', 'Use promotion handover');
+    const clients = db.clients.filter(
+      (c) =>
+        c.legalEntityId === LEGAL_ENTITY &&
+        c.owningAgentId === body.sourceAgentId &&
+        c.lifecycle !== 'DELETED' &&
+        (body.allClients || body.clientIds.includes(c.clientId)),
+    );
+    if (!body.allClients && clients.length !== body.clientIds.length)
+      throw new Problem(409, 'OWNERSHIP_CONFLICT', 'Refresh client selection');
+    moveClients(actor, body.sourceAgentId, body.targetAgentId, clients, req.headers['X-Correlation-ID']);
+    return ok({ transferredCount: clients.length });
+  });
+});
+
 route('POST', '/api/v1/users/:id/promotion-transitions', (req, [id]) => {
   const actor = authenticate(req);
   requireRoot(actor);
@@ -550,7 +665,7 @@ route('POST', '/api/v1/users/:id/promotion-transitions', (req, [id]) => {
     const status = assignedClients(id) > 0 ? 'BLOCKED' : 'READY';
     db.promotions[transitionId] = { userId: id, status };
     audit('USER_MANAGEMENT', actor, 'PROMOTION_STARTED', 'SUCCEEDED', { userId: id }, req.headers['X-Correlation-ID']);
-    return ok({ transitionId, status }, 202);
+    return ok(promotionView(id, transitionId), 202);
   });
 });
 
@@ -612,12 +727,15 @@ route('GET', '/api/v1/clients', (req, _p, q) => {
   const lifecycle = q.get('lifecycle');
   const verification = q.get('verificationStatus');
   const search = (q.get('search') ?? '').trim().toLowerCase();
+  const owner = q.get('owningAgentId');
+  if (owner && actor.role === 'AGENT') throw new Problem(403, 'FORBIDDEN', 'Owner filtering requires an administrator');
   if (lifecycle === 'DELETED') throw new Problem(400, 'invalid-request', 'Invalid filter', 'Deleted clients cannot be listed.');
   if (search.length > 100) throw new Problem(400, 'invalid-request', 'Search too long', 'Search is limited to 100 characters.');
   const items = db.clients
     .filter(
       (c) => c.legalEntityId === LEGAL_ENTITY && (actor.role !== 'AGENT' || c.owningAgentId === actor.id) && c.lifecycle !== 'DELETED',
     )
+    .filter((c) => !owner || c.owningAgentId === owner)
     .filter((c) => !lifecycle || c.lifecycle === lifecycle)
     .filter((c) => !verification || c.verificationStatus === verification)
     .filter(
@@ -635,6 +753,7 @@ route('GET', '/api/v1/clients', (req, _p, q) => {
 route('POST', '/api/v1/clients', (req) => {
   const actor = authenticate(req);
   requireAgent(actor);
+  if (activeHandover(actor.id)) throw new Problem(409, 'PROMOTION_CONFLICT', 'Assignments are blocked during promotion');
   const profile = validateClient(req.body as Partial<ClientProfile>);
   ensureUniqueContact(profile);
   const client: Client = {
