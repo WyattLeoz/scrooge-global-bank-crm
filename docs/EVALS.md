@@ -7,7 +7,7 @@ Unit tests check our code. Evals check what the AI actually does: they run the r
 | **Draft reply** | Nova Lite (judge: Nova Pro) | case service: `ReplyDraftEvals`, `evals/`, `src/test/resources/evals/reply-drafts*.json` | safety checks, on pull requests that touch drafting | [Draft reply](#draft-reply) |
 | **Classification** | Nova Lite | case service: `ClassificationEvals`, `src/test/resources/evals/classification-hard.json` | hard rules, on pull requests that touch classification | [Classification](#classification) |
 | **Document reading** | Nova Pro (and Nova Lite for a new name) | document reader: `evals/read_documents.py`; case service: `DocumentEvals`, `evals/Document*`, `src/test/resources/evals/documents/`, `document-cases.json` | hard rule, on pull requests that touch document reading | [Document reading](#document-reading) |
-| **Ask the lake** | Kimi K3 (judge: Nova Pro) | lake exporter: `agent_eval.py`, `rubric.py`, `evals/` | no, run by hand | [lake README](../services/lake-exporter/README.md#evals) |
+| **Ask the lake** | Kimi K3 (judge: Nova Pro) | lake exporter: `agent_eval.py`, `rubric.py`, `evals/`; online: `online.py` | no, run by hand; online: a sample of real answers each night | [lake README](../services/lake-exporter/README.md#evals), [online evals](../services/lake-exporter/README.md#online-evals) |
 
 ## Draft reply
 

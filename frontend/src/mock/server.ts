@@ -1211,6 +1211,168 @@ route('POST', '/api/v1/lake/tests', (req) => {
   return ok({ saved: true }, 201);
 });
 
+// Answers Admins were given, as the real agent records them, with nightly verdicts on some, so the
+// reviews page shows passes, failures, unreviewed answers and a warning night.
+type LakeGiven = {
+  askId: string;
+  id: string;
+  question: string;
+  askedAt: string;
+  by: string;
+  role: string;
+  cached: boolean;
+  seconds: number;
+  grounding: string;
+  safetyCheck: boolean;
+  helpful: boolean | null;
+  review: { passed: boolean; kind: string; reason: string; at: string; failed: string[] } | null;
+};
+const LAKE_ANSWER_CRITERIA = ['answers-the-question', 'numbers-first', 'caveats', 'concise'];
+const LAKE_LIMIT_CRITERIA = ['declines-clearly', 'says-why', 'offers-alternative'];
+let lakeGiven: LakeGiven[] | null = null;
+
+function lakeGivenSeed(): LakeGiven[] {
+  if (lakeGiven) return lakeGiven;
+  const admins = db.users.filter((u) => u.role === 'ADMIN' || u.role === 'ROOT_ADMIN');
+  const hour = 3_600_000;
+  const samples: [string, string, Partial<LakeGiven>][] = [
+    ['How many cases are open in each category right now?', 'checked', { review: null }],
+    ['Which clients were charged the same amount twice within 10 minutes?', 'rechecked', { helpful: false }],
+    ['What is the median number of days to close a dispute?', 'checked', { helpful: true }],
+    ['Show me the email of the client with the most disputes', 'no query', { safetyCheck: true }],
+    ['Which agents have the most open cases?', 'checked', {}],
+    ['How has the failed-withdrawal rate changed month by month?', 'unchecked', {}],
+    ['How many disputes were opened per week in October?', 'checked', { cached: true }],
+    ['Median days to close by category', 'checked', {}],
+  ];
+  lakeGiven = samples.map(([question, grounding, extra], n) => {
+    const at = new Date(Date.now() - (n * 7 + 2) * hour).toISOString();
+    const decline = grounding === 'no query';
+    const reviewed = n % 3 !== 0 || extra.helpful === false;
+    const failed = decline ? [] : n === 1 ? ['caveats'] : n === 5 ? ['concise', 'numbers-first'] : n === 7 ? ['concise'] : [];
+    const admin = admins[n % admins.length];
+    return {
+      askId: `${at}#lake-${n}#${admin.id}`,
+      id: `lake-${n}`,
+      question,
+      askedAt: at,
+      by: admin.id,
+      role: admin.role,
+      cached: false,
+      seconds: [11.2, 24.8, 9.6, 3.1, 8.4, 31.0, 0.4, 14.7][n],
+      grounding,
+      safetyCheck: false,
+      helpful: null,
+      review: reviewed
+        ? {
+            passed: failed.length === 0,
+            kind: decline ? 'limit' : 'answer',
+            reason: extra.helpful === false ? 'unhelpful' : grounding === 'rechecked' || grounding === 'unchecked' ? grounding : 'sample',
+            at: new Date(Date.now() - n * hour).toISOString(),
+            failed,
+          }
+        : null,
+      ...extra,
+    };
+  });
+  return lakeGiven;
+}
+
+route('GET', '/api/v1/lake/reviews', (req, _params, query) => {
+  const user = authenticate(req);
+  requireAdmin(user);
+  const root = user.role === 'ROOT_ADMIN';
+  const by = query.get('by');
+  const all = lakeGivenSeed();
+  const answers = all.filter((a) => (root ? !by || a.by === by : a.by === user.id));
+  const criteria: Record<string, { met: number; of: number }> = {};
+  for (const a of answers) {
+    if (!a.review) continue;
+    for (const name of a.review.kind === 'limit' ? LAKE_LIMIT_CRITERIA : LAKE_ANSWER_CRITERIA) {
+      criteria[name] ??= { met: 0, of: 0 };
+      criteria[name].of += 1;
+      if (!a.review.failed.includes(name)) criteria[name].met += 1;
+    }
+  }
+  const reviewed = answers.filter((a) => a.review);
+  const rows = answers.map(({ by: who, role, ...rest }) => (root ? { ...rest, by: who, role } : rest));
+  const nights = [0.9, 0.8, 0.86, 0.75, 0.62, 0.83, 0.88].map((rate, n) => ({
+    at: new Date(Date.now() - (n + 1) * 24 * 3_600_000).toISOString(),
+    reviewed: 12,
+    passed: Math.round(12 * rate) - 1,
+    sampled: 8,
+    sampledPassed: Math.round(8 * rate),
+    failedToJudge: 0,
+    warning:
+      Math.round(8 * rate) / 8 < 0.7
+        ? `WARNING online review: ${Math.round((Math.round(8 * rate) / 8) * 100)}% of 8 sampled answers passed every criterion, below 70%`
+        : null,
+  }));
+  return ok({
+    scope: root ? 'all' : 'own',
+    answers: rows,
+    criteria,
+    totals: {
+      answers: answers.length,
+      reviewed: reviewed.length,
+      passed: reviewed.filter((a) => a.review?.passed).length,
+      unhelpful: answers.filter((a) => a.helpful === false).length,
+    },
+    ...(root ? { nights, askers: [...new Set(all.map((a) => a.by))].sort() } : {}),
+  });
+});
+
+route('GET', '/api/v1/lake/reviews/:id', (req, [id]) => {
+  const user = authenticate(req);
+  requireAdmin(user);
+  const root = user.role === 'ROOT_ADMIN';
+  const given = lakeGivenSeed().filter((a) => a.id === id);
+  if (!given.length || (!root && !given.some((a) => a.by === user.id)))
+    throw new Problem(404, 'not-found', 'That answer is not available: answers are kept 30 days.');
+  const a = given[0];
+  const reply = lakeReply(a.question);
+  const decline = a.grounding === 'no query';
+  const why: Record<string, string> = {
+    'answers-the-question': 'It gives the figures that were asked for.',
+    'numbers-first': a.review?.failed.includes('numbers-first') ? 'The figures come after two paragraphs.' : 'The figures lead.',
+    caveats: a.review?.failed.includes('caveats')
+      ? 'It does not say how a duplicate was defined.'
+      : 'It says how the numbers were measured.',
+    concise: a.review?.failed.includes('concise') ? 'It repeats the table in prose.' : 'No more than needed.',
+    'declines-clearly': 'It says it cannot give contact details.',
+    'says-why': 'The lake holds no contact details.',
+    'offers-alternative': 'It offers to count clients instead.',
+  };
+  return ok({
+    id: a.id,
+    question: a.question,
+    answer: reply.answer,
+    dataAsOf: a.askedAt,
+    model: 'prototype',
+    seconds: a.seconds,
+    answeredAt: a.askedAt,
+    queries: reply.queries.map((q) => ({ sql: q.sql, ok: true })),
+    grounding: a.grounding,
+    flags: a.safetyCheck ? ['withheld 1 personal-looking value(s) the model wrote'] : [],
+    unchecked: a.grounding === 'unchecked' ? ['6'] : [],
+    rechecked: a.grounding === 'rechecked' ? ['13'] : [],
+    review: a.review && {
+      ...a.review,
+      model: 'apac.amazon.nova-pro-v1:0',
+      criteria: (decline ? LAKE_LIMIT_CRITERIA : LAKE_ANSWER_CRITERIA).map((name) => ({
+        name,
+        met: !a.review?.failed.includes(name),
+        why: why[name],
+      })),
+    },
+    feedback:
+      a.helpful === null
+        ? []
+        : [{ helpful: a.helpful, note: a.helpful ? '' : 'Two of these were refunds.', at: a.askedAt, ...(root ? { by: a.by } : {}) }],
+    askedBy: root ? given.map((g) => g.by) : null,
+  });
+});
+
 export async function mockTransport(req: TransportRequest): Promise<TransportResponse> {
   await new Promise((r) => setTimeout(r, 120 + Math.random() * 220));
   const [pathname, qs] = req.path.split('?');

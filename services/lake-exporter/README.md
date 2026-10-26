@@ -237,6 +237,44 @@ docker run --rm --env-file /tmp/aws.env -v /tmp/out:/out -v "$PWD/services/lake-
 docker run --rm -v "$PWD/services/lake-exporter/evals":/e:ro crm-lake-exporter:local rubric-calibrate /e/rubric-judgements.jsonl /e/rubric-labels.jsonl
 ```
 
+### Online evals
+
+The three layers above run on fixed questions. Online evals score the answers Admins were really given.
+
+| What | When | Blocks the answer? |
+|---|---|---|
+| **Grounding check**: every number in the answer is in a query result, or the agent is sent back once to check it | Every answer, before the Admin sees it | Yes |
+| **Thumbs**: the Admin's own rating | Whenever they click | No |
+| **Nightly judge** (`judge-online`, [`online.py`](lake_exporter/online.py)): the rubric judge on a sample | 2am Singapore time | No |
+
+**What is kept.** Each answer is remembered for 30 days with its checks, model and time taken, and each time someone is given it (a cached answer can reach several Admins), who, their role and when. Admins are known by their CRM user id, as the Team page lists them.
+
+**Which answers the judge reviews**, from those not reviewed yet:
+
+- every answer marked unhelpful, sent back to check a number, left with an unchecked number, or that tripped a safety check;
+- then 20% of the rest (`LAKE_REVIEW_SHARE`), picked from the answer's id, so a rerun picks the same ones;
+- at most 50 a night (`LAKE_REVIEW_LIMIT`), the ones above first.
+
+**How it judges.** Live questions have no hand-written answer, so only the criteria that need none are used: the four answer criteria, or the three decline criteria for an answer that ran no query that worked. The question-specific criteria belong to the eval cases. Each criterion is one Nova Pro call, so a night of 50 answers is at most 200 calls. A call that fails leaves the answer for the next night.
+
+**The warning.** Answers picked for a sign of trouble fail more often than most, so the pass rate that stands for all answers counts the random share only. When fewer than 70% of it pass every criterion (`LAKE_REVIEW_ALERT`), with at least 5 sampled, the run logs a `WARNING online review` line in the `judge` stream of the lake log group.
+
+**Who sees it.** The **Answer reviews** page, linked from Ask the lake (`GET /api/v1/lake/reviews`):
+
+- an Admin sees the answers they were given, with each one's checks, their own rating and the judge's verdict;
+- a Root Admin sees everyone's, can filter by Admin, and sees each night's pass rate;
+- an answer opens to the judge's reasons, its SQL and its feedback, for a Root Admin or someone it was given to;
+- the page says the judge grades the agent, not the asker, and that Root Admins can see every Admin's questions.
+
+**Run it by hand** on dev, for a night dev was off, by running the `scrooge-crm-dev-lake-judge` task. Locally the agent keeps remembered answers in memory only (its folder holds only what never expires), so a separate `judge-online` there finds nothing to review: point it at a DynamoDB table with `LAKE_STATE_TABLE` instead. The mock CRM serves sample reviews, so the page can be looked at without either.
+
+**Limits:**
+
+- **Calibrated offline only.** The judge's agreement (29 of 30) was measured on eval answers, not live ones, and its labels are Claude's.
+- **Decline or answer is a guess.** An answer is judged as a decline when no query it ran worked, so an answer that queried and then declined is judged as an answer.
+- **Not yet fed back into the eval set.** A confirmed failure still has to be added as a case by hand, with SQL written by a person.
+- **Everything is read whole.** The reviews page and the nightly run read every remembered answer of the last 30 days from DynamoDB. That is fine at a team's scale, not a bank's.
+
 ## Configuration
 
 | Variable | Use |
@@ -252,7 +290,8 @@ docker run --rm -v "$PWD/services/lake-exporter/evals":/e:ro crm-lake-exporter:l
 | `VERIFY_DB_*` | `verify`: a login that can read everything, to look for personal details in the lake |
 | `PORT`, `LAKE_AGENT_MODEL`, `LAKE_ASK_WAIT`, `LAKE_AGENT_WORKERS`, `LAKE_STATE_TABLE`, `LAKE_STATE_DIR`, `LAKE_GLOSSARY_FILE` | `serve`: port (8090), model, seconds before a job id is returned (20), parallel questions (4), the DynamoDB table for what the agent keeps (or, without one, the local folder), and an alternative glossary |
 | `EVAL_RUNS`, `EVAL_ONLY`, `EVAL_WORKERS`, `EVAL_REPORT_DIR`, `LAKE_JUDGE_MODEL` | `agent-eval`: runs per case (2), only cases whose key starts with this (e.g. `possible-`), questions asked at once (4), and where to save answers; `agent-rubric`: the judge model (Nova Pro) |
-| `LAKE_AGENT_AUTH=local` | Trust the `X-Staff-Role` header instead of Cognito. Local only; never set on dev |
+| `LAKE_REVIEW_SHARE`, `LAKE_REVIEW_LIMIT`, `LAKE_REVIEW_ALERT`, `LAKE_JUDGE_MODEL` | `judge-online`: share of untroubled answers sampled (0.2), most answers a run (50), pass rate below which it warns (0.7), the judge model (Nova Pro) |
+| `LAKE_AGENT_AUTH=local` | Trust the `X-Staff-Role` and `X-Staff-Id` headers instead of Cognito. Local only; never set on dev |
 | `USER_MANAGEMENT_URL`, `COGNITO_ISSUER_URI`, `COGNITO_CLIENT_IDS` | `serve` on dev: where to read the caller's role, and which tokens to accept |
 
 ## Deploying to dev
@@ -263,6 +302,7 @@ Everything is in [`terraform/environments/dev/lake.tf`](../../terraform/environm
 - **Setup task**, run by the delivery runner after migrations on start, deploy and resume. It creates the read-only login, its grants and the token key (`scrooge-crm-dev/lake/*` secrets). If it fails, the deploy carries on with a warning.
 - **Export task** every 15 minutes (EventBridge Scheduler). It is off while dev is paused (no NAT) and until a start or deploy has finished.
 - **Lake agent**: two tasks of 2 GB each, behind the internal load balancer at `/api/v1/lake` and the same CloudFront as the rest of the CRM. Either can answer any request, because what they keep is shared in the DynamoDB table `scrooge-crm-dev-lake-agent` (deleted with the environment); a deploy replaces them one at a time, so Ask the lake stays up. They run only while dev is started.
+- **Online judge task** at 2am Singapore time (EventBridge Scheduler). Its role may call Bedrock and read and write the agent's table, nothing else. Like the export, it is off while dev is paused or stopped. See [Online evals](#online-evals).
 - **Athena**: workgroup `scrooge-crm-dev-lake` (stops any query over 1 GB) and the account's `s3tablescatalog`, so the lake is also queryable as `"s3tablescatalog/scrooge-crm-dev-lake"."crm"."cases"`.
 
 Steps:
@@ -281,3 +321,4 @@ The first apply on dev also proved what offline checks could not: the account ma
 - **A full read rewrites the big tables once a day** even when nothing changed, because a merge doesn't record a content fingerprint to compare with.
 - **Judge scores** for real drafts are not in the lake: judging a draft needs its text, which the lake never holds. They stay in the evals.
 - **The eval labels are Claude's**, clearly marked; a person relabelling them turns the judge's agreement figure into a human one.
+- **Online reviews don't become eval cases on their own.** See [Online evals](#online-evals).

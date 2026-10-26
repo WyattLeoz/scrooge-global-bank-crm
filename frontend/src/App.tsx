@@ -75,6 +75,7 @@ const ProviderResetPasswordPage = lazy(() =>
 );
 const ProviderSecurityPage = lazy(() => import('@/pages/security/SecurityPage').then((module) => ({ default: module.SecurityPage })));
 const AskLakePage = lazy(() => import('@/pages/lake/AskLakePage').then((module) => ({ default: module.AskLakePage })));
+const LakeReviewsPage = lazy(() => import('@/pages/lake/LakeReviewsPage').then((module) => ({ default: module.LakeReviewsPage })));
 const TransactionDetailPage = lazy(() =>
   import('@/pages/transactions/TransactionDetailPage').then((module) => ({ default: module.TransactionDetailPage })),
 );
@@ -349,6 +350,14 @@ export function App() {
                 element={
                   <RequireRole roles={admin}>
                     <AskLakePage />
+                  </RequireRole>
+                }
+              />
+              <Route
+                path="lake/reviews"
+                element={
+                  <RequireRole roles={admin}>
+                    <LakeReviewsPage />
                   </RequireRole>
                 }
               />

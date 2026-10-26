@@ -38,6 +38,75 @@ export interface LakeTurn {
   answer: string;
 }
 
+/** How an answer's numbers were checked against what its queries returned. */
+export type LakeGrounding = 'checked' | 'rechecked' | 'unchecked' | 'no query';
+
+/** The nightly judge's verdict on one sampled answer: met or not, for each criterion that applies. */
+export interface LakeVerdict {
+  passed: boolean;
+  /** "answer" when it ran a query that worked; "limit" when it declined. */
+  kind: 'answer' | 'limit';
+  /** Why it was picked: a sign of trouble, or the random share. */
+  reason: 'unhelpful' | 'rechecked' | 'unchecked' | 'safety check' | 'sample';
+  at: string;
+}
+
+/** One time someone was given an answer, with how it went. */
+export interface LakeReviewRow {
+  askId: string;
+  id: string;
+  question: string;
+  askedAt: string;
+  /** Root Admins only: the CRM user who asked, and their role. */
+  by?: string;
+  role?: string;
+  cached: boolean;
+  seconds: number | null;
+  grounding: LakeGrounding;
+  safetyCheck: boolean;
+  /** The asker's own thumbs, if they gave one. */
+  helpful: boolean | null;
+  review: (LakeVerdict & { failed: string[] }) | null;
+}
+
+export interface LakeNight {
+  at: string;
+  reviewed: number;
+  passed: number;
+  sampled: number;
+  sampledPassed: number;
+  failedToJudge: number;
+  warning: string | null;
+}
+
+export interface LakeReviews {
+  scope: 'own' | 'all';
+  answers: LakeReviewRow[];
+  criteria: Record<string, { met: number; of: number }>;
+  totals: { answers: number; reviewed: number; passed: number; unhelpful: number };
+  /** Root Admins only. */
+  nights?: LakeNight[];
+  askers?: string[];
+}
+
+export interface LakeReviewDetail {
+  id: string;
+  question: string;
+  answer: string;
+  dataAsOf: string;
+  model: string | null;
+  seconds: number | null;
+  answeredAt: string | null;
+  queries: { sql: string; ok: boolean }[];
+  grounding: LakeGrounding;
+  flags: string[];
+  unchecked: string[];
+  rechecked: string[];
+  review: (LakeVerdict & { model: string; criteria: { name: string; met: boolean; why: string }[] }) | null;
+  feedback: { helpful: boolean; note: string; at: string; by?: string }[];
+  askedBy: string[] | null;
+}
+
 /** A long question finishes in the background: the service answers 202 with a job to fetch it by. */
 interface Pending {
   jobId: string;
@@ -48,20 +117,23 @@ interface Pending {
 /**
  * VITE_LAKE_AGENT=live sends the lake page to a real lake agent even while the rest of the CRM runs in
  * mock mode, so the agent can be tried locally without Cognito. It adds the signed-in mock user's role
- * as X-Staff-Role, which only an agent started with LAKE_AGENT_AUTH=local accepts; a deployed agent
- * ignores it and checks the Cognito token.
+ * and id as X-Staff-Role and X-Staff-Id, which only an agent started with LAKE_AGENT_AUTH=local accepts;
+ * a deployed agent ignores them and checks the Cognito token.
  */
 const LIVE = typeof import.meta !== 'undefined' && import.meta.env?.VITE_LAKE_AGENT === 'live';
 let staffRole = '';
+let staffId = '';
 
-export function setLakeStaffRole(role: string) {
+export function setLakeStaffRole(role: string, id = '') {
   staffRole = role;
+  staffId = id;
 }
 
 async function call<T>(path: string, options: RequestOptions = {}): Promise<T> {
   if (!LIVE) return request<T>(path, options);
   const query = options.query ? `?${new URLSearchParams(Object.entries(options.query).map(([k, v]) => [k, String(v)]))}` : '';
   const headers: Record<string, string> = { Accept: 'application/json, application/problem+json', 'X-Staff-Role': staffRole };
+  if (staffId) headers['X-Staff-Id'] = staffId;
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   const token = getAccessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -123,4 +195,6 @@ export const lakeAgent = {
   feedback: (id: string, helpful: boolean, note?: string) =>
     call<void>('/api/v1/lake/feedback', { method: 'POST', body: { id, helpful, note }, userInitiated: true }),
   saveTest: (id: string) => call<{ saved: boolean }>('/api/v1/lake/tests', { method: 'POST', body: { id }, userInitiated: true }),
+  reviews: (by?: string) => call<LakeReviews>('/api/v1/lake/reviews', by ? { query: { by } } : {}),
+  review: (id: string) => call<LakeReviewDetail>(`/api/v1/lake/reviews/${encodeURIComponent(id)}`),
 };

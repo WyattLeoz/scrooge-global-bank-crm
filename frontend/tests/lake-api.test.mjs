@@ -70,6 +70,15 @@ test('suggestions are asked for with what has been typed', async () => {
   assert.equal(sent.url, '/api/v1/lake/suggest?q=which+ag');
 });
 
+test('reviews are fetched for everyone or one Admin, and one answer by its id', async () => {
+  await lakeAgent.reviews();
+  assert.equal(sent.url, '/api/v1/lake/reviews');
+  await lakeAgent.reviews('user-2');
+  assert.equal(sent.url, '/api/v1/lake/reviews?by=user-2');
+  await lakeAgent.review('a/1');
+  assert.equal(sent.url, '/api/v1/lake/reviews/a%2F1');
+});
+
 test('feedback and saved tests name the answer they are about', async () => {
   await lakeAgent.feedback('a1', false);
   assert.deepEqual(JSON.parse(JSON.stringify(sent.body)), { id: 'a1', helpful: false });

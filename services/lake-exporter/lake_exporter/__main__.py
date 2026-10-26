@@ -1,5 +1,5 @@
 """python -m lake_exporter export | setup | verify | query "SQL" | grants | tables | golden | ask "question" | agent-eval | agent-regrade FILE | agent-rubric FILE |
-rubric-calibrate JUDGEMENTS LABELS | serve"""
+rubric-calibrate JUDGEMENTS LABELS | serve | judge-online"""
 import os
 import sys
 
@@ -25,6 +25,20 @@ def main(argv):
         from . import server
 
         server.serve(env)
+        return 0
+    if command == "judge-online":
+        from . import online, state
+
+        summary = online.nightly(state.open_state(env), agent.bedrock(env.get("AWS_REGION", "ap-southeast-1")),
+                                 share=float(env.get("LAKE_REVIEW_SHARE", "0.2")), limit=int(env.get("LAKE_REVIEW_LIMIT", "50")),
+                                 threshold=float(env.get("LAKE_REVIEW_ALERT", "0.7")),
+                                 model=env.get("LAKE_JUDGE_MODEL", online.rubric.JUDGE_MODEL))
+        print(f"Reviewed {summary['reviewed']}, {summary['passed']} passed every criterion; "
+              f"random share {summary['sampledPassed']}/{summary['sampled']}; {summary['failedToJudge']} could not be judged")
+        for name, counts in summary["criteria"].items():
+            print(f"  {name:<22} {counts['met']}/{counts['of']}")
+        if summary["warning"]:
+            print(summary["warning"], flush=True)
         return 0
     if command == "setup":
         setup.run(env)

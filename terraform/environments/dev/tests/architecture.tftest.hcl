@@ -242,6 +242,10 @@ run "lake_exports_on_a_schedule_once_started" {
     condition     = aws_dynamodb_table.lake_agent["enabled"].name == "scrooge-crm-dev-lake-agent" && aws_dynamodb_table.lake_agent["enabled"].ttl[0].attribute_name == "expires" && aws_dynamodb_table.lake_agent["enabled"].point_in_time_recovery[0].enabled
     error_message = "The lake agent keeps its state in its own table, where cached answers and running questions expire."
   }
+  assert {
+    condition     = aws_scheduler_schedule.lake_judge["enabled"].state == "ENABLED" && aws_scheduler_schedule.lake_judge["enabled"].schedule_expression == "cron(0 2 * * ? *)" && aws_scheduler_schedule.lake_judge["enabled"].schedule_expression_timezone == "Asia/Singapore"
+    error_message = "A started environment with the lake runs the online judge at 2am Singapore time."
+  }
 }
 
 run "lake_schedule_is_off_while_paused" {
@@ -251,8 +255,8 @@ run "lake_schedule_is_off_while_paused" {
     paused      = true
   }
   assert {
-    condition     = aws_scheduler_schedule.lake_export["enabled"].state == "DISABLED"
-    error_message = "A paused environment has no NAT, so the export schedule must be off."
+    condition     = aws_scheduler_schedule.lake_export["enabled"].state == "DISABLED" && aws_scheduler_schedule.lake_judge["enabled"].state == "DISABLED"
+    error_message = "A paused environment has no NAT, so the export and judge schedules must be off."
   }
   assert {
     condition     = aws_ecs_service.lake_agent["enabled"].desired_count == 0

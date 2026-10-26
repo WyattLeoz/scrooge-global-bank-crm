@@ -1,11 +1,25 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowUp, Bot, Check, Clock3, Copy, DatabaseZap, FlaskConical, Loader2, RotateCcw, ThumbsDown, ThumbsUp, User } from 'lucide-react';
+import {
+  ArrowUp,
+  Bot,
+  Check,
+  ClipboardCheck,
+  Clock3,
+  Copy,
+  DatabaseZap,
+  FlaskConical,
+  Loader2,
+  RotateCcw,
+  ThumbsDown,
+  ThumbsUp,
+  User,
+} from 'lucide-react';
 import { lakeAgent, setLakeStaffRole, type LakeAnswer, type LakeQuery, type LakeStep, type LakeTurn } from '@/api/lake';
 import { useCurrentUser } from '@/auth/session';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { Pill } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ErrorPanel, Notice } from '@/components/ui/misc';
 import { useToast } from '@/components/ui/Toast';
@@ -45,7 +59,7 @@ function asOf(iso: string) {
 
 export function AskLakePage() {
   const user = useCurrentUser();
-  setLakeStaffRole(user.role);
+  setLakeStaffRole(user.role, user.id);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState('');
   const conversation = useRef<HTMLDivElement>(null);
@@ -86,7 +100,14 @@ export function AskLakePage() {
 
   return (
     <>
-      <TopBar crumbs={[{ label: 'Ask the lake' }]} />
+      <TopBar
+        crumbs={[{ label: 'Ask the lake' }]}
+        actions={
+          <ButtonLink to="/app/lake/reviews" size="sm" icon={<ClipboardCheck className="size-3.5" />}>
+            Answer reviews
+          </ButtonLink>
+        }
+      />
       <h1 className="sr-only">Ask the lake</h1>
       <div className="mb-3">
         <Notice>

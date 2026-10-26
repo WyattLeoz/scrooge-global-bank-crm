@@ -221,13 +221,14 @@ resource "aws_iam_role_policy" "lake_schedule" {
   policy = jsonencode({
     Version = "2012-10-17", Statement = [
       {
-        Effect    = "Allow", Action = ["ecs:RunTask"]
-        Resource  = ["${aws_ecs_task_definition.lake_export["enabled"].arn_without_revision}:*"]
+        Effect = "Allow", Action = ["ecs:RunTask"]
+        Resource = ["${aws_ecs_task_definition.lake_export["enabled"].arn_without_revision}:*",
+        "${aws_ecs_task_definition.lake_judge["enabled"].arn_without_revision}:*"]
         Condition = { ArnEquals = { "ecs:cluster" = aws_ecs_cluster.main.arn } }
       },
       {
         Effect   = "Allow", Action = ["iam:PassRole"]
-        Resource = [aws_iam_role.execution.arn, aws_iam_role.lake_export["enabled"].arn]
+        Resource = [aws_iam_role.execution.arn, aws_iam_role.lake_export["enabled"].arn, aws_iam_role.lake_judge["enabled"].arn]
       },
     ]
   })
@@ -424,4 +425,94 @@ resource "aws_ecs_service" "lake_agent" {
     container_port   = 8080
   }
   depends_on = [aws_lb_listener_rule.lake_agent, aws_iam_role_policy.lake_agent]
+}
+
+# The online judge (python -m lake_exporter judge-online): each night it reviews a sample of the answers
+# Admins were given, with a Bedrock model, and keeps its verdicts in the agent's table for the reviews page.
+resource "aws_iam_role" "lake_judge" {
+  for_each           = local.lake
+  name               = "${local.name}-lake-judge"
+  assume_role_policy = data.aws_iam_policy_document.tasks.json
+}
+
+# Asks Bedrock and reads and writes the agent's table; not the lake itself.
+resource "aws_iam_role_policy" "lake_judge" {
+  for_each = local.lake
+  role     = aws_iam_role.lake_judge["enabled"].id
+  policy = jsonencode({
+    Version = "2012-10-17", Statement = [
+      {
+        Effect = "Allow", Action = ["bedrock:InvokeModel"]
+        Resource = ["arn:aws:bedrock:*::foundation-model/*", "arn:aws:bedrock:::foundation-model/*",
+        "arn:aws:bedrock:*:${data.aws_caller_identity.current.account_id}:inference-profile/*"]
+      },
+      {
+        Effect   = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query"]
+        Resource = [aws_dynamodb_table.lake_agent["enabled"].arn]
+      },
+      {
+        Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = [aws_kms_key.main.arn]
+      },
+    ]
+  })
+}
+
+resource "aws_ecs_task_definition" "lake_judge" {
+  for_each                 = local.lake
+  family                   = "${local.name}-lake-judge"
+  cpu                      = 256
+  memory                   = 512
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.lake_judge["enabled"].arn
+  container_definitions = jsonencode([{
+    name      = "lake-judge"
+    image     = "${data.aws_ecr_repository.lake["enabled"].repository_url}:${lookup(var.service_image_tags, "lake-exporter", "unpublished")}"
+    essential = true
+    command   = ["judge-online"]
+    environment = [
+      { name = "AWS_REGION", value = var.aws_region },
+      { name = "LAKE_STATE_TABLE", value = aws_dynamodb_table.lake_agent["enabled"].name },
+    ]
+    logConfiguration = {
+      logDriver = "awslogs", options = {
+        awslogs-group = aws_cloudwatch_log_group.lake["enabled"].name, awslogs-region = var.aws_region, awslogs-stream-prefix = "judge"
+      }
+    }
+  }])
+}
+
+# 2am Singapore time, after a day of questions. Off while dev is paused or stopped, as the export is:
+# a night that dev was off is caught up by the next run, or by running the task by hand.
+resource "aws_scheduler_schedule" "lake_judge" {
+  for_each                     = local.lake
+  name                         = "${local.name}-lake-judge"
+  schedule_expression          = "cron(0 2 * * ? *)"
+  schedule_expression_timezone = "Asia/Singapore"
+  state                        = var.start_services && !var.paused ? "ENABLED" : "DISABLED"
+  flexible_time_window {
+    mode = "OFF"
+  }
+
+  target {
+    arn      = aws_ecs_cluster.main.arn
+    role_arn = aws_iam_role.lake_schedule["enabled"].arn
+    ecs_parameters {
+      task_definition_arn = aws_ecs_task_definition.lake_judge["enabled"].arn
+      launch_type         = "FARGATE"
+      platform_version    = "1.4.0"
+      network_configuration {
+        subnets          = module.network.application_subnet_ids
+        security_groups  = [aws_security_group.application.id]
+        assign_public_ip = false
+      }
+    }
+
+    retry_policy {
+      maximum_retry_attempts = 0
+    }
+
+  }
+
 }

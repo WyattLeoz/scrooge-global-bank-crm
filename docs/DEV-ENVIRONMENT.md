@@ -156,4 +156,4 @@ The data lake is a de-identified copy of the CRM's data, exported every 15 minut
 2. **Dev Environment**, target `dev`, operation `apply`, with **enable_lake** ticked.
 3. Sign in as an Admin and open **Ask the lake**. The first export runs within 15 minutes.
 
-The export and the agent stop while dev is paused and come back on resume. What it creates, how its privacy works, and how to run it on your laptop: [services/lake-exporter/README.md](../services/lake-exporter/README.md).
+The export, the agent and the nightly answer reviews stop while dev is paused and come back on resume. What it creates, how its privacy works, and how to run it on your laptop: [services/lake-exporter/README.md](../services/lake-exporter/README.md).

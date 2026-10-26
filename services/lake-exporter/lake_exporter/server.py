@@ -7,6 +7,10 @@
   GET  /api/v1/lake/popular    the most asked questions
   POST /api/v1/lake/feedback   {id, helpful, note?}; unhelpful drops the cached answer
   POST /api/v1/lake/tests      {id}; keeps the question and its SQL as an eval case
+  GET  /api/v1/lake/reviews    answers given in the last 30 days, with their checks and the nightly judge's
+                               verdict when sampled: an Admin's own; a Root Admin's everyone's (?by= one Admin),
+                               with the nightly runs
+  GET  /api/v1/lake/reviews/{id}  one of those answers in full: its SQL, the judge's reasons, the feedback
   GET  /api/v1/lake/health
 
 Caching is shared by every Admin: the lake holds no personal data and an answer does not depend on who
@@ -15,6 +19,8 @@ asked with conversation history are not cached, because their meaning depends on
 
 Cached answers, questions being worked out, counts, feedback and saved tests are kept in state.py's store,
 a DynamoDB table on AWS, so any copy of the agent can answer any request and a restart loses nothing.
+Each answer is remembered with how it went (checks, time taken), and each time someone is given it, who
+and when, for 30 days, so a sample can be reviewed afterwards.
 
 Plain standard-library HTTP keeps the image small; each request gets its own DuckDB connection over
 shared in-memory tables, which are reloaded when a new export lands.
@@ -44,7 +50,7 @@ STARTERS = [
     "How has the failed-withdrawal rate changed month by month?",
 ] + [g.question for g in golden.QUESTIONS]
 ANSWER_TTL = 24 * 3600  # a cached answer; a new export retires it sooner
-REMEMBERED_TTL = 7 * 24 * 3600  # what feedback and "Save as test" need from an answer
+REMEMBERED_TTL = 30 * 24 * 3600  # what feedback, "Save as test" and the nightly judge need from an answer, and who asked
 JOB_TTL = 3600
 JOB_STALE = 600  # a running question with no progress for this long was on a copy that stopped
 
@@ -143,12 +149,12 @@ class App:
         self.pool = ThreadPoolExecutor(max_workers=int(env.get("LAKE_AGENT_WORKERS", "4")))
         self.wait = float(env.get("LAKE_ASK_WAIT", "20"))
 
-    def start(self, question, history, wait=None):
+    def start(self, question, history, wait=None, asker=None):
         """Answer within the wait if possible; otherwise a job id to fetch it with later, and its steps so far.
         `wait` (seconds, up to LAKE_ASK_WAIT) lets the page come back quickly to show progress."""
         job = secrets.token_urlsafe(12)
         self.state.put("job", job, {"status": "running", "steps": [], "at": time.time()}, JOB_TTL)
-        future = self.pool.submit(self.run_job, job, question, history)
+        future = self.pool.submit(self.run_job, job, question, history, asker)
         self.jobs.put(job, future)
         timeout = self.wait if wait is None else max(0.0, min(float(wait), self.wait))
         try:
@@ -156,7 +162,7 @@ class App:
         except FutureTimeout:
             return self.job(job)
 
-    def run_job(self, job, question, history):
+    def run_job(self, job, question, history, asker=None):
         """Answers and records how it went, so another copy can report it."""
         steps = []
 
@@ -165,7 +171,7 @@ class App:
             self.state.put("job", job, {"status": "running", "steps": steps, "at": time.time()}, JOB_TTL)
 
         try:
-            result = self.ask(question, history, step)
+            result = self.ask(question, history, step, asker)
         except Exception as error:
             known = isinstance(error, (BadRequest, NotFound, Unavailable))
             self.state.put("job", job, {"status": "failed", "error": type(error).__name__ if known else "Unavailable",
@@ -207,7 +213,9 @@ class App:
 
         return View()
 
-    def ask(self, question, history, on_step=None):
+    def ask(self, question, history, on_step=None, asker=None):
+        """`asker` is (who, role); without one (tests, scripts) nobody is recorded as having asked."""
+        started = time.monotonic()
         question = question.strip()
         if not question:
             raise BadRequest("Ask a question.")
@@ -227,8 +235,9 @@ class App:
                 "queries": [{"sql": sql.strip(), "columns": columns, "rows": [[agent._plain(v) for v in row] for row in rows or []],
                              "error": error} for sql, columns, rows, error in answer.queries],
                 "followUps": answer.follow_ups or self.suggest(question, limit=3, exclude=question),
-                "flags": answer.flags, "unchecked": answer.unchecked, "steps": answer.steps,
-                "dataAsOf": version, "model": self.model, "cached": False,
+                "flags": answer.flags, "unchecked": answer.unchecked, "rechecked": answer.rechecked, "steps": answer.steps,
+                "dataAsOf": version, "model": self.model, "cached": False, "seconds": round(time.monotonic() - started, 1),
+                "answeredAt": datetime.now(timezone.utc).isoformat(),
             }
             refused = any(q["error"] for q in result["queries"]) and not any(not q["error"] for q in result["queries"])
             if not history and not answer.flags and not answer.unchecked and not refused and answer.queries:
@@ -236,10 +245,19 @@ class App:
                     self.state.put("answer", key, result, ANSWER_TTL)
                 except Exception as error:  # too large to keep, say: answered, just not cached
                     print(f"answer not cached {type(error).__name__}", flush=True)
+        # A cached answer is remembered again with what was recorded when it was worked out.
         self.state.put("remembered", result["id"], {
-            "key": key, "question": question, "answer": result["answer"][:4000], "dataAsOf": version,
+            "key": key, "question": result["question"], "answer": result["answer"][:4000], "dataAsOf": result["dataAsOf"],
             "sql": [q["sql"] for q in result["queries"]], "goodSql": [q["sql"] for q in result["queries"] if not q["error"]],
+            "flags": result["flags"], "unchecked": result["unchecked"], "rechecked": result.get("rechecked", []),
+            "seconds": result.get("seconds"), "model": result["model"], "answeredAt": result.get("answeredAt"),
         }, REMEMBERED_TTL)
+        if asker:
+            at = datetime.now(timezone.utc)
+            # One record per time someone is given an answer: a cached answer can reach several Admins.
+            self.state.put("asked", f"{at.isoformat()}#{result['id']}", {
+                "id": result["id"], "question": question, "by": asker[0], "role": asker[1], "at": at.isoformat(),
+                "cached": result["cached"]}, REMEMBERED_TTL)
         counted = self.state.get("count", normalise(question))
         self.state.add("count", normalise(question), {"question": tidiest(counted and counted["question"], question)})
         self.listed.pop("count", None)
@@ -299,6 +317,82 @@ class App:
                                                               "at": datetime.now(timezone.utc), "dataAsOf": saved["dataAsOf"]})
         self.listed.pop("test", None)
 
+    def reviews(self, asker, by=None):
+        """Answers given in the last 30 days, newest first, with how each went. An Admin sees the ones they
+        were given; a Root Admin sees everyone's, or one Admin's with `by`, and the nightly runs."""
+        who, role = asker
+        root = role == "ROOT_ADMIN"
+        asked = [a for a in self.state.items("asked").values() if (root and (by is None or a["by"] == by)) or a["by"] == who]
+        asked.sort(key=lambda a: str(a["at"]), reverse=True)
+        remembered, verdicts = self.state.items("remembered"), self.state.items("review")
+        rated = {}
+        for record in sorted(self.state.items("feedback").values(), key=lambda f: str(f["at"])):
+            rated[(record["id"], record["by"])] = record["helpful"]
+        answers, criteria = [], {}
+        for a in asked[:MAX_REVIEWS]:
+            saved = remembered.get(a["id"])
+            if saved is None:
+                continue
+            verdict = verdicts.get(a["id"])
+            answers.append({
+                "askId": f"{a['at']}#{a['id']}#{a['by']}", "id": a["id"], "question": a.get("question") or saved["question"], "askedAt": a["at"],
+                **({"by": a["by"], "role": a["role"]} if root else {}),
+                "cached": a["cached"], "seconds": saved.get("seconds"), "grounding": grounding(saved),
+                "safetyCheck": bool(saved.get("flags")), "helpful": rated.get((a["id"], a["by"])),
+                "review": None if verdict is None else {
+                    "passed": verdict["passed"], "kind": verdict["kind"], "reason": verdict["reason"], "at": verdict["at"],
+                    "failed": [c["name"] for c in verdict["criteria"] if not c["met"]]},
+            })
+        for answer_id in {answer["id"] for answer in answers}:
+            for c in (verdicts.get(answer_id) or {}).get("criteria", []):
+                counts = criteria.setdefault(c["name"], {"met": 0, "of": 0})
+                counts["met"] += c["met"]
+                counts["of"] += 1
+        reviewed = [answer for answer in answers if answer["review"]]
+        body = {
+            "scope": "all" if root else "own", "answers": answers, "criteria": criteria,
+            "totals": {"answers": len(answers), "reviewed": len(reviewed), "passed": sum(a["review"]["passed"] for a in reviewed),
+                       "unhelpful": sum(a["helpful"] is False for a in answers)},
+        }
+        if root:
+            nights = sorted(self.state.items("review-summary").values(), key=lambda s: s["at"], reverse=True)[:30]
+            body["nights"] = [{key: night.get(key) for key in ("at", "reviewed", "passed", "sampled", "sampledPassed", "failedToJudge", "warning")}
+                              for night in nights]
+            body["askers"] = sorted({a["by"] for a in self.state.items("asked").values()})
+        return body
+
+    def review(self, asker, answer_id):
+        """One answer in full, for a Root Admin or someone it was given to; to anyone else it does not exist."""
+        who, role = asker
+        given = [a for a in self.state.items("asked").values() if a["id"] == answer_id]
+        saved = self.state.get("remembered", answer_id)
+        if saved is None or (role != "ROOT_ADMIN" and not any(a["by"] == who for a in given)):
+            raise NotFound("That answer is not available: answers are kept 30 days.")
+        good = set(saved.get("goodSql", []))
+        feedback = [f for f in self.state.items("feedback").values() if f["id"] == answer_id and (role == "ROOT_ADMIN" or f["by"] == who)]
+        return {
+            "id": answer_id, "question": saved["question"], "answer": saved["answer"], "dataAsOf": saved["dataAsOf"],
+            "model": saved.get("model"), "seconds": saved.get("seconds"), "answeredAt": saved.get("answeredAt"),
+            "queries": [{"sql": sql, "ok": sql in good} for sql in saved.get("sql", [])],
+            "grounding": grounding(saved), "flags": saved.get("flags", []), "unchecked": saved.get("unchecked", []),
+            "rechecked": saved.get("rechecked", []), "review": self.state.get("review", answer_id),
+            "feedback": [{"helpful": f["helpful"], "note": f.get("note", ""), "at": f["at"],
+                          **({"by": f["by"]} if role == "ROOT_ADMIN" else {})} for f in sorted(feedback, key=lambda f: str(f["at"]))],
+            "askedBy": sorted({a["by"] for a in given}) if role == "ROOT_ADMIN" else None,
+        }
+
+
+MAX_REVIEWS = 500  # answers listed at once; the rest are older and still counted by the nightly runs
+
+
+def grounding(saved):
+    """How the answer's numbers were checked against its queries' results."""
+    if saved.get("unchecked"):
+        return "unchecked"  # some still matched no result after the agent was sent back
+    if saved.get("rechecked"):
+        return "rechecked"  # sent back once to check a number, then all matched
+    return "checked" if saved.get("goodSql") else "no query"
+
 
 class BadRequest(Exception):
     status = 400
@@ -326,11 +420,12 @@ class Auth:
         self.jwks = None
 
     def staff(self, headers):
+        """(who, role) for an Admin or Root Admin; anyone else is turned away."""
         if self.local:
             role = headers.get("X-Staff-Role", "ADMIN").upper()
             if role not in ADMIN_ROLES:
                 raise Forbidden("Only Admins and Root Admins can ask the lake.")
-            return "local-" + role.lower()
+            return headers.get("X-Staff-Id") or "local-" + role.lower(), role
         authorization = headers.get("Authorization", "")
         if not authorization.startswith("Bearer "):
             raise Unauthorised("Sign in again.")
@@ -341,9 +436,11 @@ class Auth:
         if cached is None or cached[1] < time.monotonic():
             cached = (self.role(authorization), time.monotonic() + 60)
             self.roles.put(digest, cached)
-        if cached[0] not in ADMIN_ROLES:
+        role, user_id = cached[0]
+        if role not in ADMIN_ROLES:
             raise Forbidden("Only Admins and Root Admins can ask the lake.")
-        return claims.get("sub", "unknown")
+        # The CRM user id, as the Team page knows them; the token's subject if User Management gave none.
+        return user_id or claims.get("sub", "unknown"), role
 
     def verify(self, token):
         import jwt
@@ -377,7 +474,7 @@ class Auth:
             raise Unavailable("Your role could not be checked. Try again shortly.") from error
         except (URLError, TimeoutError) as error:
             raise Unavailable("Your role could not be checked. Try again shortly.") from error
-        return profile.get("role") if profile.get("status") == "ACTIVE" else None
+        return (profile.get("role") if profile.get("status") == "ACTIVE" else None), profile.get("id")
 
 
 class Unauthorised(Exception):
@@ -422,14 +519,15 @@ def handler(app):
                 return self.send(200, {"status": "ok" if app.lake.tables else "no data yet", "dataAsOf": app.lake.version})
             if not url.path.startswith(PREFIX):
                 raise NotFound("Not found.")
-            who = app.auth.staff(self.headers)
+            asker = app.auth.staff(self.headers)
+            who = asker[0]
             path = url.path[len(PREFIX):]
             if method == "POST" and path == "/ask":
                 body = self.body()
                 history = [(h.get("question", ""), h.get("answer", "")) for h in body.get("history", [])[-3:] if isinstance(h, dict)]
                 wait = body.get("wait")
                 return self.send(*app.start(str(body.get("question", "")), history,
-                                            wait if isinstance(wait, (int, float)) and not isinstance(wait, bool) else None))
+                                            wait if isinstance(wait, (int, float)) and not isinstance(wait, bool) else None, asker))
             if method == "GET" and path.startswith("/ask/"):
                 return self.send(*app.job(path[len("/ask/"):]))
             if method == "GET" and path == "/suggest":
@@ -443,6 +541,10 @@ def handler(app):
             if method == "POST" and path == "/tests":
                 app.save_test(str(self.body().get("id", "")), who)
                 return self.send(201, {"saved": True})
+            if method == "GET" and path == "/reviews":
+                return self.send(200, app.reviews(asker, parse_qs(url.query).get("by", [None])[0]))
+            if method == "GET" and path.startswith("/reviews/"):
+                return self.send(200, app.review(asker, path[len("/reviews/"):]))
             raise NotFound("Not found.")
 
         def handle_method(self, method):

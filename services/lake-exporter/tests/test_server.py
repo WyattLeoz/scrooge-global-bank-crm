@@ -177,6 +177,56 @@ class LakeAgentServer(unittest.TestCase):
         self.assertEqual(app.job(body["jobId"])[1]["steps"][0]["text"], "Counting the cases")
         self.assertIn("status is one of", app.lake.profile)
 
+    def test_each_time_someone_is_given_an_answer_is_recorded_with_how_it_went(self):
+        first = self.app.ask("How many cases are there?", [], asker=("admin-1", "ADMIN"))
+        again = self.app.ask("how many cases  are there", [], asker=("root-1", "ROOT_ADMIN"))
+        self.assertEqual(again["id"], first["id"])  # the cached answer, shared
+        asked = sorted(self.app.state.items("asked").values(), key=lambda record: record["at"])
+        self.assertEqual([(a["by"], a["role"], a["cached"]) for a in asked],
+                         [("admin-1", "ADMIN", False), ("root-1", "ROOT_ADMIN", True)])
+        self.assertEqual(asked[1]["question"], "how many cases  are there")
+        remembered = self.app.state.get("remembered", first["id"])
+        self.assertEqual(remembered["question"], "How many cases are there?")
+        self.assertEqual(remembered["seconds"], first["seconds"])  # not the cached copy's near-zero
+        self.assertEqual((remembered["model"], remembered["unchecked"], remembered["flags"]), ("test-model", [], []))
+
+    def test_an_admin_sees_the_answers_they_were_given_and_a_root_admin_sees_everyones(self):
+        mine = self.app.ask("How many cases are there?", [], asker=("admin-1", "ADMIN"))
+        self.app.ask("Which agents have the most open cases?", [], asker=("admin-2", "ADMIN"))
+        self.app.feedback(mine["id"], False, "wrong", "admin-1")
+        self.app.state.put("review", mine["id"], {"passed": False, "kind": "answer", "reason": "unhelpful", "at": "2026-10-26T02:00:00",
+                                                  "model": "judge", "criteria": [{"name": "concise", "met": False, "why": "long"},
+                                                                                 {"name": "caveats", "met": True, "why": "ok"}]})
+        own = self.app.reviews(("admin-1", "ADMIN"))
+        self.assertEqual(own["scope"], "own")
+        self.assertEqual([a["id"] for a in own["answers"]], [mine["id"]])
+        self.assertNotIn("by", own["answers"][0])
+        self.assertNotIn("nights", own)
+        self.assertEqual((own["answers"][0]["helpful"], own["answers"][0]["grounding"]), (False, "checked"))
+        self.assertEqual(own["answers"][0]["review"]["failed"], ["concise"])
+        self.assertEqual(own["totals"], {"answers": 1, "reviewed": 1, "passed": 0, "unhelpful": 1})
+        self.assertEqual(own["criteria"]["caveats"], {"met": 1, "of": 1})
+        everyone = self.app.reviews(("root-1", "ROOT_ADMIN"))
+        self.assertEqual(everyone["scope"], "all")
+        self.assertEqual(sorted(a["by"] for a in everyone["answers"]), ["admin-1", "admin-2"])
+        self.assertEqual(everyone["askers"], ["admin-1", "admin-2"])
+        self.assertEqual([a["by"] for a in self.app.reviews(("root-1", "ROOT_ADMIN"), by="admin-2")["answers"]], ["admin-2"])
+
+    def test_one_answer_in_full_is_only_for_who_was_given_it_and_root_admins(self):
+        mine = self.app.ask("How many cases are there?", [], asker=("admin-1", "ADMIN"))
+        detail = self.app.review(("admin-1", "ADMIN"), mine["id"])
+        self.assertEqual(detail["queries"], [{"sql": "SELECT count(*) AS cases FROM cases", "ok": True}])
+        self.assertIsNone(detail["askedBy"])
+        self.assertEqual(self.app.review(("root-1", "ROOT_ADMIN"), mine["id"])["askedBy"], ["admin-1"])
+        with self.assertRaises(server.NotFound):
+            self.app.review(("admin-2", "ADMIN"), mine["id"])
+        with self.assertRaises(server.NotFound):
+            self.app.review(("root-1", "ROOT_ADMIN"), "expired")
+
+    def test_nobody_is_recorded_when_nobody_asked(self):
+        self.app.ask("How many cases are there?", [])
+        self.assertEqual(self.app.state.items("asked"), {})
+
     def test_answers_that_tripped_a_safety_check_are_never_cached(self):
         converse, calls = scripted("Email them at someone@example.com.")
         app = server.App({"LAKE_DIR": self.dir.name, "LAKE_AGENT_AUTH": "local", "LAKE_AGENT_MODEL": "m2"}, converse)
@@ -195,7 +245,7 @@ class OverHttp(unittest.TestCase):
         for table in TABLES:
             lake.write(catalog, table.name, table.schema, rows[table.name])
         converse, _ = scripted()
-        app = server.App({"LAKE_DIR": cls.dir.name, "LAKE_AGENT_AUTH": "local"}, converse)
+        cls.app = app = server.App({"LAKE_DIR": cls.dir.name, "LAKE_AGENT_AUTH": "local"}, converse)
         cls.http = ThreadingHTTPServer(("127.0.0.1", 0), server.handler(app))
         threading.Thread(target=cls.http.serve_forever, daemon=True).start()
         cls.base = f"http://127.0.0.1:{cls.http.server_address[1]}/api/v1/lake"
@@ -219,8 +269,19 @@ class OverHttp(unittest.TestCase):
         status, body = self.call("POST", "/ask", {"question": "How many cases?"})
         self.assertEqual(status, 200)
         self.assertEqual(body["queries"][0]["sql"], "SELECT count(*) AS cases FROM cases")
+        self.assertIn(("local-admin", "ADMIN"), [(a["by"], a["role"]) for a in self.app.state.items("asked").values()])
         self.assertEqual(self.call("POST", "/feedback", {"id": body["id"], "helpful": True})[0], 204)
         self.assertEqual(self.call("GET", "/suggest?q=how%20many")[0], 200)
+
+    def test_reviews_are_scoped_by_who_asks(self):
+        _, body = self.call("POST", "/ask", {"question": "How many cases?"})
+        status, own = self.call("GET", "/reviews")
+        self.assertEqual((status, own["scope"]), (200, "own"))
+        self.assertIn(body["id"], [a["id"] for a in own["answers"]])
+        self.assertEqual(self.call("GET", f"/reviews/{body['id']}")[0], 200)
+        status, everyone = self.call("GET", "/reviews", role="ROOT_ADMIN")
+        self.assertEqual((status, everyone["scope"]), (200, "all"))
+        self.assertEqual(self.call("GET", "/reviews", role="AGENT")[0], 403)
 
     def test_agents_and_bad_requests_are_turned_away_with_problem_details(self):
         status, body = self.call("POST", "/ask", {"question": "How many cases?"}, role="AGENT")
@@ -270,7 +331,8 @@ class SignedInWithCognito(unittest.TestCase):
         public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(cls.key.public_key()))
         Identity.jwks = {"keys": [{**public, "kid": "k1", "alg": "RS256", "use": "sig"}]}
         Identity.profiles = {
-            "admin": (200, {"role": "ADMIN", "status": "ACTIVE"}),
+            "admin": (200, {"id": "crm-user-1", "role": "ADMIN", "status": "ACTIVE"}),
+            "root": (200, {"role": "ROOT_ADMIN", "status": "ACTIVE"}),
             "agent": (200, {"role": "AGENT", "status": "ACTIVE"}),
             "disabled-admin": (200, {"role": "ADMIN", "status": "DISABLED"}),
             "signed-out": (401, {}),
@@ -293,8 +355,9 @@ class SignedInWithCognito(unittest.TestCase):
     def staff(self, token):
         return self.auth.staff({"Authorization": f"Bearer {token}"})
 
-    def test_an_active_admin_gets_in(self):
-        self.assertEqual(self.staff(self.token("admin")), "admin")
+    def test_an_active_admin_gets_in_as_their_crm_user(self):
+        self.assertEqual(self.staff(self.token("admin")), ("crm-user-1", "ADMIN"))
+        self.assertEqual(self.staff(self.token("root")), ("root", "ROOT_ADMIN"))  # no CRM id given: the token's subject
 
     def test_agents_and_disabled_admins_are_turned_away(self):
         for sub in ("agent", "disabled-admin"):
