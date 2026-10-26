@@ -25,7 +25,7 @@ final class ReplyWriter {
         Never promise a refund, reversal, approval or any outcome, and never say a change has been or is
         being made: say the bank is looking into it, or will act once its checks are complete. For a
         change of details, say the bank will update them once it has verified the documents.
-        Never write full account, card or NRIC numbers.
+        Never write full account, card or identity document numbers.
         Say you can see a transaction only when a finding says it matches; otherwise say you are checking.
         Go through the items the case still needs one by one, and skip any the client's email already
         answers. If the email says why they dispute it (for example charged twice, did not make it, or

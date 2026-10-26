@@ -16,7 +16,7 @@ public enum RequirementCode {
         "The request says exactly which details change and what the new values are."),
     IDENTITY_DOCUMENT(RequestCategory.PERSONAL_DETAILS_CHANGE,
         "Identity document",
-        "A copy of the client's NRIC (front and back) or passport."),
+        "A copy of the client's government-issued photo ID (front and back) or passport."),
     PROOF_OF_NEW_DETAILS(RequestCategory.PERSONAL_DETAILS_CHANGE,
         "Proof of the new details",
         "Address: a utility bill, bank or telco statement, or tenancy agreement dated within the last 3 months. "

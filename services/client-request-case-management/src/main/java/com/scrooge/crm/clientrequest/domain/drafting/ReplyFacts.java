@@ -143,7 +143,7 @@ record ReplyFacts(
     static String askClientFor(RequirementCode code) {
         return switch (code) {
             case NEW_DETAILS_STATED -> "the details you would like to change and their new values";
-            case IDENTITY_DOCUMENT -> "a copy of your NRIC (front and back) or passport";
+            case IDENTITY_DOCUMENT -> "a copy of your government-issued photo ID (front and back) or passport";
             case PROOF_OF_NEW_DETAILS -> "proof of the new details, such as a utility bill or tenancy agreement from the last "
                 + "3 months for a new address, or a marriage certificate or deed poll for a new name";
             case TRANSACTION_DETAILS -> "the date, amount and merchant of each transaction you are disputing";

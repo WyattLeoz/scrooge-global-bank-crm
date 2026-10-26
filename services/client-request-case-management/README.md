@@ -45,7 +45,7 @@ Errors use RFC 9457 problem details.
 
 | Category | Checklist |
 |---|---|
-| PERSONAL_DETAILS_CHANGE | New details stated; identity document (NRIC or passport); proof of the new details (address: bill or statement within 3 months; name: marriage certificate or deed poll) |
+| PERSONAL_DETAILS_CHANGE | New details stated; identity document (government-issued photo ID or passport); proof of the new details (address: bill or statement within 3 months; name: marriage certificate or deed poll) |
 | TRANSACTION_DISPUTE | Transaction details; statement showing the transaction; reason for the dispute; card status |
 | GENERAL_ENQUIRY | None |
 
@@ -102,7 +102,7 @@ The case page's **Client** card reads Client Management live, with the agent's o
 
 **Draft reply** builds a reply from the latest client email, the category, the checklist items still pending (in client-facing wording), the findings, up to 10 relevant transactions and earlier cases.
 - **Who writes it:** with `CRM_CLASSIFICATION_PROVIDER=bedrock` the same Bedrock model writes it (700 tokens, temperature 0.3), instructed to use only those facts and never promise a refund or outcome. Otherwise, or if the model fails, a template per category is used.
-- **Checks on every draft:** long numbers and NRICs are masked, and warnings are listed for anything to double-check. Only failure types are logged, never the prompt.
+- **Checks on every draft:** long numbers and identity numbers in the NRIC format are masked, and warnings are listed for anything to double-check. Only failure types are logged, never the prompt.
 - **Each use is recorded** (`reply_draft_use`): who wrote it (the model, or the standard reply and why: `records-unavailable`, `model-off`, `model-failed`, `claimed-outcome`) and how many warnings it had. When the agent then sends a reply on the case, their latest unsent draft records the reply and how much of the draft it changed, by words (0 = sent as written, 100 = nothing kept). The draft's text is kept only to measure that; the lake exports everything else, never the text.
 
 **Local testing:** set `CRM_CLIENT_MANAGEMENT_LOCAL_IDENTITY=agent.active-assigned` (local profile only) and run Client Management with its `local-console` profile. Calls then use that preset's `X-CRM-Local-Identity` header instead of a token.
