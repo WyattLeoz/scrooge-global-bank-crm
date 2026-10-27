@@ -18,6 +18,9 @@ fails leaves the answer unreviewed, to be tried again next run.
 Each run stores a summary under "review-summary", keyed by when it ran. The answers reviewed because of a sign
 of trouble fail more often than most, so the pass rate that stands for all answers, and the one the
 warning (LAKE_REVIEW_ALERT, default 0.7) is checked against, counts the random share only.
+
+A Root Admin can triage a reviewed answer on the Answer reviews page (server.py): keep it as an eval case,
+and say which of the judge's verdicts were wrong. `agreement` measures the judge against those calls.
 """
 import hashlib
 from datetime import datetime, timezone
@@ -125,3 +128,19 @@ def nightly(store, converse, share=0.2, limit=50, threshold=0.7, model=rubric.JU
     summary["warning"] = warning(summary, threshold)
     store.put("review-summary", now.isoformat(), summary)
     return summary
+
+
+def agreement(store):
+    """How often the judge's verdicts match Root Admins' on the answers they triaged: (agreed, compared)
+    overall, and per criterion. Only answers someone chose to triage count, mostly failures, so this says
+    more about how far to trust the judge's failures than its passes."""
+    totals, per = [0, 0], {}
+    for record in store.items("triage").values():
+        for label in record.get("labels", []):
+            agreed = label["judge"] == label["met"]
+            totals[0] += agreed
+            totals[1] += 1
+            counts = per.setdefault(label["criterion"], [0, 0])
+            counts[0] += agreed
+            counts[1] += 1
+    return tuple(totals), {name: tuple(counts) for name, counts in per.items()}

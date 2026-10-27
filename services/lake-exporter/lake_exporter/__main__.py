@@ -137,6 +137,13 @@ def main(argv):
         print(f"Judge agrees with the labels ({', '.join(labellers)}) on {agreed} of {compared}")
         for name, (a, n) in sorted(per.items()):
             print(f"  {a}/{n} {name}")
+        from . import online, state
+
+        (agreed, compared), per = online.agreement(state.open_state(env))
+        if compared:
+            print(f"On real answers Root Admins triaged, the judge agrees on {agreed} of {compared}")
+            for name, (a, n) in sorted(per.items()):
+                print(f"  {a}/{n} {name}")
         return 0
     if command == "grants":
         for database, lines in grants_sql().items():

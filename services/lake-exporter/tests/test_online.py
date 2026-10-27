@@ -100,3 +100,15 @@ class OnlineReview(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JudgeAgainstPeople(unittest.TestCase):
+
+    def test_the_judge_is_measured_on_every_criterion_of_every_triaged_answer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = state.Memory(folder)
+            self.assertEqual(online.agreement(store), ((0, 0), {}))
+            store.put("triage", "a1", {"labels": [{"criterion": "concise", "judge": False, "met": True},
+                                                  {"criterion": "caveats", "judge": True, "met": True}]})
+            store.put("triage", "a2", {"labels": [{"criterion": "concise", "judge": False, "met": False}]})
+            self.assertEqual(online.agreement(store), ((2, 3), {"concise": (1, 2), "caveats": (1, 1)}))

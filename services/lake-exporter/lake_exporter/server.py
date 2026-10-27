@@ -11,6 +11,8 @@
                                verdict when sampled: an Admin's own; a Root Admin's everyone's (?by= one Admin),
                                with the nightly runs
   GET  /api/v1/lake/reviews/{id}  one of those answers in full: its SQL, the judge's reasons, the feedback
+  POST /api/v1/lake/reviews/{id}/triage  {test?: answer|limit, sql?, overruled?: [criterion]}; Root Admins only:
+                               keeps a reviewed answer as an eval case and records where the judge was wrong
   GET  /api/v1/lake/health
 
 Caching is shared by every Admin: the lake holds no personal data and an answer does not depend on who
@@ -37,7 +39,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import agent, golden, lake, state
+from . import agent, golden, lake, online, state
 
 PREFIX = "/api/v1/lake"
 MAX_BODY = 32 * 1024
@@ -97,7 +99,7 @@ class Lake:
     def __init__(self, env):
         self.env = env
         self.lock = threading.Lock()
-        self.tables, self.version, self.marker, self.checked = {}, "", None, 0.0
+        self.tables, self.version, self.marker, self.checked = {}, "", None, float("-inf")
         self.profile = ""  # what the agent is told the data looks like, rebuilt with each export
         self.catalog = None
         try:
@@ -106,7 +108,7 @@ class Lake:
             # Start anyway, so a missing route or permission shows on /health instead of as a crash loop;
             # the next request tries again.
             print(f"lake load failed {type(error).__name__}", flush=True)
-            self.checked = 0.0
+            self.checked = float("-inf")
 
     def refresh(self, force=False):
         if not force and time.monotonic() - self.checked < 60:
@@ -278,10 +280,13 @@ class App:
         counts = self.records("count")
         candidates = {normalise(q): q for q in STARTERS}
         candidates.update({key: record["question"] for key, record in counts.items()})
-        candidates.update({key: record["question"] for key, record in self.records("test").items()})
+        tests = self.records("test")
+        candidates.update({key: record["question"] for key, record in tests.items()})
+        # A limit case is a question the agent should decline, so it is never offered to type.
+        declined = {key for key, record in tests.items() if record.get("kind") == "limit"}
         scored = []
         for key, text in candidates.items():
-            if exclude and key == normalise(exclude):
+            if (exclude and key == normalise(exclude)) or key in declined:
                 continue
             overlap = len(words & set(key.split()))
             starts = typed and key.startswith(typed)
@@ -324,7 +329,7 @@ class App:
         root = role == "ROOT_ADMIN"
         asked = [a for a in self.state.items("asked").values() if (root and (by is None or a["by"] == by)) or a["by"] == who]
         asked.sort(key=lambda a: str(a["at"]), reverse=True)
-        remembered, verdicts = self.state.items("remembered"), self.state.items("review")
+        remembered, verdicts, triaged = self.state.items("remembered"), self.state.items("review"), self.state.items("triage")
         rated = {}
         for record in sorted(self.state.items("feedback").values(), key=lambda f: str(f["at"])):
             rated[(record["id"], record["by"])] = record["helpful"]
@@ -342,6 +347,8 @@ class App:
                 "review": None if verdict is None else {
                     "passed": verdict["passed"], "kind": verdict["kind"], "reason": verdict["reason"], "at": verdict["at"],
                     "failed": [c["name"] for c in verdict["criteria"] if not c["met"]]},
+                "triage": None if a["id"] not in triaged else {"test": triaged[a["id"]]["test"],
+                                                               "overruled": triaged[a["id"]]["overruled"]},
             })
         for answer_id in {answer["id"] for answer in answers}:
             for c in (verdicts.get(answer_id) or {}).get("criteria", []):
@@ -359,6 +366,8 @@ class App:
             body["nights"] = [{key: night.get(key) for key in ("at", "reviewed", "passed", "sampled", "sampledPassed", "failedToJudge", "warning")}
                               for night in nights]
             body["askers"] = sorted({a["by"] for a in self.state.items("asked").values()})
+            (agreed, compared), _ = online.agreement(self.state)
+            body["judge"] = {"agreed": agreed, "compared": compared}  # on every answer ever triaged, not only those listed
         return body
 
     def review(self, asker, answer_id):
@@ -376,10 +385,54 @@ class App:
             "queries": [{"sql": sql, "ok": sql in good} for sql in saved.get("sql", [])],
             "grounding": grounding(saved), "flags": saved.get("flags", []), "unchecked": saved.get("unchecked", []),
             "rechecked": saved.get("rechecked", []), "review": self.state.get("review", answer_id),
+            "triage": self.state.get("triage", answer_id),
             "feedback": [{"helpful": f["helpful"], "note": f.get("note", ""), "at": f["at"],
                           **({"by": f["by"]} if role == "ROOT_ADMIN" else {})} for f in sorted(feedback, key=lambda f: str(f["at"]))],
             "askedBy": sorted({a["by"] for a in given}) if role == "ROOT_ADMIN" else None,
         }
+
+    def triage(self, asker, answer_id, test=None, sql="", overruled=()):
+        """A Root Admin's call on one reviewed answer. `test` keeps it as an eval case: "answer", checked
+        against `sql` (the agent's own last working query if none is given), or "limit", a question the
+        agent should have declined. `overruled` names the judge's verdicts that were wrong; every criterion
+        is kept as a label, so the judge can be measured against people on real answers. Triaging again
+        replaces the earlier call, and drops the case it made if this one makes none."""
+        who, role = asker
+        if role != "ROOT_ADMIN":
+            raise Forbidden("Only Root Admins can triage reviews.")
+        saved, verdict = self.state.get("remembered", answer_id), self.state.get("review", answer_id)
+        if saved is None or verdict is None:
+            raise NotFound("That answer has no review to triage: answers are kept 30 days.")
+        if test not in (None, "answer", "limit"):
+            raise BadRequest("test is answer, limit or left out.")
+        names = [c["name"] for c in verdict["criteria"]]
+        unknown = sorted(set(overruled) - set(names))
+        if unknown:
+            raise BadRequest(f"The review has no criterion {unknown[0]}.")
+        sql = (sql or "").strip() if test == "answer" else ""
+        if test == "answer":
+            sql = sql or (saved["goodSql"][-1] if saved.get("goodSql") else "")
+            if not sql:
+                raise BadRequest("This answer ran no query that worked; give the SQL that answers it.")
+            try:
+                agent.run_sql(self.lake.engine(), sql)
+            except ValueError as error:
+                raise BadRequest(f"That SQL does not run on the lake: {error}") from error
+        at = datetime.now(timezone.utc)
+        key = normalise(saved["question"])
+        if test:
+            self.state.put("test", key, {"question": saved["question"], "sql": sql, "kind": test, "reviewId": answer_id,
+                                         "failed": [c["name"] for c in verdict["criteria"] if not c["met"]],
+                                         "by": who, "at": at, "dataAsOf": saved["dataAsOf"]})
+        elif (self.state.get("test", key) or {}).get("reviewId") == answer_id:
+            self.state.drop("test", key)
+        self.listed.pop("test", None)
+        record = {"id": answer_id, "test": test, "sql": sql, "overruled": sorted(set(overruled)), "kind": verdict["kind"],
+                  "judgeModel": verdict.get("model"), "by": who, "at": at.isoformat(),
+                  "labels": [{"criterion": c["name"], "judge": c["met"], "met": c["met"] != (c["name"] in overruled)}
+                             for c in verdict["criteria"]]}
+        self.state.put("triage", answer_id, record)
+        return record
 
 
 MAX_REVIEWS = 500  # answers listed at once; the rest are older and still counted by the nightly runs
@@ -543,6 +596,13 @@ def handler(app):
                 return self.send(201, {"saved": True})
             if method == "GET" and path == "/reviews":
                 return self.send(200, app.reviews(asker, parse_qs(url.query).get("by", [None])[0]))
+            if method == "POST" and path.startswith("/reviews/") and path.endswith("/triage"):
+                body = self.body()
+                overruled = body.get("overruled") or []
+                if not isinstance(overruled, list) or not all(isinstance(name, str) for name in overruled):
+                    raise BadRequest("overruled is a list of criterion names.")
+                return self.send(200, app.triage(asker, path[len("/reviews/"):-len("/triage")], body.get("test"),
+                                                 str(body.get("sql") or ""), overruled))
             if method == "GET" and path.startswith("/reviews/"):
                 return self.send(200, app.review(asker, path[len("/reviews/"):]))
             raise NotFound("Not found.")

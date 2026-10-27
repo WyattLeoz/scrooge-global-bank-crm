@@ -79,6 +79,13 @@ test('reviews are fetched for everyone or one Admin, and one answer by its id', 
   assert.equal(sent.url, '/api/v1/lake/reviews/a%2F1');
 });
 
+test("a triage is posted to the answer's review", async () => {
+  await lakeAgent.triage('a/1', { test: 'answer', overruled: ['concise'], sql: 'SELECT 1' });
+  assert.equal(sent.url, '/api/v1/lake/reviews/a%2F1/triage');
+  assert.equal(sent.method, 'POST');
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.body)), { test: 'answer', overruled: ['concise'], sql: 'SELECT 1' });
+});
+
 test('feedback and saved tests name the answer they are about', async () => {
   await lakeAgent.feedback('a1', false);
   assert.deepEqual(JSON.parse(JSON.stringify(sent.body)), { id: 'a1', helpful: false });

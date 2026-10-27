@@ -51,6 +51,20 @@ export interface LakeVerdict {
   at: string;
 }
 
+/** A Root Admin's call on a reviewed answer: kept as an eval case, and which of the judge's verdicts were wrong. */
+export interface LakeTriage {
+  /** "answer": checked against SQL; "limit": the agent should have declined; null: not kept. */
+  test: 'answer' | 'limit' | null;
+  overruled: string[];
+}
+
+export interface LakeTriageRecord extends LakeTriage {
+  sql: string;
+  labels: { criterion: string; judge: boolean; met: boolean }[];
+  by: string;
+  at: string;
+}
+
 /** One time someone was given an answer, with how it went. */
 export interface LakeReviewRow {
   askId: string;
@@ -67,6 +81,7 @@ export interface LakeReviewRow {
   /** The asker's own thumbs, if they gave one. */
   helpful: boolean | null;
   review: (LakeVerdict & { failed: string[] }) | null;
+  triage: LakeTriage | null;
 }
 
 export interface LakeNight {
@@ -87,6 +102,8 @@ export interface LakeReviews {
   /** Root Admins only. */
   nights?: LakeNight[];
   askers?: string[];
+  /** Root Admins only: how often the judge's verdicts matched Root Admins' on the answers they triaged. */
+  judge?: { agreed: number; compared: number };
 }
 
 export interface LakeReviewDetail {
@@ -105,6 +122,7 @@ export interface LakeReviewDetail {
   review: (LakeVerdict & { model: string; criteria: { name: string; met: boolean; why: string }[] }) | null;
   feedback: { helpful: boolean; note: string; at: string; by?: string }[];
   askedBy: string[] | null;
+  triage: LakeTriageRecord | null;
 }
 
 /** A long question finishes in the background: the service answers 202 with a job to fetch it by. */
@@ -197,4 +215,6 @@ export const lakeAgent = {
   saveTest: (id: string) => call<{ saved: boolean }>('/api/v1/lake/tests', { method: 'POST', body: { id }, userInitiated: true }),
   reviews: (by?: string) => call<LakeReviews>('/api/v1/lake/reviews', by ? { query: { by } } : {}),
   review: (id: string) => call<LakeReviewDetail>(`/api/v1/lake/reviews/${encodeURIComponent(id)}`),
+  triage: (id: string, body: LakeTriage & { sql?: string }) =>
+    call<LakeTriageRecord>(`/api/v1/lake/reviews/${encodeURIComponent(id)}/triage`, { method: 'POST', body, userInitiated: true }),
 };

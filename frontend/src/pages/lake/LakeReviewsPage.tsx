@@ -1,8 +1,16 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bar, BarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Check, Eye, ThumbsDown, ThumbsUp, X } from 'lucide-react';
-import { lakeAgent, setLakeStaffRole, type LakeGrounding, type LakeReviewRow, type LakeReviews } from '@/api/lake';
+import {
+  lakeAgent,
+  setLakeStaffRole,
+  type LakeGrounding,
+  type LakeReviewDetail,
+  type LakeReviewRow,
+  type LakeReviews,
+  type LakeTriage,
+} from '@/api/lake';
 import type { CrmUser } from '@/api/types';
 import { userManagement } from '@/api/userManagement';
 import { useCurrentUser } from '@/auth/session';
@@ -12,10 +20,11 @@ import { Button } from '@/components/ui/Button';
 import { Card, PageHeader } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Dialog } from '@/components/ui/Dialog';
-import { SelectField } from '@/components/ui/Field';
+import { SelectField, TextAreaField } from '@/components/ui/Field';
 import { MetricCard } from '@/components/ui/MetricCard';
 import { EmptyState, ErrorPanel, Notice } from '@/components/ui/misc';
 import { Segmented } from '@/components/ui/Tabs';
+import { useToast } from '@/components/ui/Toast';
 import { formatDateTime } from '@/lib/format';
 import { LakeMarkdown } from './AskLakePage';
 
@@ -46,7 +55,14 @@ const GROUNDING: Record<LakeGrounding, { tone: Tone; label: string }> = {
   'no query': { tone: 'slate', label: 'No query' },
 };
 
-type Show = 'all' | 'reviewed' | 'failed' | 'unhelpful';
+type Show = 'all' | 'reviewed' | 'failed' | 'triage' | 'unhelpful';
+
+type Keep = 'none' | 'answer' | 'limit';
+const KEEP: Record<Keep, string> = {
+  none: 'Nothing to test',
+  answer: 'The agent answers it again with the same rows. Fix the SQL below if its numbers were wrong.',
+  limit: 'The agent declines it and says why. Use this when it answered something the lake cannot or must not answer.',
+};
 
 const percent = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '—');
 
@@ -71,6 +87,7 @@ export function LakeReviewsPage() {
       show === 'all' ||
       (show === 'reviewed' && a.review) ||
       (show === 'failed' && a.review && !a.review.passed) ||
+      (show === 'triage' && a.review && !a.review.passed && !a.triage) ||
       (show === 'unhelpful' && a.helpful === false),
   );
 
@@ -80,7 +97,7 @@ export function LakeReviewsPage() {
       header: 'Question',
       hideOnCard: true,
       cell: (a) => (
-        <div className="min-w-0 max-w-[16rem] xl:max-w-md">
+        <div className="min-w-0 max-w-[16rem] 2xl:max-w-md">
           <p className="truncate text-[13px] font-medium text-ink" title={a.question}>
             {a.question}
           </p>
@@ -113,7 +130,7 @@ export function LakeReviewsPage() {
       ),
     },
     { key: 'judge', header: 'Judge', cell: (a) => <Verdict row={a} /> },
-    { key: 'rating', header: root ? 'Asker rated' : 'You rated', hideBelow: 'xl', cell: (a) => <Rating helpful={a.helpful} /> },
+    { key: 'rating', header: root ? 'Asker rated' : 'You rated', hideBelow: '2xl', cell: (a) => <Rating helpful={a.helpful} /> },
     {
       key: 'open',
       header: '',
@@ -155,6 +172,7 @@ export function LakeReviewsPage() {
                   { value: 'all', label: 'All' },
                   { value: 'reviewed', label: 'Reviewed' },
                   { value: 'failed', label: 'Failed a criterion' },
+                  ...(root ? [{ value: 'triage' as const, label: 'To triage' }] : []),
                   { value: 'unhelpful', label: 'Marked unhelpful' },
                 ]}
               />
@@ -182,21 +200,27 @@ export function LakeReviewsPage() {
               loading={reviews.isPending}
               empty={
                 <EmptyState
-                  title={show === 'all' ? 'No answers yet' : 'Nothing matches'}
-                  message={show === 'all' ? 'Answers appear here once someone asks the lake.' : 'Try showing all answers.'}
+                  title={show === 'all' ? 'No answers yet' : show === 'triage' ? 'Nothing to triage' : 'Nothing matches'}
+                  message={
+                    show === 'all'
+                      ? 'Answers appear here once someone asks the lake.'
+                      : show === 'triage'
+                        ? 'Every answer that failed a criterion has been triaged.'
+                        : 'Try showing all answers.'
+                  }
                 />
               }
             />
           </Card>
         </div>
       )}
-      <ReviewDialog id={open} onClose={() => setOpen(null)} name={root ? name : undefined} />
+      <ReviewDialog id={open} onClose={() => setOpen(null)} name={root ? name : undefined} root={root} />
     </>
   );
 }
 
 function Summary({ data, root }: { data: LakeReviews; root: boolean }) {
-  const { totals, criteria, nights = [] } = data;
+  const { totals, criteria, nights = [], judge } = data;
   const latest = nights[0];
   const chart = [...nights]
     .reverse()
@@ -231,6 +255,15 @@ function Summary({ data, root }: { data: LakeReviews; root: boolean }) {
             ) : (
               <p className="text-[13px] text-ink-muted">No nightly review has sampled an answer yet.</p>
             )}
+            {judge && judge.compared > 0 && (
+              <p className="mt-3 text-xs text-ink-muted">
+                On the answers Root Admins triaged, the judge agreed with them on{' '}
+                <span className="font-medium text-ink">
+                  {judge.agreed} of {judge.compared}
+                </span>{' '}
+                verdicts ({percent(judge.agreed, judge.compared)}).
+              </p>
+            )}
           </Card>
         )}
         <Card className="p-4">
@@ -261,8 +294,27 @@ function Summary({ data, root }: { data: LakeReviews; root: boolean }) {
 
 function Verdict({ row }: { row: LakeReviewRow }) {
   if (!row.review) return <span className="text-[13px] text-ink-muted">Not reviewed</span>;
-  if (row.review.passed) return <Pill tone="emerald">Passed</Pill>;
-  return <Pill tone="rose">Failed: {row.review.failed.map(criterion).join(', ').toLowerCase()}</Pill>;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {row.review.passed ? (
+        <Pill tone="emerald">Passed</Pill>
+      ) : (
+        <Pill tone="rose">Failed: {row.review.failed.map(criterion).join(', ').toLowerCase()}</Pill>
+      )}
+      {row.triage && <TriagePills triage={row.triage} />}
+    </div>
+  );
+}
+
+function TriagePills({ triage }: { triage: LakeTriage }) {
+  return (
+    <>
+      {triage.test === 'answer' && <Pill tone="sky">Kept as test</Pill>}
+      {triage.test === 'limit' && <Pill tone="sky">Kept as decline test</Pill>}
+      {triage.overruled.length > 0 && <Pill tone="amber">Judge overruled</Pill>}
+      {!triage.test && triage.overruled.length === 0 && <Pill tone="slate">Triaged</Pill>}
+    </>
+  );
 }
 
 function Rating({ helpful }: { helpful: boolean | null }) {
@@ -274,7 +326,17 @@ function Rating({ helpful }: { helpful: boolean | null }) {
   );
 }
 
-function ReviewDialog({ id, onClose, name }: { id: string | null; onClose: () => void; name?: (id?: string) => string }) {
+function ReviewDialog({
+  id,
+  onClose,
+  name,
+  root,
+}: {
+  id: string | null;
+  onClose: () => void;
+  name?: (id?: string) => string;
+  root: boolean;
+}) {
   const detail = useQuery({ queryKey: ['lake', 'review', id], queryFn: () => lakeAgent.review(id ?? ''), enabled: id !== null });
   const d = detail.data;
   return (
@@ -320,7 +382,13 @@ function ReviewDialog({ id, onClose, name }: { id: string | null; onClose: () =>
             ) : (
               <p className="text-[13px] text-ink-muted">Not reviewed. The judge reviews a sample each night.</p>
             )}
+            {!root && d.triage && (
+              <div className="mt-2 flex flex-wrap gap-1">
+                <TriagePills triage={d.triage} />
+              </div>
+            )}
           </section>
+          {root && d.review && <TriageForm key={d.id} detail={d} name={name} />}
           <section>
             <h3 className="eyebrow mb-2">Checks</h3>
             <div className="flex flex-wrap gap-1.5">
@@ -371,5 +439,95 @@ function ReviewDialog({ id, onClose, name }: { id: string | null; onClose: () =>
         </div>
       )}
     </Dialog>
+  );
+}
+
+/**
+ * A Root Admin's call on a reviewed answer, which feeds the offline evals: a kept case runs in every
+ * agent-eval, and the verdicts marked wrong measure the judge against people.
+ */
+function TriageForm({ detail, name }: { detail: LakeReviewDetail; name?: (id?: string) => string }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const earlier = detail.triage;
+  const agentSql = detail.queries.filter((q) => q.ok).at(-1)?.sql ?? '';
+  const [overruled, setOverruled] = useState<string[]>(earlier?.overruled ?? []);
+  const [keep, setKeep] = useState<Keep>(earlier?.test ?? 'none');
+  const [sql, setSql] = useState(earlier?.sql || agentSql);
+  const save = useMutation({
+    mutationFn: () =>
+      lakeAgent.triage(detail.id, {
+        test: keep === 'none' ? null : keep,
+        overruled,
+        ...(keep === 'answer' ? { sql } : {}),
+      }),
+    onSuccess: (record) => {
+      void queryClient.invalidateQueries({ queryKey: ['lake', 'reviews'] });
+      void queryClient.invalidateQueries({ queryKey: ['lake', 'review', detail.id] });
+      toast(record.test ? 'Triaged. The case runs in the next agent eval.' : 'Triaged.');
+    },
+  });
+  const criteria = detail.review?.criteria ?? [];
+  return (
+    <section className="rounded-lg border border-line p-3">
+      <h3 className="eyebrow mb-1">Triage</h3>
+      <p className="mb-3 text-xs text-ink-muted">
+        Feeds the offline evals: a kept case is asked again in every agent eval, and the verdicts you mark wrong measure the judge.
+      </p>
+      <fieldset className="mb-4">
+        <legend className="mb-1.5 text-xs font-medium text-ink-secondary">Where was the judge wrong?</legend>
+        <ul className="space-y-1">
+          {criteria.map((c) => (
+            <li key={c.name}>
+              <label className="flex items-center gap-2 text-[13px]">
+                <input
+                  type="checkbox"
+                  className="accent-slate-900"
+                  checked={overruled.includes(c.name)}
+                  onChange={(e) => setOverruled((names) => (e.target.checked ? [...names, c.name] : names.filter((n) => n !== c.name)))}
+                />
+                <span className="text-ink">{criterion(c.name)}</span>
+                <span className="text-ink-muted">· judge said {c.met ? 'met' : 'not met'}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </fieldset>
+      <p className="mb-1.5 text-xs font-medium text-ink-secondary">Keep as an eval case</p>
+      <Segmented
+        label="Keep as an eval case"
+        value={keep}
+        onChange={setKeep}
+        options={[
+          { value: 'none', label: 'No' },
+          { value: 'answer', label: 'Answer case' },
+          { value: 'limit', label: 'Should have declined' },
+        ]}
+      />
+      {keep !== 'none' && <p className="mt-2 text-xs text-ink-muted">{KEEP[keep]}</p>}
+      {keep === 'answer' && (
+        <TextAreaField
+          label="Expected SQL"
+          className="mt-3"
+          mono
+          value={sql}
+          onChange={(e) => setSql(e.target.value)}
+          hint={
+            agentSql
+              ? "Starts as the agent's own query. It must run on the lake."
+              : 'This answer ran no query that worked: write the SQL that answers it.'
+          }
+        />
+      )}
+      {save.isError && <ErrorPanel error={save.error} className="mt-3" />}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-ink-muted">
+          {earlier ? `Triaged ${formatDateTime(earlier.at)}${name ? ` by ${name(earlier.by)}` : ''}` : 'Not triaged yet'}
+        </span>
+        <Button size="sm" variant="primary" onClick={() => save.mutate()} disabled={save.isPending || (keep === 'answer' && !sql.trim())}>
+          {save.isPending ? 'Saving…' : earlier ? 'Update triage' : 'Save triage'}
+        </Button>
+      </div>
+    </section>
   );
 }

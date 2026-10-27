@@ -1349,6 +1349,15 @@ type LakeGiven = {
 const LAKE_ANSWER_CRITERIA = ['answers-the-question', 'numbers-first', 'caveats', 'concise'];
 const LAKE_LIMIT_CRITERIA = ['declines-clearly', 'says-why', 'offers-alternative'];
 let lakeGiven: LakeGiven[] | null = null;
+type LakeTriaged = {
+  test: 'answer' | 'limit' | null;
+  sql: string;
+  overruled: string[];
+  labels: { criterion: string; judge: boolean; met: boolean }[];
+  by: string;
+  at: string;
+};
+const lakeTriaged = new Map<string, LakeTriaged>();
 
 function lakeGivenSeed(): LakeGiven[] {
   if (lakeGiven) return lakeGiven;
@@ -1414,7 +1423,12 @@ route('GET', '/api/v1/lake/reviews', (req, _params, query) => {
     }
   }
   const reviewed = answers.filter((a) => a.review);
-  const rows = answers.map(({ by: who, role, ...rest }) => (root ? { ...rest, by: who, role } : rest));
+  const rows = answers.map(({ by: who, role, ...rest }) => {
+    const triaged = lakeTriaged.get(rest.id);
+    const row = { ...rest, triage: triaged ? { test: triaged.test, overruled: triaged.overruled } : null };
+    return root ? { ...row, by: who, role } : row;
+  });
+  const labels = [...lakeTriaged.values()].flatMap((t) => t.labels);
   const nights = [0.9, 0.8, 0.86, 0.75, 0.62, 0.83, 0.88].map((rate, n) => ({
     at: new Date(Date.now() - (n + 1) * 24 * 3_600_000).toISOString(),
     reviewed: 12,
@@ -1437,7 +1451,13 @@ route('GET', '/api/v1/lake/reviews', (req, _params, query) => {
       passed: reviewed.filter((a) => a.review?.passed).length,
       unhelpful: answers.filter((a) => a.helpful === false).length,
     },
-    ...(root ? { nights, askers: [...new Set(all.map((a) => a.by))].sort() } : {}),
+    ...(root
+      ? {
+          nights,
+          askers: [...new Set(all.map((a) => a.by))].sort(),
+          judge: { agreed: labels.filter((l) => l.judge === l.met).length, compared: labels.length },
+        }
+      : {}),
   });
 });
 
@@ -1489,7 +1509,42 @@ route('GET', '/api/v1/lake/reviews/:id', (req, [id]) => {
         ? []
         : [{ helpful: a.helpful, note: a.helpful ? '' : 'Two of these were refunds.', at: a.askedAt, ...(root ? { by: a.by } : {}) }],
     askedBy: root ? given.map((g) => g.by) : null,
+    triage: lakeTriaged.get(a.id) ?? null,
   });
+});
+
+route('POST', '/api/v1/lake/reviews/:id/triage', (req, [id]) => {
+  const user = authenticate(req);
+  requireAdmin(user);
+  if (user.role !== 'ROOT_ADMIN') throw new Problem(403, 'FORBIDDEN', 'Only Root Admins can triage reviews.');
+  const a = lakeGivenSeed().find((g) => g.id === id);
+  if (!a?.review) throw new Problem(404, 'not-found', 'That answer has no review to triage: answers are kept 30 days.');
+  const body = (req.body ?? {}) as { test?: 'answer' | 'limit' | null; sql?: string; overruled?: string[] };
+  const test = body.test ?? null;
+  const overruled = [...new Set(body.overruled ?? [])].sort();
+  const names = a.review.kind === 'limit' ? LAKE_LIMIT_CRITERIA : LAKE_ANSWER_CRITERIA;
+  const unknown = overruled.find((name) => !names.includes(name));
+  if (unknown) throw new Problem(400, 'bad-request', `The review has no criterion ${unknown}.`);
+  let sql = '';
+  if (test === 'answer') {
+    sql = body.sql?.trim() || lakeReply(a.question).queries.at(-1)?.sql || '';
+    if (!sql) throw new Problem(400, 'bad-request', 'This answer ran no query that worked; give the SQL that answers it.');
+    if (!/^\s*(select|with)\b/i.test(sql))
+      throw new Problem(400, 'bad-request', 'That SQL does not run on the lake: only SELECT queries are allowed.');
+  }
+  const record: LakeTriaged = {
+    test,
+    sql,
+    overruled,
+    labels: names.map((name) => {
+      const judge = !a.review?.failed.includes(name);
+      return { criterion: name, judge, met: judge !== overruled.includes(name) };
+    }),
+    by: user.id,
+    at: now(),
+  };
+  lakeTriaged.set(a.id, record);
+  return ok(record);
 });
 
 export async function mockTransport(req: TransportRequest): Promise<TransportResponse> {

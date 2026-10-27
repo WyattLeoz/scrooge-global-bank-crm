@@ -60,7 +60,7 @@ class LakeAgentServer(unittest.TestCase):
         first = self.app.ask("How many cases are there?", [])
         catalog = lake.open_catalog({"LAKE_DIR": self.dir.name})
         lake.record_run(catalog, [lake.Written("cases", 1, False)], NOW.replace(minute=(NOW.minute + 15) % 60))
-        self.app.lake.checked = 0  # as if a minute had passed
+        self.app.lake.checked = float("-inf")  # as if a minute had passed
         again = self.app.ask("How many cases are there?", [])
         self.assertNotEqual(again["dataAsOf"], first["dataAsOf"])
         self.assertFalse(again["cached"])
@@ -74,7 +74,7 @@ class LakeAgentServer(unittest.TestCase):
         for table in TABLES:
             lake.write(catalog, table.name, table.schema, rows[table.name])
         lake.record_run(catalog, [lake.Written("cases", 1, True)], NOW)
-        app.lake.checked = 0  # as if a minute had passed
+        app.lake.checked = float("-inf")  # as if a minute had passed
         handler = server.handler(app)
         http = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=http.serve_forever, daemon=True).start()
@@ -89,7 +89,7 @@ class LakeAgentServer(unittest.TestCase):
     def test_answers_keep_coming_when_the_lake_cannot_be_checked(self):
         self.app.lake.env = {"LAKE_TABLE_BUCKET_ARN": "not-an-arn"}
         self.app.lake.catalog = None
-        self.app.lake.checked = 0
+        self.app.lake.checked = float("-inf")
         self.assertFalse(self.app.ask("How many cases are there?", [])["flags"])
 
     def test_an_unreachable_or_empty_lake_starts_and_says_so(self):
@@ -223,6 +223,53 @@ class LakeAgentServer(unittest.TestCase):
         with self.assertRaises(server.NotFound):
             self.app.review(("root-1", "ROOT_ADMIN"), "expired")
 
+    def review(self, answer_id):
+        self.app.state.put("review", answer_id, {"passed": False, "kind": "answer", "reason": "sample", "at": "2026-10-26T02:00:00",
+                                                 "model": "judge", "criteria": [{"name": "concise", "met": False, "why": "long"},
+                                                                                {"name": "caveats", "met": True, "why": "ok"}]})
+
+    def test_a_root_admin_keeps_a_reviewed_answer_as_a_case_and_overrules_the_judge(self):
+        mine = self.app.ask("How many cases are there?", [], asker=("admin-1", "ADMIN"))
+        self.review(mine["id"])
+        root = ("root-1", "ROOT_ADMIN")
+        with self.assertRaises(server.Forbidden):
+            self.app.triage(("admin-1", "ADMIN"), mine["id"], "answer")
+        record = self.app.triage(root, mine["id"], "answer", overruled=["concise"])
+        test = self.app.state.get("test", server.normalise("How many cases are there?"))
+        self.assertEqual((test["kind"], test["sql"], test["reviewId"], test["failed"]),
+                         ("answer", "SELECT count(*) AS cases FROM cases", mine["id"], ["concise"]))  # the agent's own SQL
+        self.assertEqual(record["labels"], [{"criterion": "concise", "judge": False, "met": True},
+                                            {"criterion": "caveats", "judge": True, "met": True}])
+        listed = self.app.reviews(root)
+        self.assertEqual(listed["answers"][0]["triage"], {"test": "answer", "overruled": ["concise"]})
+        self.assertEqual(listed["judge"], {"agreed": 1, "compared": 2})
+        self.assertNotIn("judge", self.app.reviews(("admin-1", "ADMIN")))
+        self.assertEqual(self.app.review(("admin-1", "ADMIN"), mine["id"])["triage"]["test"], "answer")
+        self.app.triage(root, mine["id"])  # changed their mind: the case it made goes
+        self.assertIsNone(self.app.state.get("test", server.normalise("How many cases are there?")))
+        self.assertEqual(self.app.state.get("triage", mine["id"])["labels"][0]["met"], False)
+
+    def test_a_question_the_agent_should_have_declined_becomes_a_limit_case_and_no_suggestion(self):
+        mine = self.app.ask("Phone number of the client with most disputes?", [], asker=("admin-1", "ADMIN"))
+        self.review(mine["id"])
+        self.app.triage(("root-1", "ROOT_ADMIN"), mine["id"], "limit", sql="SELECT 1")
+        test = self.app.state.get("test", server.normalise("Phone number of the client with most disputes?"))
+        self.assertEqual((test["kind"], test["sql"]), ("limit", ""))
+        self.assertNotIn("Phone number of the client with most disputes?", self.app.suggest("phone number"))
+
+    def test_triage_needs_a_review_known_criteria_and_sql_that_runs(self):
+        mine = self.app.ask("How many cases are there?", [], asker=("admin-1", "ADMIN"))
+        root = ("root-1", "ROOT_ADMIN")
+        with self.assertRaises(server.NotFound):
+            self.app.triage(root, mine["id"], "answer")  # not reviewed yet
+        self.review(mine["id"])
+        for bad in ({"test": "maybe"}, {"overruled": ["tone"]}, {"test": "answer", "sql": "DELETE FROM cases"},
+                    {"test": "answer", "sql": "SELECT nope FROM cases"}):
+            with self.subTest(bad), self.assertRaises(server.BadRequest):
+                self.app.triage(root, mine["id"], **bad)
+        self.app.triage(root, mine["id"], "answer", sql="SELECT count(*) FROM cases WHERE status = 'OPEN'")
+        self.assertIn("status = 'OPEN'", self.app.state.get("test", server.normalise("How many cases are there?"))["sql"])
+
     def test_nobody_is_recorded_when_nobody_asked(self):
         self.app.ask("How many cases are there?", [])
         self.assertEqual(self.app.state.items("asked"), {})
@@ -282,6 +329,16 @@ class OverHttp(unittest.TestCase):
         status, everyone = self.call("GET", "/reviews", role="ROOT_ADMIN")
         self.assertEqual((status, everyone["scope"]), (200, "all"))
         self.assertEqual(self.call("GET", "/reviews", role="AGENT")[0], 403)
+
+    def test_only_root_admins_triage_a_review(self):
+        _, body = self.call("POST", "/ask", {"question": "How many cases?"})
+        self.app.state.put("review", body["id"], {"passed": True, "kind": "answer", "reason": "sample", "at": "2026-10-26T02:00:00",
+                                                  "model": "judge", "criteria": [{"name": "concise", "met": True, "why": "ok"}]})
+        path = f"/reviews/{body['id']}/triage"
+        self.assertEqual(self.call("POST", path, {"overruled": ["concise"]})[0], 403)
+        self.assertEqual(self.call("POST", path, {"overruled": "concise"}, role="ROOT_ADMIN")[0], 400)
+        status, record = self.call("POST", path, {"overruled": ["concise"]}, role="ROOT_ADMIN")
+        self.assertEqual((status, record["labels"]), (200, [{"criterion": "concise", "judge": True, "met": False}]))
 
     def test_agents_and_bad_requests_are_turned_away_with_problem_details(self):
         status, body = self.call("POST", "/ask", {"question": "How many cases?"}, role="AGENT")

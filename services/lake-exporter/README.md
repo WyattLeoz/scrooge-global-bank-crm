@@ -266,13 +266,24 @@ The three layers above run on fixed questions. Online evals score the answers Ad
 - an answer opens to the judge's reasons, its SQL and its feedback, for a Root Admin or someone it was given to;
 - the page says the judge grades the agent, not the asker, and that Root Admins can see every Admin's questions.
 
+**From online to offline: triage.** A Root Admin opens a reviewed answer and makes one call on it (`POST /api/v1/lake/reviews/{id}/triage`). The **To triage** filter lists failed answers nobody has triaged yet.
+
+| The Root Admin decides | It becomes |
+|---|---|
+| The numbers were right, the answer was poorly put | An **answer case**, checked against the agent's own SQL |
+| The numbers were wrong | An **answer case** with the SQL they correct; it must run on the lake, or it is refused |
+| It should have declined | A **limit case**, graded on declining; the question is no longer suggested |
+| The judge was wrong on a criterion | A **label**: every criterion of the review is kept with the judge's verdict and the person's |
+
+Cases are kept with the saved tests in the agent's table, with no expiry and not in git (staff questions may name people), as `review-<answer id>`, so `agent-eval` asks them again after any change to the agent. The labels measure the judge on real answers: `rubric-calibrate` prints the agreement after the one on written labels, and the reviews page shows it to Root Admins. Mostly failures are triaged, so it says more about trusting the judge's failures than its passes. Triaging again replaces the earlier call, and drops the case it made if the new one makes none.
+
 **Run it by hand** on dev, for a night dev was off, by running the `scrooge-crm-dev-lake-judge` task. Locally the agent keeps remembered answers in memory only (its folder holds only what never expires), so a separate `judge-online` there finds nothing to review: point it at a DynamoDB table with `LAKE_STATE_TABLE` instead. The mock CRM serves sample reviews, so the page can be looked at without either.
 
 **Limits:**
 
-- **Calibrated offline only.** The judge's agreement (29 of 30) was measured on eval answers, not live ones, and its labels are Claude's.
+- **Calibrated mostly offline.** The judge's agreement (29 of 30) was measured on eval answers with Claude's labels. Root Admins' triage adds agreement on real answers, but only on the ones they chose to look at.
 - **Decline or answer is a guess.** An answer is judged as a decline when no query it ran worked, so an answer that queried and then declined is judged as an answer.
-- **Not yet fed back into the eval set.** A confirmed failure still has to be added as a case by hand, with SQL written by a person.
+- **A person writes the expected answer.** A case's SQL is the agent's own or a Root Admin's correction, checked only to run, not to be right. An answer case stores SQL, not numbers, so it stays valid as the data changes.
 - **Everything is read whole.** The reviews page and the nightly run read every remembered answer of the last 30 days from DynamoDB. That is fine at a team's scale, not a bank's.
 
 ## Configuration

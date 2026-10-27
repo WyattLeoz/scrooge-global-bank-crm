@@ -9,11 +9,12 @@ export interface Column<T> {
   /** Hidden from the stacked mobile card (e.g. it is already the card title). */
   hideOnCard?: boolean;
   /** Drops the column from the desktop table on narrower screens. */
-  hideBelow?: 'xl';
+  hideBelow?: 'xl' | '2xl';
 }
 
 function visibility<T>(c: Column<T>) {
-  return c.hideBelow === 'xl' ? 'hidden xl:table-cell' : '';
+  if (c.hideBelow === 'xl') return 'hidden xl:table-cell';
+  return c.hideBelow === '2xl' ? 'hidden 2xl:table-cell' : '';
 }
 
 interface DataTableProps<T> {
