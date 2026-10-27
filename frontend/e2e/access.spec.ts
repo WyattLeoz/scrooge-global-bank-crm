@@ -5,7 +5,7 @@ import { expect, expectNoIdentitySelector, expectRedirectedToSignIn, test } from
 //
 // Authenticated staff journeys (create client, invite a colleague, approve verification) run in the
 // seeded environment through real provider sign-in and are tracked separately — do not replace them
-// with mocked/dropdown assertions (see services/client-management/docs/TEST-SCENARIOS.md, Task 7).
+// with mocked/dropdown assertions (see docs/conventions/development-workflow.md).
 
 test.describe('anonymous access control', () => {
   for (const path of ['/app', '/app/clients', '/app/team', '/app/audit', '/app/profile', '/app/security']) {

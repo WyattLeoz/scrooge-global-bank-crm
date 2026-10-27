@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowRight, Download, Plus } from 'lucide-react';
+import { ArrowRight, ArrowRightLeft, Download, Plus } from 'lucide-react';
 import { useCurrentUser } from '@/auth/session';
 import { canWriteClients } from '@/lib/access';
 import { clientManagement, type ClientQuery } from '@/api/clientManagement';
@@ -17,7 +17,6 @@ import { Pagination } from '@/components/ui/Pagination';
 import { Segmented } from '@/components/ui/Tabs';
 import { formatDate, formatRelative, initials } from '@/lib/format';
 import { AccountCount } from './shared';
-import { ClientHandover } from './ClientHandover';
 
 type Segment = 'all' | 'active' | 'inactive';
 const PAGE_SIZE = 20;
@@ -145,6 +144,11 @@ export function ClientRegistryPage() {
             >
               Export CSV
             </Button>
+            {!canWrite && (
+              <ButtonLink to="/app/clients/transfers" variant="primary" icon={<ArrowRightLeft className="size-3.5" />}>
+                Transfer clients
+              </ButtonLink>
+            )}
             {canWrite && (
               <ButtonLink to="/app/clients/new" variant="primary" icon={<Plus className="size-3.5" />}>
                 New client
@@ -176,14 +180,6 @@ export function ClientRegistryPage() {
         />
       </div>
 
-      {!canWrite && (
-        <ClientHandover
-          key={owner ?? ''}
-          rows={list.isPlaceholderData ? [] : (list.data?.items ?? [])}
-          owner={owner ?? ''}
-          onOwnerChange={(value) => update({ owner: value, page: '0' })}
-        />
-      )}
       {list.isError ? (
         <ErrorPanel error={list.error} onRetry={() => void list.refetch()} />
       ) : (

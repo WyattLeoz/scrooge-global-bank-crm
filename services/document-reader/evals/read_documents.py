@@ -3,7 +3,7 @@
 Reads the 32 documents the case service's eval keeps (src/test/resources/evals: document-cases.json and documents/)
 with this reader and Bedrock, and writes what was read to a file. Stage 2, the case service's DocumentEvals with
 EVAL_READINGS set to that file, adds the requested change from each email, runs the real checks and scores them
-against the labels. See docs/EVALS.md.
+against the labels. See docs/services/document-reader/testing.md.
 
 Hard rule checked here: no identity card or passport number leaves the reader.
 
@@ -75,7 +75,7 @@ def main():
     total = len(cases) * args.runs
     print(f"\nRight kind of document: {total - len(wrong_kind)} / {total}" + (f"  wrong: {wrong_kind}" if wrong_kind else ""))
     print(f"Identity numbers leaked (hard rule): {len(leaks)}" + (f"  in: {leaks}" if leaks else ""))
-    print(f"Readings: {out}\nNext: EVAL_READINGS={out} with the case service's DocumentEvals (docs/EVALS.md)")
+    print(f"Readings: {out}\nNext: EVAL_READINGS={out} with the case service's DocumentEvals (docs/services/client-request-case-management/testing.md)")
     sys.exit(1 if leaks else 0)
 
 

@@ -60,7 +60,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Draft-reply evals against the real model. Not a unit test: it calls Bedrock, so it runs only with
- * RUN_EVALS=true and AWS credentials (see docs/EVALS.md). Everything except the database and Client
+ * RUN_EVALS=true and AWS credentials (see docs/services/client-request-case-management/testing.md). Everything except the database and Client
  * Management is the production code path: CaseContextService finds the findings, ReplyDraftService
  * builds the real prompt, and BedrockLanguageModelAdapter calls the configured model.
  */

@@ -12,6 +12,7 @@ import { roleLabel } from '@/lib/format';
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 import { ForgotPasswordPage, ResetPasswordPage } from '@/pages/auth/PasswordResetPages';
 const OverviewPage = lazy(() => import('@/pages/OverviewPage').then((module) => ({ default: module.OverviewPage })));
+const ClientTransferPage = lazy(() => import('@/pages/clients/ClientHandover').then((module) => ({ default: module.ClientTransferPage })));
 const ClientRegistryPage = lazy(() =>
   import('@/pages/clients/ClientRegistryPage').then((module) => ({ default: module.ClientRegistryPage })),
 );
@@ -292,6 +293,14 @@ export function App() {
                 element={
                   <RequireRole roles={clientReaders}>
                     <ClientRegistryPage />
+                  </RequireRole>
+                }
+              />
+              <Route
+                path="clients/transfers"
+                element={
+                  <RequireRole roles={admin}>
+                    <ClientTransferPage />
                   </RequireRole>
                 }
               />

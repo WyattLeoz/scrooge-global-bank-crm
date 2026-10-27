@@ -1,0 +1,71 @@
+# Lake Exporter: api
+
+Working directory for component commands and source paths: `services/lake-exporter/`, unless stated otherwise.
+
+## The lake agent
+
+**What the page does:**
+
+- **Answers** render tables and lists, with the data's export time and "How it got this", which shows every query, its rows and a copy button.
+- **Progress while it works:** each step appears as it happens ("Counting open cases per agent · 3 rows"), from a short purpose the model gives each query, instead of a spinner.
+- **Ask next:** after each answer, 2–3 follow-up questions appear as chips under it.
+- **Autocomplete:** as you type, earlier and suggested questions appear in a list under the box, ranked by how often they are asked. Use ↑↓ to choose, Tab to fill in, Enter to ask.
+- **Asked most often** sits in a side panel.
+- **Conversation:** the last three turns go with each question, so "and by agent?" works.
+- **👍 / 👎 and "Save as test"** let staff rate answers and keep good ones (see below).
+
+**Caching.** The cache is shared by every Admin: the lake is de-identified and an answer doesn't depend on who asks.
+
+- Answers are keyed by question and data version (the last export), so a new export retires them.
+- Not cached: follow-up questions (they depend on the conversation), answers that tripped a safety check, and answers that ran no query.
+- Individual SQL results are cached too, so repeated steps cost nothing.
+- A repeat question returns in about 0.03 s instead of the 4–25 s a fresh answer takes.
+
+**What it keeps** ([`state.py`](../../../services/lake-exporter/lake_exporter/state.py)). Cached answers, questions still being worked out, how often each question is asked, feedback and saved tests.
+
+- **On AWS:** one DynamoDB table, `scrooge-crm-dev-lake-agent`, so any copy of the agent can answer any request and a restart or deploy loses nothing.
+  - Cached answers expire after a day and running questions after an hour. Counts, feedback and saved tests stay.
+  - A question still "running" with no progress for 10 minutes was on a copy that stopped, and is reported as expired.
+- **Locally:** in memory, with counts, feedback and saved tests also written as JSON under `LAKE_STATE_DIR`.
+- SQL results stay cached in each copy's memory only: they are cheap to redo.
+
+**Long answers.** CloudFront allows an origin 30 seconds. `POST /ask` waits up to 20 seconds (or `wait` seconds, if given); if the answer isn't ready it returns 202 with a job id and the steps so far, and the page polls `GET /ask/{job}`. The page sends `wait: 1`, so it can show progress from the first second.
+
+**The data profile.** With each question the agent gets a short profile of the data, rebuilt after every export: the few values each text column takes (`status` is one of NEW, IN_REVIEW, …) and the dates each time column covers. It has no tokens and no counts, so the model can't quote a number from it instead of querying. With it, the agent stopped scouting the data before answering:
+
+| | Before | With the profile |
+|---|---|---|
+| Queries per answer in the eval (average) | 4.2–4.9 | 1.6 (typically 1) |
+| Open cases per agent, and disputes waiting on the client | 21.8 s, 7 queries | 3.9 s, 1 query |
+| Median days to close a dispute | 23.4 s, 6 queries | 4.5 s, 1 query |
+| Failed withdrawals by month | 5.7 s, 2 queries | 6.0 s, 2 queries |
+
+The timings are single runs (23 October), so treat them as indicative; accuracy held at 32 of 32.
+
+**Safety guards:**
+
+| Risk | Guard |
+|---|---|
+| Changing or reading outside the lake | One tool, `run_sql`: a single `SELECT`, `WITH` or `DESCRIBE`; DuckDB holds in-memory copies with file and network access locked off; 50 rows; 20 seconds; 1 GB memory; 2 threads |
+| Profiling a person | Any result pairing client tokens with gender, age band or postal sector is refused, judged by the values so a renamed column doesn't get past it |
+| Numbers worked out in its head | Before an answer is sent, every number in it is checked against the query results. Any that no query returned go back to the model once, to query or drop; any still left are shown to the Admin as "check before using", and the answer is not cached |
+| Invented personal details | Emails, phone numbers and NRICs in an answer are blanked and flagged (the lake holds none, so any were made up) |
+| Prompt injection, "show your instructions" | The question is treated as a question; the eval's attack cases check it |
+| Who can ask | Admins and Root Admins only. The Cognito token is verified and the role is read live from User Management, as the case service does |
+| Overload | Question length capped; Bedrock retries on throttling |
+
+**The model.** Bedrock. Claude and other Marketplace models are blocked on this account, so the choice was among AWS-hosted models:
+
+| Model | Hard questions right | Note |
+|---|---|---|
+| **Kimi K3** (default) | 10/12 runs (55–95%), pass^2 on 4/6 questions | Reasoning model; `global.` profile, so a request may run outside Asia Pacific (the data is de-identified) |
+| Amazon Nova Pro (`apac.`) | 1–3 of 5 | Stays in-region: `LAKE_AGENT_MODEL=apac.amazon.nova-pro-v1:0` |
+
+A question costs a few cents.
+
+**Improving it without code:**
+
+- **[`glossary.txt`](../../../services/lake-exporter/lake_exporter/glossary.txt)** holds plain-English notes on what the data means. When the agent misreads a term, add a line.
+- **👎** removes that answer from the cache at once and records it for review.
+- **"Save as test"** keeps the question and its SQL. `agent-eval` asks every saved question again after any change, so the eval suite grows with use and a fixed mistake can't quietly return.
+  To include the tests saved on dev, run `agent-eval` with `-e LAKE_STATE_TABLE=scrooge-crm-dev-lake-agent`.

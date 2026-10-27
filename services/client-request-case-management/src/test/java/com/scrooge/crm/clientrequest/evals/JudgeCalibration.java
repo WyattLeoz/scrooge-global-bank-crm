@@ -23,7 +23,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * How far the judge can be trusted, in two measures (see docs/EVALS.md):
+ * How far the judge can be trusted, in two measures (see docs/services/client-request-case-management/testing.md):
  *
  * <ul>
  *   <li><b>Agreement with the labels</b> in {@code judge-labels.jsonl}: of the drafts the labeller

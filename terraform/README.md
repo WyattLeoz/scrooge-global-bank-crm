@@ -1,13 +1,5 @@
 # Terraform
 
-All AWS infrastructure belongs under this directory. Bootstrap and the independent document tester are unchanged.
+AWS infrastructure is managed exclusively here with Terraform. Bootstrap, foundation, security and environment roots own separate lifecycles; reusable modules live under `modules/`.
 
-| Root | Lifetime | Purpose |
-| --- | --- | --- |
-| `bootstrap/` | Persistent | Remote state foundation; independently administered |
-| `foundation/` | Persistent | ECR repositories, frontend artifacts, operator configuration |
-| `security/` | Persistent | GuardDuty and CloudTrail |
-| `environments/dev/` | Disposable | Shared application environment |
-| `modules/` | Child modules | Reusable Terraform components |
-
-See [architecture and operations](architecture-dev.md) for startup, deployment, destruction, prerequisites, and current application gaps. No Terraform apply or destroy is part of local validation.
+See [cloud setup](../docs/cloud/setup.md) for roots and initial provisioning, and [cloud operations](../docs/cloud/operations.md) for deployment and lifecycle commands. Apply/destroy requires explicit approval.

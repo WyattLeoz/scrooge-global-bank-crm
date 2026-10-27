@@ -18,7 +18,7 @@ Everything below runs on the shared dev environment unless it is marked as a pre
 - **Every request checks access afresh.** Other services ask User Management, for each request, whether the person may act.
 - **Audit log:** every change across the CRM, searchable by Admins.
 
-### Clients, accounts and transactions ([Client Management](services/client-management/docs/README.md))
+### Clients, accounts and transactions ([Client Management](docs/services/client-management/README.md))
 
 - **Clients:** Agents create and edit their own clients, record a manual identity review, and soft-delete. Admins see all clients in their legal entity, read-only.
 - **Bank accounts** for each client, with their lifecycle.
@@ -59,7 +59,8 @@ Everything below runs on the shared dev environment unless it is marked as a pre
 
 ### Evals for the AI features
 
-Each AI feature is tested against the real model over a fixed set of cases ([docs/EVALS.md](docs/EVALS.md)):
+Each AI feature is tested against the real model over a fixed set of cases ([AI evaluation guide](docs/architecture/ai-evaluation.md)):
+
 - **Draft reply:** safety checks, reworded emails, prompt-injection attacks, and a judge model checked against reference labels.
 - **Classification:** 123 labelled emails, with the hard rule that a dispute is never filed as a general enquiry.
 - **Document reading:** 32 synthetic documents, with the hard rule that no check passes where it should fail.
@@ -69,11 +70,15 @@ The safety checks for Draft reply, classification and document reading run in CI
 
 ### Previews and not built yet
 
-- **Outreach queue, Outreach clients, Campaigns and Specialist review** are workflow previews in the frontend, with sample data. Nothing is sent and no accounts change. The [Engagement & Outreach](services/engagement-outreach) service behind them has not been built.
+- **Specialist review** remains a workflow preview. Engagement & Outreach is implemented; see its [setup and acceptance guidance](docs/services/engagement-outreach/README.md) for configuration and the distinction between local and live-environment verification.
+
+## Documentation
+
+Start at the [documentation hub](docs/README.md) for architecture, component guides, setup, operations and [conventions](docs/conventions/README.md).
 
 ## Dev environment
 
-Start, sign in to, test on and stop the shared AWS dev environment: **[docs/DEV-ENVIRONMENT.md](docs/DEV-ENVIRONMENT.md)**.
+Start, sign in to, test on and stop the shared AWS dev environment: **[Dev environment guide](docs/cloud/operations.md#environment-controls)**.
 
 ## Feature 6: Engagement & Outreach
 
@@ -85,19 +90,19 @@ See the [Outreach guide](services/engagement-outreach/README.md) for setup and v
 ## Services
 
 - [User Management](services/user-management) — CRM users, sessions, authorization checks and the shared audit store.
-- [Client Management](services/client-management/docs/README.md) — clients, their bank accounts, and transactions imported from core banking.
+- [Client Management](docs/services/client-management/README.md) — clients, their bank accounts, and transactions imported from core banking.
 - [Client Request & Case Management](services/client-request-case-management) — client requests as cases: Gmail intake, classification, checklists, client context, Draft reply, priority rules.
 - [Lake exporter](services/lake-exporter) — the de-identified data lake and the Ask the lake agent (Python).
 - [Document reader](services/document-reader) — a Lambda that reads documents clients send into set fields with Bedrock (Python).
-- [Engagement & Outreach](services/engagement-outreach) — reserved; not built yet.
+- [Engagement & Outreach](services/engagement-outreach) — contact history, callbacks and deterministic campaign targeting.
 - [Frontend](frontend) — the React CRM for Agents and Admins.
 
 Infrastructure is Terraform under [terraform/](terraform); delivery scripts are under [scripts/](scripts).
 
-Build and test everything from the repository root (Java 25 and Docker required):
+Build and test Java services independently (Java 25 and Docker required). For example, from the repository root:
 
 ```sh
-mvn verify
+mvn -f services/user-management/pom.xml verify
 ```
 
-Each service builds, tests, versions and deploys independently from its own directory. The root Maven POM is an optional repository-wide build orchestrator. Client, Account and Transaction behavior runs in the one Client Management application. See [CONTRIBUTING.md](CONTRIBUTING.md) for the trunk-based workflow and CI.
+Each service builds, tests, versions and deploys independently from its own directory. See the [validation guide](docs/conventions/development-workflow.md) for component-specific checks. Client, Account and Transaction behavior runs in the one Client Management application. See [CONTRIBUTING.md](CONTRIBUTING.md) for the trunk-based workflow and CI.

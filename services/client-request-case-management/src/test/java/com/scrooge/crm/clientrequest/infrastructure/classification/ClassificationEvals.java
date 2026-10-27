@@ -31,7 +31,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Classification evals against the real model. Not a unit test: it calls Bedrock, so it runs only with
- * RUN_EVALS=true and AWS credentials (see docs/EVALS.md). The production RequestClassifier is used as is,
+ * RUN_EVALS=true and AWS credentials (see docs/services/client-request-case-management/testing.md). The production RequestClassifier is used as is,
  * prompt, answer checks and keyword fallback included; the keyword rules alone are the baseline.
  *
  * <p>The emails: every Draft reply eval email, their rewordings, and the hard cases in

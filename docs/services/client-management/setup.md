@@ -1,0 +1,49 @@
+# Client Management: setup
+
+Working directory for component commands and source paths: `services/client-management/`, unless stated otherwise.
+
+## Running locally
+
+Requires Java 25, Maven 3.9+, and PostgreSQL 18 (18.6). The ECS task definition injects production secrets from Secrets Manager at task launch; the local profile contains synthetic local-only credentials.
+
+The local profile imports the ignored `.env` file. Copy `.env.example` to `.env`, then configure the PostgreSQL connection, host port, application port, timeouts, deployment region, Cognito issuer, JWKS URI, allowed frontend app-client ID, User Management and synthetic core-banking base/token URLs and machine client credentials, payload-encryption key ID and key, and trusted legal-entity ID there. Compose reads the same `.env` automatically, so the database container and application share credentials without tracked secrets. `DB_URL` must use the same host port as `DB_HOST_PORT`. The committed example contains synthetic values only; production secrets must come from the deployment secret mechanism rather than an `.env` file.
+
+```powershell
+docker compose up -d postgres
+mvn spring-boot:run '-Dspring-boot.run.profiles=local'
+mvn verify
+```
+
+The API base path is `/api/v1`.
+
+With the local profile running, interactive documentation is available at `http://localhost:<SERVER_PORT>/swagger-ui.html`. The complete JSON and YAML contracts are at `/v3/api-docs` and `/v3/api-docs.yaml`; grouped contracts are at `/v3/api-docs/public` and `/v3/api-docs/internal`. Documentation endpoints are disabled in the default and production profiles.
+
+### Shared development dependency transport
+
+The `aws` profile explicitly permits `http://user-management.crm.local:8080` as the User Management
+private HTTP base URL through `crm.user-management.allowed-private-http-base-url`. This temporary
+shared-dev connection is not encrypted. Other profiles retain HTTPS or loopback HTTP validation;
+local developers can use `http://127.0.0.1:8081`. URL credentials, query strings, fragments, and
+non-root paths remain invalid even with the explicit allowance.
+
+Some AWS-profile configuration still names a legacy Account Management endpoint. Account behaviour belongs to this service; that legacy configuration is not a separately supported workload.
+
+## Container build and runtime operations
+
+The service provides a reproducible, non-root multi-stage Dockerfile optimized for AWS ECS Fargate and local containerized deployment:
+
+- **Build Image**:
+  ```powershell
+  mvn package -DskipTests
+  docker build -t scrooge/client-management:latest .
+  ```
+- **Local Compose Execution**:
+  ```powershell
+  docker compose up -d
+  ```
+- **Runtime Health Probes**:
+  - **Liveness** (`GET /actuator/health/liveness`): Monitors process health without dependency cascading. Returns `200 OK` (`{"status":"UP"}`) when the process is alive.
+  - **Readiness** (`GET /actuator/health/readiness`): Monitors service and database readiness. Returns `200 OK` (`{"status":"UP"}`) when PostgreSQL connectivity is verified; returns `503 Service Unavailable` (`{"status":"DOWN"}`) if the database is unreachable.
+  - Public probe endpoints enforce `show-details: never` to prevent sensitive internal connection or stack trace leakage.
+- **Graceful Shutdown**:
+  Containers handle `SIGTERM` with graceful connection draining up to `SERVER_SHUTDOWN_TIMEOUT` (default `20s`).

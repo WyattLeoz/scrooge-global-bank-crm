@@ -36,7 +36,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Document evals, stage 2. Stage 1 (services/document-reader/evals/read_documents.py) reads the synthetic documents
  * rendered by evals/generate-documents.mjs with the document reader and the real model; this adds the requested change
  * from each email (a text model call, for new names) and runs the production DocumentChecks, scored against each
- * document's labels. Runs only with RUN_EVALS=true, EVAL_READINGS and AWS credentials (see docs/EVALS.md).
+ * document's labels. Runs only with RUN_EVALS=true, EVAL_READINGS and AWS credentials (see docs/services/client-request-case-management/testing.md).
  */
 @Tag("evals")
 @EnabledIfEnvironmentVariable(named = "RUN_EVALS", matches = "true")

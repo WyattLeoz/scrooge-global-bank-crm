@@ -88,7 +88,10 @@ class EventOutboxIT {
     /** Dispatches until nothing is due, making backed-off retries due immediately each round. */
     private void drain() {
         for (int round = 0; round < 40; round++) {
-            jdbc.update("UPDATE event_delivery SET available_at = now() - interval '1 second' WHERE state = 'PENDING'");
+            // Use an absolute past instant instead of the database clock. Docker Desktop's VM clock can
+            // briefly lead the JVM clock, which made a freshly forced retry appear not due to the dispatcher.
+            jdbc.update("UPDATE event_delivery SET available_at = TIMESTAMPTZ '1970-01-01 00:00:00Z' "
+                    + "WHERE state = 'PENDING'");
             if (dispatcher.dispatchOnce() == 0) {
                 return;
             }

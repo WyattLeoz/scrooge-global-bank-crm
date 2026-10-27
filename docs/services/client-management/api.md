@@ -1,0 +1,68 @@
+# Client Management: api
+
+Working directory for component commands and source paths: `services/client-management/`, unless stated otherwise.
+
+## Public APIs
+
+Read-only transaction routes (no public write API exists):
+
+```http
+GET /api/v1/clients/{clientId}/transactions
+GET /api/v1/accounts/{accountId}/transactions
+GET /api/v1/transactions/{transactionId}
+```
+
+Collections use zero-based pagination (default `size=50`, max `100`), default
+sort `occurredAt,desc`, and optional `status`, `type`, `from`, `to` filters
+(inclusive ISO 8601 instants). Detail returns `404` for absent or inaccessible
+records, indistinguishably.
+
+Existing Client and Account routes stay under `/api/v1`: `POST|GET /api/v1/clients`,
+`GET|PUT|DELETE /api/v1/clients/{clientId}`, `GET|POST /api/v1/clients/{clientId}/verification-reviews`,
+`GET /api/v1/clients/{clientId}/activity`, `POST /api/v1/accounts`,
+`GET /api/v1/accounts/{accountId}`, `DELETE /api/v1/accounts/{accountId}`, and
+`GET /api/v1/clients/{clientId}/accounts`.
+
+## Transaction import
+
+The external core-banking source is a separately runnable simulator under
+`services/client-management/simulator/`: `GET /transactions/changes` with a
+bounded page size and an opaque cursor, protected by OAuth 2.0 client
+credentials. It is a dummy external HTTP process, not a bank system.
+
+Amazon EventBridge Scheduler starts one import run per hour. For each page the
+worker loads the committed cursor, fetches the next page, validates the envelope
+and every record, resolves the client/account relationship, idempotently
+inserts or updates accepted transactions, stores sanitized rejection evidence,
+and commits accepted rows, rejections, counts, and the next cursor atomically.
+The cursor advances only with the page transaction, so a crash replays the same
+page safely and no source change is skipped or duplicated. A newer source change
+updates source-owned fields without changing `transactionId`, `clientId`, or
+`accountId`. Rejected payloads and import-run records are retained 30 days and
+then purged; immutable audit records are not affected.
+
+## Audit
+
+```text
+Client Management audit outbox -> User Management internal audit API -> DynamoDB (immutable)
+```
+
+Client Management never writes DynamoDB directly and publishes no audit SQS
+queue. Business transactions append encrypted/minimized audit intent and encrypted
+notification recipients to PostgreSQL through provider-neutral domain ports; denied
+and dependency-failed current-state authorization checks append a separate minimal
+event containing no bearer token, refresh-family identifier, authentication time,
+role, or account-status snapshot. Immutable event history is separated from mutable
+delivery state. Successful and denied client/account/transaction reads, import
+start/end and outcomes, rejections, and simulator failures are recorded as sanitized
+intent — no payloads, amounts, tokens, or unnecessary identifiers. A successful
+read returns only after its audit intent is durably committed. The audit dispatcher
+delivers to User Management's shared audit API (see [shared audit operations](../user-management/audit.md)) and the SES
+dispatcher delivers email; both provide retries and redrive, and the local outboxes
+guarantee durable local capture.
+
+## Authorization
+
+Human APIs validate access tokens and obtain current authorization from User Management. Agents operate on their own clients. Admins and Root Admins can read clients/accounts/transactions across Agents within their legal entity, and cannot perform client business writes. Identity, session, ownership and entity checks must remain enforced by the backend.
+
+Machine integrations use dedicated authenticated internal contracts; do not expose them through the public frontend or substitute machine scopes for human authorization. Consult the [canonical API](../../../services/client-management/openapi/client-management-v1.json) and current security configuration for exact endpoints and scopes.

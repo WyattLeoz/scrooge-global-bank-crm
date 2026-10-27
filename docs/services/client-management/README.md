@@ -1,0 +1,71 @@
+# Client Management
+
+One deployable service owns client profiles, bank accounts and read-only transactions imported hourly from the core-banking source. Agents manage their own clients and record manual identity reviews; administrators read clients across their legal entity. Changes are audited. Account and Transaction are capabilities of this service, not separate applications.
+
+The Spring Boot application keeps API, domain and infrastructure code together and uses service-owned PostgreSQL persistence with Flyway migrations. User Management supplies current authorization and shared audit ingestion. A separately runnable simulator represents the external transaction source.
+
+## Service boundary
+
+- **Owner of:** client profiles, lifecycle, verification state, assigned-agent
+  ownership; bank-account records and lifecycle; read-only transaction history
+  imported from the external core-banking source; transaction-import runs,
+  checkpoints, and rejected-record evidence; client, account, and transaction
+  access decisions; audit and notification outboxes.
+- Other services — and the frontend gateway — read Client, Account, and
+  Transaction data only through Client Management APIs. Normal business consumers use these APIs; the lake exporter is a separate read-only, de-identified export integration.
+- Transaction import is part of the Client Management bounded context: the
+  in-service import scheduler (or the headless `CoreBankingImportApplication` used
+  by the local transaction bootstrap) invokes Client Management ingestion logic. It
+  is a worker, not a second owner of transaction data.
+- No standalone Account or Transaction ECS service exists in the target runtime.
+
+## Domain model
+
+- A client owns zero or more accounts; an account belongs to exactly one client.
+- A transaction belongs to exactly one account and one client; its `clientId`
+  must equal the client that owns its `accountId`, or the import rejects it.
+- Clients and accounts use soft deletion. Deletion never cascades into immutable
+  transaction history, and account deletion no longer fails because historical
+  transactions reference the account. Hard deletion and cascading transaction
+  deletion are prohibited.
+
+### Transaction record
+
+| Field | Rule |
+| --- | --- |
+| `transactionId` | CRM-generated UUID; stable for the record's life. |
+| `sourceSystem`, `bankTransactionId` | Source identity; `(sourceSystem, bankTransactionId)` is unique and is the import idempotency key. |
+| `clientId`, `accountId` | Required references; association is immutable after create. |
+| `type` | `DEPOSIT` or `WITHDRAWAL`. |
+| `amount` | Positive `NUMERIC(19,4)` decimal serialized as a JSON number; binary floating point is prohibited. |
+| `currency` | ISO 4217 code, validated against the account currency. |
+| `occurredAt`, `sourceUpdatedAt`, `importedAt` | Instants stored as `TIMESTAMPTZ`. |
+| `status` | `COMPLETED`, `PENDING`, or `FAILED`. |
+
+CRM users cannot create, modify, or delete transactions; the external source is
+authoritative for transaction content.
+
+## Legal-entity isolation
+
+Each deployment processes exactly one configured legal entity (Singapore is the
+first; another entity is deployed separately from the same Terraform modules).
+The legal entity comes from trusted configuration, never from a request body.
+Records that do not belong to the configured entity are rejected and audited.
+
+## Persistence
+
+One service-owned schema, `client_management`, inside the shared Aurora
+Serverless v2 PostgreSQL cluster. Flyway migrations live under
+`src/main/resources/db/migration/client-management/`. Soft deletion everywhere;
+instants stored `TIMESTAMPTZ` in UTC.
+
+## Guides
+
+- [Setup](setup.md)
+- [API and integrations](api.md)
+- [Testing](testing.md)
+- [Manual identity review](manual-verification.md)
+- [Quality requirements and project traceability](requirements.md)
+- [Transaction scenarios](transaction-scenarios.md)
+- [Transaction simulator](transaction-simulator.md)
+- [Load and recovery testing](load-testing.md)

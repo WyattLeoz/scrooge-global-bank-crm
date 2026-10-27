@@ -185,7 +185,7 @@ finish() {
 # ──────────────────────────────────────────────────────────────────────────
 #
 # Grants the Cognito scopes the shared audit cutover needs, for ONE legal-entity
-# user pool (docs/shared-audit-operations.md §2). Re-run once per legal entity,
+# user pool (docs/services/user-management/audit.md). Re-run once per legal entity,
 # e.g.  ENV_FILE=.env.shared-audit-scopes.hk scripts/grant-shared-audit-scopes.sh
 #
 # Cognito's update calls reset every omitted setting to its default, so this

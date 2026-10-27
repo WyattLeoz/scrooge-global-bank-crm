@@ -1,0 +1,70 @@
+# Lake exporter
+
+Python exporter for the de-identified CRM lake and the administrator Ask the lake service. It exports every 15 minutes and serves read-only SQL-backed answers with numeric grounding checks.
+
+## How it works
+
+```
+ user_management ─┐                       ┌─ tokens, not identifiers          ┌─ Ask the lake page (Admins)
+ client_management ┼─ read-only login ──► exporter ──► Iceberg tables ──► lake agent ─► Bedrock model
+ client_request ───┘   (column grants)    └─ no names, contacts or text       └─ read-only SQL (DuckDB)
+```
+
+**Privacy, in layers:**
+
+1. **It can't read what it mustn't.** The exporter logs in as `crm_lake_reader`, which is granted only the columns it exports ([`tables.py`](../../../services/lake-exporter/lake_exporter/tables.py)). Names, emails, phones, addresses, message bodies, notes and document text cannot leave Postgres even by a coding mistake. `local/run.sh` checks the login is refused them.
+2. **Identifiers become keyed tokens** (`client_7f3a…`, HMAC-SHA256 with `LAKE_TOKEN_KEY`).
+   - The same token appears in every table and run, so a case's client and a transaction's client still join although they come from different databases. Agents get one token across the case service (Cognito subject) and Client Management (CRM user id).
+   - The key is private; tokens permit joins without publishing source identifiers. They are pseudonymous identifiers, so access to the lake still requires controls.
+3. **Rare traits are withheld (k-anonymity).** A date of birth becomes an age band and a postal code its two-digit sector. A client's postal sector, then age band, then gender is blanked wherever fewer than 5 clients share the combination, and `verify` checks the smallest group. With 20 demo clients this blanks every age band and sector; with thousands of clients most survive.
+
+**Format:**
+
+- The lake is [Apache Iceberg](https://iceberg.apache.org/) tables: a SQLite catalog and folder locally, an **S3 Tables** bucket on AWS.
+- A run writes a table only if its content changed, as a new snapshot, so earlier versions stay readable.
+- **Most runs read only what changed.** The big tables (transactions, cases, case events, emails, checklist items, document readings) are read whole once a day. In between, each run reads only rows changed since the last run began, and merges them in by key:
+  - transactions by `imported_at`, which Client Management sets when it imports or updates one;
+  - cases by `updated_at`, and each changed case's emails and checklist with it;
+  - case events by when they were written;
+  - readings by `read_at`.
+
+  Each read goes back 10 more minutes than needed, so a write still in flight at the last run isn't missed; re-reading a row that hasn't changed writes nothing. The daily full read also drops rows deleted at the source, which a changed-rows read can't see. A table whose definition gains a column is read whole at once.
+- **Read whole every run:** agents and accounts, which are small and have no "changed" time, and clients, because whether a client's traits are withheld depends on every other client.
+- `export_runs` records each run per table: rows read, whether anything was written, `full_read`, and `read_until` (the source database's time when the read began, where the next run starts).
+- Tables: `agents`, `clients`, `accounts`, `transactions`, `cases`, `case_events`, `case_messages` (when, not what), `case_requirements`, `document_readings` (the kind of document and how its checks came out, never anything read off it), `reply_drafts` (each use of Draft reply and how much the agent changed it, never its text), and `export_runs`.
+
+## Not done
+
+- **Clients are still read whole every run**, because withholding a client's traits needs every client. At bank scale the group sizes would be counted in the database instead.
+- **The "changed since" queries scan their table in the source database.** At bank scale they need indexes: `client_management.bank_transaction (imported_at)` is Client Management's to add; the case service's `case_event (occurred_at)` and `request_case (updated_at)` would be ours.
+- **A full read rewrites the big tables once a day** even when nothing changed, because a merge doesn't record a content fingerprint to compare with.
+- **Judge scores** for real drafts are not in the lake: judging a draft needs its text, which the lake never holds. They stay in the evals.
+- **The eval labels are Claude's**, clearly marked; a person relabelling them turns the judge's agreement figure into a human one.
+- **Online reviews need Root Admin triage to become eval cases.** See [Online evals](testing.md#online-evals).
+
+## Component details
+
+The exporter and administrator query service provide:
+
+- **The lake** is a de-identified copy of every service's data, refreshed every 15 minutes. Questions across all clients ("disputes per week", "how long cases take", "which clients were double charged") can then be answered without touching the live databases.
+- **The lake agent** is the "Ask the lake" chat page for Admins. You ask in plain English; it writes SQL over the lake, runs it, and answers with the numbers and every query it ran.
+
+**Status:**
+
+- **Locally:** done and tested end to end:
+  - the lake built from the real migrations and demo data;
+  - the agent answering in the CRM page on real Bedrock;
+  - the eval suite;
+  - the rubric judge.
+- **AWS:** applied and working on dev since October 2026. It is on only while `enable_lake` is ticked; see [Deploying to dev](../../cloud/setup.md#optional-integrations). Checked there:
+  - the export on its schedule;
+  - the agent answering through CloudFront, with no answer without sign-in;
+  - the agent's task role calling Kimi K3;
+  - its state in DynamoDB surviving a restart of the agent.
+
+## Guides
+
+- [Setup](setup.md)
+- [API and integrations](api.md)
+- [Testing](testing.md)
+- [Saved evaluation data and labels](eval-data.md)

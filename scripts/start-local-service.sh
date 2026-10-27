@@ -25,7 +25,7 @@ cd "$repo_dir/services/$service"
 if [[ ! -f .env ]]; then
   if "$check_only"; then fail "Missing services/$service/.env. Run without --check to create the template."; fi
   (umask 077; set -o noclobber; cat .env.example > .env)
-  fail "Created services/$service/.env. Fill in the real test settings (see HANDOVER.md), then rerun."
+  fail "Created services/$service/.env. Fill in the real test settings (see docs/local-start.md), then rerun."
 fi
 
 for command in java mvn docker python3 curl; do

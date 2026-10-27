@@ -1,0 +1,84 @@
+# Cloud setup
+
+Use this guide for initial setup of the repository's shared AWS environment in `ap-southeast-1`. For later deployments, pause/resume and teardown, use [cloud operations](operations.md).
+
+## Prerequisites
+
+- Access to the project AWS account and this GitHub repository's Actions workflows.
+- The repository variable `AWS_TERRAFORM_ROLE`, with OIDC trust for the selected repository/branch and permissions for the target roots. Workflows use this role; they do not use local credentials.
+- For local Terraform administration: Terraform 1.14 or later, the AWS CLI and an authenticated project profile. CI uses Terraform 1.14.0 and committed provider lockfiles.
+- Repository variables `LEGAL_ENTITY_ID` (defaults to `sg`) and `CORE_BANKING_BASE_URL` when using an external transaction source.
+
+## Terraform layout
+
+| Root | Purpose | Lifetime |
+| --- | --- | --- |
+| `terraform/bootstrap/` | S3 Terraform state backend | Independently administered |
+| `terraform/foundation/` | Image repositories, frontend artifacts and operator configuration | Persistent |
+| `terraform/security/` | GuardDuty, CloudTrail and protected audit storage | Persistent |
+| `terraform/environments/dev/` | Application infrastructure and runtime data | Disposable |
+| `terraform/modules/` | Networking, ECS, ALB, Aurora, Valkey, Cognito, queues and frontend/API edge | Part of the calling root's state |
+
+Reusable modules have no independent deployment step. Their source, `variables.tf` and `outputs.tf` define their interfaces. A module in configuration does not establish that its application integration is enabled.
+
+## State backend
+
+The committed backends use the existing `scrooge-crm-g1-t6-terraform-state` bucket, with separate keys such as `bootstrap/terraform.tfstate` and `foundation/terraform.tfstate`. Normal environment setup does not recreate bootstrap.
+
+For an explicitly requested state-foundation change, authenticate locally and run from the repository root:
+
+```bash
+terraform -chdir=terraform/bootstrap init
+terraform -chdir=terraform/bootstrap validate
+terraform -chdir=terraform/bootstrap plan -out=bootstrap.tfplan
+```
+
+Apply the reviewed saved plan only after approval. Backend/state migration is a separate administration task; check existing state before importing anything, and never manage one resource in two states. Keep state and saved plans out of Git.
+
+## Persistent resources
+
+From GitHub Actions, open **Dev Environment** on `main`:
+
+1. Select target **foundation**, operation **plan**. Review, then run **apply** with approval.
+2. Select target **security**, operation **plan**. Review, then run **apply** with approval.
+3. Populate the operator configuration below in Secrets Manager under `scrooge-crm/operator/`. Foundation creates the entries; it does not supply their values.
+
+| Entry | Value format |
+| --- | --- |
+| `root-email` | Plain-text root account email(s), separated by commas, semicolons or whitespace. |
+| `sender-address` | Plain-text sender email configured for the project's SES identity. |
+| `staff` | Optional staff seed: one `email, ROLE, First Last` per line; role is `AGENT` or `ADMIN`, and the name is optional. Empty means no staff seeding. |
+| `gmail` | Optional JSON object with `google_client_id` and `google_client_secret` from the project's Google OAuth application. |
+
+Foundation contains the ECR repositories required before CD can publish application/database-tool images and the frontend artifact bucket. Its state key is `foundation/terraform.tfstate`. Security has separate state and keeps CloudTrail/GuardDuty outside disposable dev. Normal persistent Apply refuses deletions and replacements.
+
+For a local foundation plan, the equivalent preparation is:
+
+```bash
+terraform -chdir=terraform/foundation init
+terraform -chdir=terraform/foundation fmt -check
+terraform -chdir=terraform/foundation validate
+terraform -chdir=terraform/foundation plan -out=foundation.tfplan
+```
+
+## First application startup
+
+1. Merge the intended revision to `main` and wait for the **CD** artifact jobs to publish application/migration images, database tools and frontend assets for that same commit. Artifacts may publish while dev is absent; deployment is skipped until it exists.
+2. Open **Dev Environment** on the intended revision, target **dev**, operation **plan**.
+3. Review the plan, then run **apply** with approval and the intended optional integration inputs below. No separate SHA input is required; the workflow uses its checkout commit.
+4. Wait for **Ready:** in the log. The workflow summary and Terraform `deployment.website` output provide the CloudFront URL.
+
+Dev Apply provisions databases/roles, runs service migrations, bootstraps staff, starts the services and publishes the frontend with its environment runtime configuration. Keep the same integration choices when retrying startup.
+
+## Optional integrations
+
+| Workflow input | Prerequisite and use |
+| --- | --- |
+| `enable_gmail` | Populate `scrooge-crm/operator/gmail` before Apply. Register `https://<cloudfront-host>/api/v1/mailbox/callback` as the Google OAuth redirect URI; Agents then connect their own mailbox in the app. |
+| `enable_lake` | Apply foundation and publish the lake-exporter image first, then Apply dev with this input checked. |
+| `enable_transaction_simulator` | Apply foundation and publish the simulator/database-tool images first. It is a synthetic transaction source; real bank OAuth configuration is separate. |
+| `enable_outreach_sync` | Leave off until the real authorization/audit receivers and database acceptance have been verified. The runner rejects ordinary deploy/resume of a pre-Outreach release until full Apply has provisioned it with sync off. |
+
+For the lake, sign in as an Admin and open **Ask the lake** after the first export, normally within 15 minutes. Export runs every 15 minutes; the online judge runs at 02:00 Singapore time. Both schedules are disabled while dev is paused. A failed lake-setup task warns rather than blocking the entire deployment; exports will fail until setup succeeds on a later deploy/resume.
+
+Lake data, query state and its S3 Tables resources belong to disposable dev. For SQL access, use Athena workgroup `scrooge-crm-dev-lake` and tables such as `"s3tablescatalog/scrooge-crm-dev-lake"."crm"."cases"`. Evaluation commands are in the [lake testing guide](../services/lake-exporter/testing.md). Model choice is configured through `LAKE_AGENT_MODEL` in [lake.tf](../../terraform/environments/dev/lake.tf).

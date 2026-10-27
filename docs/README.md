@@ -1,0 +1,24 @@
+# Documentation
+
+## Run the application
+
+- [Local start](local-start.md): prerequisites and service startup order.
+- [Frontend setup](frontend/setup.md): local modes, cloud build and test commands.
+- [Cloud setup](cloud/setup.md): prepare AWS/GitHub and start the shared environment.
+- [Cloud operations](cloud/operations.md): deploy, pause, resume, troubleshoot and tear down.
+
+## Components
+
+- [User Management](services/user-management/README.md)
+- [Client Management](services/client-management/README.md)
+- [Client Request & Case Management](services/client-request-case-management/README.md)
+- [Document reader](services/document-reader/README.md)
+- [Lake exporter](services/lake-exporter/README.md)
+- [Engagement & Outreach](services/engagement-outreach/README.md)
+- [Frontend design rules](frontend/design-rule.md)
+
+## Development reference
+
+- [System architecture](architecture/overview.md)
+- [AI evaluation approach](architecture/ai-evaluation.md)
+- [Development conventions](conventions/README.md)

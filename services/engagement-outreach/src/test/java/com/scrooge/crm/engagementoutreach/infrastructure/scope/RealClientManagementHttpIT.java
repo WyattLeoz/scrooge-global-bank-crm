@@ -116,10 +116,9 @@ class RealClientManagementHttpIT {
         Postgres17.requireVersion(SOURCE,"real-http-client-management");
         logs=Files.createTempDirectory("outreach-real-source-");
         Path root=Path.of("../..").toAbsolutePath().normalize(), cp=logs.resolve("classpath.txt");
-        var build=new ProcessBuilder("mvn","-q","-pl","services/client-management","-DskipTests","test-compile","dependency:build-classpath","-Dmdep.outputFile="+cp)
-            .directory(root.toFile()).redirectErrorStream(true).redirectOutput(logs.resolve("build.log").toFile()).start();
+        var build=ClientManagementFixtureBuild.start(root,cp,logs.resolve("build.log"));
         assertThat(build.waitFor(120,TimeUnit.SECONDS)).as("Client Management fixture build, see %s",logs).isTrue();
-        assertThat(build.exitValue()).as("Client Management fixture build, see %s",logs).isZero();
+        assertThat(build.exitValue()).as("Client Management fixture build, see %s%n%s",logs,Files.readString(logs.resolve("build.log"))).isZero();
         String classpath=root.resolve("services/client-management/target/test-classes")+java.io.File.pathSeparator
             +root.resolve("services/client-management/target/classes")+java.io.File.pathSeparator+Files.readString(cp).strip();
         var args=new ArrayList<>(List.of(Path.of(System.getProperty("java.home"),"bin/java").toString(),"-Xmx384m","-cp",classpath,

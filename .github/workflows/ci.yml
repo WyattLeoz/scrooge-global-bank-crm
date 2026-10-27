@@ -75,7 +75,6 @@ jobs:
             shared:
               - 'services/user-management/src/test/resources/contracts/**'
               - 'scripts/require-executed-its.py'
-              - 'pom.xml'
               - '.github/workflows/ci.yml'
       - name: Build service matrix
         id: matrix
