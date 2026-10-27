@@ -11,6 +11,10 @@ import tempfile
 
 import boto3
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from artifacts import versions as artifact_versions
+import published_release
+
 ROOT = Path(__file__).resolve().parents[2]
 DEV = ROOT / "terraform/environments/dev"
 IMPLEMENTED = ("user-management", "client-management", "client-request-case-management", "engagement-outreach")
@@ -36,7 +40,10 @@ def read_parameter(ssm, name):
 def release_variables(release):
     return dict(legal_entity_id=release.get("legal_entity", "sg"),
                 core_banking_base_url=release.get("core_banking_url", "https://core-banking-unconfigured.invalid"),
-                service_image_tags=release["images"], tools_image_tag=release["tools"],
+                service_image_tags=release["images"],
+                migration_image_tags=release.get("migrations", release["images"]),
+                simulator_image_tag=release.get("simulator", release["tools"]),
+                tools_image_tag=release["tools"],
                 frontend_revision=release["frontend"], enable_case_gmail=release.get("gmail", False),
                 enable_lake=release.get("lake", False),
                 enable_transaction_simulator=release.get("transaction_simulator", False),
@@ -156,9 +163,17 @@ def rollout_services(ecs, deployment, restore_minimum=False):
     receivers = [name for name in deployment["services"] if name != "engagement-outreach"]
     for names in (receivers, ["engagement-outreach"] if "engagement-outreach" in deployment["services"] else []):
         for name in names:
-            capacity = {"desiredCount": deployment["service_minimum_counts"][name]} if restore_minimum else {}
-            ecs.update_service(cluster=deployment["cluster"], service=name,
-                               taskDefinition=deployment["service_tasks"][name], forceNewDeployment=True, **capacity)
+            capacity = {"desiredCount": deployment["service_minimum_counts"][name],
+                        "forceNewDeployment": True} if restore_minimum else {}
+            needs_update = restore_minimum
+            if not restore_minimum:
+                current = ecs.describe_services(cluster=deployment["cluster"], services=[name])
+                if current.get("failures") or not current.get("services"):
+                    raise RuntimeError(f"Expected service {name} is missing")
+                needs_update = current["services"][0]["taskDefinition"] != deployment["service_tasks"][name]
+            if needs_update:
+                ecs.update_service(cluster=deployment["cluster"], service=name,
+                                   taskDefinition=deployment["service_tasks"][name], **capacity)
         if names:
             wait_services(ecs, dict(deployment, services=names))
 
@@ -177,6 +192,14 @@ def check_lake_agent(ecs, deployment):
             raise RuntimeError(f"{service['runningCount']} of {service['desiredCount']} tasks running")
     except Exception as error:
         print(f"::warning::The lake agent is not running ({error}). Ask the lake is unavailable; see its ECS logs.", flush=True)
+
+
+def write_delivery_note(message):
+    print(message, flush=True)
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as summary:
+            summary.write(f"## Deployment outcome\n\n{message}\n")
 
 
 def write_summary(website):
@@ -225,11 +248,39 @@ def pause(ssm, ecs, previous):
     print(f"Paused: {deployment['website']} keeps its accounts and data. Run operation=resume to bring it back.")
 
 
-def resume(ssm, ecs, previous):
-    """Bring back the services, NAT and cache with the same release, accounts and data."""
-    variables = release_variables(json.loads(previous))
+def check_release_artifacts(session, release, settings):
+    normalized = dict(release, migrations=release.get("migrations", release["images"]),
+                      simulator=release.get("simulator", release["tools"]))
+    require_images(session.client("ecr"), "", list(IMPLEMENTED),
+                   include_lake=settings.get("lake", False),
+                   include_simulator=settings.get("transaction_simulator", False), release=normalized)
+    session.client("s3").head_object(Bucket=published_release.BUCKET,
+                                     Key=f"builds/{release['frontend']}/index.html")
+
+
+def record_published_release(session, revision, previous):
+    release = artifact_versions(revision)
+    check_release_artifacts(session, release, json.loads(previous) if previous else {})
+    published_release.record(session.client("s3"), revision, release)
+
+
+def resume(ssm, ecs, previous, session):
+    """Deploy the latest complete published artifacts while preserving saved settings/data."""
+    saved = json.loads(previous)
+    latest = published_release.latest(session.client("s3"))
+    selected = dict(saved)
+    if latest:
+        selected.update({name: latest["artifacts"][name]
+                         for name in ("images", "migrations", "tools", "simulator", "frontend")})
+        write_delivery_note(f"Resume selected published revision {latest['revision']} with independent artifact versions.")
+    else:
+        write_delivery_note("No published release manifest yet; Resume is using the saved release.")
+    # Check before changing status or infrastructure; never silently deploy a partial release.
+    check_release_artifacts(session, selected, saved)
+    variables = release_variables(selected)
+    ssm.put_parameter(Name="/scrooge-crm-dev/previous-release", Value=previous, Type="String", Overwrite=True)
     ssm.put_parameter(Name=STATUS, Value="resuming", Type="String", Overwrite=True)
-    variables.update(paused=False, start_services=True)
+    variables.update(paused=False, start_services=False)
     apply(variables)
     deployment = json.loads(terraform("output", "-json", "deployment", capture=True))
     # Migrations first: Flyway retries its connection while the paused database resumes (~15 s),
@@ -241,9 +292,12 @@ def resume(ssm, ecs, previous):
     seed_demo_data(ecs, deployment)
     deployment["outreach_seed_not_before"] = datetime.now(timezone.utc).isoformat()
     setup_lake(ecs, deployment)
+    variables["start_services"] = True
+    apply(variables)
     rollout_services(ecs, deployment, restore_minimum=True)
     seed_outreach_data(ecs, deployment, variables.get("enable_outreach_sync", False))
     check_lake_agent(ecs, deployment)
+    publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, selected["frontend"])
     ssm.put_parameter(Name=STATUS, Value="running", Type="String", Overwrite=True)
     print(f"Ready: {deployment['website']}")
     write_summary(deployment["website"])
@@ -253,15 +307,18 @@ def enabled_services(variables):
     return list(IMPLEMENTED)
 
 
-def require_images(ecr, revision, services, include_lake=False, include_simulator=False):
+def require_images(ecr, revision, services, include_lake=False, include_simulator=False, release=None):
+    release = release or dict(images={name: revision for name in (*services, "lake-exporter")},
+                              migrations={name: revision for name in services}, tools=revision, simulator=revision)
     for service in services:
         ecr.describe_images(repositoryName=f"scrooge-crm/{service}",
-                            imageIds=[{"imageTag": revision}, {"imageTag": revision + "-migration"}])
-    ecr.describe_images(repositoryName="scrooge-crm/database-tools", imageIds=[{"imageTag": revision}])
+                            imageIds=[{"imageTag": release["images"][service]},
+                                      {"imageTag": release["migrations"][service] + "-migration"}])
+    ecr.describe_images(repositoryName="scrooge-crm/database-tools", imageIds=[{"imageTag": release["tools"]}])
     if include_lake:
-        ecr.describe_images(repositoryName="scrooge-crm/lake-exporter", imageIds=[{"imageTag": revision}])
+        ecr.describe_images(repositoryName="scrooge-crm/lake-exporter", imageIds=[{"imageTag": release["images"]["lake-exporter"]}])
     if include_simulator:
-        ecr.describe_images(repositoryName="scrooge-crm/core-banking-simulator", imageIds=[{"imageTag": revision}])
+        ecr.describe_images(repositoryName="scrooge-crm/core-banking-simulator", imageIds=[{"imageTag": release["simulator"]}])
 
 
 def main():
@@ -279,25 +336,30 @@ def main():
     status = read_parameter(ssm, STATUS)
     previous = read_parameter(ssm, RELEASE)
     if ((args.operation == "deploy" and status == "running") or (args.operation == "resume" and status == "paused")) and previous and "engagement-outreach" not in json.loads(previous).get("images", {}):
-        raise RuntimeError("Outreach needs its first database/runtime setup. Run Dev Environment operation=apply with sync off before deploy or resume.")
+        raise RuntimeError("Outreach needs its first database/runtime setup. Run Infrastructure Operations operation=apply with sync off before deploy or resume.")
+    if args.operation == "deploy":
+        record_published_release(session, args.revision, previous)
     if args.operation == "deploy" and status is None:
-        print("Environment absent: artifacts published; deployment skipped.")
+        write_delivery_note("Environment absent: published release recorded; deployment skipped. Use Apply for first startup.")
         return 0
     if args.operation == "deploy" and status == "paused":
-        print("Dev is paused: artifacts published; deployment skipped. Resume dev to run the latest release.")
+        write_delivery_note("Dev is paused: published release recorded; deployment skipped. Resume will deploy the latest successful published release.")
         return 0
     if args.operation in {"pause", "resume"}:
         expected = "running" if args.operation == "pause" else "paused"
         if status != expected or not previous:
             raise RuntimeError(f"Dev is {status!r}; {args.operation} needs it to be {expected!r}.")
         terraform("init", "-input=false")
-        (pause if args.operation == "pause" else resume)(ssm, ecs, previous)
+        if args.operation == "pause":
+            pause(ssm, ecs, previous)
+        else:
+            resume(ssm, ecs, previous, session)
         return 0
     if args.operation == "deploy" and status != "running":
         raise RuntimeError(
             f"Dev environment status is {status!r}, not 'running'. "
             "Artifacts have been published, but CD cannot recover incomplete setup. "
-            "Open GitHub Actions > Dev Environment > Run workflow, select the branch "
+            "Open GitHub Actions > Infrastructure Operations > Run workflow, select the branch "
             "whose CD artifact jobs succeeded, choose target=dev and operation=apply, "
             "and select the intended optional workload inputs. "
             "This runs full startup/recovery using that workflow run's commit. "
@@ -326,19 +388,22 @@ def main():
                          core_banking_base_url=os.environ.get("CORE_BANKING_BASE_URL") or "https://core-banking-unconfigured.invalid")
     if args.operation in {"plan", "start"} and args.enable_outreach_sync is not None:
         variables["enable_outreach_sync"] = args.enable_outreach_sync
-    images = {name: args.revision for name in IMPLEMENTED}
+    release = artifact_versions(args.revision)
+    images = {name: release["images"][name] for name in IMPLEMENTED}
     if variables.get("enable_lake", False):
-        images["lake-exporter"] = args.revision
-    variables.update(service_image_tags=images, tools_image_tag=args.revision, frontend_revision=args.revision)
+        images["lake-exporter"] = release["images"]["lake-exporter"]
+    variables.update(service_image_tags=images, migration_image_tags=release["migrations"],
+                     tools_image_tag=release["tools"], simulator_image_tag=release["simulator"],
+                     frontend_revision=release["frontend"])
     variables["start_services"] = args.operation == "deploy" or status == "running"
     if args.operation == "plan":
         terraform("plan", "-input=false", "-no-color", variables=variables)
         return 0
     require_images(session.client("ecr"), args.revision, enabled_services(variables), include_lake=variables.get("enable_lake", False),
-                   include_simulator=variables.get("enable_transaction_simulator", False))
+                   include_simulator=variables.get("enable_transaction_simulator", False), release=release)
     session.client("s3").head_object(
         Bucket="scrooge-crm-123456789012-frontend-artifacts",
-        Key=f"builds/{args.revision}/index.html")
+        Key=f"builds/{release['frontend']}/index.html")
     # Verify mandatory operator metadata without retrieving secret values.
     store = session.client("secretsmanager")
     for name in ["gmail"] if variables.get("enable_case_gmail") else []:
@@ -375,7 +440,7 @@ def main():
     rollout_services(ecs, deployment, restore_minimum=args.operation == "start")
     seed_outreach_data(ecs, deployment, variables.get("enable_outreach_sync", False))
     check_lake_agent(ecs, deployment)
-    publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, args.revision)
+    publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, release["frontend"])
     ssm.put_parameter(Name=STATUS, Value="running", Type="String", Overwrite=True)
     print(f"Ready: {deployment['website']}")
     write_summary(deployment["website"])

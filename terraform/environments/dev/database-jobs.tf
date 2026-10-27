@@ -98,7 +98,7 @@ resource "aws_ecs_task_definition" "migration" {
   execution_role_arn       = aws_iam_role.execution.arn
   container_definitions = jsonencode([{
     name      = "migration"
-    image     = "${data.aws_ecr_repository.service[each.key].repository_url}:${lookup(var.service_image_tags, each.key, "unpublished")}-migration"
+    image     = "${data.aws_ecr_repository.service[each.key].repository_url}:${local.migration_image_tags[each.key]}-migration"
     essential = true
     command   = ["validate", "migrate"]
     environment = [

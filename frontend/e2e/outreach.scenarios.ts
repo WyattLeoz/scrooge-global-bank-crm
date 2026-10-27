@@ -158,11 +158,15 @@ export function outreachScenarios() {
     await page.getByRole('button', { name: 'Record attempt', exact: true }).click();
     await expect(page.getByRole('dialog')).not.toBeVisible();
     await page.getByRole('link', { name: 'Tan Wei Ling', exact: true }).click();
+    // Wait for the client page: the outgoing queue also has a Log attempt button.
+    await expect(page.getByRole('heading', { name: 'Tan Wei Ling', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Log attempt', exact: true }).first().click();
-    await page.getByLabel('Purpose', { exact: true }).selectOption('CAMPAIGN');
-    await page.getByLabel('Campaign', { exact: true }).selectOption(fd);
-    await page.getByLabel('Outcome', { exact: true }).selectOption('CONVERTED');
-    await page.getByRole('button', { name: 'Record attempt', exact: true }).click();
+    const conversion = page.getByRole('dialog');
+    await expect(conversion).toBeVisible();
+    await conversion.getByLabel('Purpose', { exact: true }).selectOption('CAMPAIGN');
+    await conversion.getByLabel('Campaign', { exact: true }).selectOption(fd);
+    await conversion.getByLabel('Outcome', { exact: true }).selectOption('CONVERTED');
+    await conversion.getByRole('button', { name: 'Record attempt', exact: true }).click();
     await expect(page.getByText('Tan Wei Ling converted in 12-month Fixed Deposit Promo', { exact: true })).toBeVisible();
     await expect(page.getByRole('dialog')).not.toBeVisible();
     await expect(page.locator('main')).toContainText('Converted');

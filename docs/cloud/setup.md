@@ -37,7 +37,7 @@ Apply the reviewed saved plan only after approval. Backend/state migration is a 
 
 ## Persistent resources
 
-From GitHub Actions, open **Dev Environment** on `main`:
+From GitHub Actions, open **Infrastructure Operations** on `main`:
 
 1. Select target **foundation**, operation **plan**. Review, then run **apply** with approval.
 2. Select target **security**, operation **plan**. Review, then run **apply** with approval.
@@ -63,8 +63,8 @@ terraform -chdir=terraform/foundation plan -out=foundation.tfplan
 
 ## First application startup
 
-1. Merge the intended revision to `main` and wait for the **CD** artifact jobs to publish application/migration images, database tools and frontend assets for that same commit. Artifacts may publish while dev is absent; deployment is skipped until it exists.
-2. Open **Dev Environment** on the intended revision, target **dev**, operation **plan**.
+1. Merge the intended revision to `main` and wait for the **Build & Deploy** artifact jobs to publish or reuse the independently versioned application/migration images, database tools and frontend assets selected for that revision. Artifacts may publish while dev is absent; deployment is skipped until it exists.
+2. Open **Infrastructure Operations** on the intended revision, target **dev**, operation **plan**.
 3. Review the plan, then run **apply** with approval and the intended optional integration inputs below. No separate SHA input is required; the workflow uses its checkout commit.
 4. Wait for **Ready:** in the log. The workflow summary and Terraform `deployment.website` output provide the CloudFront URL.
 

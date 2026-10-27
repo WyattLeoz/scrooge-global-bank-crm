@@ -69,7 +69,7 @@ resource "aws_ecs_task_definition" "simulator" {
   task_role_arn            = aws_iam_role.simulator["enabled"].arn
   container_definitions = jsonencode([{
     name         = "core-banking-simulator"
-    image        = "${data.aws_ecr_repository.core_banking_simulator["enabled"].repository_url}:${var.tools_image_tag}"
+    image        = "${data.aws_ecr_repository.core_banking_simulator["enabled"].repository_url}:${local.simulator_image_tag}"
     essential    = true
     portMappings = [{ containerPort = 8080, protocol = "tcp" }]
     environment = [

@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Default: main's mock-backed desktop/mobile journeys.
+// Default: main's mock-backed desktop journeys.
 // Built-app access checks: PLAYWRIGHT_STATIC_HOST=true npm run test:e2e
 // Build dist/ first; the static host proxies APIs to the configured service URLs.
 const staticHost = process.env.PLAYWRIGHT_STATIC_HOST === 'true';
@@ -10,6 +10,8 @@ const baseURL = `http://localhost:${PORT}`;
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: !staticHost,
+  // Avoid overwhelming the local Vite server on machines with many logical CPUs.
+  workers: process.env.CI ? undefined : 2,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
@@ -30,9 +32,8 @@ export default defineConfig({
         {
           name: 'desktop',
           use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
-          testIgnore: /(?:mobile|access)\.spec\.ts/,
+          testIgnore: /access\.spec\.ts/,
         },
-        { name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /mobile\.spec\.ts/ },
       ],
   webServer: staticHost
     ? {

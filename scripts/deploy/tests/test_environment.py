@@ -11,6 +11,28 @@ environment = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(environment)
 
 
+def setUpModule():
+    global artifact_patch, publication_patch, latest_patch, preflight_patch
+    artifact_patch = patch.object(environment, "artifact_versions", side_effect=lambda revision: dict(
+        images={name: revision for name in (*environment.IMPLEMENTED, "lake-exporter")},
+        migrations={name: revision for name in environment.IMPLEMENTED}, tools=revision,
+        simulator=revision, frontend=revision))
+    artifact_patch.start()
+    publication_patch = patch.object(environment, "record_published_release")
+    latest_patch = patch.object(environment.published_release, "latest", return_value=None)
+    preflight_patch = patch.object(environment, "check_release_artifacts")
+    publication_patch.start()
+    latest_patch.start()
+    preflight_patch.start()
+
+
+def tearDownModule():
+    artifact_patch.stop()
+    publication_patch.stop()
+    latest_patch.stop()
+    preflight_patch.stop()
+
+
 class DeliverySafetyTests(unittest.TestCase):
     def setUp(self):
         self.ecs = MagicMock()
@@ -30,6 +52,7 @@ class DeliverySafetyTests(unittest.TestCase):
             session = stack.enter_context(patch.object(environment.boto3, "Session"))
             client = session.return_value.client.return_value
             client.describe_secret.return_value = {"VersionIdsToStages": {"version": ["AWSCURRENT"]}}
+            client.describe_services.return_value = {"services": [{"taskDefinition": "old:1"}]}
             client.update_service.side_effect = lambda **kwargs: events.append(("service", kwargs))
             client.put_parameter.side_effect = lambda **kwargs: events.append(("parameter", kwargs))
             stack.enter_context(patch.object(environment, "read_parameter", side_effect=[None, None] if operation == "start" else ["running", json.dumps(release)]))
@@ -174,7 +197,7 @@ class DeliverySafetyTests(unittest.TestCase):
                 environment.main()
             message = str(failure.exception)
             self.assertIn(repr(status), message)
-            self.assertIn("Dev Environment > Run workflow", message)
+            self.assertIn("Infrastructure Operations > Run workflow", message)
             self.assertIn("target=dev and operation=apply", message)
             self.assertIn("optional workload inputs", message)
             session.return_value.client.return_value.put_parameter.assert_not_called()
@@ -236,6 +259,44 @@ class SummaryTests(unittest.TestCase):
 
 
 class OutreachDeliveryTests(unittest.TestCase):
+    def test_image_preflight_checks_each_selected_revision(self):
+        release = dict(images={"client-management": "a" * 40, "lake-exporter": "b" * 40},
+                       migrations={"client-management": "c" * 40}, tools="d" * 40, simulator="e" * 40)
+        ecr = MagicMock()
+        environment.require_images(ecr, "f" * 40, ["client-management"],
+                                   include_lake=True, include_simulator=True, release=release)
+        checks = {call.kwargs["repositoryName"]: call.kwargs["imageIds"]
+                  for call in ecr.describe_images.call_args_list}
+        self.assertEqual(checks["scrooge-crm/client-management"],
+                         [{"imageTag": "a" * 40}, {"imageTag": "c" * 40 + "-migration"}])
+        self.assertEqual(checks["scrooge-crm/database-tools"], [{"imageTag": "d" * 40}])
+        self.assertEqual(checks["scrooge-crm/core-banking-simulator"], [{"imageTag": "e" * 40}])
+
+    def test_unchanged_task_is_not_restarted_but_configuration_change_rolls_out(self):
+        ecs = MagicMock()
+        deployment = dict(cluster="dev", services=["user-management"],
+                          service_tasks={"user-management": "user:2"})
+        ecs.describe_services.return_value = {"services": [{"taskDefinition": "user:2"}]}
+        with patch.object(environment, "wait_services"):
+            environment.rollout_services(ecs, deployment)
+            ecs.update_service.assert_not_called()
+            # A Terraform-generated revision can change configuration without a new image.
+            deployment["service_tasks"]["user-management"] = "user:3"
+            environment.rollout_services(ecs, deployment)
+        ecs.update_service.assert_called_once_with(cluster="dev", service="user-management", taskDefinition="user:3")
+
+    def test_independent_versions_survive_pause_resume_and_legacy_fallback(self):
+        release = dict(images={"client-management": "a" * 40},
+                       migrations={"client-management": "b" * 40}, tools="c" * 40,
+                       simulator="d" * 40, frontend="e" * 40)
+        variables = environment.release_variables(release)
+        self.assertEqual(variables["migration_image_tags"], release["migrations"])
+        self.assertEqual(variables["simulator_image_tag"], release["simulator"])
+        del release["migrations"], release["simulator"]
+        variables = environment.release_variables(release)
+        self.assertEqual(variables["migration_image_tags"], release["images"])
+        self.assertEqual(variables["simulator_image_tag"], release["tools"])
+
     def test_plan_previews_explicit_sync_enable_and_disable(self):
         release = {"images": {"engagement-outreach": "old"}, "tools": "old", "frontend": "old", "outreach_sync": True}
         for flag, enabled in (("--enable-outreach-sync", True), ("--no-enable-outreach-sync", False)):
@@ -275,6 +336,7 @@ class OutreachDeliveryTests(unittest.TestCase):
 
     def test_receiver_failure_prevents_outreach_rollout(self):
         ecs = MagicMock()
+        ecs.describe_services.return_value = {"services": [{"taskDefinition": "old:1"}]}
         deployment = dict(cluster="dev", services=["user-management", "engagement-outreach"],
                           service_tasks={"user-management": "user:2", "engagement-outreach": "outreach:2"})
         with patch.object(environment, "wait_services", side_effect=RuntimeError("receiver unhealthy")):
@@ -369,7 +431,11 @@ class PauseResumeTests(unittest.TestCase):
     def test_resume_wakes_the_database_via_migrations_then_bootstraps_then_starts(self):
         result, events = self.run_operation("resume", "paused")
         self.assertEqual(result, 0)
+        self.assertIn(("apply", False, False, True), events)
         self.assertIn(("apply", False, True, True), events)
+        self.assertLess(events.index(("apply", False, False, True)), events.index(("task", "migrate-user")))
+        self.assertLess(events.index(("task", "migrate-client")), events.index(("apply", False, True, True)))
+        self.assertLess(events.index(("healthy",)), events.index(("frontend",)))
         tasks = [e[1] for e in events if e[0] == "task"]
         self.assertEqual(tasks, ["migrate-user", "migrate-client", "bootstrap", "seed"])
         self.assertLess(events.index(("task", "seed")), events.index(("service", 2)))

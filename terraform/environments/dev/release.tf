@@ -1,8 +1,15 @@
+locals {
+  migration_image_tags = { for name in keys(local.active) : name => lookup(var.migration_image_tags, name, lookup(var.service_image_tags, name, "unpublished")) }
+  simulator_image_tag  = coalesce(var.simulator_image_tag, var.tools_image_tag)
+}
+
 resource "aws_ssm_parameter" "release" {
   name = "/${local.name}/release"
   type = "String"
   value = jsonencode({
-    images = var.service_image_tags, tools = var.tools_image_tag, frontend = var.frontend_revision, gmail = var.enable_case_gmail, lake = var.enable_lake, transaction_simulator = var.enable_transaction_simulator, outreach_sync = var.enable_outreach_sync, paused = var.paused
+    migrations = local.migration_image_tags
+    simulator  = local.simulator_image_tag
+    images     = var.service_image_tags, tools = var.tools_image_tag, frontend = var.frontend_revision, gmail = var.enable_case_gmail, lake = var.enable_lake, transaction_simulator = var.enable_transaction_simulator, outreach_sync = var.enable_outreach_sync, paused = var.paused
     }
   )
 }

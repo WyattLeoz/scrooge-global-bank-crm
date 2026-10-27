@@ -1,4 +1,5 @@
-name: Dev Environment
+name: Infrastructure Operations
+run-name: "${{ inputs.target }} · ${{ inputs.operation }} · ${{ github.ref_name }} · @${{ github.actor }}"
 on:
   workflow_dispatch:
     inputs:
@@ -41,10 +42,13 @@ concurrency:
   cancel-in-progress: false
 jobs:
   environment:
+    name: ${{ inputs.target }} · ${{ inputs.operation }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - name: Validate selectors and confirmation before AWS access
         env:
           TARGET: ${{ inputs.target }}

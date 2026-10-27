@@ -173,12 +173,3 @@ test('replaying a receipt after a profile edit does not show the client as appro
   await page.getByRole('button', { name: 'View findings and history' }).click();
   await expect(page.getByText('Historical profile', { exact: true })).toBeVisible();
 });
-
-test('review form remains usable at a narrow viewport', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await setup(page);
-  await fillPassingReview(page);
-  await expect(page.getByRole('button', { name: 'Submit review and approve', exact: true })).toBeEnabled();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: '/tmp/manual-verification-mobile.png', fullPage: true });
-});

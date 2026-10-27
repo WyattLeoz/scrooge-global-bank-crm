@@ -1,4 +1,5 @@
-name: CD
+name: Build & Deploy
+run-name: "dev · build & deploy · ${{ github.ref_name }} · @${{ github.actor }}"
 on:
   push:
     branches: [main, test/terraform-test]
@@ -10,81 +11,76 @@ concurrency:
   group: shared-dev-lifecycle
   cancel-in-progress: false
 jobs:
-  images:
-    name: Publish ${{ matrix.service }}
+  select:
+    name: Select changed artifacts
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    # The lake is optional: until the foundation creates its repository, or while its image fails the scan,
-    # the CRM still deploys. A deploy with enable_lake on stops at require_images if its image is missing.
-    continue-on-error: ${{ matrix.service == 'lake-exporter' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        service:
-          [
-            client-management,
-            client-request-case-management,
-            user-management,
-            engagement-outreach,
-            lake-exporter,
-          ]
+    outputs:
+      images: ${{ steps.artifacts.outputs.images }}
+      frontend: ${{ steps.artifacts.outputs.frontend }}
+      frontend_revision: ${{ steps.artifacts.outputs.frontend_revision }}
     steps:
       - uses: actions/checkout@v5
-
-      - name: Require service Dockerfile
-        working-directory: services/${{ matrix.service }}
-        run: test -f Dockerfile
-
-      - name: Configure AWS credentials through OIDC
-        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          fetch-depth: 0
+      - uses: aws-actions/configure-aws-credentials@v6.3.0
         with:
           role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE }}
           aws-region: ap-southeast-1
-
       - run: python3 -m pip install boto3
+      - name: Resolve versions and reuse published artifacts
+        id: artifacts
+        run: python3 scripts/deploy/artifacts.py
 
-      - name: Require foundation repository
-        run: aws ecr describe-repositories --repository-names "scrooge-crm/${{ matrix.service }}"
-
-      - name: Sign in to ECR
+  images:
+    name: Build and scan ${{ matrix.name }}
+    needs: select
+    if: needs.select.outputs.images != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: ${{ matrix.optional }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.images) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE }}
+          aws-region: ap-southeast-1
+      - uses: aws-actions/amazon-ecr-login@v2
         id: ecr
-        uses: aws-actions/amazon-ecr-login@v2
-
-      - name: Build service image
+      - run: python3 -m pip install boto3
+      - name: Build selected image
         env:
-          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}
-        run: python3 scripts/deploy/image.py prepare --image "$IMAGE" --dockerfile services/${{ matrix.service }}/Dockerfile --context services/${{ matrix.service }}
-
-      - name: Scan service image
+          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.repository }}:${{ matrix.tag }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          CONTEXT: ${{ matrix.context }}
+          SERVICE: ${{ matrix.service }}
+        run: |
+          args=(--image "$IMAGE" --dockerfile "$DOCKERFILE" --context "$CONTEXT")
+          if [ -n "$SERVICE" ]; then args+=(--service "$SERVICE"); fi
+          python3 scripts/deploy/image.py prepare "${args[@]}"
+      - name: Scan selected image
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}
+          image-ref: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.repository }}:${{ matrix.tag }}
           scanners: vuln
           severity: HIGH,CRITICAL
           exit-code: "1"
-          # As in CI: the lake image fails only on findings that have a fix.
-          ignore-unfixed: ${{ matrix.service == 'lake-exporter' }}
-
-      - name: Push service image
+          ignore-unfixed: ${{ matrix.name == 'lake-exporter' }}
+      - name: Publish selected image after scan
         env:
-          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}
+          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.repository }}:${{ matrix.tag }}
         run: |
           python3 scripts/deploy/image.py publish --image "$IMAGE"
           echo "Published \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Build migration image from the same revision
-        if: matrix.service != 'lake-exporter'
-        env:
-          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}-migration
-        run: python3 scripts/deploy/image.py prepare --image "$IMAGE" --dockerfile scripts/db/migration.Dockerfile --service ${{ matrix.service }}
-
-      - name: Push migration image
-        if: matrix.service != 'lake-exporter'
-        env:
-          IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.service }}:${{ github.sha }}-migration
-        run: python3 scripts/deploy/image.py publish --image "$IMAGE"
   frontend:
     name: Build and publish frontend
+    needs: select
+    if: needs.select.outputs.frontend == 'true'
+    env:
+      FRONTEND_REVISION: ${{ needs.select.outputs.frontend_revision }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -129,61 +125,26 @@ jobs:
         env:
           BUCKET: ${{ steps.bucket.outputs.name }}
         run: |
-          aws s3 sync frontend/dist/ "s3://$BUCKET/builds/$GITHUB_SHA/" \
-            --exclude runtime-config.json \
+          aws s3 sync frontend/dist/ "s3://$BUCKET/builds/$FRONTEND_REVISION/" \
+            --exclude runtime-config.json --exclude index.html \
             --cache-control "public,max-age=31536000,immutable"
-          aws s3 cp frontend/dist/index.html "s3://$BUCKET/builds/$GITHUB_SHA/index.html" \
+          aws s3 cp frontend/dist/index.html "s3://$BUCKET/builds/$FRONTEND_REVISION/index.html" \
             --cache-control "no-cache" \
             --content-type "text/html"
-          echo "Published s3://$BUCKET/builds/$GITHUB_SHA/" >> "$GITHUB_STEP_SUMMARY"
-  tools:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v5
-      - uses: aws-actions/configure-aws-credentials@v6.3.0
-        with:
-          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE }}
-          aws-region: ap-southeast-1
-      - uses: aws-actions/amazon-ecr-login@v2
-        id: registry
-      - run: python3 -m pip install boto3
-      - name: Build provisioning image
-        env:
-          IMAGE: ${{ steps.registry.outputs.registry }}/scrooge-crm/database-tools:${{ github.sha }}
-        run: python3 scripts/deploy/image.py prepare --image "$IMAGE" --dockerfile scripts/db/Dockerfile
-      - name: Publish provisioning image
-        env:
-          IMAGE: ${{ steps.registry.outputs.registry }}/scrooge-crm/database-tools:${{ github.sha }}
-        run: python3 scripts/deploy/image.py publish --image "$IMAGE"
-
-  simulator:
-    runs-on: ubuntu-24.04
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v5
-      - uses: aws-actions/configure-aws-credentials@v6.3.0
-        with:
-          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE }}
-          aws-region: ap-southeast-1
-      - uses: aws-actions/amazon-ecr-login@v2
-        id: registry
-      - run: python3 -m pip install boto3
-      - name: Require foundation repository
-        run: aws ecr describe-repositories --repository-names "scrooge-crm/core-banking-simulator"
-      - name: Build simulator image
-        env:
-          IMAGE: ${{ steps.registry.outputs.registry }}/scrooge-crm/core-banking-simulator:${{ github.sha }}
-        run: python3 scripts/deploy/image.py prepare --image "$IMAGE" --dockerfile services/client-management/simulator/Dockerfile --context services/client-management/simulator
-      - name: Publish simulator image
-        env:
-          IMAGE: ${{ steps.registry.outputs.registry }}/scrooge-crm/core-banking-simulator:${{ github.sha }}
-        run: python3 scripts/deploy/image.py publish --image "$IMAGE"
+          echo "Published s3://$BUCKET/builds/$FRONTEND_REVISION/" >> "$GITHUB_STEP_SUMMARY"
   deploy:
-    needs: [images, frontend, tools, simulator]
+    name: Deploy selected artifacts to dev
+    needs: [select, images, frontend]
+    if: >-
+      always() && !cancelled() && needs.select.result == 'success' &&
+      (needs.images.result == 'success' || needs.images.result == 'skipped') &&
+      (needs.frontend.result == 'success' || needs.frontend.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.14.0"
@@ -192,5 +153,5 @@ jobs:
           role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE }}
           aws-region: ap-southeast-1
       - run: python3 -m pip install boto3
-      - name: Apply and deploy only when dev is running
+      - name: Record published release and deploy when dev is running
         run: python3 scripts/deploy/environment.py deploy

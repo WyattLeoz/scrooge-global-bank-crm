@@ -6,6 +6,8 @@ export default defineConfig({
   testDir: '.',
   testMatch: '*.spec.ts',
   fullyParallel: true,
+  // Avoid overwhelming the local Vite server on machines with many logical CPUs.
+  workers: process.env.CI ? undefined : 2,
   forbidOnly: Boolean(process.env.CI),
   use: { baseURL: 'http://127.0.0.1:4318', ...devices['Desktop Chrome'], trace: 'retain-on-failure' },
   webServer: {

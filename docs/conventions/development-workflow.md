@@ -14,4 +14,4 @@ Report commands actually run, skipped coverage and unavailable dependencies. Do 
 
 [CI](../../.github/workflows/ci.yml) selects affected services and frontend checks, requires executed Java integration tests, builds/scans images, runs applicable AI safety evals, deployment-tool tests, secret scanning, migration checks and Terraform validation/plans. `ci-gate` aggregates required jobs.
 
-[CD](../../.github/workflows/cd.yml) builds release artifacts on its configured branches. Deployment must use reviewed revision-specific artifacts and the intended environment inputs. Its [deployment procedure](../cloud/operations.md#deploy-updates) owns operation/stage details; conventions define the contribution and verification rules.
+[Build & Deploy](../../.github/workflows/cd.yml) resolves independent artifact versions on its configured branches, reuses published versions, and builds/scans only missing image versions. Deployment must use reviewed revision-specific artifacts and the intended environment inputs. Its [deployment procedure](../cloud/operations.md#deploy-updates) owns operation/stage details; conventions define the contribution and verification rules.

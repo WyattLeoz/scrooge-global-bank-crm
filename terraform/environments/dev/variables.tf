@@ -78,12 +78,32 @@ variable "project_name" {
 }
 
 variable "service_image_tags" {
-  description = "Immutable application and matching migration image revisions."
+  description = "Immutable per-service application image revisions."
   type        = map(string)
   default     = {}
   validation {
     condition     = !var.start_services || alltrue([for name in keys(local.active) : can(regex("^[a-f0-9]{40}$", lookup(var.service_image_tags, name, "")))])
     error_message = "Starting services requires a full immutable Git SHA image tag for each enabled service."
+  }
+}
+
+variable "migration_image_tags" {
+  description = "Independent migration revisions; omitted entries retain the legacy application revision."
+  type        = map(string)
+  default     = {}
+  validation {
+    condition     = alltrue([for tag in values(var.migration_image_tags) : can(regex("^[a-f0-9]{40}$", tag))])
+    error_message = "Migration revisions must be full immutable Git SHA tags."
+  }
+}
+
+variable "simulator_image_tag" {
+  description = "Independent simulator revision; null retains the legacy database-tools revision."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.simulator_image_tag == null || can(regex("^[a-f0-9]{40}$", var.simulator_image_tag))
+    error_message = "Simulator revision must be a full immutable Git SHA tag."
   }
 }
 

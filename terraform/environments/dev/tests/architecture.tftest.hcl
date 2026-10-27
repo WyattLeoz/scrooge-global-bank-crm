@@ -310,3 +310,37 @@ run "simulator_is_off_while_paused" {
     error_message = "A paused environment runs no simulator."
   }
 }
+
+run "independent_artifact_versions" {
+  command = plan
+  variables {
+    service_image_tags = {
+      user-management                = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      client-management              = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      client-request-case-management = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      engagement-outreach            = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+    migration_image_tags = {
+      client-management = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+    tools_image_tag              = "cccccccccccccccccccccccccccccccccccccccc"
+    simulator_image_tag          = "dddddddddddddddddddddddddddddddddddddddd"
+    enable_transaction_simulator = true
+  }
+  assert {
+    condition     = local.migration_image_tags["client-management"] == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    error_message = "Migration tasks must use their independent image revision."
+  }
+  assert {
+    condition     = local.migration_image_tags["user-management"] == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    error_message = "Legacy releases must fall back to application revisions for migrations."
+  }
+  assert {
+    condition     = local.simulator_image_tag == "dddddddddddddddddddddddddddddddddddddddd"
+    error_message = "The simulator must use its own revision rather than the database-tools revision."
+  }
+  assert {
+    condition     = jsondecode(aws_ssm_parameter.release.value).migrations["client-management"] == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" && jsondecode(aws_ssm_parameter.release.value).simulator == "dddddddddddddddddddddddddddddddddddddddd"
+    error_message = "The saved release must preserve independent migration and simulator versions."
+  }
+}

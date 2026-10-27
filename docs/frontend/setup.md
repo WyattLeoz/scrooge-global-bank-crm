@@ -48,7 +48,7 @@ The frontend is a static build hosted through S3 and CloudFront. Use the existin
 
 1. Ensure the persistent [foundation resources](../cloud/setup.md#persistent-resources) and the intended backend environment are configured.
 2. Merge the reviewed revision to `main`. CD builds the frontend in gateway mode and publishes its artifact. It deploys to shared dev when that environment is running.
-3. For first startup or infrastructure changes, use **Dev Environment**, target **dev**: review **plan**, then run **apply** with approval. See the [deployment guide](../cloud/operations.md#deploy-updates) for release handling.
+3. For first startup or infrastructure changes, use **Infrastructure Operations**, target **dev**: review **plan**, then run **apply** with approval. See the [deployment guide](../cloud/operations.md#deploy-updates) for release handling.
 4. Open the deployed CloudFront URL. The deployment supplies `/runtime-config.json` with that environment's public Cognito settings.
 
 For a local build of the cloud artifact:
