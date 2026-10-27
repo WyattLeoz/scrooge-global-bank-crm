@@ -50,6 +50,19 @@ From GitHub Actions, open **Infrastructure Operations** on `main`:
 | `staff` | Optional staff seed: one `email, ROLE, First Last` per line; role is `AGENT` or `ADMIN`, and the name is optional. Empty means no staff seeding. |
 | `gmail` | Optional JSON object with `google_client_id` and `google_client_secret` from the project's Google OAuth application. |
 
+### SES sender
+
+Foundation manages the `ses_sender_email` identity (default `demo.user@example.com`) in Singapore. It keeps feedback forwarding enabled, the default MAIL FROM behavior, and no configuration set or SNS notification topics. Email-address identities have no domain DKIM configuration; normal foundation tags apply. SES production access and sending quotas remain account-level settings and are not recreated.
+
+For the agreed delete-and-recreate migration:
+
+1. Merge the configuration and review **foundation > plan**. Resolve unrelated deletions/replacements before deleting the live sender; foundation Apply rejects them. The existing manual identity is not automatically adopted, so creation will fail while it exists.
+2. When ready for the sending interruption, delete only the old identity in SES, then run the approved **foundation > apply**. No workflow step deletes it for you.
+3. Open the verification email SES sends and follow its link. A successful Terraform Apply does not mean email ownership is verified.
+4. Keep `scrooge-crm/operator/sender-address` equal to the `ses_sender_email` output. Application IAM permissions remain in dev; destroying dev leaves the sender intact.
+
+Check verification in the SES console. The `ses_sender_verified` Terraform output reflects the last refresh, not a live check. To avoid deletion and re-verification instead, adopt the existing identity and its feedback/MAIL FROM settings into foundation state before Apply; do not create a second identity for the same address.
+
 Foundation contains the ECR repositories required before CD can publish application/database-tool images and the frontend artifact bucket. Its state key is `foundation/terraform.tfstate`. Security has separate state and keeps CloudTrail/GuardDuty outside disposable dev. Normal persistent Apply refuses deletions and replacements.
 
 For a local foundation plan, the equivalent preparation is:

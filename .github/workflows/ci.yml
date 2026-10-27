@@ -433,8 +433,8 @@ jobs:
           terraform -chdir=terraform/${{ matrix.root }} init -backend=false -input=false
           terraform -chdir=terraform/${{ matrix.root }} validate
       - name: Test architecture without AWS resources
-        if: matrix.root == 'environments/dev'
-        run: terraform -chdir=terraform/environments/dev test
+        if: matrix.root == 'environments/dev' || matrix.root == 'foundation'
+        run: terraform -chdir=terraform/${{ matrix.root }} test
 
   terraform-plans:
     needs: terraform-validation

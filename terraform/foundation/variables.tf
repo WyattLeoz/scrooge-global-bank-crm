@@ -33,3 +33,14 @@ variable "repository_names" {
     "user-management",
   ]
 }
+
+variable "ses_sender_email" {
+  description = "Persistent SES email-address identity; the mailbox owner completes verification."
+  type        = string
+  default     = "demo.user@example.com"
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.ses_sender_email))
+    error_message = "SES sender must be an email address, not a domain identity."
+  }
+}
