@@ -19,8 +19,9 @@ locals {
       "/api/v1/password-reset-requests", "/api/v1/password-reset-completions"]
     }
 
+    # Client handover: the owner list and reassignments.
     client-management = {
-      priority = 30, paths = ["/api/v1/clients", "/api/v1/clients/*"]
+      priority = 30, paths = ["/api/v1/clients", "/api/v1/clients/*", "/api/v1/client-reassignments", "/api/v1/client-reassignments/*"]
     }
 
     client-request-case-management = {

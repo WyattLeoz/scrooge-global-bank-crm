@@ -35,6 +35,10 @@ run "default_disposable_environment" {
     error_message = "Dev must route the anonymous password reset requests to User Management, or Forgot password returns 404."
   }
   assert {
+    condition     = toset(local.routes["client-management"].paths) == toset(["/api/v1/clients", "/api/v1/clients/*", "/api/v1/client-reassignments", "/api/v1/client-reassignments/*"])
+    error_message = "Dev must route client reassignments to Client Management, or client handover returns 404."
+  }
+  assert {
     condition = alltrue([
       aws_s3_bucket_public_access_block.documents.block_public_acls, aws_s3_bucket_public_access_block.documents.block_public_policy,
       aws_s3_bucket_public_access_block.documents.ignore_public_acls, aws_s3_bucket_public_access_block.documents.restrict_public_buckets,
