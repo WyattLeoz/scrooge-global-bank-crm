@@ -55,7 +55,6 @@ const CampaignStatsPage = lazy(() =>
   import('@/pages/outreach/admin/CampaignPages').then((module) => ({ default: module.CampaignStatsPage })),
 );
 const ClosuresPage = lazy(() => import('@/pages/outreach/admin/ToolsPages').then((module) => ({ default: module.ClosuresPage })));
-const DemoControlsPage = lazy(() => import('@/pages/outreach/admin/ToolsPages').then((module) => ({ default: module.DemoControlsPage })));
 
 // Additional provider-backed flows; main's login and workspace components stay available.
 const SignInPage = lazy(() => import('@/pages/auth/SignInPage').then((module) => ({ default: module.SignInPage })));
@@ -478,14 +477,6 @@ export function App() {
                 element={
                   <RequireRole roles={admin}>
                     <ClosuresPage />
-                  </RequireRole>
-                }
-              />
-              <Route
-                path="outreach/admin/demo"
-                element={
-                  <RequireRole roles={admin}>
-                    <DemoControlsPage />
                   </RequireRole>
                 }
               />

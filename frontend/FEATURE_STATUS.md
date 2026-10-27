@@ -11,7 +11,7 @@ Mock mode is the default for local UI development; set `VITE_API_MODE=gateway` t
 | Profile/security | Own name/email change, email code, password change and reauthentication | Requires live identity/email delivery; not live-verified here |
 | Audit | List, export current page, actor lookup and read-only event detail | Detailed decrypted client change entry exists only in prototype and is not requested in gateway mode |
 | Client requests | Sample inbox/filtering, case detail, review/notes/replacement/decisions, specialist handover | Preview only; no request backend or real case persistence/execution |
-| Outreach | Agent queue, client history/timeline, attempts/callbacks; admin campaign CRUD/lifecycle/stats, closures and demo controls | Gateway API integration with Engagement & Outreach; mock mode uses captured synthetic backend fixtures with scripted transitions. See engagement-outreach.md for setup and validation limits. |
+| Outreach | Agent queue, client history/timeline, attempts/callbacks; admin campaign CRUD/lifecycle/stats, closures; client transaction context | Gateway API integration with Engagement & Outreach; mock mode uses captured synthetic backend fixtures with scripted transitions. See engagement-outreach.md for setup and validation limits. |
 | Deployment configuration | Runtime API/Cognito configuration retained, local proxies, gateway mode required for deployable builds | Hosting/API routing are owned by ongoing infrastructure work |
 
 ## Review sequence

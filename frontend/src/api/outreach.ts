@@ -28,6 +28,4 @@ export const outreach = {
   end: (id: string) => write<T.CampaignAdmin>(`/campaigns/${id}/end`),
   close: (id: string, reason: 'DECEASED' | 'ACCOUNT_CLOSED', key: string) => write<T.Closure>(`/clients/${id}/closures`, { reason }, key),
   reopen: (id: string, closureId: string, reason: string) => write<T.Closure>(`/clients/${id}/closures/${closureId}/reopen`, { reason }),
-  resetDemo: () => write<Record<string, number>>('/admin/demo/reset'),
-  runNightly: () => write<T.JobRunResult>('/admin/jobs/nightly-evaluation/run'),
 };

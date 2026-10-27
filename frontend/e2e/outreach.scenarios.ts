@@ -2,6 +2,104 @@ import { test, expect, signIn, users } from './fixtures';
 const tan = '5e1e0000-0000-4000-8000-000000000001';
 const fd = 'ca000000-0000-4000-8000-000000000001';
 export function outreachScenarios() {
+  test('transaction context is scoped, filterable and independent of outreach logging', async ({ page }) => {
+    await signIn(page, users.agent);
+    await page.evaluate(async () => {
+      const apiPath = '/src/api/transaction-management.ts';
+      const { transactionManagement } = await import(apiPath);
+      transactionManagement.listForClient = async (clientId: string, query: { status?: string; type?: string }) => {
+        if (!['5e1e0000-0000-4000-8000-000000000001', '5e1e0000-0000-4000-8000-000000000004'].includes(clientId))
+          throw new Error('Wrong client');
+        const items = [
+          { transactionId: '11111111-1111-4111-8111-111111111111', type: 'DEPOSIT', status: 'COMPLETED' },
+          { transactionId: '22222222-2222-4222-8222-222222222222', type: 'WITHDRAWAL', status: 'PENDING' },
+        ]
+          .filter((row) => (!query.status || row.status === query.status) && (!query.type || row.type === query.type))
+          .map((row) => ({
+            ...row,
+            clientId,
+            accountId: '33333333-3333-4333-8333-333333333333',
+            amount: clientId.endsWith('000001') ? '89.90' : '42.10',
+            currency: 'SGD',
+            occurredAt: '2026-10-20T01:00:00Z',
+            importedAt: '2026-10-20T01:01:00Z',
+            sourceSystem: 'DEMO',
+          }));
+        return { items, page: { page: 0, size: 50, totalElements: items.length, totalPages: 1 } };
+      };
+    });
+    await page
+      .locator('a[href="/app/outreach"]')
+      .first()
+      .evaluate((link: HTMLAnchorElement) => link.click());
+    await page.getByRole('link', { name: 'Tan Wei Ling', exact: true }).click();
+    const context = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Transactions', exact: true }) });
+    await expect(context.getByText('89.90', { exact: false }).filter({ visible: true }).first()).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('transaction-context.png'), fullPage: true });
+    await context.getByLabel('Type', { exact: true }).selectOption('DEPOSIT');
+    await expect(context.getByRole('link', { name: 'View', exact: true }).filter({ visible: true })).toHaveCount(1);
+    await expect(context.getByRole('link', { name: 'View', exact: true }).first()).toHaveAttribute(
+      'href',
+      '/app/transactions/11111111-1111-4111-8111-111111111111',
+    );
+    await context.getByLabel('Status', { exact: true }).selectOption('FAILED');
+    await expect(context.getByText('No transactions', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Log attempt', exact: true }).first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page
+      .locator('a[href="/app/outreach"]')
+      .first()
+      .evaluate((link: HTMLAnchorElement) => link.click());
+    await page.getByRole('link', { name: 'Siti Aminah', exact: true }).click();
+    await expect(context.getByLabel('Type', { exact: true })).toHaveValue('');
+    await expect(context.getByLabel('Status', { exact: true })).toHaveValue('');
+    await expect(context.getByText('42.10', { exact: false }).filter({ visible: true }).first()).toBeVisible();
+    await expect(context.getByText('89.90', { exact: false })).toHaveCount(0);
+  });
+  test('transaction failure does not block contact logging and denied profiles do not fetch transactions', async ({ page }) => {
+    await signIn(page, users.agent);
+    await page.evaluate(async () => {
+      const apiPath = '/src/api/transaction-management.ts',
+        httpPath = '/src/api/http.ts';
+      const { transactionManagement } = await import(apiPath),
+        { ApiError } = await import(httpPath);
+      (window as unknown as { transactionCalls: number }).transactionCalls = 0;
+      transactionManagement.listForClient = async () => {
+        (window as unknown as { transactionCalls: number }).transactionCalls++;
+        throw new ApiError({ status: 503, code: 'dependency-unavailable', correlationId: 'transaction-test' });
+      };
+    });
+    await page
+      .locator('a[href="/app/outreach"]')
+      .first()
+      .evaluate((link: HTMLAnchorElement) => link.click());
+    await page.getByRole('link', { name: 'Tan Wei Ling', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Transactions', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Log attempt', exact: true }).first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page
+      .getByRole('navigation', { name: 'Breadcrumb' })
+      .getByRole('link', { name: 'Outreach', exact: true, includeHidden: true })
+      .evaluate((link: HTMLAnchorElement) => link.click());
+    await page.evaluate(async () => {
+      const apiPath = '/src/api/outreach.ts',
+        httpPath = '/src/api/http.ts';
+      const { outreach } = await import(apiPath),
+        { ApiError } = await import(httpPath);
+      outreach.profile = async () => {
+        throw new ApiError({ status: 404, code: 'client-not-found', correlationId: 'denied-test' });
+      };
+      (window as unknown as { transactionCalls: number }).transactionCalls = 0;
+    });
+    // An uncached client: no previous successful profile can make the transaction panel mount.
+    await page.getByRole('link', { name: 'Rajesh Kumar', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Transactions', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Log attempt', exact: true }).first()).toBeDisabled();
+    expect(await page.evaluate(() => (window as unknown as { transactionCalls: number }).transactionCalls)).toBe(0);
+  });
   test('outreach navigation, statuses and dialog remain usable at this viewport', async ({ page }) => {
     await signIn(page, users.agent);
     await page.goto(`/app/outreach/campaigns/${fd}`);
@@ -188,7 +286,7 @@ export function outreachScenarios() {
       }, failure);
       await page.getByRole('button', { name: 'Log attempt', exact: true }).first().click();
       await page.getByRole('button', { name: 'Record attempt', exact: true }).click();
-      await expect(page.getByRole('alert')).toBeVisible();
+      await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
       if (failure === 'hard-block') {
         await expect(page.getByText('Client is closed to outreach', { exact: true })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Log anyway' })).toHaveCount(0);
@@ -211,7 +309,7 @@ export function outreachScenarios() {
     await page.goto('/app/outreach');
     await expect(page.locator('.outreach-table')).not.toContainText('Siti Aminah');
   });
-  test('admin closure tools and explicit demo operations work', async ({ page }) => {
+  test('admin closure tools work and demo controls are unavailable', async ({ page }) => {
     await signIn(page, users.admin);
     await page.goto('/app/outreach/admin/closures');
     await page.getByLabel('Client ID to close').fill(tan);
@@ -225,12 +323,9 @@ export function outreachScenarios() {
     await page.getByRole('button', { name: 'Reopen closure', exact: true }).click();
     await expect(page.getByText(/Reopened /)).toBeVisible();
     await page.goto('/app/outreach/admin/demo');
-    await page.getByRole('button', { name: 'Run nightly evaluation now' }).click();
-    await expect(page.getByText(/RAN · Processed 60/)).toBeVisible();
-    await page.getByRole('button', { name: 'Reset demo data', exact: true }).click();
-    await expect(page.getByRole('dialog')).toContainText('Deletes all outreach data');
-    await page.getByRole('button', { name: 'Confirm reset' }).click();
-    await expect(page.getByRole('dialog')).not.toBeVisible();
+    await expect(page).toHaveURL(/\/app$/);
+    await expect(page.getByRole('button', { name: 'Reset demo data', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Demo Controls', exact: true })).toHaveCount(0);
   });
   test('stale campaign edits require an explicit reload', async ({ page }) => {
     await signIn(page, users.admin);

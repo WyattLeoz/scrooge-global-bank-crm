@@ -13,13 +13,13 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** V2 data survives the additive durable-audit/snapshot migrations on the exact compatibility target. */
+/** V2 data survives the additive audit, snapshot and development-receipt migrations. */
 @Testcontainers
 class Postgres17UpgradeIT {
     @Container static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(Postgres17.IMAGE);
 
     @Test void upgradeAndRepeatValidationPreserveFactsAndAudit() throws Exception {
-        Postgres17.requireVersion(POSTGRES,"outreach-v2-to-v4");
+        Postgres17.requireVersion(POSTGRES,"outreach-v2-to-v5");
         var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword());
         var configuration = Flyway.configure().dataSource(source).locations("classpath:db/migration");
         configuration.target("2").load().migrate();
@@ -34,7 +34,8 @@ class Postgres17UpgradeIT {
             VALUES (?, 'ATTEMPT_LOGGED', ?, 'agent', 'pg17-upgrade', now(), '{"synthetic":true}')
             """,event,client);
         var latest = configuration.target("latest").load();
-        assertThat(latest.migrate().migrationsExecuted).isEqualTo(2);
+        assertThat(latest.migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM development_seed_receipt", Integer.class)).isZero();
         latest.validate();
         assertThat(jdbc.queryForObject("SELECT total_initial_deposit FROM client_profile_snapshot WHERE client_id=?",BigDecimal.class,client))
             .isEqualByComparingTo("10000.1234");

@@ -38,6 +38,7 @@ class DeliverySafetyTests(unittest.TestCase):
             stack.enter_context(patch.object(environment, "apply", side_effect=lambda variables: events.append(("apply", variables["start_services"]))))
             stack.enter_context(patch.object(environment, "run_task", side_effect=lambda ecs, config, task: events.append(("task", task))))
             stack.enter_context(patch.object(environment, "wait_services", side_effect=lambda *args: events.append(("healthy", True))))
+            stack.enter_context(patch.object(environment, "seed_outreach_data", side_effect=lambda ecs, config, enabled: events.append(("outreach_seed", enabled))))
             stack.enter_context(patch.object(environment, "publish_frontend", side_effect=lambda *args: events.append(("frontend", True))))
             stack.enter_context(patch("sys.argv", ["environment.py", operation, "--revision", "a" * 40]))
             self.assertEqual(environment.main(), 0)
@@ -55,6 +56,8 @@ class DeliverySafetyTests(unittest.TestCase):
         self.assertEqual(tasks, ["setup", "migrate-user", "migrate-client", "bootstrap", "seed"])
         self.assertLess(events.index(("task", "seed")), events.index(("apply", True)))
         self.assertLess(events.index(("healthy", True)), events.index(("frontend", True)))
+        self.assertLess(events.index(("healthy", True)), events.index(("outreach_seed", False)))
+        self.assertLess(events.index(("outreach_seed", False)), events.index(("frontend", True)))
         updates = [value for kind, value in events if kind == "service"]
         self.assertEqual([item["desiredCount"] for item in updates], [0, 0, 2, 2])
 
@@ -63,6 +66,7 @@ class DeliverySafetyTests(unittest.TestCase):
         self.assertEqual([value for kind, value in events if kind == "task"], ["migrate-user", "migrate-client", "seed"])
         snapshot_index = next(index for index, (kind, value) in enumerate(events) if kind == "parameter" and value["Name"] == "/dev/previous-release")
         self.assertLess(snapshot_index, events.index(("task", "migrate-user")))
+        self.assertLess(events.index(("healthy", True)), events.index(("outreach_seed", False)))
         for kind, value in events:
             if kind == "service":
                 self.assertNotIn("desiredCount", value)
@@ -284,6 +288,48 @@ class OutreachDeliveryTests(unittest.TestCase):
 
 
 
+class OutreachSeedTests(unittest.TestCase):
+    def setUp(self):
+        self.ecs = MagicMock()
+        self.deployment = dict(cluster="dev", subnets=["subnet-a"], security_group="sg-app",
+                               outreach_seed_not_before="2026-10-27T02:00:00+00:00",
+                               service_tasks={"engagement-outreach": "outreach:9"})
+
+    def test_disabled_sync_warns_without_starting_a_task(self):
+        with patch.object(environment, "run_task") as run, patch("builtins.print") as printed:
+            environment.seed_outreach_data(self.ecs, self.deployment, False)
+        run.assert_not_called()
+        self.assertIn("deferred", printed.call_args.args[0])
+
+    def test_uses_existing_task_with_explicit_dev_command_and_bounded_wait(self):
+        with patch.object(environment, "run_task") as run:
+            environment.seed_outreach_data(self.ecs, self.deployment, True)
+        self.assertEqual(run.call_args.args, (self.ecs, self.deployment, "outreach:9"))
+        override = run.call_args.kwargs["overrides"]["containerOverrides"][0]
+        self.assertEqual(override["name"], "engagement-outreach")
+        values = {item["name"]: item["value"] for item in override["environment"]}
+        self.assertEqual(values["CRM_MAINTENANCE_COMMAND"], "seed-development")
+        self.assertEqual(values["CRM_DEPLOYMENT_ENVIRONMENT"], "dev")
+        self.assertEqual(values["CRM_OUTREACH_DEVELOPMENT_SEED_ENABLED"], "true")
+        self.assertEqual(values["CRM_OUTREACH_DEVELOPMENT_SEED_WAIT_SECONDS"], "1200")
+        self.assertEqual(values["CRM_OUTREACH_DEVELOPMENT_SEED_NOT_BEFORE"], self.deployment["outreach_seed_not_before"])
+        self.assertNotIn("CRM_OUTREACH_SNAPSHOT_SYNC_ENABLED", values)
+        self.ecs.register_task_definition.assert_not_called()
+
+    def test_failed_or_deferred_command_warns_without_claiming_success(self):
+        with patch.object(environment, "run_task", side_effect=RuntimeError("Task failed")), patch("builtins.print") as printed:
+            environment.seed_outreach_data(self.ecs, self.deployment, True)
+        self.assertIn("incomplete/deferred", printed.call_args.args[0])
+
+    def test_runner_passes_overrides_and_checks_nonzero_exit(self):
+        self.ecs.run_task.return_value = {"tasks": [{"taskArn": "task/seed"}]}
+        self.ecs.describe_tasks.return_value = {"tasks": [{"containers": [{"exitCode": 2}]}]}
+        overrides = {"containerOverrides": [{"name": "engagement-outreach", "environment": []}]}
+        with self.assertRaises(RuntimeError):
+            environment.run_task(self.ecs, self.deployment, "outreach:9", overrides=overrides)
+        self.assertEqual(self.ecs.run_task.call_args.kwargs["overrides"], overrides)
+
+
 class PauseResumeTests(unittest.TestCase):
     deployment = dict(cluster="dev", subnets=["subnet-a"], security_group="sg-app",
                       services=["user-management", "client-management"], bootstrap_root_task="bootstrap", seed_demo_task="seed",
@@ -305,6 +351,7 @@ class PauseResumeTests(unittest.TestCase):
             stack.enter_context(patch.object(environment, "apply", side_effect=lambda variables: events.append(("apply", variables["paused"], variables["start_services"], variables["enable_case_gmail"]))))
             stack.enter_context(patch.object(environment, "run_task", side_effect=lambda ecs, config, task: events.append(("task", task))))
             stack.enter_context(patch.object(environment, "wait_services", side_effect=lambda *args: events.append(("healthy",))))
+            stack.enter_context(patch.object(environment, "seed_outreach_data", side_effect=lambda ecs, config, enabled: events.append(("outreach_seed", enabled))))
             stack.enter_context(patch.object(environment, "publish_frontend", side_effect=lambda *args: events.append(("frontend",))))
             stack.enter_context(patch("sys.argv", ["environment.py", operation, "--revision", "a" * 40]))
             result = environment.main()
@@ -326,6 +373,7 @@ class PauseResumeTests(unittest.TestCase):
         tasks = [e[1] for e in events if e[0] == "task"]
         self.assertEqual(tasks, ["migrate-user", "migrate-client", "bootstrap", "seed"])
         self.assertLess(events.index(("task", "seed")), events.index(("service", 2)))
+        self.assertLess(events.index(("healthy",)), events.index(("outreach_seed", False)))
         self.assertEqual(events[-1], ("status", "running"))
 
     def test_pause_and_resume_refuse_the_wrong_state(self):

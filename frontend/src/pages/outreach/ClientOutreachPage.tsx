@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { TransactionPanel } from '@/pages/transactions/TransactionPanel';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { outreach } from '@/api/outreach';
@@ -183,6 +184,12 @@ export function ClientOutreachPage() {
                 )}
               </aside>
             </div>
+            <Section title="Transactions">
+              <p className="mb-4 text-sm text-ink-secondary">
+                Banking history from Client Management. Engagement is based on contact history.
+              </p>
+              <TransactionPanel key={clientId} scope={{ kind: 'client', id: clientId }} />
+            </Section>
             <Section title="Attempt history">
               <div className="grid gap-3 sm:grid-cols-3">
                 <SelectField

@@ -75,6 +75,13 @@ The safety checks for Draft reply, classification and document reading run in CI
 
 Start, sign in to, test on and stop the shared AWS dev environment: **[docs/DEV-ENVIRONMENT.md](docs/DEV-ENVIRONMENT.md)**.
 
+## Feature 6: Engagement & Outreach
+
+Agents can prioritize outreach, review client contact and transaction history, log outcomes and
+schedule callbacks. Administrators manage campaigns, statistics and outreach closures. Client and
+account facts synchronize from Client Management; transactions are read directly from its API.
+See the [Outreach guide](services/engagement-outreach/README.md) for setup and verification.
+
 ## Services
 
 - [User Management](services/user-management) — CRM users, sessions, authorization checks and the shared audit store.

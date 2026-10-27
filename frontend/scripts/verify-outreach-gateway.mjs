@@ -202,14 +202,11 @@ try {
   await admin.getByRole('button', { name: 'Reopen closure', exact: true }).click();
   await expect(admin.getByText(/Reopened /)).toBeVisible();
   await admin.goto(`${frontend}/app/outreach/admin/demo`);
-  await admin.getByRole('button', { name: 'Run nightly evaluation now' }).click();
-  await expect(admin.getByText(/Processed/)).toBeVisible();
-  await admin.getByRole('button', { name: 'Reset demo data', exact: true }).click();
-  await admin.getByRole('button', { name: 'Confirm reset', exact: true }).click();
-  await expect(admin.getByRole('dialog')).not.toBeVisible();
+  await expect(admin).toHaveURL(`${frontend}/app`);
+  await expect(admin.getByRole('button', { name: 'Reset demo data', exact: true })).toHaveCount(0);
   expect(errors).toEqual([]);
   console.log(
-    'PASS: all live routes, four demo stories, admin campaign lifecycle/closures/demo, real idempotent replay, problem parsing, desktop/mobile UI',
+    'PASS: all live routes, four demo stories, admin campaign lifecycle/closures, real idempotent replay, problem parsing, desktop/mobile UI',
   );
 } finally {
   await reset();

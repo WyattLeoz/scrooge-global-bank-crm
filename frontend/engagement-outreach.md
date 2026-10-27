@@ -2,10 +2,24 @@
 
 The outreach workspace uses the existing CRM shell and session. Agents have Today,
 campaign dashboards and client outreach history. Administrators have campaign editing,
-aggregate statistics, closure/reopen tools and explicit demo controls.
+aggregate statistics and closure/reopen tools. Client outreach pages include the existing
+read-only transaction panel from Client Management, with filters and transaction detail links.
+Transactions do not change contact-based engagement, priority or campaign conversion.
+The Demo controls page has been removed; local backend demo tooling remains available.
 
 All business decisions come from `/api/v1/outreach`. The browser validates form inputs,
 formats Singapore times, and renders server states, ranking explanations and summaries.
+
+Transaction context reuses `TransactionPanel` and Client Management's existing client-scoped
+transaction API. It mounts only after an accessible outreach profile loads; changing clients
+resets its filters. A transaction error does not prevent authorized contact logging.
+
+On 27 October 2026, frontend validation (125 unit tests, API type generation, lint and gateway
+build) and 33 desktop/mobile Outreach and transaction browser checks passed. The transaction
+checks also verify client switching, filter reset, empty/error states and denied-profile gating.
+These browser results use synthetic fixtures, not AWS. See the
+[final acceptance record](../docs/features/engagement-outreach/final-acceptance-2026-10-27.md)
+for backend checks and pending AWS evidence.
 
 ## Run locally
 
@@ -62,7 +76,7 @@ npm run test:e2e
 
 The outreach browser scenarios run on both desktop and mobile. They cover the demo
 stories, role guards, callback cancellation, admin campaign lifecycle, closures,
-demo controls, soft/hard contact rules, field validation, rate limiting, dependency
+soft/hard contact rules, field validation, rate limiting, dependency
 failure, and retry after a lost success response. Uncertain writes retain their exact
 payload and idempotency key in memory across closing/reopening the logging dialog
 within the same signed-in session.

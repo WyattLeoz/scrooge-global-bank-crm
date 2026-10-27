@@ -5,8 +5,9 @@ the Scrooge CRM. It stores every contact attempt, derives each client's engageme
 who qualifies for which campaign with a deterministic rules engine (no ML model), and serves the
 agents' call queues.
 
-**Status:** local Feature 6 application integration is implemented and reviewed. Synchronization
-remains disabled by default; AWS wiring and live Cognito/shared-audit/Aurora acceptance are pending.
+**Status:** Feature 6 application integration and integrated-development seeding are implemented.
+AWS wiring is checked in; live Cognito/shared-audit/Aurora acceptance remains pending.
+Synchronization remains disabled by default and requires the existing operational enablement.
 
 - [Feature documentation](../../docs/features/engagement-outreach/README.md)
 - [Verification and limits](../../docs/features/engagement-outreach/verification.md)
@@ -64,6 +65,61 @@ python3 seed-tools/generate_seed.py --check  # fail if the committed file is sta
 The fixture holds facts only. States, memberships and scores are computed by the engine on
 load. Outcomes are drawn from client attributes, never from the score (spec §13.6), so
 whatever tier split appears later is a real result.
+
+### Integrated development data (local and shared AWS dev)
+
+The standalone demo above is unchanged. Integrated mode never imports that demo's client
+snapshots or fake identities. Instead, a separate one-shot `seed-development` command loads
+Outreach-owned history for the **existing shared dev clients** from `scripts/db/seed_demo.py`.
+
+On dev Start, Deploy and Resume, the existing client/account/transaction seed runs first.
+After service rollout, the deployment runner starts the existing Outreach task definition with
+maintenance overrides, waiting up to 20 minutes for a fresh snapshot captured **after** source
+seeding completed. The command creates these campaigns once:
+
+- `[DEV] Client reactivation`: lifecycle campaign targeting Quiet/Dormant clients.
+- `[DEV] Savings customer outreach`: sales campaign targeting Savings customers, for a fixed-deposit offer.
+
+For each Agent's five synthetic clients, the first three eligible, untouched clients receive
+one contact each: Connected, No answer and Callback requested (with an open callback).
+The other clients still get their memberships evaluated. Identifiers match the shared Python
+UUIDv5 generator and synchronized owning Agent; unrelated, deleted and reassigned clients are
+excluded. Existing contact, callback, closure or suppression activity is preserved.
+
+The command inserts facts with `DEMO_SEED` provenance and calls the existing engine for
+engagement, membership and priority calculations. It does not fabricate source snapshots or
+bank transactions. V5 adds completion receipts; reruns do not overwrite campaign edits,
+re-date history, re-open cancelled callbacks or recreate a completed fixture. Campaign dates
+are relative to first creation; sales ends one year later and is not renewed automatically.
+Each client's history, effects and receipt commit atomically, with publication and per-client
+locks. A later run repairs incomplete clients and adds newly synchronized Agents.
+
+The task has no HTTP server or scheduled workers. It uses the service's existing runtime DB
+login, network and image. Normal application startup never invokes it. No Terraform resources
+are added. Disabled sync or missing facts produces a deployment warning, not an acceptance pass.
+The next Deploy/Resume retries; do not enable sync without the existing operational approval.
+
+For **local integrated development**, first migrate the database through V5, run Client
+Management's shared synthetic seed and let the normal Outreach server publish a fresh snapshot.
+With the service's normal integrated connection/identity configuration already exported:
+
+```sh
+./mvnw package -DskipTests
+CRM_MAINTENANCE_COMMAND=seed-development \
+CRM_DEPLOYMENT_ENVIRONMENT=local \
+CRM_OUTREACH_DEVELOPMENT_SEED_ENABLED=true \
+CRM_OUTREACH_DEVELOPMENT_SEED_WAIT_SECONDS=0 \
+java -jar target/engagement-outreach.jar
+```
+
+An immediate local run returns exit 2 if facts are not ready; optionally set the wait to at
+most 1200 seconds. `CRM_OUTREACH_DEVELOPMENT_SEED_NOT_BEFORE` can require an ISO-8601 source
+capture timestamp; dev deployments set it to source-seed completion. Missing enablement,
+any environment other than `local`/`dev`, or non-integrated mode fails before boot. Production
+must not configure this command/enablement. This is a maintenance action, not a public API.
+
+AWS acceptance steps and dated evidence are in the
+[final acceptance record](../../docs/features/engagement-outreach/final-acceptance-2026-10-27.md).
 
 ### Calling the API locally
 
@@ -231,6 +287,10 @@ What changes for the React rebuild compared with the old mock (`frontend/src/lif
 | — | `occurredAt` in the log form | Date-time picker, default now, at most 30 days back |
 | — | `Idempotency-Key` header on every log | One key per form submission; a retry gets the same answer |
 | — | `profile.nextBestAction` | Same choice as the Today queue |
+
+The client outreach page also reuses Client Management’s read-only transaction panel. Banking
+activity does not change contact-based engagement or automatically convert campaigns. Demo
+controls are no longer exposed in the frontend; local demo API tooling remains available.
 
 Contact details (phone, email, address) come from Client Management's `GET /api/v1/clients/{id}`;
 the client page calls both in parallel.

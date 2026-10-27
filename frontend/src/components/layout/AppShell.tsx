@@ -19,7 +19,6 @@ import {
   ListChecks,
   Megaphone,
   ShieldOff,
-  RotateCcw,
   DatabaseZap,
 } from 'lucide-react';
 import { API_MODE } from '@/api/http';
@@ -76,7 +75,6 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
   if (isAdmin) {
     admin.push({ to: '/app/outreach/admin/campaigns', label: 'Campaign Admin', icon: Megaphone });
     admin.push({ to: '/app/outreach/admin/closures', label: 'Outreach Closures', icon: ShieldOff });
-    admin.push({ to: '/app/outreach/admin/demo', label: 'Demo Controls', icon: RotateCcw });
     admin.push({ to: '/app/team', label: 'Team', icon: UsersRound, count: team.data });
     admin.push({ to: '/app/audit', label: 'Audit log', icon: FileLock2 });
     admin.push({ to: '/app/lake', label: 'Ask the lake', icon: DatabaseZap });

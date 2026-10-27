@@ -1,5 +1,6 @@
 """GitHub delivery runner. Uses non-secret Terraform outputs and AWS APIs only."""
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -54,12 +55,13 @@ def apply(variables, destroy=False):
         terraform("apply", "-input=false", plan)
 
 
-def run_task(ecs, deployment, task_definition):
+def run_task(ecs, deployment, task_definition, overrides=None):
     result = ecs.run_task(cluster=deployment["cluster"], taskDefinition=task_definition,
                           launchType="FARGATE", platformVersion="1.4.0",
                           networkConfiguration={"awsvpcConfiguration": {
                               "subnets": deployment["subnets"],
-                              "securityGroups": [deployment["security_group"]], "assignPublicIp": "DISABLED"}})
+                              "securityGroups": [deployment["security_group"]], "assignPublicIp": "DISABLED"}},
+                          **({"overrides": overrides} if overrides else {}))
     if result.get("failures") or len(result.get("tasks", [])) != 1:
         raise RuntimeError("ECS could not start the migration/setup task")
     arn = result["tasks"][0]["taskArn"]
@@ -122,6 +124,31 @@ def wait_services(ecs, deployment):
             raise RuntimeError(f"{service['serviceName']} did not deploy the expected task revision (possible rollback)")
         if any(item.get("rolloutState") == "FAILED" for item in service.get("deployments", [])):
             raise RuntimeError(f"{service['serviceName']} deployment failed")
+
+
+def seed_outreach_data(ecs, deployment, sync_enabled):
+    """One-shot service-owned dev fixtures, after rollout and real snapshot publication.
+
+    Reuses the Outreach task's image, isolated runtime DB credentials and private network.
+    It does not register a new task definition, provision infrastructure or enable sync.
+    """
+    task = deployment.get("service_tasks", {}).get("engagement-outreach")
+    if not task:
+        return
+    if not sync_enabled:
+        print("::warning::Outreach seed deferred: snapshot sync is disabled. No synthetic snapshots were inserted.", flush=True)
+        return
+    overrides = {"containerOverrides": [{"name": "engagement-outreach", "environment": [
+        {"name": "CRM_MAINTENANCE_COMMAND", "value": "seed-development"},
+        {"name": "CRM_OUTREACH_DEVELOPMENT_SEED_ENABLED", "value": "true"},
+        {"name": "CRM_DEPLOYMENT_ENVIRONMENT", "value": "dev"},
+        {"name": "CRM_OUTREACH_DEVELOPMENT_SEED_WAIT_SECONDS", "value": "1200"},
+        {"name": "CRM_OUTREACH_DEVELOPMENT_SEED_NOT_BEFORE", "value": deployment["outreach_seed_not_before"]},
+    ]}]}
+    try:
+        run_task(ecs, deployment, task, overrides=overrides)
+    except Exception as error:
+        print(f"::warning::Outreach seed incomplete/deferred ({error}); inspect its CloudWatch log and retry on deploy/resume.", flush=True)
 
 
 def rollout_services(ecs, deployment, restore_minimum=False):
@@ -212,8 +239,10 @@ def resume(ssm, ecs, previous):
     # Idempotent: invites only root or staff emails added to the lists while dev was paused.
     run_task(ecs, deployment, deployment["bootstrap_root_task"])
     seed_demo_data(ecs, deployment)
+    deployment["outreach_seed_not_before"] = datetime.now(timezone.utc).isoformat()
     setup_lake(ecs, deployment)
     rollout_services(ecs, deployment, restore_minimum=True)
+    seed_outreach_data(ecs, deployment, variables.get("enable_outreach_sync", False))
     check_lake_agent(ecs, deployment)
     ssm.put_parameter(Name=STATUS, Value="running", Type="String", Overwrite=True)
     print(f"Ready: {deployment['website']}")
@@ -337,12 +366,14 @@ def main():
         run_task(ecs, deployment, deployment["bootstrap_root_task"])
     # Agents invited since the last run get their demo clients; others are skipped.
     seed_demo_data(ecs, deployment)
+    deployment["outreach_seed_not_before"] = datetime.now(timezone.utc).isoformat()
     setup_lake(ecs, deployment)
     if args.operation == "start":
         variables["start_services"] = True
         apply(variables)
     # Preserve live autoscaled capacity on deploy; Start explicitly restores the minimum.
     rollout_services(ecs, deployment, restore_minimum=args.operation == "start")
+    seed_outreach_data(ecs, deployment, variables.get("enable_outreach_sync", False))
     check_lake_agent(ecs, deployment)
     publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, args.revision)
     ssm.put_parameter(Name=STATUS, Value="running", Type="String", Overwrite=True)
