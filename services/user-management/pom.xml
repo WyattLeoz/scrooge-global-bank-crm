@@ -132,6 +132,16 @@
         </exclusion>
       </exclusions>
     </dependency>
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>eventbridge</artifactId>
+      <exclusions>
+        <exclusion>
+          <groupId>software.amazon.awssdk</groupId>
+          <artifactId>netty-nio-client</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
 
     <!-- Identity provider (UM-008). Every Cognito type stays inside
          infrastructure/cognito; the domain sees only IdentityProviderPort. -->

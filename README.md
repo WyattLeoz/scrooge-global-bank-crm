@@ -87,17 +87,20 @@ schedule callbacks. Administrators manage campaigns, statistics and outreach clo
 account facts synchronize from Client Management; transactions are read directly from its API.
 See the [Outreach guide](services/engagement-outreach/README.md) for setup and verification.
 
-## Services
+## Components
 
 - [User Management](services/user-management) — CRM users, sessions, authorization checks and the shared audit store.
 - [Client Management](docs/services/client-management/README.md) — clients, their bank accounts, and transactions imported from core banking.
 - [Client Request & Case Management](services/client-request-case-management) — client requests as cases: Gmail intake, classification, checklists, client context, Draft reply, priority rules.
 - [Lake exporter](services/lake-exporter) — the de-identified data lake and the Ask the lake agent (Python).
-- [Document reader](services/document-reader) — a Lambda that reads documents clients send into set fields with Bedrock (Python).
+- [Document reader](lambdas/document-reader) — a Lambda that reads documents clients send into set fields with Bedrock (Python).
+- [Audit ingestion](lambdas/audit-ingestion) — a Lambda that appends queued audit metadata to DynamoDB (Python).
 - [Engagement & Outreach](services/engagement-outreach) — contact history, callbacks and deterministic campaign targeting.
 - [Frontend](frontend) — the React CRM for Agents and Admins.
 
 Infrastructure is Terraform under [terraform/](terraform); delivery scripts are under [scripts/](scripts).
+
+Backend services are under `services/`, Lambda workers under `lambdas/`, and the UI under `frontend/`.
 
 Build and test Java services independently (Java 25 and Docker required). For example, from the repository root:
 

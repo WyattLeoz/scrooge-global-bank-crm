@@ -10,6 +10,7 @@
 ## Components
 
 - [User Management](services/user-management/README.md)
+- [Centralized audit trail](services/user-management/audit.md)
 - [Client Management](services/client-management/README.md)
 - [Client Request & Case Management](services/client-request-case-management/README.md)
 - [Document reader](services/document-reader/README.md)

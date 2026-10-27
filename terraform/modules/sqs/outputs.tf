@@ -3,6 +3,11 @@ output "queue" {
   value       = { arn = aws_sqs_queue.main.arn, url = aws_sqs_queue.main.url, name = aws_sqs_queue.main.name }
 }
 
+output "visibility_timeout_seconds" {
+  description = "Configured message visibility timeout."
+  value       = aws_sqs_queue.main.visibility_timeout_seconds
+}
+
 
 output "dead_letter" {
   description = "DLQ identifiers."

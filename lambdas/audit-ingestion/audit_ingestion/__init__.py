@@ -1,0 +1,1 @@
+"""Central audit ingestion Lambda."""

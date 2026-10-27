@@ -69,9 +69,13 @@ module "cognito" {
 }
 
 module "queue" {
-  source   = "../../modules/sqs"
-  for_each = toset(["notifications", "audit"])
-  name     = "${local.name}-${each.key}"
+  source                     = "../../modules/sqs"
+  for_each                   = toset(["notifications", "audit"])
+  name                       = "${local.name}-${each.key}"
+  kms_key_arn                = each.key == "audit" ? aws_kms_key.main.arn : null
+  eventbridge_rule_arns      = each.key == "audit" ? [aws_cloudwatch_event_rule.audit.arn] : []
+  source_account_id          = each.key == "audit" ? data.aws_caller_identity.current.account_id : null
+  visibility_timeout_seconds = each.key == "audit" ? 600 : 300
 }
 
 module "internal_alb" {

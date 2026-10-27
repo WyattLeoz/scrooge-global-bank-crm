@@ -1,0 +1,106 @@
+package com.scrooge.crm.clientrequest.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.UUID;
+
+/** Metadata-only audit event written in the same transaction as its case timeline event. */
+@Entity
+@Table(name = "audit_outbox")
+public class AuditOutbox {
+
+    @Id
+    @Column(name = "event_id", updatable = false)
+    private UUID eventId;
+
+    @Column(name = "idempotency_key", nullable = false, updatable = false)
+    private String idempotencyKey;
+
+    @Column(name = "case_id", nullable = false, updatable = false)
+    private UUID caseId;
+
+    @Column(name = "client_id", updatable = false)
+    private String clientId;
+
+    @Column(nullable = false, updatable = false)
+    private String action;
+
+    @Column(name = "actor_id", nullable = false, updatable = false)
+    private String actorId;
+
+    @Column(name = "occurred_at", nullable = false, updatable = false)
+    private Instant occurredAt;
+
+    @Column(nullable = false)
+    private String status = "PENDING";
+
+    @Column(name = "attempt_count", nullable = false)
+    private int attemptCount;
+
+    @Column(name = "available_at", nullable = false)
+    private Instant availableAt;
+
+    @Column(name = "delivered_at")
+    private Instant deliveredAt;
+
+    @Column(name = "last_error", length = 120)
+    private String lastError;
+
+    protected AuditOutbox() {
+    }
+
+    public AuditOutbox(CaseEvent event, String clientId) {
+        this.eventId = event.id();
+        this.idempotencyKey = "case-event:" + event.id();
+        this.caseId = event.caseId();
+        this.clientId = clientId;
+        this.action = "CASE_" + event.eventType().name();
+        this.actorId = event.actorId();
+        this.occurredAt = event.occurredAt();
+        this.availableAt = event.occurredAt();
+    }
+
+    public UUID eventId() {
+        return eventId;
+    }
+
+    public String idempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public UUID caseId() {
+        return caseId;
+    }
+
+    public String clientId() {
+        return clientId;
+    }
+
+    public String action() {
+        return action;
+    }
+
+    public String actorId() {
+        return actorId;
+    }
+
+    public Instant occurredAt() {
+        return occurredAt;
+    }
+
+    public void delivered(Instant now) {
+        status = "DELIVERED";
+        deliveredAt = now;
+        lastError = null;
+    }
+
+    public void retry(Instant now, String error) {
+        attemptCount++;
+        long backoffSeconds = Math.min(900, 30L << Math.min(attemptCount - 1, 5));
+        availableAt = now.plusSeconds(backoffSeconds);
+        lastError = error == null ? "DELIVERY_FAILED" : error.substring(0, Math.min(120, error.length()));
+    }
+}

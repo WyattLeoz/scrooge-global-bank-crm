@@ -1,7 +1,7 @@
 # Documents clients send (bills, statements, identity documents) and the Lambda that reads them.
 #
 # A service stores a file under its prefix (client requests: cases/<case>/<attachment>). S3 queues a read request, the
-# document reader (services/document-reader) reads the file with Bedrock and queues the result for the service.
+# document reader (lambdas/document-reader) reads the file with Bedrock and queues the result for the service.
 # Only the case service and the reader can read the files, and only through their roles.
 
 locals {
@@ -105,9 +105,10 @@ resource "aws_s3_bucket_policy" "documents" {
 
 # document-reads: files to read. document-readings: what was read. Each has a dead-letter queue.
 module "document_queue" {
-  source   = "../../modules/sqs"
-  for_each = toset(["document-reads", "document-readings"])
-  name     = "${local.name}-${each.key}"
+  source             = "../../modules/sqs"
+  for_each           = toset(["document-reads", "document-readings"])
+  name               = "${local.name}-${each.key}"
+  manage_main_policy = each.key != "document-reads"
 }
 
 data "aws_iam_policy_document" "document_reads" {
@@ -155,7 +156,7 @@ resource "aws_s3_bucket_notification" "documents" {
 
 data "archive_file" "document_reader" {
   type       = "zip"
-  source_dir = "${path.module}/../../../services/document-reader"
+  source_dir = "${path.module}/../../../lambdas/document-reader"
   # Python's caches are left out, so the zip (and its hash) is the same on every machine.
   excludes    = ["tests", "evals", "README.md", ".gitignore", "**/__pycache__/**", "**/*.pyc"]
   output_path = "${path.module}/.build/document-reader.zip"

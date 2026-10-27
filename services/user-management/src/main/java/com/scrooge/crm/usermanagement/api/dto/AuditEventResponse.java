@@ -13,6 +13,8 @@ public record AuditEventResponse(
         UUID userId,
         UUID clientId,
         UUID accountId,
+        UUID transactionId,
+        UUID caseId,
         String action,
         String outcome,
         String reasonCode,
@@ -21,7 +23,8 @@ public record AuditEventResponse(
 
     public static AuditEventResponse from(AuditReadRecord event) {
         return new AuditEventResponse(event.eventId(), event.sourceService().name(), event.legalEntityId(),
-                event.actorId(), event.userId(), event.clientId(), event.accountId(), event.action(),
+                event.actorId(), event.userId(), event.clientId(), event.accountId(), event.transactionId(),
+                event.caseId(), event.action(),
                 event.outcome().name(), event.reasonCode(), event.occurredAt(), event.correlationId());
     }
 }

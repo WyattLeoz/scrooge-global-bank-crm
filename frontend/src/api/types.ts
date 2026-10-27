@@ -54,6 +54,8 @@ export interface AuditEvent {
   userId: string | null;
   clientId: string | null;
   accountId: string | null;
+  transactionId?: string | null;
+  caseId?: string | null;
   action: string;
   outcome: AuditOutcome;
   reasonCode: string | null;

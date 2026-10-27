@@ -1,16 +1,16 @@
 # Document Reader: testing
 
-The unit-test command below runs from the repository root; the model-evaluation command explicitly runs from `services/document-reader/`.
+The unit-test command below runs from the repository root; the model-evaluation command explicitly runs from `lambdas/document-reader/`.
 
 ## Run the tests
 
 ```bash
-cd services/document-reader && python3 -m unittest discover -s tests -v
+cd lambdas/document-reader && python3 -m unittest discover -s tests -v
 ```
 
 ## Model-backed extraction evaluation
 
-From `services/document-reader/`, in the intended Python environment with `boto3` installed and an authenticated AWS session, run:
+From `lambdas/document-reader/`, in the intended Python environment with `boto3` installed and an authenticated AWS session, run:
 
 ```bash
 python evals/read_documents.py --out /tmp/crm-document-readings.json

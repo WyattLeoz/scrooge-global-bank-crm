@@ -8,6 +8,7 @@ import com.scrooge.crm.engagementoutreach.infrastructure.usermanagement.AuditEnv
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import com.scrooge.crm.engagementoutreach.infrastructure.eventbridge.AuditEventBridgeConfig.AuditSubscriberFactory;
 
 /**
  * The event subscribers for the configured {@link OutreachMode}. Same exhaustive switch as the
@@ -19,10 +20,12 @@ public class EventSubscriberConfig {
     /** The shared audit trail (spec §12): logged locally in demo mode, User Management's audit store when integrated. */
     @Bean
     EventSubscriberPort sharedAuditSubscriber(ModeProperties mode, ObjectProvider<IntegrationClients> integration,
-            ObjectProvider<AuditEnvelopeStore> envelopes) {
+            ObjectProvider<AuditEnvelopeStore> envelopes,
+            ObjectProvider<AuditSubscriberFactory> eventBridge) {
         return switch (mode.mode()) {
             case DEMO -> new LoggingAuditSubscriber();
-            case INTEGRATED -> new SharedAuditSubscriber(integration.getObject(), envelopes.getObject());
+            case INTEGRATED -> eventBridge.getIfAvailable() != null ? eventBridge.getObject().create()
+                    : new SharedAuditSubscriber(integration.getObject(), envelopes.getObject());
         };
     }
 }

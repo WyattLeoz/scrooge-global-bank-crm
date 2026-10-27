@@ -34,7 +34,19 @@ locals {
 
 locals {
   service_policy = {
-    engagement-outreach = []
+    engagement-outreach = [
+      {
+        Effect   = "Allow"
+        Action   = ["events:PutEvents"]
+        Resource = [aws_cloudwatch_event_bus.main.arn]
+        Condition = {
+          StringEquals = {
+            "events:source"      = "crm.engagement-outreach"
+            "events:detail-type" = "CRM Audit Event"
+          }
+        }
+      }
+    ]
     user-management = [
       {
         Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query"], Resource = [aws_dynamodb_table.audit.arn, "${aws_dynamodb_table.audit.arn}/index/*"]
@@ -50,6 +62,22 @@ locals {
 
       {
         Effect = "Allow", Action = ["ses:SendEmail"], Resource = ["arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/*"]
+      },
+
+      {
+        Effect   = "Allow"
+        Action   = ["events:PutEvents"]
+        Resource = [aws_cloudwatch_event_bus.main.arn]
+        Condition = {
+          StringEquals = {
+            "events:source" = [
+              "crm.user-management",
+              "crm.client-management",
+              "crm.engagement-outreach",
+            ]
+            "events:detail-type" = "CRM Audit Event"
+          }
+        }
       }
 
     ]
@@ -60,7 +88,14 @@ locals {
 
       {
         # Business events (client and account changes) go to dev's own bus only.
-        Effect = "Allow", Action = ["events:PutEvents"], Resource = [aws_cloudwatch_event_bus.main.arn]
+        Effect   = "Allow"
+        Action   = ["events:PutEvents"]
+        Resource = [aws_cloudwatch_event_bus.main.arn]
+        Condition = {
+          StringEquals = {
+            "events:source" = "crm.client-management"
+          }
+        }
       }
 
     ]
@@ -83,6 +118,17 @@ locals {
       {
         Effect   = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"],
         Resource = [module.document_queue["document-readings"].queue.arn]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["events:PutEvents"]
+        Resource = [aws_cloudwatch_event_bus.main.arn]
+        Condition = {
+          StringEquals = {
+            "events:source"      = "crm.client-request-case-management"
+            "events:detail-type" = "CRM Audit Event"
+          }
+        }
       }
 
     ]
@@ -95,6 +141,8 @@ locals {
   service_environment = {
     engagement-outreach = {
       CRM_OUTREACH_MODE                              = "integrated"
+      CRM_OUTREACH_AUDIT_EVENTBRIDGE_ENABLED         = "true"
+      CRM_AUDIT_EVENT_BUS_NAME                       = aws_cloudwatch_event_bus.main.name
       CRM_OUTREACH_DB_URL                            = "jdbc:postgresql://${module.aurora.endpoint}:5432/engagement_outreach?sslmode=require&currentSchema=engagement_outreach"
       SPRING_JPA_PROPERTIES_HIBERNATE_DEFAULT_SCHEMA = "engagement_outreach"
       SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE          = "3"
@@ -125,6 +173,8 @@ locals {
       DB_POOL_MIN                           = "2"
       SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE = "2"
       AUDIT_TABLE_NAME                      = aws_dynamodb_table.audit.name
+      CRM_AUDIT_EVENT_BUS_NAME              = aws_cloudwatch_event_bus.main.name
+      CRM_AUDIT_EVENT_BUS_REGION            = var.aws_region
       COGNITO_ISSUER_URI                    = local.issuer
       COGNITO_USER_POOL_ID                  = module.cognito.user_pool_id
       COGNITO_HUMAN_CLIENT_ID               = module.cognito.human_client.id
@@ -141,19 +191,20 @@ locals {
     })
 
     client-management = merge({
-      SPRING_PROFILES_ACTIVE         = "aws"
-      DB_URL                         = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_management?sslmode=require"
-      CRM_CRYPTO_KEY_ID              = "dev-v1"
-      CRM_COGNITO_ISSUER_URI         = local.issuer
-      CRM_COGNITO_JWK_SET_URI        = "${local.issuer}/.well-known/jwks.json"
-      CRM_COGNITO_ALLOWED_CLIENT_IDS = join(",", [module.cognito.human_client.id, module.cognito.machine_client_ids["transaction-service"]])
-      CRM_COGNITO_OUTREACH_CLIENT_ID = module.cognito.machine_client_ids["outreach-service"]
-      CRM_USER_MANAGEMENT_BASE_URL   = "http://user-management.crm.local:8080"
-      CRM_LEGAL_ENTITY_ID            = "sg"
-      CRM_USER_MANAGEMENT_CLIENT_ID  = module.cognito.machine_client_ids["client-service"]
-      CRM_COGNITO_TOKEN_URI          = local.token_endpoint
-      CRM_EMAIL_DISPATCHER_ENABLED   = "false"
-      CRM_SES_REGION                 = var.aws_region
+      SPRING_PROFILES_ACTIVE               = "aws"
+      CRM_CLIENT_AUDIT_EVENTBRIDGE_ENABLED = "true"
+      DB_URL                               = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_management?sslmode=require"
+      CRM_CRYPTO_KEY_ID                    = "dev-v1"
+      CRM_COGNITO_ISSUER_URI               = local.issuer
+      CRM_COGNITO_JWK_SET_URI              = "${local.issuer}/.well-known/jwks.json"
+      CRM_COGNITO_ALLOWED_CLIENT_IDS       = join(",", [module.cognito.human_client.id, module.cognito.machine_client_ids["transaction-service"]])
+      CRM_COGNITO_OUTREACH_CLIENT_ID       = module.cognito.machine_client_ids["outreach-service"]
+      CRM_USER_MANAGEMENT_BASE_URL         = "http://user-management.crm.local:8080"
+      CRM_LEGAL_ENTITY_ID                  = "sg"
+      CRM_USER_MANAGEMENT_CLIENT_ID        = module.cognito.machine_client_ids["client-service"]
+      CRM_COGNITO_TOKEN_URI                = local.token_endpoint
+      CRM_EMAIL_DISPATCHER_ENABLED         = "false"
+      CRM_SES_REGION                       = var.aws_region
       # Required at startup even while transaction import is off: the import service is always built.
       # The service defaults to the bare names of the former Account service; dev tokens carry the
       # client-management resource server's scopes, as the frontend's hosted sign-in requests them.
@@ -188,6 +239,10 @@ locals {
       CRM_DOCUMENTS_BUCKET             = aws_s3_bucket.documents.bucket
       CRM_DOCUMENTS_READS_QUEUE_URL    = module.document_queue["document-reads"].queue.url
       CRM_DOCUMENTS_READINGS_QUEUE_URL = module.document_queue["document-readings"].queue.url
+      CRM_AUDIT_PUBLISHING_ENABLED     = "true"
+      CRM_AUDIT_EVENT_BUS_NAME         = aws_cloudwatch_event_bus.main.name
+      CRM_AUDIT_EVENT_BUS_REGION       = var.aws_region
+      CRM_AUDIT_LEGAL_ENTITY_ID        = "sg"
     }
 
 

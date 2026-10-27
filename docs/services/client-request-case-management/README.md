@@ -13,7 +13,7 @@ Java/Spring Boot service for Gmail/manual case intake, lifecycle, classification
 | APPROVED | COMPLETED |
 | REJECTED, COMPLETED | none (closed, no further edits) |
 
-ESCALATED, REJECTED and NEEDS_INFORMATION require a written reason. APPROVED also requires every checklist item to be received or marked not applicable. A flag is private to the agent who set it. Every change is recorded in the case timeline. Agents see only their own cases. Admins and Root Admins can read stored cases for clients in their legal entity; Agent-only actions remain restricted.
+ESCALATED, REJECTED and NEEDS_INFORMATION require a written reason. APPROVED also requires every checklist item to be received or marked not applicable. A flag is private to the agent who set it. Every change is recorded in the case timeline and the same transaction appends metadata-only intent to the audit outbox. The dispatcher publishes those events to the [centralized audit trail](../user-management/audit.md). Agents see only their own cases. Admins and Root Admins can read stored cases for clients in their legal entity; Agent-only actions remain restricted.
 
 ## Categories and checklists
 

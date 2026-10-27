@@ -9,6 +9,7 @@ public enum AuditSourceService {
     USER_MANAGEMENT,
     CLIENT_MANAGEMENT,
     ACCOUNT_MANAGEMENT,
+    CLIENT_REQUEST_CASE_MANAGEMENT,
     ENGAGEMENT_OUTREACH;
 
     public static AuditSourceService from(CallingService caller) {

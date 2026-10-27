@@ -4,7 +4,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * {@code crm.client-request.documents.*}: {@code provider} is {@code reader} (attachments are stored in the documents
- * bucket and read by the document reader Lambda, services/document-reader) or {@code none} (the default: attachments
+ * bucket and read by the document reader Lambda, lambdas/document-reader) or {@code none} (the default: attachments
  * stay in Gmail and are not read). The reader needs the bucket and the two queue URLs.
  */
 @ConfigurationProperties("crm.client-request.documents")

@@ -1,14 +1,21 @@
-# Shared audit operations
+# Centralized audit trail
 
-User Management owns the shared audit store and authenticated audit-ingestion API. Client Management and other business services send audit intent through their existing integration, rather than bypassing that owner. Administrators use the audit log UI subject to current authorization.
+User Management owns administrator audit reads and the existing KMS-encrypted DynamoDB table. Writes are centralized through the existing EventBridge bus, an encrypted SQS queue and the Python 3.13 audit-ingestion Lambda.
 
-## Delivery and failure handling
+```text
+service transaction -> local outbox -> EventBridge -> SQS -> audit-ingestion Lambda -> DynamoDB
+                                                                              -> User Management admin API
+```
 
-Business changes must durably capture their audit intent. Operational logs are not a replacement. For services using an outbox, distinguish immutable event content from mutable delivery/retry state. Retry through the existing dispatcher/redrive controls and preserve event identity to avoid duplicate business actions.
+All four services publish directly to EventBridge using their transactional outboxes. New case timeline events use the Case service's `audit_outbox`; migration V8 also queues the existing timeline history. The temporary `POST /internal/v1/audit-events` endpoint accepts older Client Management and Outreach releases: User Management validates the caller and event, removes payload content, and publishes safe metadata to the same bus. Retain that endpoint and its machine scopes during the compatibility period.
 
-When investigating missing audit records, trace the business action, local persisted intent, dispatcher result, receiving API and final store. Check machine identity/scopes, configured audit source, encryption configuration and destination availability. A successful HTTP business response or local fake receiver alone does not prove final shared-store delivery.
+Events use detail type `CRM Audit Event` and one of the approved `crm.*` sources. The contract carries identifiers, action, outcome, time, correlation and a digest only. Notes, before/after values, message bodies and encrypted payloads are not stored by the new pipeline. Existing DynamoDB records remain readable and are not rewritten.
 
-Use sanitized identifiers/correlation information; never publish bearer tokens, encrypted envelopes, document content or customer data. Do not delete event history, reset keys or replay business mutations as a delivery repair.
+Delivery is at least once. The Lambda uses a conditional write on `event_id`; an identical duplicate succeeds, while different content under the same ID is retried and eventually reaches the processing DLQ. EventBridge routing failures use a separate routing DLQ. The SQS age alarm fires at four minutes so operators have warning before the five-minute freshness target is missed.
+
+When an audit event is missing, follow the event ID through the producer outbox, EventBridge rule metrics, routing DLQ, main queue age, Lambda logs, processing DLQ and DynamoDB. Redrive only after correcting the cause; do not edit or replace an existing audit record. Local unit and Terraform mock tests do not establish live delivery.
+
+The dev Terraform root enables direct publishing for all services. Deploy the infrastructure before the service images. For local development, direct publishing is off by default: User Management keeps its existing DynamoDB adapter, Client Management and Outreach use the HTTP integration, and the Case service retains its audit outbox until a publisher is enabled. Run Lambda checks from `lambdas/audit-ingestion` with `python -m unittest discover -s tests -v`.
 
 ## References
 

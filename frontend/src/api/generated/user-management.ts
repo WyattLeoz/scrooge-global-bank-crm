@@ -721,6 +721,8 @@ export interface components {
             clientId?: string | null;
             /** Format: uuid */
             accountId?: string | null;
+            /** Format: uuid */
+            transactionId?: string | null;
             action: string;
             /** @enum {string} */
             outcome: "SUCCEEDED" | "DENIED" | "FAILED";
@@ -739,7 +741,7 @@ export interface components {
             /** Format: uuid */
             eventId: string;
             /** @enum {string} */
-            sourceService: "USER_MANAGEMENT" | "CLIENT_MANAGEMENT" | "ACCOUNT_MANAGEMENT" | "ENGAGEMENT_OUTREACH";
+            sourceService: "USER_MANAGEMENT" | "CLIENT_MANAGEMENT" | "ACCOUNT_MANAGEMENT" | "CLIENT_REQUEST_CASE_MANAGEMENT" | "ENGAGEMENT_OUTREACH";
             legalEntityId: string;
             actorId: string;
             /** Format: uuid */
@@ -748,6 +750,10 @@ export interface components {
             clientId?: string | null;
             /** Format: uuid */
             accountId?: string | null;
+            /** Format: uuid */
+            transactionId?: string | null;
+            /** Format: uuid */
+            caseId?: string | null;
             action: string;
             /** @enum {string} */
             outcome: "SUCCEEDED" | "DENIED" | "FAILED";

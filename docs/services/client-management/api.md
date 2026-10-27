@@ -44,11 +44,10 @@ then purged; immutable audit records are not affected.
 ## Audit
 
 ```text
-Client Management audit outbox -> User Management internal audit API -> DynamoDB (immutable)
+Client Management audit outbox -> EventBridge -> SQS -> audit Lambda -> DynamoDB
 ```
 
-Client Management never writes DynamoDB directly and publishes no audit SQS
-queue. Business transactions append encrypted/minimized audit intent and encrypted
+Client Management never writes DynamoDB or SQS directly. Business transactions append encrypted/minimized audit intent and encrypted
 notification recipients to PostgreSQL through provider-neutral domain ports; denied
 and dependency-failed current-state authorization checks append a separate minimal
 event containing no bearer token, refresh-family identifier, authentication time,
@@ -57,7 +56,7 @@ delivery state. Successful and denied client/account/transaction reads, import
 start/end and outcomes, rejections, and simulator failures are recorded as sanitized
 intent — no payloads, amounts, tokens, or unnecessary identifiers. A successful
 read returns only after its audit intent is durably committed. The audit dispatcher
-delivers to User Management's shared audit API (see [shared audit operations](../user-management/audit.md)) and the SES
+publishes metadata to EventBridge (see [shared audit operations](../user-management/audit.md)) and the SES
 dispatcher delivers email; both provide retries and redrive, and the local outboxes
 guarantee durable local capture.
 

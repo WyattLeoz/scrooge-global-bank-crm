@@ -4,7 +4,9 @@ Scrooge CRM serves a retail bank's relationship managers. Its [product overview]
 
 ## Components and flow
 
-The static React frontend calls service APIs. Cognito provides staff authentication; User Management owns CRM user/session state, current authorization decisions and shared audit storage. Client Management owns clients, accounts and imported read-only transactions. Client Request & Case Management owns Gmail/manual intake, case workflow, classification, document checklists, client context and draft replies.
+The static React frontend calls service APIs. Cognito provides staff authentication; User Management owns CRM user/session state, current authorization decisions and administrator audit reads. Client Management owns clients, accounts and imported read-only transactions. Client Request & Case Management owns Gmail/manual intake, case workflow, classification, document checklists, client context and draft replies.
+
+Auditable changes are committed with a service-local outbox, published to the shared EventBridge bus, buffered in SQS and appended to the KMS-encrypted DynamoDB audit table by the audit-ingestion Lambda. See [centralized audit](../services/user-management/audit.md).
 
 The document reader is an asynchronous Lambda: S3 document events/read requests pass through SQS to Bedrock extraction, with results returned on a readings queue. The case service applies business rules to extracted fields; extraction does not establish document authenticity or approve a request.
 

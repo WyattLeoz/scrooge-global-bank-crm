@@ -42,6 +42,7 @@ public class CaseService {
     private final RequestCaseRepository cases;
     private final CaseFlagRepository flags;
     private final CaseEventRepository events;
+    private final AuditOutboxRepository auditOutbox;
     private final CaseRequirementRepository requirements;
     private final CaseMessageRepository messages;
     private final CaseAttachmentRepository attachments;
@@ -56,6 +57,7 @@ public class CaseService {
         RequestCaseRepository cases,
         CaseFlagRepository flags,
         CaseEventRepository events,
+        AuditOutboxRepository auditOutbox,
         CaseRequirementRepository requirements,
         CaseMessageRepository messages,
         CaseAttachmentRepository attachments,
@@ -68,6 +70,7 @@ public class CaseService {
         this.cases = cases;
         this.flags = flags;
         this.events = events;
+        this.auditOutbox = auditOutbox;
         this.requirements = requirements;
         this.messages = messages;
         this.attachments = attachments;
@@ -85,7 +88,7 @@ public class CaseService {
         Instant now = clock.instant();
         RequestCase created = cases.save(RequestCase.open(
             nextCaseNumber(now), command.category(), command.clientName(), command.clientRef(), command.details(), agentId, now));
-        events.save(new CaseEvent(created.id(), CaseEventType.CREATED, agentId, null, CaseStatus.NEW, null, now));
+        record(created, new CaseEvent(created.id(), CaseEventType.CREATED, agentId, null, CaseStatus.NEW, null, now));
         addRequirements(created);
         return detail(created, agentId);
     }
@@ -98,9 +101,9 @@ public class CaseService {
         RequestCase created = cases.save(RequestCase.fromEmail(
             nextCaseNumber(now), client.name(), client.clientId(), mail.fromAddress(), truncate(mail.subject(), 500),
             caseDetails(mail), mail.id(), mail.threadId(), mail.receivedAt(), classification, agentId, now));
-        events.save(new CaseEvent(created.id(), CaseEventType.CREATED, SYSTEM_ACTOR, null, CaseStatus.NEW,
+        record(created, new CaseEvent(created.id(), CaseEventType.CREATED, SYSTEM_ACTOR, null, CaseStatus.NEW,
             "Opened from an email the client sent to " + Optional.ofNullable(mail.toAddress()).orElse("the agent's mailbox"), now));
-        events.save(new CaseEvent(created.id(), CaseEventType.CLASSIFIED, SYSTEM_ACTOR, null, null, classificationNote(classification), now));
+        record(created, new CaseEvent(created.id(), CaseEventType.CLASSIFIED, SYSTEM_ACTOR, null, null, classificationNote(classification), now));
         recordInbound(created, mail);
         addRequirements(created);
         return created.caseNumber();
@@ -125,11 +128,11 @@ public class CaseService {
         Instant now = clock.instant();
         recordInbound(requestCase, mail);
         int attached = mail.attachments().size();
-        events.save(new CaseEvent(requestCase.id(), CaseEventType.CLIENT_REPLIED, SYSTEM_ACTOR, null, null,
+        record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.CLIENT_REPLIED, SYSTEM_ACTOR, null, null,
             attached == 0 ? "The client replied" : "The client replied with " + attached + (attached == 1 ? " attachment" : " attachments"), now));
         if (requestCase.status() == CaseStatus.NEEDS_INFORMATION) {
             requestCase.moveTo(CaseStatus.IN_REVIEW, now);
-            events.save(new CaseEvent(requestCase.id(), CaseEventType.STATUS_CHANGED, SYSTEM_ACTOR,
+            record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.STATUS_CHANGED, SYSTEM_ACTOR,
                 CaseStatus.NEEDS_INFORMATION, CaseStatus.IN_REVIEW, "The client replied", now));
         } else {
             requestCase.touch(now);
@@ -246,12 +249,12 @@ public class CaseService {
             // A new category needs different documents; nothing already marked carries over.
             requirements.deleteByCaseId(requestCase.id());
             addRequirements(requestCase);
-            events.save(new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null,
+            record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null,
                 "Category changed from " + label(before) + " to " + label(requestCase.category()), now));
         }
         if (command.clientName() != null || command.clientRef() != null || command.details() != null) {
             requestCase.edit(command.clientName(), command.clientRef(), command.details(), now);
-            events.save(new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null, "Case details updated", now));
+            record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null, "Case details updated", now));
         }
         return detail(requestCase, agentId);
     }
@@ -262,7 +265,7 @@ public class CaseService {
         if (requestCase.categoryNeedsReview()) {
             Instant now = clock.instant();
             requestCase.confirmCategory(now);
-            events.save(new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null,
+            record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null,
                 "Category " + label(requestCase.category()) + " confirmed", now));
         }
         return detail(requestCase, agentId);
@@ -285,7 +288,7 @@ public class CaseService {
         }
         Instant now = clock.instant();
         requestCase.moveTo(target, now);
-        events.save(new CaseEvent(requestCase.id(), CaseEventType.STATUS_CHANGED, agentId, from, target, trimmedReason, now));
+        record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.STATUS_CHANGED, agentId, from, target, trimmedReason, now));
         return detail(requestCase, agentId);
     }
 
@@ -304,7 +307,7 @@ public class CaseService {
         Instant now = clock.instant();
         requirement.update(status, attachmentId, trimmedNote, agentId, now);
         requestCase.touch(now);
-        events.save(new CaseEvent(requestCase.id(), CaseEventType.REQUIREMENT_UPDATED, agentId, null, null,
+        record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.REQUIREMENT_UPDATED, agentId, null, null,
             code.label() + ": " + statusLabel(status) + (trimmedNote == null ? "" : " (" + trimmedNote + ")"), now));
         return detail(requestCase, agentId);
     }
@@ -346,7 +349,7 @@ public class CaseService {
         draftUses.findFirstByCaseIdAndAgentIdAndSentAtIsNullOrderByDraftedAtDesc(requestCase.id(), agentId)
             .ifPresent(draft -> draft.sent(reply.id(), body, now));
         requestCase.touch(now);
-        events.save(new CaseEvent(requestCase.id(), CaseEventType.REPLY_SENT, agentId, null, null, "Reply sent to " + target.to(), now));
+        record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.REPLY_SENT, agentId, null, null, "Reply sent to " + target.to(), now));
         return detail(requestCase, agentId);
     }
 
@@ -363,7 +366,7 @@ public class CaseService {
         if (!flags.existsByCaseIdAndAgentId(requestCase.id(), agentId)) {
             Instant now = clock.instant();
             flags.save(new CaseFlag(requestCase.id(), agentId, now));
-            events.save(new CaseEvent(requestCase.id(), CaseEventType.FLAGGED, agentId, null, null, null, now));
+            record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.FLAGGED, agentId, null, null, null, now));
         }
         return detail(requestCase, agentId);
     }
@@ -372,7 +375,7 @@ public class CaseService {
     public CaseDetail unflag(String caseNumber, String agentId) {
         RequestCase requestCase = load(caseNumber, agentId);
         if (flags.deleteByCaseIdAndAgentId(requestCase.id(), agentId) > 0) {
-            events.save(new CaseEvent(requestCase.id(), CaseEventType.UNFLAGGED, agentId, null, null, null, clock.instant()));
+            record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.UNFLAGGED, agentId, null, null, null, clock.instant()));
         }
         return detail(requestCase, agentId);
     }
@@ -382,6 +385,11 @@ public class CaseService {
         for (MailMessage.Attachment attachment : mail.attachments()) {
             attachments.save(new CaseAttachment(requestCase.id(), mail.id(), attachment, mail.receivedAt()));
         }
+    }
+
+    private void record(RequestCase requestCase, CaseEvent event) {
+        CaseEvent saved = events.save(event);
+        auditOutbox.save(new AuditOutbox(saved, requestCase.clientRef()));
     }
 
     private void addRequirements(RequestCase requestCase) {

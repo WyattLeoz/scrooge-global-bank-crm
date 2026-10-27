@@ -55,6 +55,7 @@ class ArchitectureTest {
         noClasses().that().resideOutsideOfPackages(
                         "..infrastructure.cognito..",
                         "..infrastructure.dynamodb..",
+                        "..infrastructure.eventbridge..",
                         "..infrastructure.ses..",
                         "..infrastructure.s3..",
                         "..infrastructure.secretsmanager..")
@@ -67,6 +68,7 @@ class ArchitectureTest {
     void awsServiceTypesStayInTheirMatchingAdapterPackage() {
         assertAwsServiceStaysIn("cognitoidentityprovider", "..infrastructure.cognito..");
         assertAwsServiceStaysIn("dynamodb", "..infrastructure.dynamodb..");
+        assertAwsServiceStaysIn("eventbridge", "..infrastructure.eventbridge..");
         assertAwsServiceStaysIn("sesv2", "..infrastructure.ses..");
         assertAwsServiceStaysIn("s3", "..infrastructure.s3..");
         assertAwsServiceStaysIn("secretsmanager", "..infrastructure.secretsmanager..");

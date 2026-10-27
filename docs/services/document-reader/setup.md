@@ -1,6 +1,6 @@
 # Document reader setup
 
-Source paths below are relative to `services/document-reader/`.
+Source paths below are relative to `lambdas/document-reader/`.
 
 The Lambda needs nothing beyond the Python runtime and the boto3 it ships with. Terraform zips `reader/` for
 deployment; settings come from the environment: `MODEL_ID` and `READINGS_QUEUE_URL`.

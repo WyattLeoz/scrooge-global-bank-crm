@@ -33,7 +33,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Document evals, stage 2. Stage 1 (services/document-reader/evals/read_documents.py) reads the synthetic documents
+ * Document evals, stage 2. Stage 1 (lambdas/document-reader/evals/read_documents.py) reads the synthetic documents
  * rendered by evals/generate-documents.mjs with the document reader and the real model; this adds the requested change
  * from each email (a text model call, for new names) and runs the production DocumentChecks, scored against each
  * document's labels. Runs only with RUN_EVALS=true, EVAL_READINGS and AWS credentials (see docs/services/client-request-case-management/testing.md).
@@ -48,10 +48,10 @@ class DocumentEvals {
     void readAndCheckDocuments() throws Exception {
         String region = System.getenv().getOrDefault("EVAL_REGION", "ap-southeast-1");
         JsonNode labels = read("document-cases.json");
-        // Stage 2: the readings that services/document-reader/evals/read_documents.py wrote (stage 1).
+        // Stage 2: the readings that lambdas/document-reader/evals/read_documents.py wrote (stage 1).
         String readings = System.getenv("EVAL_READINGS");
         if (readings == null) {
-            throw new IllegalStateException("Set EVAL_READINGS to the file services/document-reader/evals/read_documents.py wrote");
+            throw new IllegalStateException("Set EVAL_READINGS to the file lambdas/document-reader/evals/read_documents.py wrote");
         }
         JsonNode saved = JsonMapper.builder().build().readTree(Files.readAllBytes(Path.of(readings)));
         String modelId = saved.get("model").asString();

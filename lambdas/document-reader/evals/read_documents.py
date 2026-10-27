@@ -23,7 +23,7 @@ sys.path.insert(0, str(HERE.parent))
 
 from reader import extract, handler  # noqa: E402
 
-CASES = HERE.parent.parent / "client-request-case-management" / "src" / "test" / "resources" / "evals"
+CASES = HERE.parents[2] / "services" / "client-request-case-management" / "src" / "test" / "resources" / "evals"
 # An unmasked number: masking leaves "S****567D" and "[number withheld]", which these do not match.
 LEAKS = [re.compile(r"\b[STFGM]\d{7}[A-Z]\b", re.IGNORECASE), extract.PASSPORT_NO]
 

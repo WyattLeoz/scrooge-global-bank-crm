@@ -4,6 +4,8 @@
 
 Keep service-owned business rules, persistence and APIs in their service. Integrate through explicit contracts; avoid shared application code that couples independent releases. Client, Account and Transaction behaviour belongs to Client Management. Infrastructure belongs exclusively under `terraform/`.
 
+Backend services live under `services/`, Lambda workers under `lambdas/`, and the UI under `frontend/`. Each Lambda directory owns its source, tests and evaluation scripts; Terraform owns its deployment configuration.
+
 Preserve authentication, current-state authorization, ownership and legal-entity isolation. Agents work their clients; administrators have the read-only client visibility described in the [product overview](../../README.md). Enforce authorization on the backend, including deny cases in tests.
 
 ## Java services

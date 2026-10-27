@@ -54,6 +54,8 @@ export function AuditEventPage() {
     ['User', id(e.userId)],
     ['Client', id(e.clientId)],
     ['Account', id(e.accountId)],
+    ['Transaction', id(e.transactionId ?? null)],
+    ['Case', id(e.caseId ?? null)],
     ['Correlation ID', id(e.correlationId)],
   ];
 

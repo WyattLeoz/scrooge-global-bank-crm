@@ -10,7 +10,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * One result from the document reader (services/document-reader): what it read off the file stored under {@code key},
+ * One result from the document reader (lambdas/document-reader): what it read off the file stored under {@code key},
  * or why it did not. The reader reads the document only; the change the client asks for is added from their email by
  * {@link RequestedChanges}.
  *

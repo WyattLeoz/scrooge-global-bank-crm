@@ -514,6 +514,7 @@ components:
         userId: { type: [ string, 'null' ], format: uuid }
         clientId: { type: [ string, 'null' ], format: uuid }
         accountId: { type: [ string, 'null' ], format: uuid }
+        transactionId: { type: [ string, 'null' ], format: uuid }
         action: { type: string, pattern: '^[A-Z][A-Z0-9_]{2,79}$' }
         outcome: { type: string, enum: [ SUCCEEDED, DENIED, FAILED ] }
         reasonCode: { type: [ string, 'null' ], pattern: '^[A-Z][A-Z0-9_]{1,79}$' }
@@ -532,12 +533,14 @@ components:
       required: [ eventId, sourceService, legalEntityId, actorId, action, outcome, occurredAt, correlationId ]
       properties:
         eventId: { type: string, format: uuid }
-        sourceService: { type: string, enum: [ USER_MANAGEMENT, CLIENT_MANAGEMENT, ACCOUNT_MANAGEMENT, ENGAGEMENT_OUTREACH ] }
+        sourceService: { type: string, enum: [ USER_MANAGEMENT, CLIENT_MANAGEMENT, ACCOUNT_MANAGEMENT, CLIENT_REQUEST_CASE_MANAGEMENT, ENGAGEMENT_OUTREACH ] }
         legalEntityId: { type: string }
         actorId: { type: string }
         userId: { type: [ string, 'null' ], format: uuid }
         clientId: { type: [ string, 'null' ], format: uuid }
         accountId: { type: [ string, 'null' ], format: uuid }
+        transactionId: { type: [ string, 'null' ], format: uuid }
+        caseId: { type: [ string, 'null' ], format: uuid }
         action: { type: string }
         outcome: { type: string, enum: [ SUCCEEDED, DENIED, FAILED ] }
         reasonCode: { type: [ string, 'null' ] }

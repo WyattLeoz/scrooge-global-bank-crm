@@ -71,6 +71,14 @@ public class CaseEvent {
         return eventType;
     }
 
+    public UUID id() {
+        return id;
+    }
+
+    public UUID caseId() {
+        return caseId;
+    }
+
     public String actorId() {
         return actorId;
     }

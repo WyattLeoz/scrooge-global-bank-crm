@@ -23,7 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Has attachments read by the document reader (services/document-reader). {@link #read} copies the file from the agent's
+ * Has attachments read by the document reader (lambdas/document-reader). {@link #read} copies the file from the agent's
  * Gmail into the documents bucket, which queues a read, and marks the reading READING. {@link #apply} takes the result
  * when it comes back: it adds the change the client asks for from their email, runs the checks and stores the reading.
  *

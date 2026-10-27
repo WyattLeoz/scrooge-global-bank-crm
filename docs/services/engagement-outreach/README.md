@@ -4,6 +4,8 @@ Spring Boot service for client engagement, contact history, callbacks and campai
 
 The application and integrated-development seeding are implemented. AWS wiring is checked in; live Cognito, shared-audit and Aurora acceptance is separate. Synchronization defaults off until the approved operational enablement.
 
+Audit delivery now publishes metadata from the existing event outbox directly to EventBridge. The [centralized audit guide](../user-management/audit.md) supersedes the older HTTP delivery details in the retained specifications and handoff records.
+
 ## Run and verify
 
 - [Local setup and required configuration](setup.md)

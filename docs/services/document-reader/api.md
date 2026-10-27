@@ -1,6 +1,6 @@
 # Document Reader: api
 
-Working directory for component commands and source paths: `services/document-reader/`, unless stated otherwise.
+Working directory for component commands and source paths: `lambdas/document-reader/`, unless stated otherwise.
 
 ## How it works
 

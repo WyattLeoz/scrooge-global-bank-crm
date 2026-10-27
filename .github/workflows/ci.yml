@@ -57,7 +57,7 @@ jobs:
             # What document reading depends on: the extractor and its checks, the Bedrock adapter, the eval and its documents.
             documents:
               - 'services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/documents/**'
-              - 'services/document-reader/**'
+              - 'lambdas/document-reader/**'
               - 'services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/documents/**'
               - 'services/client-request-case-management/src/test/java/com/scrooge/crm/clientrequest/evals/Document*'
               - 'services/client-request-case-management/src/test/java/com/scrooge/crm/clientrequest/infrastructure/documents/**'
@@ -244,7 +244,10 @@ jobs:
           python3 -m pip install -r scripts/db/requirements.txt
           python3 -m unittest discover -s scripts/db/tests -v
       - name: Test the document reader Lambda
-        working-directory: services/document-reader
+        working-directory: lambdas/document-reader
+        run: python3 -m unittest discover -s tests -v
+      - name: Test the audit ingestion Lambda
+        working-directory: lambdas/audit-ingestion
         run: python3 -m unittest discover -s tests -v
 
   secrets:
@@ -363,7 +366,7 @@ jobs:
         with:
           python-version: '3.13'
       - name: Read every synthetic document once with the document reader and the real model; fail if an identity number leaks
-        working-directory: services/document-reader
+        working-directory: lambdas/document-reader
         env:
           EVAL_RUNS: '1'
         run: |

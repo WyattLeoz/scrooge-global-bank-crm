@@ -48,6 +48,24 @@ class CaseLifecycleIT {
     @Autowired
     CaseService service;
 
+    @Autowired
+    org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Test
+    void caseChangesPersistMetadataOnlyAuditIntent() {
+        var created = createCase("audit-agent");
+        var requestCase = created.view().requestCase();
+        service.flag(requestCase.caseNumber(), "audit-agent");
+        var rows = jdbc.queryForList("select action, actor_id, status from client_request.audit_outbox where case_id = ? order by action",
+                requestCase.id());
+        assertThat(rows).hasSize(2);
+        assertThat(rows).extracting(row -> row.get("action")).containsExactly("CASE_CREATED", "CASE_FLAGGED");
+        assertThat(rows).allSatisfy(row -> {
+            assertThat(row.get("actor_id")).isEqualTo("audit-agent");
+            assertThat(row.get("status")).isEqualTo("PENDING");
+        });
+    }
+
     private CaseDetail createCase(String agent) {
         return service.create(new CreateCaseCommand(RequestCategory.PERSONAL_DETAILS_CHANGE, "Tan Wei Ming", "CLI-1001", "Moved"), agent);
     }

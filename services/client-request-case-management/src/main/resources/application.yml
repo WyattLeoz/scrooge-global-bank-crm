@@ -45,7 +45,7 @@ crm:
       max-messages-per-fetch: ${CRM_GMAIL_MAX_MESSAGES_PER_FETCH:50}
     documents:
       # reader: attachments are stored in the documents bucket and read by the document reader Lambda
-      # (services/document-reader); none: they stay in Gmail and are not read.
+      # (lambdas/document-reader); none: they stay in Gmail and are not read.
       provider: ${CRM_DOCUMENTS_PROVIDER:none}
       region: ${CRM_DOCUMENTS_REGION:${AWS_REGION:}}
       bucket: ${CRM_DOCUMENTS_BUCKET:}
@@ -60,6 +60,12 @@ crm:
       timeout-seconds: ${CRM_CLASSIFICATION_TIMEOUT_SECONDS:20}
       # Below this a model's answer is still used but marked for the agent to confirm.
       min-confidence: ${CRM_CLASSIFICATION_MIN_CONFIDENCE:0.6}
+    audit:
+      enabled: ${CRM_AUDIT_PUBLISHING_ENABLED:false}
+      event-bus-name: ${CRM_AUDIT_EVENT_BUS_NAME:}
+      region: ${CRM_AUDIT_EVENT_BUS_REGION:${AWS_REGION:}}
+      legal-entity-id: ${CRM_AUDIT_LEGAL_ENTITY_ID:sg}
+      poll-interval: ${CRM_AUDIT_POLL_INTERVAL:5s}
 
 management:
   endpoints:
