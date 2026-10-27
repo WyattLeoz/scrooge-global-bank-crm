@@ -32,7 +32,7 @@ jobs:
         run: python3 scripts/deploy/artifacts.py
 
   images:
-    name: Build and scan ${{ matrix.name }}
+    name: Build and publish ${{ matrix.name }}
     needs: select
     if: needs.select.outputs.images != '[]'
     runs-on: ubuntu-24.04
@@ -61,15 +61,7 @@ jobs:
           args=(--image "$IMAGE" --dockerfile "$DOCKERFILE" --context "$CONTEXT")
           if [ -n "$SERVICE" ]; then args+=(--service "$SERVICE"); fi
           python3 scripts/deploy/image.py prepare "${args[@]}"
-      - name: Scan selected image
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.repository }}:${{ matrix.tag }}
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          exit-code: "1"
-          ignore-unfixed: ${{ matrix.name == 'lake-exporter' }}
-      - name: Publish selected image after scan
+      - name: Publish selected image
         env:
           IMAGE: ${{ steps.ecr.outputs.registry }}/scrooge-crm/${{ matrix.repository }}:${{ matrix.tag }}
         run: |

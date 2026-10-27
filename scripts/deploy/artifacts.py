@@ -125,7 +125,7 @@ def main():
             output.write(f"{key}={value}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         summary.write("## Artifact selection\n\n")
-        summary.write(f"Build and scan: {', '.join(item['name'] for item in selected) or 'none'}\n\n")
+        summary.write(f"Build and publish: {', '.join(item['name'] for item in selected) or 'none'}\n\n")
         summary.write(f"Reuse published images: {', '.join(reused) or 'none'}\n\n")
         summary.write(f"Optional repositories unavailable: {', '.join(unavailable) or 'none'}\n\n")
         summary.write(f"Frontend: {'build' if frontend else 'reuse'} `{release['frontend']}`\n")

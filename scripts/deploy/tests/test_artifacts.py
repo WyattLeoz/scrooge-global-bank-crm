@@ -114,7 +114,7 @@ class ArtifactSelectionTests(unittest.TestCase):
     def error(self, code):
         return ClientError({"Error": {"Code": code}}, "DescribeImages")
 
-    def test_published_images_are_reused_without_build_or_scan(self):
+    def test_published_images_are_reused_without_building(self):
         selected, reused, unavailable = artifacts.missing_images(MagicMock(), self.release)
         self.assertEqual(selected, [])
         self.assertEqual(len(reused), 11)
