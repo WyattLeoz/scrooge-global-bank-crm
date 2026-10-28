@@ -32,12 +32,6 @@ export interface LakeAnswer {
   cached: boolean;
 }
 
-/** An earlier turn, so a follow-up such as "and by agent?" can be understood. */
-export interface LakeTurn {
-  question: string;
-  answer: string;
-}
-
 /** How an answer's numbers were checked against what its queries returned. */
 export type LakeGrounding = 'checked' | 'rechecked' | 'unchecked' | 'no query';
 
@@ -181,12 +175,13 @@ const POLL_MS = 1500;
 const GIVE_UP_MS = 180_000;
 
 /**
- * Asks, then fetches the answer by job id until it is ready. With `onProgress`, the service is asked to
+ * Asks, then fetches the answer by job id until it is ready. `history` is the ids of earlier answers in this
+ * conversation, so a follow-up such as "and by agent?" can be understood; the service looks up what it said. With `onProgress`, the service is asked to
  * come back within a second, and each fetch passes on the steps the agent has taken so far.
  */
 async function ask(
   question: string,
-  history: LakeTurn[] = [],
+  history: string[] = [],
   wait = (ms: number) => new Promise((r) => setTimeout(r, ms)),
   onProgress?: (steps: LakeStep[]) => void,
 ) {

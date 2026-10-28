@@ -15,7 +15,7 @@ import {
   ThumbsUp,
   User,
 } from 'lucide-react';
-import { lakeAgent, setLakeStaffRole, type LakeAnswer, type LakeQuery, type LakeStep, type LakeTurn } from '@/api/lake';
+import { lakeAgent, setLakeStaffRole, type LakeAnswer, type LakeQuery, type LakeStep } from '@/api/lake';
 import { useCurrentUser } from '@/auth/session';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { Pill } from '@/components/ui/Badge';
@@ -66,7 +66,7 @@ export function AskLakePage() {
   const popular = useQuery({ queryKey: ['lake', 'popular'], queryFn: () => lakeAgent.popular(), select: (r) => r.questions });
 
   const ask = useMutation({
-    mutationFn: ({ question, history }: { question: string; history: LakeTurn[] }) =>
+    mutationFn: ({ question, history }: { question: string; history: string[] }) =>
       lakeAgent.ask(question, history, undefined, (steps) =>
         setTurns((all) => all.map((turn) => (turn.question === question && !turn.answer && !turn.error ? { ...turn, steps } : turn))),
       ),
@@ -80,11 +80,8 @@ export function AskLakePage() {
   const send = (question: string) => {
     const text = question.trim();
     if (!text || ask.isPending) return;
-    // The last three answered turns travel with the question, so "and by agent?" can be understood.
-    const history = turns
-      .filter((turn) => turn.answer)
-      .slice(-3)
-      .map((turn) => ({ question: turn.question, answer: turn.answer?.answer ?? '' }));
+    // The last three answers travel with the question by id, so "and by agent?" can be understood.
+    const history = turns.flatMap((turn) => (turn.answer ? [turn.answer.id] : [])).slice(-3);
     setTurns((all) => [...all, { question: text }]);
     setInput('');
     ask.mutate({ question: text, history });

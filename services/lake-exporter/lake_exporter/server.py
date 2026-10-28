@@ -1,6 +1,6 @@
 """The lake agent over HTTP, for the CRM's "Ask the lake" page. Admins and Root Admins only.
 
-  POST /api/v1/lake/ask        {question, history?: [{question, answer}]} -> the answer, its SQL, follow-ups;
+  POST /api/v1/lake/ask        {question, history?: [answer id]} -> the answer, its SQL, follow-ups;
                                202 {jobId} if it takes longer than LAKE_ASK_WAIT seconds (default 20)
   GET  /api/v1/lake/ask/{job}  the answer once ready, 202 until then
   GET  /api/v1/lake/suggest?q= questions to complete what is being typed
@@ -18,6 +18,8 @@
 Caching is shared by every Admin: the lake holds no personal data and an answer does not depend on who
 asks. Entries are keyed by the data version (the last export), so a new export retires them. Questions
 asked with conversation history are not cached, because their meaning depends on what came before.
+History is the ids of earlier answers, never their text: each is looked up among the answers this asker
+was given, so nobody can put words in the agent's mouth that it then takes as its own.
 
 Cached answers, questions being worked out, counts, feedback and saved tests are kept in state.py's store,
 a DynamoDB table on AWS, so any copy of the agent can answer any request and a restart loses nothing.
@@ -215,12 +217,26 @@ class App:
 
         return View()
 
+    def earlier(self, answer_ids, asker):
+        """The (question, answer) turns behind earlier answer ids, oldest first. An id that has expired, or
+        that was never given to this asker, is left out. Without an asker (tests, scripts) any remembered
+        answer counts."""
+        turns = []
+        for answer_id in answer_ids[-3:]:
+            saved = self.state.get("remembered", answer_id)
+            given = self.state.get("given", f"{answer_id}#{asker[0]}") if asker else saved
+            if saved and given:
+                turns.append((given.get("question", saved["question"]), saved["answer"]))
+        return turns
+
     def ask(self, question, history, on_step=None, asker=None):
-        """`asker` is (who, role); without one (tests, scripts) nobody is recorded as having asked."""
+        """`history` is the ids of earlier answers in this conversation. `asker` is (who, role); without one
+        (tests, scripts) nobody is recorded as having asked."""
         started = time.monotonic()
         question = question.strip()
         if not question:
             raise BadRequest("Ask a question.")
+        history = self.earlier(history, asker)
         duck = self.lake.engine()
         version = self.lake.version
         if not self.lake.tables:
@@ -260,6 +276,8 @@ class App:
             self.state.put("asked", f"{at.isoformat()}#{result['id']}", {
                 "id": result["id"], "question": question, "by": asker[0], "role": asker[1], "at": at.isoformat(),
                 "cached": result["cached"]}, REMEMBERED_TTL)
+            # Looked up directly when a follow-up names this answer as history.
+            self.state.put("given", f"{result['id']}#{asker[0]}", {"question": question}, REMEMBERED_TTL)
         counted = self.state.get("count", normalise(question))
         self.state.add("count", normalise(question), {"question": tidiest(counted and counted["question"], question)})
         self.listed.pop("count", None)
@@ -577,7 +595,7 @@ def handler(app):
             path = url.path[len(PREFIX):]
             if method == "POST" and path == "/ask":
                 body = self.body()
-                history = [(h.get("question", ""), h.get("answer", "")) for h in body.get("history", [])[-3:] if isinstance(h, dict)]
+                history = [h for h in body.get("history", [])[-3:] if isinstance(h, str)] if isinstance(body.get("history"), list) else []
                 wait = body.get("wait")
                 return self.send(*app.start(str(body.get("question", "")), history,
                                             wait if isinstance(wait, (int, float)) and not isinstance(wait, bool) else None, asker))

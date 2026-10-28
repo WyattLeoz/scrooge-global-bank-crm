@@ -14,13 +14,13 @@ beforeEach(() => {
   });
 });
 
-test('a question travels with the last turns of the conversation and the signed-in token', async () => {
-  await lakeAgent.ask('And by agent?', [{ question: 'How many open cases?', answer: '8 open.' }]);
+test('a question travels with the ids of the earlier answers and the signed-in token', async () => {
+  await lakeAgent.ask('And by agent?', ['a1']);
   assert.equal(sent.method, 'POST');
   assert.equal(sent.url, '/api/v1/lake/ask');
   assert.deepEqual(JSON.parse(JSON.stringify(sent.body)), {
     question: 'And by agent?',
-    history: [{ question: 'How many open cases?', answer: '8 open.' }],
+    history: ['a1'],
   });
   assert.equal(sent.headers.Authorization, 'Bearer token-1');
 });

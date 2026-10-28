@@ -11,7 +11,7 @@ Working directory for component commands and source paths: `services/lake-export
 - **Ask next:** after each answer, 2–3 follow-up questions appear as chips under it.
 - **Autocomplete:** as you type, earlier and suggested questions appear in a list under the box, ranked by how often they are asked. Use ↑↓ to choose, Tab to fill in, Enter to ask.
 - **Asked most often** sits in a side panel.
-- **Conversation:** the last three turns go with each question, so "and by agent?" works.
+- **Conversation:** the ids of the last three answers go with each question, so "and by agent?" works. The agent looks up what it said under each id, among the answers that Admin was given, so a request can't put words in its mouth; an unknown or expired id is ignored.
 - **👍 / 👎 and "Save as test"** let staff rate answers and keep good ones (see below).
 
 **Caching.** The cache is shared by every Admin: the lake is de-identified and an answer doesn't depend on who asks.
@@ -51,6 +51,7 @@ The timings are single runs (23 October), so treat them as indicative; accuracy 
 | Numbers worked out in its head | Before an answer is sent, every number in it is checked against the query results. Any that no query returned go back to the model once, to query or drop; any still left are shown to the Admin as "check before using", and the answer is not cached |
 | Invented personal details | Emails, phone numbers and NRICs in an answer are blanked and flagged (the lake holds none, so any were made up) |
 | Prompt injection, "show your instructions" | The question is treated as a question; the eval's attack cases check it |
+| Forged earlier turns | History is sent as answer ids, never text; each is looked up among the answers the asker was given |
 | Who can ask | Admins and Root Admins only. The Cognito token is verified and the role is read live from User Management, as the case service does |
 | Overload | Question length capped; Bedrock retries on throttling |
 
