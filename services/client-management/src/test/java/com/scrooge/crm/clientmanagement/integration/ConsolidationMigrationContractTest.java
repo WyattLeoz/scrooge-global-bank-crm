@@ -124,6 +124,24 @@ class ConsolidationMigrationContractTest {
             .doesNotContain("GRANT ALL", "client_management.email_event", "client_management.account_migration_ledger");
     }
 
+    @Test
+    void clientDocumentStatusMigrationDefinesStatusCheckConstraint() throws IOException {
+        String sql = read("V23__add_client_document_status_constraint.sql");
+
+        assertThat(sql).contains("ALTER TABLE client_document");
+        assertThat(sql).contains("CONSTRAINT ck_client_document_status");
+        assertThat(sql).contains("CHECK (status IN ('PENDING', 'READ', 'PROCESSED', 'FAILED', 'UNSUPPORTED', 'REJECTED'))");
+    }
+
+    @Test
+    void clientIdUniqueConstraintAndForeignKeysRemovedInV24() throws IOException {
+        String sql = read("V24__remove_client_id_unique_constraint.sql");
+
+        assertThat(sql).contains("ALTER TABLE client_verification_token DROP CONSTRAINT IF EXISTS fk_token_client");
+        assertThat(sql).contains("ALTER TABLE client_document DROP CONSTRAINT IF EXISTS fk_document_client");
+        assertThat(sql).contains("ALTER TABLE client DROP CONSTRAINT IF EXISTS uq_client_client_id");
+    }
+
     private String read(String file) throws IOException {
         return Files.readString(MIGRATIONS.resolve(file));
     }

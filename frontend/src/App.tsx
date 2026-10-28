@@ -79,6 +79,9 @@ const LakeReviewsPage = lazy(() => import('@/pages/lake/LakeReviewsPage').then((
 const TransactionDetailPage = lazy(() =>
   import('@/pages/transactions/TransactionDetailPage').then((module) => ({ default: module.TransactionDetailPage })),
 );
+const ClientDocumentUploadPage = lazy(() =>
+  import('@/pages/onboarding/ClientDocumentUploadPage').then((module) => ({ default: module.ClientDocumentUploadPage })),
+);
 
 // Routing accepts either session interface while the provider/session merge is reconciled.
 interface RouteSession {
@@ -239,6 +242,8 @@ export function App() {
               path="/reset-password"
               element={<AuthFlowRoute provider={<ProviderResetPasswordPage />} legacy={<ResetPasswordPage />} />}
             />
+            <Route path="/onboard/verify" element={<ClientDocumentUploadPage />} />
+            <Route path="/onboard/verify/:token" element={<ClientDocumentUploadPage />} />
             <Route
               path="/app"
               element={

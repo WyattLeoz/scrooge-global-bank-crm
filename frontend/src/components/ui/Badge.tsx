@@ -58,6 +58,9 @@ export function Chip({ children, title }: { children: ReactNode; title?: string 
 export function VerificationPill({ status }: { status: VerificationStatus }) {
   if (status === 'APPROVED') return <Pill tone="emerald">Approved</Pill>;
   if (status === 'REJECTED') return <Pill tone="rose">Rejected</Pill>;
+  if (status === 'PENDING_SUBMISSION') return <Pill tone="slate">Link Sent</Pill>;
+  if (status === 'PROCESSING') return <Pill tone="sky">Processing</Pill>;
+  if (status === 'MANUAL_REVIEW_REQUIRED') return <Pill tone="amber">Manual Review</Pill>;
   return <Pill tone="amber">Unverified</Pill>;
 }
 

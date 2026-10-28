@@ -71,8 +71,47 @@ export interface AuditEventPage {
 }
 
 export type ClientLifecycle = 'INACTIVE' | 'ACTIVE' | 'DELETED';
-export type VerificationStatus = 'UNVERIFIED' | 'APPROVED' | 'REJECTED';
+export type VerificationStatus = 'UNVERIFIED' | 'PENDING_SUBMISSION' | 'PROCESSING' | 'MANUAL_REVIEW_REQUIRED' | 'APPROVED' | 'REJECTED';
 export type VerificationFailureReason = 'NRIC_CHECKSUM_INVALID' | 'NRIC_BIRTH_YEAR_MISMATCH';
+
+export interface PublicOnboardingInfoResponse {
+  clientId: string;
+  clientFirstName: string;
+  expiresAt: string;
+  firstName?: string;
+  requirements?: Record<string, string>;
+}
+
+export interface CreateVerificationLinkResponse {
+  token: string;
+  verificationUrl: string;
+  expiresAt: string;
+}
+
+export interface OnboardingCheckItem {
+  rule: string;
+  label: string;
+  outcome: 'PASS' | 'FAIL' | 'UNKNOWN';
+  evidence: string;
+}
+
+export type ClientDocumentStatus = 'PENDING' | 'READ' | 'PROCESSED' | 'FAILED' | 'UNSUPPORTED' | 'REJECTED';
+
+export interface ClientDocumentResponse {
+  id: string;
+  clientId: string;
+  documentType: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  status: ClientDocumentStatus | string;
+  presignedUrl?: string | null;
+  downloadUrl?: string | null;
+  checkResults?: OnboardingCheckItem[] | null;
+  checkResultsJson?: string | null;
+  extractionJson?: string | null;
+  uploadedAt: string;
+}
 
 export interface ClientProfile {
   firstName: string;

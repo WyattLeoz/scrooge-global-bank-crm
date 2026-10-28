@@ -6,6 +6,9 @@ locals {
     client-transactions = {
       service = "client-management", priority = 32, paths = ["/api/v1/transactions", "/api/v1/transactions/*"]
     }
+    public-onboarding = {
+      service = "client-management", priority = 33, paths = ["/api/v1/public/onboarding", "/api/v1/public/onboarding/*"]
+    }
   }
 
   routes = {
@@ -96,6 +99,24 @@ locals {
             "events:source" = "crm.client-management"
           }
         }
+      },
+
+      {
+        # Onboarding documents stored and retrieved by client management.
+        Effect = "Allow", Action = ["s3:PutObject", "s3:GetObject"], Resource = ["${aws_s3_bucket.documents.arn}/onboarding/*"]
+      },
+
+      {
+        Effect = "Allow", Action = ["s3:ListBucket"], Resource = [aws_s3_bucket.documents.arn]
+      },
+
+      {
+        Effect = "Allow", Action = ["sqs:SendMessage"], Resource = [module.document_queue["document-reads"].queue.arn]
+      },
+
+      {
+        Effect   = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"],
+        Resource = [module.document_queue["client-onboarding-readings"].queue.arn]
       }
 
     ]
@@ -208,10 +229,15 @@ locals {
       # Required at startup even while transaction import is off: the import service is always built.
       # The service defaults to the bare names of the former Account service; dev tokens carry the
       # client-management resource server's scopes, as the frontend's hosted sign-in requests them.
-      CRM_COGNITO_SCOPE_ACCOUNTS_READ  = "client-management/accounts.read"
-      CRM_COGNITO_SCOPE_ACCOUNTS_WRITE = "client-management/accounts.write"
-      CRM_CORE_BANKING_BASE_URL        = local.core_banking_url
-      CRM_EVENTBRIDGE_BUS_NAME         = aws_cloudwatch_event_bus.main.name
+      CRM_COGNITO_SCOPE_ACCOUNTS_READ   = "client-management/accounts.read"
+      CRM_COGNITO_SCOPE_ACCOUNTS_WRITE  = "client-management/accounts.write"
+      CRM_CORE_BANKING_BASE_URL         = local.core_banking_url
+      CRM_EVENTBRIDGE_BUS_NAME          = aws_cloudwatch_event_bus.main.name
+      CRM_ONBOARDING_PROVIDER           = "aws"
+      CRM_ONBOARDING_REGION             = var.aws_region
+      CRM_ONBOARDING_BUCKET             = aws_s3_bucket.documents.bucket
+      CRM_ONBOARDING_READS_QUEUE_URL    = module.document_queue["document-reads"].queue.url
+      CRM_ONBOARDING_READINGS_QUEUE_URL = module.document_queue["client-onboarding-readings"].queue.url
       }, var.enable_transaction_simulator ? {
       CRM_IMPORT_TRIGGER_ENABLED     = "true"
       CRM_IMPORT_TRIGGER_INTERVAL_MS = local.simulator_interval

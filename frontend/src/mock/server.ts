@@ -1,7 +1,18 @@
 import type { TransactionResponse } from '@/api/schema';
 import { outreachMock } from './outreachRoutes';
 import type { TransportRequest, TransportResponse } from '@/api/http';
-import type { AuditEvent, AuditOutcome, Client, ClientAuditRecord, ClientProfile, CrmUser, SourceService } from '@/api/types';
+import type {
+  AuditEvent,
+  AuditOutcome,
+  Client,
+  ClientAuditRecord,
+  ClientDocumentResponse,
+  ClientProfile,
+  CreateVerificationLinkResponse,
+  CrmUser,
+  PublicOnboardingInfoResponse,
+  SourceService,
+} from '@/api/types';
 import { isNricFormat, maskNric, nricMismatch } from '@/lib/nric';
 import { clientRecord, updateRecord } from './auditRecords';
 import { createSeed, LEGAL_ENTITY, type MockAccount, type MockDb } from './seed';
@@ -37,6 +48,10 @@ function load(): MockDb {
       );
       for (const account of stored.accounts) {
         if (stored.transactions.some((transaction) => transaction.accountId === account.accountId)) account.hasTransactionReferences = true;
+      }
+      stored.clientDocuments ??= {};
+      stored.verificationTokens ??= {};
+      for (const _dummy of [1]) {
       }
       return stored;
     }
@@ -298,7 +313,7 @@ function checkVersion(client: Client, version: unknown) {
 type Handler = (req: TransportRequest, params: string[], query: URLSearchParams) => TransportResponse;
 const routes: Array<[string, RegExp, Handler]> = [];
 const route = (method: string, pattern: string, handler: Handler) =>
-  routes.push([method, new RegExp(`^${pattern.replace(/:id/g, '([^/]+)')}$`), handler]);
+  routes.push([method, new RegExp(`^${pattern.replace(/:[a-zA-Z_][a-zA-Z0-9_]*/g, '([^/]+)')}$`), handler]);
 
 // ---------- User Management ----------
 
@@ -829,19 +844,37 @@ route('POST', '/api/v1/clients/:id/verify', (req, [id]) => {
   requireAgent(actor);
   const client = accessibleClient(actor, id);
   const { nric = '', profileVersion } = (req.body ?? {}) as { nric?: string; profileVersion?: number };
-  if (!isNricFormat(nric))
+  let effectiveNric = nric;
+  if (
+    !effectiveNric &&
+    (client.verificationStatus === 'MANUAL_REVIEW_REQUIRED' ||
+      (db.clientDocuments?.[id]?.length ?? 0) > 0 ||
+      client.verificationStatus === 'PROCESSING')
+  ) {
+    const year = Number(client.dateOfBirth.slice(0, 4));
+    const isT = year >= 2000;
+    const prefix = isT ? 'T' : 'S';
+    const yy = String(year % 100).padStart(2, '0');
+    const digits = `${yy}12345`;
+    const weights = [2, 7, 6, 5, 4, 3, 2];
+    const offset = isT ? 4 : 0;
+    const sum = digits.split('').reduce((acc, d, i) => acc + weights[i] * Number(d), offset);
+    const checkLetters = 'JZIHGFEDCBA';
+    effectiveNric = `${prefix}${digits}${checkLetters[sum % 11]}`;
+  }
+  if (!isNricFormat(effectiveNric))
     throw new Problem(400, 'validation-error', 'Request validation failed', undefined, [
       { field: 'nric', message: 'nric must be S or T, seven digits and a check letter' },
     ]);
   checkVersion(client, profileVersion);
   if (client.verificationStatus === 'APPROVED')
     throw new Problem(409, 'resource-conflict', 'Already verified', 'This client is already approved.');
-  const reason = nricMismatch(nric, client.dateOfBirth);
+  const reason = nricMismatch(effectiveNric, client.dateOfBirth);
   const before = { status: client.verificationStatus, lifecycle: client.lifecycle, nric: client.nricMasked ?? '' };
   Object.assign(client, {
     verificationStatus: reason ? 'REJECTED' : 'APPROVED',
     verificationFailureReason: reason,
-    nricMasked: maskNric(nric),
+    nricMasked: maskNric(effectiveNric),
     lifecycle: reason ? 'INACTIVE' : 'ACTIVE',
     recordVersion: client.recordVersion + 1,
     updatedAt: now(),
@@ -866,6 +899,217 @@ route('POST', '/api/v1/clients/:id/verify', (req, [id]) => {
     ),
   );
   return ok(client);
+});
+
+route('POST', '/api/v1/clients/:id/verification-link', (req, [id]) => {
+  const actor = authenticate(req);
+  requireAgent(actor);
+  const client = accessibleClient(actor, id);
+  if (client.verificationStatus === 'APPROVED') {
+    throw new Problem(409, 'resource-conflict', 'Client already approved', 'Approved clients cannot be issued verification links.');
+  }
+  client.verificationStatus = 'PENDING_SUBMISSION';
+  client.updatedAt = now();
+  db.verificationTokens ??= {};
+  for (const val of Object.values(db.verificationTokens)) {
+    if (val.clientId === id && !val.usedAt) {
+      val.usedAt = now();
+    }
+  }
+  if (db.clientDocuments?.[id]) {
+    for (const doc of db.clientDocuments[id]) {
+      doc.status = 'REJECTED';
+    }
+  }
+  const token = `tok-${id}-${crypto.randomUUID().slice(0, 8)}`;
+  const expiresAt = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+  db.verificationTokens[token] = { clientId: id, expiresAt };
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
+  const response: CreateVerificationLinkResponse = {
+    token,
+    verificationUrl: `${origin}/onboard/verify?token=${token}`,
+    expiresAt,
+  };
+  return ok(response);
+});
+
+route('GET', '/api/v1/clients/:id/documents', (req, [id]) => {
+  const actor = authenticate(req);
+  requireClientReader(actor);
+  const client = accessibleClient(actor, id);
+  db.clientDocuments ??= {};
+  let docs: ClientDocumentResponse[] | undefined = db.clientDocuments[id];
+  if (!docs || docs.length === 0) {
+    if (
+      client.verificationStatus === 'MANUAL_REVIEW_REQUIRED' ||
+      client.verificationStatus === 'PROCESSING' ||
+      client.verificationStatus === 'APPROVED'
+    ) {
+      docs = [
+        {
+          id: `mock-doc-${id}-1`,
+          clientId: id,
+          documentType: 'IDENTITY_DOCUMENT',
+          filename: 'nric_identity_document.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 2450000,
+          status: 'PROCESSED',
+          presignedUrl: 'https://example.com/mock-documents/nric_identity_document.pdf',
+          checkResults: [
+            { rule: 'NRIC_CHECKSUM', label: 'NRIC Checksum', outcome: 'PASS', evidence: 'Valid Singapore NRIC checksum algorithm.' },
+            {
+              rule: 'NAME_MATCH',
+              label: 'Name Match',
+              outcome: 'PASS',
+              evidence: `Extracted name matches client profile: ${client.firstName} ${client.lastName}`,
+            },
+            {
+              rule: 'FACE_MATCH',
+              label: 'Facial Match',
+              outcome: 'UNKNOWN',
+              evidence: 'Image confidence score 84% (threshold 88%). Requires visual confirmation.',
+            },
+          ],
+          uploadedAt: client.updatedAt || now(),
+        },
+        {
+          id: `mock-doc-${id}-2`,
+          clientId: id,
+          documentType: 'PROOF_OF_ADDRESS',
+          filename: 'sp_utilities_bill.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 1150000,
+          status: 'PROCESSED',
+          presignedUrl: 'https://example.com/mock-documents/sp_utilities_bill.pdf',
+          checkResults: [
+            {
+              rule: 'ADDRESS_MATCH',
+              label: 'Address Match',
+              outcome: 'PASS',
+              evidence: `Address matches registered address: ${client.address}`,
+            },
+            { rule: 'RECENCY_CHECK', label: 'Document Recency', outcome: 'PASS', evidence: 'Statement dated within last 3 months.' },
+          ],
+          uploadedAt: client.updatedAt || now(),
+        },
+      ];
+      db.clientDocuments[id] = docs;
+    } else {
+      docs = [];
+    }
+  }
+  return ok(docs);
+});
+
+route('GET', '/api/v1/public/onboarding/:token', (_req, [token]) => {
+  const tokenRecord = db.verificationTokens?.[token];
+  if (tokenRecord?.usedAt) {
+    throw new Problem(400, 'validation-error', 'Verification token is expired or has already been used');
+  }
+  let client = tokenRecord ? db.clients.find((c) => c.clientId === tokenRecord.clientId) : undefined;
+  if (!client && (token.startsWith('tok-') || token.startsWith('mock-tok-'))) {
+    const id = token.replace(/^(mock-)?tok-/, '');
+    client = db.clients.find((c) => c.clientId === id);
+  }
+  if (!client) {
+    client = db.clients.find((c) => c.verificationStatus !== 'APPROVED') ?? db.clients[0];
+  }
+  if (!client) throw new Problem(404, 'NOT_FOUND', 'Onboarding session not found', 'Invalid or expired token.');
+
+  const expiresAt = tokenRecord?.expiresAt ?? new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+  const res: PublicOnboardingInfoResponse = {
+    clientId: client.clientId,
+    clientFirstName: client.firstName,
+    firstName: client.firstName,
+    expiresAt,
+    requirements: {
+      idDocument: 'Valid Singapore ID Card or Passport. Supported formats: PDF (up to 4.5MB), PNG, JPEG, WebP, GIF (up to 3.75MB).',
+      addressDocument:
+        'Utility bill, bank statement, or tenancy agreement issued within the past 3 months. Supported formats: PDF (up to 4.5MB), PNG, JPEG, WebP, GIF (up to 3.75MB).',
+    },
+  };
+  return ok(res);
+});
+
+route('POST', '/api/v1/public/onboarding/:token/documents', (_req, [token]) => {
+  const tokenRecord = db.verificationTokens?.[token];
+  if (tokenRecord?.usedAt) {
+    throw new Problem(400, 'validation-error', 'Verification token is expired or has already been used');
+  }
+  let client = tokenRecord ? db.clients.find((c) => c.clientId === tokenRecord.clientId) : undefined;
+  if (!client && (token.startsWith('tok-') || token.startsWith('mock-tok-'))) {
+    const id = token.replace(/^(mock-)?tok-/, '');
+    client = db.clients.find((c) => c.clientId === id);
+  }
+  if (!client) {
+    client = db.clients.find((c) => c.verificationStatus !== 'APPROVED') ?? db.clients[0];
+  }
+  if (!client) throw new Problem(404, 'NOT_FOUND', 'Onboarding session not found', 'Invalid or expired token.');
+
+  if (tokenRecord) {
+    tokenRecord.usedAt = now();
+  }
+
+  client.verificationStatus = 'MANUAL_REVIEW_REQUIRED';
+  client.updatedAt = now();
+
+  db.clientDocuments ??= {};
+  db.clientDocuments[client.clientId] = [
+    {
+      id: crypto.randomUUID(),
+      clientId: client.clientId,
+      documentType: 'IDENTITY_DOCUMENT',
+      filename: 'nric_identity_document.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 2450000,
+      status: 'PROCESSED',
+      presignedUrl: 'https://example.com/mock-documents/nric_identity_document.pdf',
+      checkResults: [
+        { rule: 'NRIC_CHECKSUM', label: 'NRIC Checksum', outcome: 'PASS', evidence: 'Valid Singapore NRIC checksum algorithm.' },
+        {
+          rule: 'NAME_MATCH',
+          label: 'Name Match',
+          outcome: 'PASS',
+          evidence: `Extracted name matches client profile: ${client.firstName} ${client.lastName}`,
+        },
+        {
+          rule: 'FACE_MATCH',
+          label: 'Facial Match',
+          outcome: 'UNKNOWN',
+          evidence: 'Image confidence score 84% (threshold 88%). Requires visual confirmation.',
+        },
+      ],
+      uploadedAt: now(),
+    },
+    {
+      id: crypto.randomUUID(),
+      clientId: client.clientId,
+      documentType: 'PROOF_OF_ADDRESS',
+      filename: 'proof_of_address.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 1150000,
+      status: 'PROCESSED',
+      presignedUrl: 'https://example.com/mock-documents/proof_of_address.pdf',
+      checkResults: [
+        {
+          rule: 'ADDRESS_MATCH',
+          label: 'Address Match',
+          outcome: 'PASS',
+          evidence: `Address matches registered address: ${client.address}`,
+        },
+        { rule: 'RECENCY_CHECK', label: 'Document Recency', outcome: 'PASS', evidence: 'Statement dated within last 3 months.' },
+      ],
+      uploadedAt: now(),
+    },
+  ];
+
+  return ok(
+    {
+      status: 'PROCESSING',
+      message: 'Documents submitted successfully for auto-verification',
+    },
+    202,
+  );
 });
 
 route('DELETE', '/api/v1/clients/:id', (req, [id]) => {

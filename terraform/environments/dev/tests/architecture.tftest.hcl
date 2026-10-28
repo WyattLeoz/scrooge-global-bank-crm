@@ -27,8 +27,9 @@ run "default_disposable_environment" {
     condition = local.additional_routes == {
       client-accounts     = { service = "client-management", priority = 31, paths = ["/api/v1/accounts", "/api/v1/accounts/*"] }
       client-transactions = { service = "client-management", priority = 32, paths = ["/api/v1/transactions", "/api/v1/transactions/*"] }
+      public-onboarding   = { service = "client-management", priority = 33, paths = ["/api/v1/public/onboarding", "/api/v1/public/onboarding/*"] }
     }
-    error_message = "Dev must route accounts and transactions to consolidated Client Management."
+    error_message = "Dev must route accounts, transactions, and public onboarding to consolidated Client Management."
   }
   assert {
     condition     = toset(local.routes["user-management"].paths) == toset(["/api/v1/users", "/api/v1/users/*", "/api/v1/audit-events*", "/api/v1/password-reset-requests", "/api/v1/password-reset-completions"])

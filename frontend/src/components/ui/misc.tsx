@@ -81,7 +81,7 @@ export function Notice({
   icon,
   children,
 }: {
-  tone?: 'slate' | 'amber' | 'emerald' | 'rose';
+  tone?: 'slate' | 'amber' | 'emerald' | 'rose' | 'sky';
   icon?: ReactNode;
   children: ReactNode;
 }) {
@@ -90,6 +90,7 @@ export function Notice({
     amber: 'border-amber-200 bg-amber-50 text-amber-800',
     emerald: 'border-emerald-200 bg-emerald-50 text-emerald-800',
     rose: 'border-rose-200 bg-rose-50 text-rose-800',
+    sky: 'border-sky-200 bg-sky-50 text-sky-800',
   };
   return (
     <div className={`flex items-start gap-2.5 rounded-md border px-4 py-3 text-[13px] ${styles[tone]}`}>

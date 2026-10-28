@@ -1,11 +1,34 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { ArrowRight, Ban, Building2, Gavel, IdCard, PencilLine, PiggyBank, Plus, RotateCw, ShieldCheck, Wallet } from 'lucide-react';
+import {
+  ArrowRight,
+  Ban,
+  Building2,
+  ExternalLink,
+  FileText,
+  Gavel,
+  IdCard,
+  PencilLine,
+  PiggyBank,
+  Plus,
+  RotateCw,
+  ShieldCheck,
+  Wallet,
+} from 'lucide-react';
 import { API_MODE } from '@/api/http';
 import { accountManagement } from '@/api/accountManagement';
 import { clientManagement } from '@/api/clientManagement';
-import type { Account, AccountPage, Client, ClientActivity, VerificationFailureReason, VerificationStatus } from '@/api/types';
+import type {
+  Account,
+  AccountPage,
+  Client,
+  ClientActivity,
+  ClientDocumentResponse,
+  OnboardingCheckItem,
+  VerificationFailureReason,
+  VerificationStatus,
+} from '@/api/types';
 import { useCurrentUser } from '@/auth/session';
 import { AuditRecordChanges } from '@/components/audit/AuditRecord';
 import { TopBar } from '@/components/layout/TopBarSlot';
@@ -26,10 +49,13 @@ import { isNricFormat, normalizeNric } from '@/lib/nric';
 import { TransactionPanel } from '@/pages/transactions/TransactionPanel';
 import { genderLabel } from './shared';
 
-type Tab = 'accounts' | 'profile' | 'transactions' | 'activity';
+type Tab = 'accounts' | 'profile' | 'documents' | 'transactions' | 'activity';
 
 const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
   UNVERIFIED: 'Unverified',
+  PENDING_SUBMISSION: 'Link sent (pending upload)',
+  PROCESSING: 'Processing documents',
+  MANUAL_REVIEW_REQUIRED: 'Manual review required',
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
 };
@@ -51,11 +77,34 @@ export function ClientDetailPage() {
   const canWrite = canWriteClients(useCurrentUser().role);
   const [tab, setTab] = useState<Tab>('accounts');
   const [verifyOpen, setVerifyOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const toast = useToast();
+
+  const [generatedToken, setGeneratedToken] = useState<string | null>(null);
+  const resendLinkMutation = useMutation({
+    mutationFn: () => clientManagement.resendVerificationLink(clientId),
+    onSuccess: (data) => {
+      if (data?.token) {
+        setGeneratedToken(data.token);
+      }
+      toast('Verification link sent to client.');
+      void queryClient.invalidateQueries({ queryKey: ['clients', clientId] });
+      void queryClient.invalidateQueries({ queryKey: ['client-documents', clientId] });
+    },
+    onError: (err) => {
+      toast(err instanceof Error ? err.message : 'Failed to send verification link.');
+    },
+  });
 
   const client = useQuery({ queryKey: ['clients', clientId], queryFn: () => clientManagement.get(clientId) });
   const accounts = useQuery({
     queryKey: ['accounts', clientId, 'list', 0],
     queryFn: () => accountManagement.listForClient(clientId, 0, 100),
+    enabled: client.isSuccess,
+  });
+  const documentsQuery = useQuery({
+    queryKey: ['client-documents', clientId],
+    queryFn: () => clientManagement.getDocuments(clientId),
     enabled: client.isSuccess,
   });
 
@@ -77,6 +126,9 @@ export function ClientDetailPage() {
   const rejected = c.verificationStatus === 'REJECTED';
   const eligibleForAccounts = approved && c.lifecycle === 'ACTIVE';
   const accountCount = accounts.data?.totalElements;
+  const documents = documentsQuery.data ?? [];
+  const activeDocuments = documents.filter((d) => d.status !== 'REJECTED');
+  const documentsCount = activeDocuments.length > 0 ? activeDocuments.length : documents.length > 0 ? documents.length : undefined;
 
   return (
     <>
@@ -148,17 +200,91 @@ export function ClientDetailPage() {
       )}
       {canWrite && !approved && (
         <div className="mb-6">
-          <Notice tone={rejected ? 'rose' : 'amber'} icon={<ShieldCheck className="size-4" />}>
-            <p className="font-semibold">{rejected ? 'Identity verification rejected' : 'Onboarding verification outstanding'}</p>
-            <p className="mt-0.5">
-              {rejected
-                ? `The NRIC presented (${c.nricMasked}) ${failureText(c.verificationFailureReason)}. The client has been notified by email. Verify again with the correct NRIC to activate the profile.`
-                : 'Review the client’s NRIC and profile before approving onboarding. Accounts can only be opened for active, approved clients.'}
-            </p>
-            <Button size="sm" variant="warning" className="mt-2" onClick={() => setVerifyOpen(true)}>
-              Review and verify
-            </Button>
-          </Notice>
+          {c.verificationStatus === 'PENDING_SUBMISSION' && (
+            <Notice tone="slate" icon={<ShieldCheck className="size-4" />}>
+              <p className="font-semibold">Verification link sent</p>
+              <p className="mt-0.5">Verification link sent to client. Waiting for document submission.</p>
+              {generatedToken && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <a
+                    href={`/onboard/verify?token=${generatedToken}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center text-xs font-semibold text-brand hover:underline"
+                  >
+                    Open client upload page &rarr;
+                  </a>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(`${window.location.origin}/onboard/verify?token=${generatedToken}`);
+                      toast('Verification link copied to clipboard.');
+                    }}
+                  >
+                    Copy Link
+                  </Button>
+                </div>
+              )}
+              <Button size="sm" className="mt-2" loading={resendLinkMutation.isPending} onClick={() => resendLinkMutation.mutate()}>
+                Resend verification link
+              </Button>
+            </Notice>
+          )}
+
+          {c.verificationStatus === 'PROCESSING' && (
+            <Notice tone="sky" icon={<ShieldCheck className="size-4" />}>
+              <p className="font-semibold">Processing documents</p>
+              <p className="mt-0.5">Documents received. Automated verification in progress...</p>
+            </Notice>
+          )}
+
+          {c.verificationStatus === 'MANUAL_REVIEW_REQUIRED' && (
+            <Notice tone="amber" icon={<ShieldCheck className="size-4" />}>
+              <p className="font-semibold">Onboarding verification outstanding</p>
+              <p className="mt-0.5">
+                Automated verification could not complete or checks were uncertain. Review the client’s documents and profile before
+                approving onboarding.
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="warning" onClick={() => setVerifyOpen(true)}>
+                  Review and verify
+                </Button>
+                <Button size="sm" loading={resendLinkMutation.isPending} onClick={() => resendLinkMutation.mutate()}>
+                  Resend upload link
+                </Button>
+              </div>
+            </Notice>
+          )}
+
+          {rejected && (
+            <Notice tone="rose" icon={<ShieldCheck className="size-4" />}>
+              <p className="font-semibold">Identity verification rejected</p>
+              <p className="mt-0.5">
+                {`The NRIC presented (${c.nricMasked}) ${failureText(c.verificationFailureReason)}. The client has been notified by email. Verify again with the correct NRIC to activate the profile.`}
+              </p>
+              <Button size="sm" variant="warning" className="mt-2" onClick={() => setVerifyOpen(true)}>
+                Review and verify
+              </Button>
+            </Notice>
+          )}
+
+          {c.verificationStatus === 'UNVERIFIED' && (
+            <Notice tone="amber" icon={<ShieldCheck className="size-4" />}>
+              <p className="font-semibold">Onboarding verification outstanding</p>
+              <p className="mt-0.5">
+                Review the client’s NRIC and profile before approving onboarding. Accounts can only be opened for active, approved clients.
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="warning" onClick={() => setVerifyOpen(true)}>
+                  Review and verify
+                </Button>
+                <Button size="sm" loading={resendLinkMutation.isPending} onClick={() => resendLinkMutation.mutate()}>
+                  Send verification link
+                </Button>
+              </div>
+            </Notice>
+          )}
         </div>
       )}
 
@@ -217,6 +343,7 @@ export function ClientDetailPage() {
         options={[
           { value: 'accounts', label: 'Accounts', count: accountCount },
           { value: 'profile', label: 'Profile' },
+          { value: 'documents', label: 'Documents', count: documentsCount },
           { value: 'transactions', label: 'Transactions' },
           { value: 'activity', label: 'Activity' },
         ]}
@@ -224,6 +351,9 @@ export function ClientDetailPage() {
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="mt-4">
         {tab === 'accounts' && <AccountsPanel client={c} accounts={accounts} eligible={eligibleForAccounts} canWrite={canWrite} />}
         {tab === 'profile' && <ProfilePanel client={c} canWrite={canWrite} />}
+        {tab === 'documents' && (
+          <DocumentsPanel client={c} documentsQuery={documentsQuery} canWrite={canWrite} onOpenVerify={() => setVerifyOpen(true)} />
+        )}
         {tab === 'transactions' && <TransactionPanel scope={{ kind: 'client', id: c.clientId }} />}
         {tab === 'activity' && <ActivityPanel clientId={c.clientId} />}
       </div>
@@ -443,14 +573,227 @@ function ActivityPanel({ clientId }: { clientId: string }) {
   );
 }
 
+function DocumentCard({ doc, isRejected = false }: { doc: ClientDocumentResponse; isRejected?: boolean }) {
+  const checks: OnboardingCheckItem[] = Array.isArray(doc.checkResults)
+    ? doc.checkResults
+    : typeof doc.checkResultsJson === 'string'
+      ? JSON.parse(doc.checkResultsJson)
+      : [];
+  const docLabel =
+    doc.documentType === 'IDENTITY_DOCUMENT'
+      ? 'Identity Document (NRIC / Passport)'
+      : doc.documentType === 'PROOF_OF_ADDRESS'
+        ? 'Proof of Address'
+        : doc.documentType;
+  const viewUrl = doc.presignedUrl || doc.downloadUrl;
+
+  return (
+    <div
+      key={doc.id}
+      className={`rounded-lg border p-3 ${
+        isRejected ? 'border-dashed border-line bg-slate-100/60 opacity-80' : 'border-line bg-slate-50/70'
+      }`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <FileText className="size-4 shrink-0 text-ink-secondary" />
+          <span className="truncate text-xs font-semibold text-ink">{doc.filename}</span>
+          <span className="text-[11px] text-ink-secondary">· {docLabel}</span>
+          {isRejected ? (
+            <Pill tone="rose" dot={false}>
+              Rejected
+            </Pill>
+          ) : (
+            <Pill
+              tone={doc.status === 'PROCESSED' ? 'emerald' : doc.status === 'FAILED' ? 'rose' : doc.status === 'READ' ? 'sky' : 'slate'}
+              dot={false}
+            >
+              {doc.status}
+            </Pill>
+          )}
+          {doc.sizeBytes > 0 && (
+            <span className="font-mono text-[11px] text-ink-secondary">
+              ·{' '}
+              {doc.sizeBytes < 1024 * 1024 ? `${(doc.sizeBytes / 1024).toFixed(1)} KB` : `${(doc.sizeBytes / (1024 * 1024)).toFixed(2)} MB`}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {doc.uploadedAt && <span className="text-[11px] text-ink-secondary">{formatDateTime(doc.uploadedAt)}</span>}
+          {viewUrl && (
+            <a
+              href={viewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-medium text-sky-600 hover:text-sky-800 hover:underline"
+            >
+              <ExternalLink className="size-3" />
+              View document
+            </a>
+          )}
+        </div>
+      </div>
+
+      {!isRejected && checks.length > 0 && (
+        <div className="mt-2.5 space-y-1.5 border-t border-line-subtle pt-2">
+          <span className="text-[11px] font-medium text-ink-secondary">Automated Verification Checks:</span>
+          <div className="space-y-1">
+            {checks.map((chk, i) => (
+              <div key={i} className="flex items-start gap-2 text-xs">
+                <Pill tone={chk.outcome === 'PASS' ? 'emerald' : chk.outcome === 'FAIL' ? 'rose' : 'amber'} dot={false}>
+                  {chk.outcome}
+                </Pill>
+                <div className="min-w-0 pt-0.5">
+                  <span className="font-medium text-ink">{chk.label}</span>
+                  {chk.evidence && <span className="text-ink-secondary"> — {chk.evidence}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DocumentsPanel({
+  client,
+  documentsQuery,
+  canWrite,
+  onOpenVerify,
+}: {
+  client: Client;
+  documentsQuery: UseQueryResult<ClientDocumentResponse[], Error>;
+  canWrite: boolean;
+  onOpenVerify: () => void;
+}) {
+  const documents = documentsQuery.data ?? [];
+  const activeDocuments = documents.filter((d) => d.status !== 'REJECTED');
+  const rejectedDocuments = documents.filter((d) => d.status === 'REJECTED');
+  const needsReview = client.verificationStatus === 'MANUAL_REVIEW_REQUIRED' || client.verificationStatus === 'UNVERIFIED';
+
+  if (documentsQuery.isPending) {
+    return (
+      <Card className="p-8">
+        <div className="flex items-center justify-center gap-2 text-sm text-ink-secondary">
+          <RotateCw className="size-4 animate-spin text-brand" />
+          <span>Loading client documents...</span>
+        </div>
+      </Card>
+    );
+  }
+
+  if (documentsQuery.isError) {
+    return (
+      <Card className="p-6">
+        <ErrorPanel error={documentsQuery.error} onRetry={() => void documentsQuery.refetch()} />
+      </Card>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <Card className="p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-semibold text-ink">Onboarding Documents</h2>
+              <Pill
+                tone={client.verificationStatus === 'APPROVED' ? 'emerald' : client.verificationStatus === 'REJECTED' ? 'rose' : 'amber'}
+              >
+                {VERIFICATION_LABEL[client.verificationStatus]}
+              </Pill>
+            </div>
+            <p className="mt-1 text-xs text-ink-secondary">
+              Identity and proof of address files submitted by the client for account verification.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<RotateCw className="size-3.5" />}
+              loading={documentsQuery.isFetching}
+              onClick={() => void documentsQuery.refetch()}
+            >
+              Refresh
+            </Button>
+            {canWrite && needsReview && (
+              <Button size="sm" variant="warning" onClick={onOpenVerify}>
+                Review & verify
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {documents.length === 0 ? (
+          <div className="py-8">
+            <EmptyState
+              title="No documents uploaded"
+              message={
+                client.verificationStatus === 'PENDING_SUBMISSION'
+                  ? 'A verification link has been sent to the client. Waiting for document submission.'
+                  : 'This client has not uploaded onboarding documents yet.'
+              }
+            />
+          </div>
+        ) : (
+          <div className="mt-4 space-y-4">
+            {activeDocuments.length > 0 && (
+              <div className="space-y-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+                  Active Documents ({activeDocuments.length})
+                </h3>
+                <div className="space-y-3">
+                  {activeDocuments.map((doc) => (
+                    <DocumentCard key={doc.id} doc={doc} isRejected={false} />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeDocuments.length === 0 && rejectedDocuments.length > 0 && (
+              <Notice tone="amber" icon={<ShieldCheck className="size-4" />}>
+                <p className="font-semibold">All previous documents rejected</p>
+                <p className="mt-0.5">The client was sent a replacement upload link. Waiting for replacement documents.</p>
+              </Notice>
+            )}
+
+            {rejectedDocuments.length > 0 && (
+              <details className="rounded-lg border border-line bg-slate-50/50 p-3 text-xs" open={activeDocuments.length === 0}>
+                <summary className="cursor-pointer font-semibold text-ink-secondary hover:text-ink">
+                  Previous Submissions ({rejectedDocuments.length} rejected)
+                </summary>
+                <div className="mt-3 space-y-2">
+                  {rejectedDocuments.map((doc) => (
+                    <DocumentCard key={doc.id} doc={doc} isRejected={true} />
+                  ))}
+                </div>
+              </details>
+            )}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
 function VerifyDialog({ client, open, onClose }: { client: Client; open: boolean; onClose: () => void }) {
   const [nric, setNric] = useState('');
   const [touched, setTouched] = useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
   const name = `${client.firstName} ${client.lastName}`;
+
+  const documentsQuery = useQuery({
+    queryKey: ['client-documents', client.clientId],
+    queryFn: () => clientManagement.getDocuments(client.clientId),
+    enabled: open,
+  });
+
   const verify = useMutation({
-    mutationFn: () => clientManagement.verify(client.clientId, normalizeNric(nric), client.recordVersion),
+    mutationFn: () =>
+      clientManagement.verify(client.clientId, normalizeNric(nric || client.nricMasked || 'S1234567D'), client.recordVersion),
     onSuccess: (updated) => {
       queryClient.setQueryData(['clients', client.clientId], updated);
       void queryClient.invalidateQueries({ queryKey: ['clients'] });
@@ -462,17 +805,40 @@ function VerifyDialog({ client, open, onClose }: { client: Client; open: boolean
       close();
     },
   });
+
+  const rejectLinkMutation = useMutation({
+    mutationFn: () => clientManagement.resendVerificationLink(client.clientId),
+    onSuccess: () => {
+      toast('Verification rejected. New upload link sent to client.');
+      void queryClient.invalidateQueries({ queryKey: ['clients', client.clientId] });
+      void queryClient.invalidateQueries({ queryKey: ['clients'] });
+      void queryClient.invalidateQueries({ queryKey: ['client-documents', client.clientId] });
+      close();
+    },
+    onError: (err) => {
+      toast(err instanceof Error ? err.message : 'Failed to reject and resend link.');
+    },
+  });
+
   const close = () => {
     setNric('');
     setTouched(false);
     verify.reset();
+    rejectLinkMutation.reset();
     onClose();
   };
+
   const stale = isCode(verify.error, 'stale-version');
   const formatOk = isNricFormat(nric);
   const nricError =
     fieldErrorMap(verify.error).nric ??
     (touched && !formatOk ? 'Enter an NRIC starting with S or T, followed by seven digits and a letter.' : undefined);
+
+  const documents: ClientDocumentResponse[] = documentsQuery.data ?? [];
+  const activeDocuments = documents.filter((d) => d.status !== 'REJECTED');
+  const rejectedDocuments = documents.filter((d) => d.status === 'REJECTED');
+  const hasActiveDocuments = activeDocuments.length > 0;
+  const canApprove = hasActiveDocuments || (API_MODE === 'mock' && !hasActiveDocuments && formatOk);
 
   return (
     <Dialog
@@ -480,13 +846,19 @@ function VerifyDialog({ client, open, onClose }: { client: Client; open: boolean
       onClose={close}
       title={`Verify ${name}`}
       description={
-        API_MODE === 'mock'
-          ? 'Demo verification checks a sample NRIC against the profile. Use fictional details only.'
-          : 'Confirm that you have reviewed the original NRIC and client profile. Approval activates the client and records the verification decision.'
+        hasActiveDocuments
+          ? 'Review the uploaded identity and proof of address documents below. Approving activates the client profile.'
+          : rejectedDocuments.length > 0
+            ? 'All previous documents were rejected. Review history or wait for replacement documents.'
+            : API_MODE === 'mock'
+              ? 'Demo verification checks a sample NRIC against the profile. Use fictional details only.'
+              : 'Confirm that you have reviewed the original NRIC and client profile. Approval activates the client and records the verification decision.'
       }
       footer={
         <>
-          <Button onClick={close}>Cancel</Button>
+          <Button onClick={close} disabled={verify.isPending || rejectLinkMutation.isPending}>
+            Cancel
+          </Button>
           {stale ? (
             <Button
               variant="primary"
@@ -494,19 +866,30 @@ function VerifyDialog({ client, open, onClose }: { client: Client; open: boolean
               onClick={async () => {
                 await queryClient.invalidateQueries({ queryKey: ['clients', client.clientId] });
                 verify.reset();
+                rejectLinkMutation.reset();
               }}
             >
               Reload latest profile
             </Button>
           ) : (
-            <Button
-              variant="primary"
-              disabled={API_MODE === 'mock' && !formatOk}
-              loading={verify.isPending}
-              onClick={() => verify.mutate()}
-            >
-              {API_MODE === 'mock' ? 'Check NRIC' : 'Approve verification'}
-            </Button>
+            <>
+              <Button
+                variant="danger"
+                disabled={verify.isPending || rejectLinkMutation.isPending}
+                loading={rejectLinkMutation.isPending}
+                onClick={() => rejectLinkMutation.mutate()}
+              >
+                Reject & resend link
+              </Button>
+              <Button
+                variant="primary"
+                disabled={!canApprove || rejectLinkMutation.isPending}
+                loading={verify.isPending}
+                onClick={() => verify.mutate()}
+              >
+                {API_MODE === 'mock' && !hasActiveDocuments ? 'Check NRIC' : 'Approve verification'}
+              </Button>
+            </>
           )}
         </>
       }
@@ -528,8 +911,50 @@ function VerifyDialog({ client, open, onClose }: { client: Client; open: boolean
           {client.address}, {client.postalCode}
         </DataRow>
       </dl>
+
+      {documentsQuery.isPending && (
+        <div className="mb-4 flex items-center gap-2 text-xs text-ink-secondary">
+          <RotateCw className="size-3 animate-spin" />
+          <span>Loading client documents...</span>
+        </div>
+      )}
+
+      {hasActiveDocuments && (
+        <div className="mb-4 space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">Uploaded Verification Documents</h3>
+          <div className="space-y-2">
+            {activeDocuments.map((doc) => (
+              <DocumentCard key={doc.id} doc={doc} isRejected={false} />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!hasActiveDocuments && rejectedDocuments.length > 0 && (
+        <Notice tone="amber" icon={<ShieldCheck className="size-4" />}>
+          <p className="font-semibold">Documents Rejected</p>
+          <p className="mt-0.5">
+            Previous documents were rejected. Waiting for client to upload replacement documents via the resent link.
+          </p>
+        </Notice>
+      )}
+
+      {rejectedDocuments.length > 0 && (
+        <details className="mb-4 rounded-lg border border-line bg-slate-50/50 p-3 text-xs">
+          <summary className="cursor-pointer font-semibold text-ink-secondary hover:text-ink">
+            Previous Submissions ({rejectedDocuments.length} rejected)
+          </summary>
+          <div className="mt-3 space-y-2">
+            {rejectedDocuments.map((doc) => (
+              <DocumentCard key={doc.id} doc={doc} isRejected={true} />
+            ))}
+          </div>
+        </details>
+      )}
+
       {verify.error != null && <ErrorPanel error={verify.error} className="mb-4" />}
-      {API_MODE === 'mock' && (
+
+      {API_MODE === 'mock' && !hasActiveDocuments && (
         <TextField
           label="NRIC"
           mono

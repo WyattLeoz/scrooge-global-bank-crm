@@ -1,5 +1,5 @@
 import type { TransactionResponse } from '@/api/schema';
-import type { Account, AuditEvent, Client, ClientAuditRecord, CrmUser } from '@/api/types';
+import type { Account, AuditEvent, Client, ClientAuditRecord, ClientDocumentResponse, CrmUser } from '@/api/types';
 import { clientRecord, updateRecord } from './auditRecords';
 
 export interface MockAccount extends Account {
@@ -18,6 +18,8 @@ export interface MockDb {
   idempotency: Record<string, { fingerprint: string; status: number; body: unknown }>;
   promotions: Record<string, { userId: string; status: string }>;
   emailChanges: Record<string, { userId: string; email: string; code: string; expiresAt: string; status: string }>;
+  clientDocuments?: Record<string, ClientDocumentResponse[]>;
+  verificationTokens?: Record<string, { clientId: string; expiresAt: string; usedAt?: string }>;
 }
 
 export const LEGAL_ENTITY = 'SG';
@@ -175,7 +177,18 @@ const clients: Client[] = namedClients.map(([firstName, lastName, gender, lifecy
       .padStart(6, '0')
       .slice(-6),
     lifecycle,
-    verificationStatus: lifecycle === 'ACTIVE' ? 'APPROVED' : firstName === 'Priya' ? 'REJECTED' : 'UNVERIFIED',
+    verificationStatus:
+      lifecycle === 'ACTIVE'
+        ? 'APPROVED'
+        : firstName === 'Priya'
+          ? 'REJECTED'
+          : firstName === 'Rahul'
+            ? 'PENDING_SUBMISSION'
+            : firstName === 'Benjamin'
+              ? 'PROCESSING'
+              : firstName === 'Chloe'
+                ? 'MANUAL_REVIEW_REQUIRED'
+                : 'UNVERIFIED',
     verificationFailureReason: firstName === 'Priya' ? 'NRIC_BIRTH_YEAR_MISMATCH' : null,
     nricMasked: lifecycle === 'ACTIVE' || firstName === 'Priya' ? `S****${String(100 + i * 37).slice(-3)}${'ABCDEFGHIJ'[i % 10]}` : null,
     recordVersion: lifecycle === 'ACTIVE' ? 3 : 1,
@@ -395,5 +408,7 @@ export function createSeed(): MockDb {
     idempotency: {},
     promotions: {},
     emailChanges: {},
+    clientDocuments: {},
+    verificationTokens: {},
   };
 }

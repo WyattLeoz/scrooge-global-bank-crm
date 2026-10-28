@@ -153,7 +153,12 @@ async function fetchTransport(req: TransportRequest & { url: string }): Promise<
   const response = await fetch(req.url, {
     method: req.method,
     headers: req.headers,
-    body: req.body === undefined ? undefined : JSON.stringify(req.body),
+    body:
+      req.body === undefined
+        ? undefined
+        : typeof FormData !== 'undefined' && req.body instanceof FormData
+          ? (req.body as FormData)
+          : JSON.stringify(req.body),
     signal: req.signal,
   });
   let body: unknown;
@@ -201,7 +206,8 @@ async function sendRequest(path: string, options: RequestOptions): Promise<unkno
     Accept: 'application/json, application/problem+json',
     'X-Correlation-ID': correlationId,
   };
-  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (options.body !== undefined && !(typeof FormData !== 'undefined' && options.body instanceof FormData))
+    headers['Content-Type'] = 'application/json';
   if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
   if (options.userInitiated ?? (!options.anonymous && options.invalidateSession !== false && followsInteraction())) {
     headers[USER_INITIATED_HEADER] = 'true';

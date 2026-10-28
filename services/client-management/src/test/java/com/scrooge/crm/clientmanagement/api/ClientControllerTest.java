@@ -19,6 +19,9 @@ import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthoriza
 import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorder;
 import com.scrooge.crm.clientmanagement.domain.client.ClientProfile;
 import com.scrooge.crm.clientmanagement.domain.client.ClientService;
+import com.scrooge.crm.clientmanagement.domain.onboarding.ClientOnboardingService;
+import com.scrooge.crm.clientmanagement.domain.onboarding.ClientDocument;
+import java.time.Duration;
 import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
 import com.scrooge.crm.clientmanagement.domain.client.EmailAddress;
 import com.scrooge.crm.clientmanagement.domain.client.Gender;
@@ -71,6 +74,9 @@ class ClientControllerTest {
 
     @MockitoBean
     ClientService clientService;
+
+    @MockitoBean
+    ClientOnboardingService onboardingService;
 
     private final MockMvcTester mvc;
 
@@ -708,6 +714,43 @@ class ClientControllerTest {
             AGENT_USER_ID,
             LEGAL_ENTITY_ID
         );
+    }
+
+    @Test
+    void createVerificationLinkSuccess() {
+        UUID clientId = UUID.randomUUID();
+        when(onboardingService.createAndSendMagicLink(eq(clientId), any()))
+            .thenReturn("sample-raw-token-12345");
+
+        var result = mvc.post().uri("/api/v1/clients/{clientId}/verification-link", clientId)
+            .with(agentJwt("client-management/clients.write"))
+            .header(CorrelationIdFilter.HEADER, "test-corr-id")
+            .exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson().extractingPath("$.token").asString().isEqualTo("sample-raw-token-12345");
+        assertThat(result).bodyJson().extractingPath("$.verificationUrl").asString().isEqualTo("/api/v1/public/onboarding/sample-raw-token-12345");
+    }
+
+    @Test
+    void getClientDocumentsSuccess() {
+        UUID clientId = UUID.randomUUID();
+        ClientDocument doc = new ClientDocument(
+            UUID.randomUUID(), clientId, "ID_DOCUMENT", "passport.pdf", "application/pdf", 1024, "key1", "READ", "{\"kind\":\"PASSPORT\"}", "{\"autoApproved\":true}", NOW
+        );
+        when(onboardingService.getClientDocuments(eq(clientId), any()))
+            .thenReturn(List.of(doc));
+        when(onboardingService.generatePresignedDownloadUrl(eq("key1"), any()))
+            .thenReturn("https://s3.example.com/presigned-url");
+
+        var result = mvc.get().uri("/api/v1/clients/{clientId}/documents", clientId)
+            .with(agentJwt("client-management/clients.read"))
+            .header(CorrelationIdFilter.HEADER, "test-corr-id")
+            .exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson().extractingPath("$[0].documentType").asString().isEqualTo("ID_DOCUMENT");
+        assertThat(result).bodyJson().extractingPath("$[0].downloadUrl").asString().isEqualTo("https://s3.example.com/presigned-url");
     }
 
     private Client sampleClient(UUID clientId) {

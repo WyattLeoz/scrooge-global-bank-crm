@@ -71,7 +71,7 @@ public class Client {
     private ClientLifecycle lifecycle;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "verification_status", nullable = false, length = 16)
+    @Column(name = "verification_status", nullable = false, length = 32)
     private VerificationStatus verificationStatus;
 
     @Column(name = "verified_by", length = 100)
@@ -276,6 +276,48 @@ public class Client {
         this.verifiedProfileVersion = this.recordVersion;
         this.updatedAt = verifiedAt;
         return true;
+    }
+
+    public void markPendingSubmission(Instant now) {
+        if (lifecycle == ClientLifecycle.DELETED) {
+            throw new IllegalStateException("Cannot update a deleted client");
+        }
+        if (verificationStatus == VerificationStatus.APPROVED) {
+            return;
+        }
+        if (now == null) {
+            throw new IllegalArgumentException("Timestamp is required");
+        }
+        this.verificationStatus = VerificationStatus.PENDING_SUBMISSION;
+        this.updatedAt = now;
+    }
+
+    public void markProcessing(Instant now) {
+        if (lifecycle == ClientLifecycle.DELETED) {
+            throw new IllegalStateException("Cannot update a deleted client");
+        }
+        if (verificationStatus == VerificationStatus.APPROVED) {
+            return;
+        }
+        if (now == null) {
+            throw new IllegalArgumentException("Timestamp is required");
+        }
+        this.verificationStatus = VerificationStatus.PROCESSING;
+        this.updatedAt = now;
+    }
+
+    public void markManualReviewRequired(Instant now) {
+        if (lifecycle == ClientLifecycle.DELETED) {
+            throw new IllegalStateException("Cannot update a deleted client");
+        }
+        if (verificationStatus == VerificationStatus.APPROVED) {
+            return;
+        }
+        if (now == null) {
+            throw new IllegalArgumentException("Timestamp is required");
+        }
+        this.verificationStatus = VerificationStatus.MANUAL_REVIEW_REQUIRED;
+        this.updatedAt = now;
     }
 
     public List<FieldChange> detectChanges(ClientProfile newProfile) {

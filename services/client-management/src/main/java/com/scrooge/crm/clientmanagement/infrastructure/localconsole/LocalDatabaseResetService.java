@@ -34,6 +34,8 @@ public class LocalDatabaseResetService {
     /** Reset inventory; together with PRESERVED_TABLES it covers the migrated schema exactly. */
     public static final List<String> TABLES = List.of(
         "client",
+        "client_verification_token",
+        "client_document",
         "bank_account",
         "bank_transaction",
         "import_checkpoint",

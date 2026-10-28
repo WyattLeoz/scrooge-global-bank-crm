@@ -68,6 +68,27 @@ class ProcessTest(unittest.TestCase):
                                  {"cases/c1/a1": (b"x", "image/png")}, lambda system, content: BILL)
         self.assertEqual(sent[0]["status"], "READ")
 
+    def test_a_service_can_specify_readings_queue_url(self):
+        sqs = FakeSqs()
+        event = batch(json.dumps({"bucket": "docs", "key": "cases/c1/a1", "readingsQueueUrl": "custom-queue"}))
+        response = handler.process(event, FakeS3({"cases/c1/a1": (b"x", "image/png")}),
+                                   lambda system, content: BILL, sqs, "readings-url", "test-model")
+        self.assertEqual(response, {"batchItemFailures": []})
+        self.assertEqual(sqs.sent[0][0], "custom-queue")
+
+    def test_onboarding_key_routes_to_onboarding_queue_env(self):
+        import os
+        os.environ["ONBOARDING_READINGS_QUEUE_URL"] = "onboarding-queue"
+        try:
+            sqs = FakeSqs()
+            event = batch(json.dumps({"bucket": "docs", "key": "onboarding/client1/doc-id"}))
+            response = handler.process(event, FakeS3({"onboarding/client1/doc-id": (b"x", "image/png")}),
+                                       lambda system, content: BILL, sqs, "readings-url", "test-model")
+            self.assertEqual(response, {"batchItemFailures": []})
+            self.assertEqual(sqs.sent[0][0], "onboarding-queue")
+        finally:
+            del os.environ["ONBOARDING_READINGS_QUEUE_URL"]
+
     def test_files_that_cannot_be_read_still_get_a_result(self):
         files = {"zip": (b"PK", "application/zip"), "pdf": (b"%PDF", "application/pdf")}
         _, sent = self.run_batch(batch(s3_event("zip"), s3_event("pdf")), files, lambda system, content: "no json")

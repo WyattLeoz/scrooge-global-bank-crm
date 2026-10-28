@@ -62,9 +62,13 @@ def process(event, s3, model, sqs, readings_queue_url, model_id):
     retry = []
     for record in event.get("Records", []):
         try:
+            target_queue = resolve_queue(record.get("body", ""), readings_queue_url)
             for bucket, key in files(record["body"]):
                 result = read_file(s3, model, bucket, key, model_id)
-                sqs.send_message(QueueUrl=readings_queue_url, MessageBody=json.dumps(result))
+                dest = target_queue
+                if (key.startswith("onboarding/") or key.startswith("clients/")) and os.environ.get("ONBOARDING_READINGS_QUEUE_URL"):
+                    dest = os.environ["ONBOARDING_READINGS_QUEUE_URL"]
+                sqs.send_message(QueueUrl=dest, MessageBody=json.dumps(result))
         except (ValueError, KeyError) as error:
             # A message that names no file can never succeed, so it is not tried again.
             log.warning("message ignored: %s", type(error).__name__)
@@ -72,6 +76,14 @@ def process(event, s3, model, sqs, readings_queue_url, model_id):
             log.warning("document read will be retried: %s %s", type(error).__name__, code(error) or "")
             retry.append({"itemIdentifier": record["messageId"]})
     return {"batchItemFailures": retry}
+
+
+def resolve_queue(body, default_queue):
+    try:
+        msg = json.loads(body)
+        return msg.get("readingsQueueUrl") or default_queue
+    except Exception:
+        return default_queue
 
 
 def files(body):

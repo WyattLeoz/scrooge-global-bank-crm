@@ -6,6 +6,11 @@ import com.scrooge.crm.clientmanagement.api.dto.ClientPageResponse;
 import com.scrooge.crm.clientmanagement.api.dto.ClientResponse;
 import com.scrooge.crm.clientmanagement.api.dto.CreateClientRequest;
 import com.scrooge.crm.clientmanagement.api.dto.PageMetadata;
+import com.scrooge.crm.clientmanagement.api.dto.ClientDocumentResponse;
+import com.scrooge.crm.clientmanagement.api.dto.CreateVerificationLinkResponse;
+import com.scrooge.crm.clientmanagement.domain.onboarding.ClientDocument;
+import com.scrooge.crm.clientmanagement.domain.onboarding.ClientOnboardingService;
+import java.time.Duration;
 import com.scrooge.crm.clientmanagement.api.dto.UpdateClientRequest;
 import com.scrooge.crm.clientmanagement.domain.security.Actor;
 import com.scrooge.crm.clientmanagement.domain.client.Client;
@@ -54,9 +59,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class ClientController {
 
     private final ClientService clientService;
+    private final ClientOnboardingService onboardingService;
 
-    public ClientController(ClientService clientService) {
+    public ClientController(ClientService clientService, ClientOnboardingService onboardingService) {
         this.clientService = clientService;
+        this.onboardingService = onboardingService;
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -447,6 +454,51 @@ public class ClientController {
         PageMetadata metadata = PageMetadata.from(clientPage);
 
         return ResponseEntity.ok(new ClientPageResponse(items, metadata));
+    }
+
+    @PostMapping(path = "/{clientId}/verification-link", produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(
+        operationId = "createVerificationLink",
+        summary = "Generate and send onboarding magic link",
+        description = "Generates a 48-hour onboarding verification magic link token, sets client status to PENDING_SUBMISSION, and dispatches magic link email notification.",
+        security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.write"})
+    )
+    public ResponseEntity<CreateVerificationLinkResponse> createVerificationLink(
+        @PathVariable("clientId") UUID clientId,
+        @AuthenticationPrincipal Actor actor
+    ) {
+        String token = onboardingService.createAndSendMagicLink(clientId, actor);
+        return ResponseEntity.ok(new CreateVerificationLinkResponse(token));
+    }
+
+    @GetMapping(path = "/{clientId}/documents", produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(
+        operationId = "getClientDocuments",
+        summary = "Get client onboarding documents",
+        description = "Returns the list of uploaded onboarding documents for the client with fresh presigned download URLs and check results.",
+        security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.read"})
+    )
+    public ResponseEntity<List<ClientDocumentResponse>> getClientDocuments(
+        @PathVariable("clientId") UUID clientId,
+        @AuthenticationPrincipal Actor actor
+    ) {
+        List<ClientDocument> documents = onboardingService.getClientDocuments(clientId, actor);
+        List<ClientDocumentResponse> response = documents.stream()
+            .map(doc -> new ClientDocumentResponse(
+                doc.id(),
+                doc.clientId(),
+                doc.documentType(),
+                doc.filename(),
+                doc.mimeType(),
+                doc.sizeBytes(),
+                doc.status(),
+                onboardingService.generatePresignedDownloadUrl(doc.storedS3Key(), Duration.ofHours(1)),
+                doc.extractionJson(),
+                doc.checkResultsJson(),
+                doc.uploadedAt()
+            ))
+            .toList();
+        return ResponseEntity.ok(response);
     }
 
     private String correlationId(HttpServletRequest request) {

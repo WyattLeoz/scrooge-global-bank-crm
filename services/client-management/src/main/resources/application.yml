@@ -178,3 +178,10 @@ crm:
     dispatcher:
       enabled: ${CRM_EMAIL_DISPATCHER_ENABLED:true}
       interval-ms: ${CRM_EMAIL_DISPATCHER_INTERVAL_MS:5000}
+  onboarding:
+    provider: ${CRM_ONBOARDING_PROVIDER:aws}
+    region: ${CRM_ONBOARDING_REGION:${AWS_REGION:ap-southeast-1}}
+    endpoint-url: ${CRM_ONBOARDING_ENDPOINT_URL:}
+    bucket: ${CRM_ONBOARDING_BUCKET:}
+    reads-queue-url: ${CRM_ONBOARDING_READS_QUEUE_URL:}
+    readings-queue-url: ${CRM_ONBOARDING_READINGS_QUEUE_URL:}

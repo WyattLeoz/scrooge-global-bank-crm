@@ -65,6 +65,7 @@ public class SesEmailDeliveryAdapter implements EmailDeliveryPort {
             case CLIENT_DELETED -> "Scrooge CRM — Profile Deactivated";
             case ACCOUNT_CREATED -> "Scrooge CRM — Bank Account Opened";
             case ACCOUNT_DELETED -> "Scrooge CRM — Bank Account Closed";
+            case ONBOARDING_MAGIC_LINK -> "Scrooge CRM — Complete Your Identity Verification";
         };
     }
 
@@ -128,6 +129,16 @@ public class SesEmailDeliveryAdapter implements EmailDeliveryPort {
                 An account has been closed and marked deleted against your client profile in Scrooge CRM.
 
                 For your privacy and security, this notification does not contain account identifiers, amounts, or other account details. If you did not expect this change, please contact your designated agent directly.
+
+                Sincerely,
+                Scrooge CRM Support
+                """;
+            case ONBOARDING_MAGIC_LINK -> """
+                Dear Client,
+
+                Please complete your identity and proof of address document verification using the onboarding link provided by your agent.
+
+                For your security, this verification link is valid for 48 hours. If you did not request this link or have questions, please contact your designated agent directly.
 
                 Sincerely,
                 Scrooge CRM Support

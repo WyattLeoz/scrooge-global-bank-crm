@@ -103,10 +103,10 @@ resource "aws_s3_bucket_policy" "documents" {
   depends_on = [aws_s3_bucket_public_access_block.documents]
 }
 
-# document-reads: files to read. document-readings: what was read. Each has a dead-letter queue.
+# document-reads: files to read. document-readings & client-onboarding-readings: what was read. Each has a dead-letter queue.
 module "document_queue" {
   source             = "../../modules/sqs"
-  for_each           = toset(["document-reads", "document-readings"])
+  for_each           = toset(["document-reads", "document-readings", "client-onboarding-readings"])
   name               = "${local.name}-${each.key}"
   manage_main_policy = each.key != "document-reads"
 }
@@ -196,7 +196,7 @@ resource "aws_iam_role_policy" "document_reader" {
         Effect   = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"],
         Resource = [module.document_queue["document-reads"].queue.arn]
       },
-      { Effect = "Allow", Action = ["sqs:SendMessage"], Resource = [module.document_queue["document-readings"].queue.arn] },
+      { Effect = "Allow", Action = ["sqs:SendMessage"], Resource = [module.document_queue["document-readings"].queue.arn, module.document_queue["client-onboarding-readings"].queue.arn] },
       {
         Effect = "Allow", Action = ["bedrock:InvokeModel"],
         # The APAC profile routes to the model in any of its regions.
@@ -224,8 +224,9 @@ resource "aws_lambda_function" "document_reader" {
   memory_size = 512
   environment {
     variables = {
-      MODEL_ID           = local.document_model_id
-      READINGS_QUEUE_URL = module.document_queue["document-readings"].queue.url
+      MODEL_ID                      = local.document_model_id
+      READINGS_QUEUE_URL            = module.document_queue["document-readings"].queue.url
+      ONBOARDING_READINGS_QUEUE_URL = module.document_queue["client-onboarding-readings"].queue.url
     }
   }
 

@@ -36,11 +36,37 @@ class ParseTest(unittest.TestCase):
         fields = extract.parse("Here it is: " + json.dumps(BILL) + " Done.")
         self.assertEqual(fields["kind"], "UTILITY_BILL")
         self.assertEqual(fields["names"], ["Tan Wei Ming"])
+        self.assertIsNone(fields["dateOfBirth"])
         self.assertEqual(fields["issueDate"], "2026-09-30")
         self.assertIsNone(fields["periodTo"], "a date not in the asked form counts as not read")
         self.assertEqual(fields["transactions"][0], {"date": "2026-09-03", "description": "Water", "amount": "-45.9"})
         self.assertEqual(fields["transactions"][1], {"date": None, "description": None, "amount": "1200.50"})
         self.assertEqual(fields["foundAt"], {"names": "page 1, top left", "issueDate": "page 1"})
+
+    def test_extract_parses_date_of_birth(self):
+        doc_iso = {
+            "kind": "ID_CARD",
+            "names": ["Tan Wei Ming"],
+            "dateOfBirth": "1990-05-21",
+            "foundAt": {"dateOfBirth": "front, middle right"},
+        }
+        fields_iso = extract.parse(json.dumps(doc_iso))
+        self.assertEqual(fields_iso["dateOfBirth"], "1990-05-21")
+        self.assertEqual(fields_iso["foundAt"].get("dateOfBirth"), "front, middle right")
+
+        doc_text = {
+            "kind": "PASSPORT",
+            "names": ["Tan Wei Ming"],
+            "dateOfBirth": "21 May 1990",
+        }
+        fields_text = extract.parse(json.dumps(doc_text))
+        self.assertEqual(fields_text["dateOfBirth"], "1990-05-21")
+
+        fields_missing = extract.parse(json.dumps({"kind": "ID_CARD"}))
+        self.assertIsNone(fields_missing["dateOfBirth"])
+
+        fields_null = extract.parse(json.dumps({"kind": "ID_CARD", "dateOfBirth": None}))
+        self.assertIsNone(fields_null["dateOfBirth"])
 
     def test_identity_numbers_are_masked_wherever_they_appear(self):
         fields = extract.parse(json.dumps({**BILL, "names": ["Tan Wei Ming S1234567D"], "address": "Passport K1234567 here",

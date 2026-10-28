@@ -67,6 +67,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/clients/*/accounts").hasAuthority(accountsReadAuthority)
                 .requestMatchers("/api/v1/accounts/**").hasAuthority(accountsWriteAuthority)
                 .requestMatchers(HttpMethod.POST, "/api/v1/accounts").hasAuthority(accountsWriteAuthority)
+                .requestMatchers(HttpMethod.GET, "/api/v1/public/onboarding/*").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/public/onboarding/*/documents").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/**").hasAuthority(readAuthority)
                 .requestMatchers("/api/**").hasAuthority(writeAuthority)
                 .requestMatchers("/internal/v1/outreach-client-snapshots",

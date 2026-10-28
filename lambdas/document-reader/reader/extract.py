@@ -35,12 +35,13 @@ Answer with one JSON object and nothing else, in this form:
  "issuer": "the organisation that issued it, or null",
  "names": ["each person named on it as one full name, surname and given names together, the holder or the person it is addressed to first"],
  "address": "the postal address it is addressed to or shows for the holder, exactly as printed, or null",
+ "dateOfBirth": "YYYY-MM-DD: the date of birth of the holder on an identity card or passport, or null",
  "issueDate": "YYYY-MM-DD: the date it was issued, or the bill or statement date, or null",
  "expiryDate": "YYYY-MM-DD or null",
  "periodFrom": "YYYY-MM-DD: the start of the period a statement or bill covers, or null",
  "periodTo": "YYYY-MM-DD or null",
  "transactions": [{"date": "YYYY-MM-DD", "description": "as printed", "amount": -45.90}],
- "foundAt": {"names": "page 1, top left", "address": "...", "issueDate": "...", "expiryDate": "...", "periodTo": "..."}}
+ "foundAt": {"names": "page 1, top left", "address": "...", "dateOfBirth": "...", "issueDate": "...", "expiryDate": "...", "periodTo": "..."}}
 
 kind is one of ID_CARD, PASSPORT, UTILITY_BILL, BANK_STATEMENT, CARD_STATEMENT, TELCO_STATEMENT, \
 TENANCY_AGREEMENT, MARRIAGE_CERTIFICATE, DEED_POLL, OTHER, UNREADABLE. Either side of an identity card is \
@@ -129,6 +130,7 @@ def parse(answer):
         "kind": kind,
         "names": names,
         "address": clean(text(node.get("address"))),
+        "dateOfBirth": day(node.get("dateOfBirth")),
         "issueDate": day(node.get("issueDate")),
         "expiryDate": day(node.get("expiryDate")),
         "issuer": clean(text(node.get("issuer"))),
