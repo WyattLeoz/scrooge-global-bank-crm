@@ -385,6 +385,8 @@ class Agent(unittest.TestCase):
         self.assertIn("cases: category is one of TRANSACTION_DISPUTE", profile)
         self.assertRegex(profile, r"created_at \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}")
         self.assertNotRegex(profile, r"client_[0-9a-f]{16}|CASE-\d{4}")
+        self.assertRegex(profile, r"- clients: [^\n]*sometimes empty: [^\n]*deleted_at")  # whether, never how many
+        self.assertNotRegex(profile, r"- cases: [^\n]*sometimes empty: [^\n]*\bcategory\b")
         self.assertIn("What the data looks like", agent.SYSTEM)
 
     def test_each_step_is_reported_as_it_happens_with_a_plain_label(self):
@@ -594,6 +596,11 @@ class EvalGraders(unittest.TestCase):
         self.assertEqual(agent_eval.ungrounded_numbers("8 open; the other 11 of 19 are closed", [[(8,), (19,)]]), ["11"])
         # A row's total is supported as a column's is: "12 cases: 4 open, 8 closed".
         self.assertEqual(agent_eval.ungrounded_numbers("12 cases: 4 open, 8 closed", [[("DISPUTE", 4, 8, 4.21)]]), [])
+        # Dates written with non-breaking hyphens are still dates.
+        self.assertEqual(agent_eval.ungrounded_numbers("exported 2026‑10‑28 14:26; cases since 2026‑10‑19", [[(4,)]]), [])
+        # An age band is text the query returned, so its numbers are in the result.
+        self.assertEqual(agent_eval.ungrounded_numbers("| 20-29 | 9 |\n| 70+ | 2 |", [[("20-29", 9), ("70+", 2)]]), [])
+        self.assertEqual(agent_eval.ungrounded_numbers("| 20-29 | 9 |", [[("client_1e63fa365d243496", 9)]]), ["20", "29"])
 
     def test_none_is_the_right_answer_when_nothing_matches(self):
         graded = agent_eval.grade(self.cases["nothing-found"], 1, self.answer("There are no account application cases."), self.duck)

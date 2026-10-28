@@ -31,7 +31,7 @@ Working directory for component commands and source paths: `services/lake-export
 
 **Long answers.** CloudFront allows an origin 30 seconds. `POST /ask` waits up to 20 seconds (or `wait` seconds, if given); if the answer isn't ready it returns 202 with a job id and the steps so far, and the page polls `GET /ask/{job}`. The page sends `wait: 1`, so it can show progress from the first second.
 
-**The data profile.** With each question the agent gets a short profile of the data, rebuilt after every export: the few values each text column takes (`status` is one of NEW, IN_REVIEW, …) and the dates each time column covers. It has no tokens and no counts, so the model can't quote a number from it instead of querying. With it, the agent stopped scouting the data before answering:
+**The data profile.** With each question the agent gets a short profile of the data, rebuilt after every export: the few values each text column takes (`status` is one of NEW, IN_REVIEW, …) the dates each time column covers, and which columns are sometimes empty (whether, never how often). It has no tokens and no counts, so the model can't quote a number from it instead of querying. With it, the agent stopped scouting the data before answering:
 
 | | Before | With the profile |
 |---|---|---|

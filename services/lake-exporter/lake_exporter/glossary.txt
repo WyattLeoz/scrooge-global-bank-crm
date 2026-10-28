@@ -6,6 +6,7 @@
   COMPLETED. Closed means COMPLETED or REJECTED; anything else is open.
 - A case's history is in case_events: each status change has to_status and occurred_at. A case was closed
   at its last event whose to_status is COMPLETED or REJECTED.
+- case is a reserved word in SQL: write the column in double quotes, as "case" or c."case".
 - A case's client token matches clients.client and transactions.client; its agent matches agents.agent.
 - Transaction types are DEPOSIT and WITHDRAWAL; statuses COMPLETED, PENDING and FAILED. Only a COMPLETED
   WITHDRAWAL took money from the client: a FAILED one did not, so it is not a charge.

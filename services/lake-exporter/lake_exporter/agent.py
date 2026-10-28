@@ -37,9 +37,11 @@ PERSONAL = [re.compile(p) for p in (r"[\w.+-]+@[\w-]+\.[\w.-]+", r"(?<!\d)(?:\+6
 
 SYSTEM = """You answer questions about a bank's CRM data for its Admins by querying a data lake with DuckDB SQL.
 
-Use the run_sql tool. The profile below already says what values each column holds and what dates the
-data covers, so query for the answer directly and explore only what the profile does not tell you. Compute
-the answer in SQL rather than in your head. Your last query must return every number the question asks for,
+Use the run_sql tool. The profile below already says what values each column holds, what dates the data
+covers and which columns are sometimes empty, so start with the query that answers the question: do not
+count statuses, months or missing values first to see what is there. Look around only if a result comes
+back empty or surprising. A question with several parts is one query with a CTE per part, or several
+queries sent together in the same turn, never one turn each. Compute the answer in SQL rather than in your head. Your last query must return every number the question asks for,
 in one result, because that result is what the answer is checked against. Answer only from query results;
 if the lake cannot answer something, say so.
 
@@ -188,8 +190,9 @@ TOKEN_LIKE = re.compile(r"^[a-z][a-z-]*_[0-9a-f]{16}$|^CASE-\d{4}-\d+$")
 
 
 def data_profile(duck):
-    """For each table: the few values a text column takes and the dates a time column covers, so the agent
-    need not explore before it queries. Tokens, case numbers, free values and counts are left out."""
+    """For each table: the few values a text column takes, the dates a time column covers and which columns are
+    sometimes empty, so the agent need not explore before it queries. Tokens, case numbers, free values and
+    counts are left out."""
     lines = []
     tables = [row[0] for row in duck.execute("SELECT table_name FROM information_schema.tables ORDER BY 1").fetchall()]
     for table in tables:
@@ -207,6 +210,12 @@ def data_profile(duck):
                     f"SELECT DISTINCT {quoted} FROM {table} WHERE {quoted} IS NOT NULL ORDER BY 1 LIMIT {PROFILE_VALUES + 1}").fetchall()]
                 if values and len(values) <= PROFILE_VALUES and not any(TOKEN_LIKE.match(v) for v in values):
                     parts.append(f"{column} is one of {', '.join(v[:40] for v in values)}")
+        # Whether, never how often: "received_at is sometimes empty" saves a query, and quotes no count.
+        nulls = ", ".join(f'bool_or("{column.replace(chr(34), chr(34) * 2)}" IS NULL)' for column, _ in columns)
+        flags = duck.execute(f"SELECT {nulls} FROM {table}").fetchone() if columns else ()
+        empty = [column for (column, _), flag in zip(columns, flags) if flag]
+        if empty:
+            parts.append(f"sometimes empty: {', '.join(empty)}")
         if parts:
             lines.append(f"- {table}: " + "; ".join(parts))
     return "\n".join(lines) or "(no data yet)"

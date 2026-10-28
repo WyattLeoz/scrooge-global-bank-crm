@@ -12,11 +12,13 @@ NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?")
 def ungrounded_numbers(text, results, given=""):
     """Numbers in the answer that nothing supports, at the precision the answer gives them.
 
-    Supported: a value a query returned (or that value as a percentage), a column total, a row's total or two
-    of its numbers added, a result's row count, zero, or a number in `given` (the question, the agent's SQL
-    and its rules). Years, dates, times, tokens and case numbers are removed first. A difference is not
+    Supported: a value a query returned (or that value as a percentage), a number inside a text value it
+    returned (the age band "20-29"), a column total, a row's total or two of its numbers added, a result's
+    row count, zero, or a number in `given` (the question, the agent's SQL and its rules). Years, dates, times, tokens and case numbers are removed first. A difference is not
     supported: "the other 6" should come from a query.
     """
+    # Models write dates and ranges with typographic dashes too (2026‑10‑28 with U+2011): read them as "-".
+    text = re.sub(r"[‐-―−]", "-", text)
     cleaned = re.sub(r"\b(client|agent|account|case|transaction)_[0-9a-f]{16}\b|CASE-\d{4}-\d+|\b\d{4}-\d{2}(-\d{2})?\b|"
                      r"\b\d{1,2}:\d{2}(:\d{2})?\b|\b(19|20)\d{2}\b|\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*|"
                      r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w* \d{1,2}\b",
@@ -29,6 +31,9 @@ def ungrounded_numbers(text, results, given=""):
             numbers = []
             for index, value in enumerate(row):
                 if isinstance(value, bool) or value is None:
+                    continue
+                if isinstance(value, str):
+                    values += [float(n.replace(",", "")) for n in NUMBER.findall(value)]
                     continue
                 if isinstance(value, (int, float, Decimal)):
                     values.append(float(value))
