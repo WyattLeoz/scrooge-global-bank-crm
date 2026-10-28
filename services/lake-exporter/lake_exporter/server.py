@@ -26,12 +26,14 @@ a DynamoDB table on AWS, so any copy of the agent can answer any request and a r
 Each answer is remembered with how it went (checks, time taken), and each time someone is given it, who
 and when, for 30 days, so a sample can be reviewed afterwards.
 
+Saved tests also teach: a new question is shown up to three earlier ones like it (the golden questions and
+the saved tests) with SQL that still runs on this export (examples.py), and the answer records which.
+
 Plain standard-library HTTP keeps the image small; each request gets its own DuckDB connection over
 shared in-memory tables, which are reloaded when a new export lands.
 """
 import hashlib
 import json
-import re
 import secrets
 import threading
 import time
@@ -41,7 +43,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import agent, golden, lake, online, state
+from . import agent, examples, golden, lake, online, state
+from .examples import normalise
 
 PREFIX = "/api/v1/lake"
 MAX_BODY = 32 * 1024
@@ -82,10 +85,6 @@ class Lru(OrderedDict):
     def drop(self, key):
         with self.lock:
             self.pop(key, None)
-
-
-def normalise(question):
-    return " ".join(re.sub(r"[^\w\s%$.-]", " ", question.lower()).split())
 
 
 def tidiest(current, new):
@@ -141,10 +140,12 @@ class App:
     def __init__(self, env, converse=None):
         self.env = env
         self.model = env.get("LAKE_AGENT_MODEL", agent.MODEL)
+        self.keep_reasoning = env.get("LAKE_AGENT_KEEP_REASONING", "0") == "1"  # 1: send earlier reasoning back
         self.converse = converse or agent.bedrock(env.get("AWS_REGION", "ap-southeast-1"))
         self.lake = Lake(env)
         self.state = state.open_state(env)
         self.sql = Lru(2000)  # data version + SQL -> rows, for this copy only
+        self.example_runs = Lru(500)  # data version + an example's SQL -> whether it still runs
         self.listed = {}  # kind -> (when read, its records): suggestions read counts and tests at most every 30 s
         self.auth = Auth(env)
         # Answers can take a minute; CloudFront gives an origin 30 seconds. Long ones finish in the
@@ -246,8 +247,10 @@ class App:
         if cached:
             result = dict(cached, cached=True)
         else:
+            shown = self.examples_for(question, duck, version)
             answer = agent.ask(question, duck, self.converse, self.model, history=history, sql_cache=self.sql_cache(version),
-                               profile=self.lake.profile or None, on_step=on_step)
+                               profile=self.lake.profile or None, on_step=on_step, examples=shown,
+                               keep_reasoning=self.keep_reasoning)
             result = {
                 "id": secrets.token_urlsafe(12), "question": question, "answer": answer.text,
                 "queries": [{"sql": sql.strip(), "columns": columns, "rows": [[agent._plain(v) for v in row] for row in rows or []],
@@ -255,6 +258,7 @@ class App:
                 "followUps": answer.follow_ups or self.suggest(question, limit=3, exclude=question),
                 "flags": answer.flags, "unchecked": answer.unchecked, "rechecked": answer.rechecked, "steps": answer.steps,
                 "dataAsOf": version, "model": self.model, "cached": False, "seconds": round(time.monotonic() - started, 1),
+                "examples": [earlier for earlier, _ in shown],
                 "answeredAt": datetime.now(timezone.utc).isoformat(),
             }
             refused = any(q["error"] for q in result["queries"]) and not any(not q["error"] for q in result["queries"])
@@ -269,6 +273,7 @@ class App:
             "sql": [q["sql"] for q in result["queries"]], "goodSql": [q["sql"] for q in result["queries"] if not q["error"]],
             "flags": result["flags"], "unchecked": result["unchecked"], "rechecked": result.get("rechecked", []),
             "seconds": result.get("seconds"), "model": result["model"], "answeredAt": result.get("answeredAt"),
+            "examples": result.get("examples", []),
         }, REMEMBERED_TTL)
         if asker:
             at = datetime.now(timezone.utc)
@@ -282,6 +287,22 @@ class App:
         self.state.add("count", normalise(question), {"question": tidiest(counted and counted["question"], question)})
         self.listed.pop("count", None)
         return result
+
+    def examples_for(self, question, duck, version):
+        """Earlier questions like this one with SQL that still runs on this export (examples.similar)."""
+        shown = []
+        for earlier, sql in examples.similar(question, examples.pool(self.records("test").values()), limit=5):
+            runs = self.example_runs.get_item((version, sql))
+            if runs is None:
+                try:
+                    agent.run_sql(duck, sql)
+                    runs = True
+                except ValueError:  # a column renamed since it was saved, say
+                    runs = False
+                self.example_runs.put((version, sql), runs)
+            if runs and len(shown) < 3:
+                shown.append((earlier, sql))
+        return shown
 
     def records(self, kind):
         """Counts or saved tests, read again when 30 seconds old or after this copy changed them."""

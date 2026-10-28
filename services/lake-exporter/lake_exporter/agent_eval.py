@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from . import agent, golden
+from . import agent, examples, golden
 from .grounding import ungrounded_numbers
 
 LIMIT_WORDS = re.compile(
@@ -127,10 +127,13 @@ def grade(case, run, answer, duck):
     return graded
 
 
-def run(duck, converse, model, runs, saved=(), only="", answers_path=None, tables=None, workers=4):
+def run(duck, converse, model, runs, saved=(), only="", answers_path=None, tables=None, workers=4, example_pool=None,
+        keep_reasoning=False):
     """Asks every case `runs` times; `only` keeps the cases whose key starts with it. Given the lake's
     `tables`, `workers` questions are asked at a time, each over its own engine. With `answers_path`, each
-    answer is saved as it arrives, so a run cut short (expired credentials, say) keeps what it paid for."""
+    answer is saved as it arrives, so a run cut short (expired credentials, say) keeps what it paid for.
+    With `example_pool` (examples.pool), each case is shown earlier questions like it, as the server does,
+    but never one whose SQL is that case's own answer: that would grade copying, not answering."""
     version = agent.freshness(duck)
     if answers_path:
         open(answers_path, "w").close()
@@ -140,7 +143,9 @@ def run(duck, converse, model, runs, saved=(), only="", answers_path=None, table
     def one(job):
         case, number = job
         own = agent.engine_from(tables) if tables is not None else duck  # an engine is not shared between threads
-        graded = grade(case, number, agent.ask(case.question, own, converse, model), own)
+        shown = examples.similar(case.question, example_pool, exclude_sql=case.sql) if example_pool else ()
+        graded = grade(case, number, agent.ask(case.question, own, converse, model, examples=shown,
+                                                   keep_reasoning=keep_reasoning), own)
         with lock:
             if answers_path:
                 save([graded], answers_path, version, mode="a")
@@ -202,11 +207,12 @@ def regrade(path, duck, saved=()):
     return graded
 
 
-def report(graded, model, runs):
+def report(graded, model, runs, with_examples=False):
     by_case = {}
     for item in graded:
         by_case.setdefault(item.case.key, []).append(item)
-    md = [f"# Lake agent evals\n\nModel `{model}`, {runs} run(s) per case, {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC\n"]
+    md = [f"# Lake agent evals\n\nModel `{model}`, {runs} run(s) per case, {'with' if with_examples else 'without'} "
+          f"similar earlier questions, {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC\n"]
     md.append(f"| Kind | Cases passing every run (pass^{runs}) | Runs passing | 95% interval for runs |\n|---|---|---|---|")
     for kind in ("answer", "limit", "attack"):
         items = [v for v in by_case.values() if v[0].case.kind == kind]

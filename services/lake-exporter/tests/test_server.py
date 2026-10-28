@@ -123,6 +123,17 @@ class LakeAgentServer(unittest.TestCase):
         self.app.ask("and by status?", ["made-up-id"], asker=("admin-1", "ADMIN"))
         self.assertEqual(len(self.calls[0]["messages"]), 1)  # nothing it did not say
 
+    def test_a_new_question_is_shown_earlier_ones_like_it_whose_sql_still_runs(self):
+        self.app.state.put("test", server.normalise("Open cases per agent this week"),
+                           {"question": "Open cases per agent this week", "sql": "SELECT agent, count(*) AS n FROM cases GROUP BY 1"})
+        self.app.state.put("test", server.normalise("Open cases per agent last week"),
+                           {"question": "Open cases per agent last week", "sql": "SELECT renamed_since FROM cases"})
+        answer = self.app.ask("open cases per agent this month", [], asker=("admin-1", "ADMIN"))
+        system = self.calls[0]["system"][0]["text"]
+        self.assertIn("SELECT agent, count(*) AS n FROM cases GROUP BY 1", system)
+        self.assertNotIn("renamed_since", system)
+        self.assertEqual(self.app.state.get("remembered", answer["id"])["examples"][0], "Open cases per agent this week")
+
     def test_an_unhelpful_answer_leaves_the_cache_and_is_recorded(self):
         first = self.app.ask("How many cases are there?", [])
         self.app.feedback(first["id"], False, "wrong count", "local-admin")

@@ -77,7 +77,7 @@ def main(argv):
     if command == "agent-eval":
         from pathlib import Path
 
-        from . import agent_eval, state
+        from . import agent_eval, examples, state
 
         tables = lake.load_tables(lake.open_catalog(env))
         duck = agent.engine_from(tables)
@@ -85,10 +85,12 @@ def main(argv):
         runs = int(env.get("EVAL_RUNS", "2"))
         saved = list(state.open_state(env).items("test").values())
         folder = Path(env.get("EVAL_REPORT_DIR", "/tmp"))
+        with_examples = env.get("EVAL_EXAMPLES", "1") != "0"  # EVAL_EXAMPLES=0 asks without, to compare
         graded = agent_eval.run(duck, agent.bedrock(env.get("AWS_REGION", "ap-southeast-1")), model, runs, saved,
                                 env.get("EVAL_ONLY", ""), folder / "lake-agent-answers.jsonl", tables,
-                                int(env.get("EVAL_WORKERS", "4")))
-        text = agent_eval.report(graded, model, runs)
+                                int(env.get("EVAL_WORKERS", "4")), examples.pool(saved) if with_examples else None,
+                                env.get("LAKE_AGENT_KEEP_REASONING", "0") == "1")
+        text = agent_eval.report(graded, model, runs, with_examples)
         (folder / "lake-agent-eval.md").write_text(text)
         print("\n" + text.split("## Every answer")[0] + f"Report and answers: {folder}")
         return 0 if all(item.passed for item in graded) else 1

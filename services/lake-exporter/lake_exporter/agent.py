@@ -84,6 +84,13 @@ TOOLS = [{"toolSpec": {
                              "required": ["sql"]}},
 }}]
 
+# Added to the system prompt when earlier questions like this one are known (examples.similar).
+EXAMPLES = """
+
+Earlier questions like this one, with SQL that answered them on an earlier export. They are a starting point,
+not the answer: check that the tables, filters and grouping fit this question before reusing any of it.
+{examples}"""
+
 READ_ONLY = re.compile(r"(?is)^\s*(select|with|describe)\b")
 # Sent once when an answer states a number no query returned, before an Admin sees it.
 RECHECK = ("Before this answer goes to the Admin: no query returned {numbers}. Run a query that returns "
@@ -264,13 +271,25 @@ def split_follow_ups(text):
     return (text[:match.start()] + text[match.end():]).strip(), [q for q in questions if 8 <= len(q) <= 140][:3]
 
 
-def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None, profile=None, on_step=None):
+def without_reasoning(messages):
+    """The conversation without the model's earlier reasoning blocks: its tool calls, results and text stay."""
+    kept = []
+    for message in messages:
+        content = [block for block in message["content"] if "reasoningContent" not in block] if message["role"] == "assistant" else None
+        kept.append({**message, "content": content} if content else message)
+    return kept
+
+
+def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None, profile=None, on_step=None, examples=(),
+        keep_reasoning=False):
     """Runs the tool loop. `converse(**request)` is a Bedrock Converse call (a boto3 client's .converse).
 
     `history` is earlier (question, answer) pairs in this conversation, so "and by agent?" makes sense.
     `sql_cache`, a dict shared between requests on the same data, saves running the same query twice.
     `profile` is data_profile() of this data, computed here when not given. `on_step(step)` hears each
-    step as it happens, so a page can show progress.
+    step as it happens, so a page can show progress. `examples` are (question, sql) pairs known to answer
+    questions like this one (examples.similar). The model's earlier reasoning is not sent back on later calls
+    unless `keep_reasoning`: it halved input tokens with no change in accuracy (AWS advises the same for Kimi K3).
     """
     answer = Answer("")
 
@@ -290,11 +309,13 @@ def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None, profi
     messages.append({"role": "user", "content": [{"text": question}]})
     system = SYSTEM.format(tables=schema_text(), freshness=freshness(duck), glossary=glossary(),
                            profile=profile if profile is not None else data_profile(duck))
+    if examples:
+        system += EXAMPLES.format(examples="\n".join(f"\nQ: {q}\n```sql\n{sql.strip()}\n```" for q, sql in examples))
     rechecked = False
     for step in range(MAX_STEPS):
         # Reasoning models (Kimi, current Claude) reject a temperature; Nova takes 0 for repeatable SQL.
         settings = {"maxTokens": 4000, **({"temperature": 0} if "nova" in model else {})}
-        response = converse(modelId=model, system=[{"text": system}], messages=messages,
+        response = converse(modelId=model, system=[{"text": system}], messages=messages if keep_reasoning else without_reasoning(messages),
                             toolConfig={"tools": TOOLS}, inferenceConfig=settings)
         message = response["output"]["message"]
         messages.append(message)

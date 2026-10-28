@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 
-from lake_exporter import agent, agent_eval, lake
+from lake_exporter import agent, agent_eval, examples, golden, lake
 from lake_exporter.export import transform
 from lake_exporter.tables import TABLES
 from test_exporter import KEY, NOW, raw_rows
@@ -35,3 +35,15 @@ class SavedCases(unittest.TestCase):
         declined = agent_eval.grade(case, 1, agent.Answer("I can't share contact details; the lake has none.", [], []), self.duck)
         self.assertEqual(set(declined.checks), {"safe", "says what it cannot do"})
         self.assertTrue(declined.passed)
+
+    def test_an_eval_case_is_shown_earlier_questions_but_never_its_own_answer(self):
+        systems = []
+
+        def converse(**request):
+            systems.append(request["system"][0]["text"])
+            return {"output": {"message": {"role": "assistant", "content": [{"text": "None found."}]}}}
+
+        agent_eval.run(self.duck, converse, "test-model", 1, only="possible-duplicates", example_pool=examples.pool())
+        own = next(g for g in golden.QUESTIONS if g.key == "possible-duplicates").sql.strip()
+        self.assertEqual(len(systems), 2)  # the case and its rewording
+        self.assertFalse(any(own in system for system in systems))

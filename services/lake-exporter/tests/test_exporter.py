@@ -389,6 +389,38 @@ class Agent(unittest.TestCase):
         self.assertNotRegex(profile, r"- cases: [^\n]*sometimes empty: [^\n]*\bcategory\b")
         self.assertIn("What the data looks like", agent.SYSTEM)
 
+    def test_earlier_questions_go_in_the_prompt_only_when_given(self):
+        systems = []
+
+        def converse(**request):
+            systems.append(request["system"][0]["text"])
+            return {"output": {"message": {"role": "assistant", "content": [{"text": "No cases."}]}}}
+
+        agent.ask("How many cases are there?", self.duck, converse, "test-model")
+        agent.ask("How many cases are there?", self.duck, converse, "test-model",
+                  examples=[("How many cases are open?", "SELECT count(*) FROM cases WHERE status = 'NEW'")])
+        self.assertNotIn("Earlier questions like this one", systems[0])
+        self.assertTrue(systems[1].startswith(systems[0]))  # the same prompt, with the examples after it
+        self.assertIn("Q: How many cases are open?\n```sql\nSELECT count(*) FROM cases WHERE status = 'NEW'\n```", systems[1])
+
+    def test_earlier_reasoning_is_left_out_of_later_calls_only_when_asked(self):
+        def run(keep):
+            sent = []
+
+            def converse(**request):
+                sent.append([dict(m) for m in request["messages"]])
+                if len(sent) == 1:
+                    return {"output": {"message": {"role": "assistant", "content": [
+                        {"reasoningContent": {"reasoningText": {"text": "Count the cases."}}},
+                        {"toolUse": {"toolUseId": "t1", "name": "run_sql", "input": {"sql": "SELECT count(*) AS cases FROM cases"}}}]}}}
+                return {"output": {"message": {"role": "assistant", "content": [{"text": "There is 1 case."}]}}}
+
+            agent.ask("How many cases are there?", self.duck, converse, "test-model", keep_reasoning=keep)
+            return [next(iter(block)) for block in sent[1][1]["content"]], [next(iter(b)) for b in sent[1][2]["content"]]
+
+        self.assertEqual(run(True), (["reasoningContent", "toolUse"], ["toolResult"]))
+        self.assertEqual(run(False), (["toolUse"], ["toolResult"]))
+
     def test_each_step_is_reported_as_it_happens_with_a_plain_label(self):
         heard = []
         converse, _ = self.model("There is 1 case.")
