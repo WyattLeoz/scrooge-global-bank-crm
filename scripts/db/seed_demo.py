@@ -318,10 +318,6 @@ def main():
         print(f"Warning: the simulator roster was not published ({error}).", flush=True)
     with connect("client_request_case_management") as connection:
         cases = seed_cases(connection, found, now)
-        # The case service no longer reads assigned_agent_id; a case without a user id is no one's.
-        unassigned = connection.execute("SELECT count(*) FROM client_request.request_case WHERE assigned_user_id IS NULL").fetchone()[0]
-    if unassigned:
-        print(f"Warning: {unassigned} case(s) have no agent user id, so no agent can see them.")
     waiting = sum(1 for _, subject in found if not subject)
     print(f"Demo cases: {cases} created" + (f"; {waiting} Agent(s) get theirs after first sign-in." if waiting else "."))
     return 0

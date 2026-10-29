@@ -145,8 +145,8 @@ def check_demo_cases(database, store):
     with psycopg.connect(host=os.environ['DB_HOST'], port=os.environ.get('PGPORT', '5432'), dbname=database,
                          user=store.values['app']['username'], password=store.values['app']['password'],
                          sslmode='disable', autocommit=True) as connection:
-        owners = connection.execute('SELECT DISTINCT assigned_user_id::text, assigned_agent_id FROM client_request.request_case').fetchall()
-        assert owners == [(agents[0][0], None)], f'Cases must belong to the signed-in Agent only, by user id: {owners}'
+        owners = connection.execute('SELECT DISTINCT assigned_user_id::text FROM client_request.request_case').fetchall()
+        assert owners == [(agents[0][0],)], f'Cases must belong to the signed-in Agent only, by user id: {owners}'
     print(f'Passed demo cases: {created} cases, {requirements} checklist items', flush=True)
 
 if __name__ == '__main__':

@@ -108,8 +108,6 @@ class CaseLifecycleIT {
             var second = service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Priya Nair", client, "New"), "owner-sub")
                 .view().requestCase();
             assertThat(assignedUser(first.id())).isEqualTo(user);
-            assertThat(jdbc.queryForObject("select assigned_agent_id from client_request.request_case where id = ?", String.class, first.id()))
-                .as("the subject is no longer written").isNull();
 
             // The same person under another Cognito subject (say, after their sign-in was recreated) keeps their cases.
             String number = second.caseNumber();

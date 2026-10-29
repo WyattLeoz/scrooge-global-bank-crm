@@ -246,16 +246,14 @@ test('Admin inbox names the assigned agent from the staff directory, not by an i
         items: [
           summary('CASE-2026-1001', null, { assignedUserId: 'agent-1' }),
           summary('CASE-2026-1002', null, { assignedUserId: 'deleted-agent' }),
-          summary('CASE-2026-1003', null, { assignedUserId: null }),
         ],
-        page: { number: 0, size: 20, totalElements: 3, totalPages: 1 },
+        page: { number: 0, size: 20, totalElements: 2, totalPages: 1 },
       },
     }),
   );
   await page.goto('/app/cases/inbox');
   await expect(page.getByRole('row').filter({ hasText: 'CASE-2026-1001' })).toContainText('Mei Tan');
   await expect(page.getByRole('row').filter({ hasText: 'CASE-2026-1002' })).toContainText('Former agent');
-  await expect(page.getByRole('row').filter({ hasText: 'CASE-2026-1003' })).toContainText('No agent recorded');
 });
 
 test('Agent inbox lists cases most urgent first, shows which rule each matched and why, and filters by priority', async ({ page }) => {

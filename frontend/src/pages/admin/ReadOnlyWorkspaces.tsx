@@ -16,8 +16,7 @@ import { useAgentDirectory } from '../team/useAgentDirectory';
 /** The assigned agent's name from the staff directory, which uses User Management ids as cases now do. */
 function useAgentName() {
   const directory = useAgentDirectory();
-  return (userId: string | null) => {
-    if (!userId) return 'No agent recorded';
+  return (userId: string) => {
     if (directory.isPending) return '…';
     const user = directory.data?.find((u) => u.id === userId);
     return user ? `${user.firstName} ${user.lastName}` : 'Former agent';

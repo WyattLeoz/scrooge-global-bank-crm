@@ -92,7 +92,7 @@ The case page's **Client** card reads Client Management live, with the agent's o
 
 **Which id names the agent.** A case belongs to its agent's User Management user id (`assignedUserId`), the id Client Management, Outreach and the staff directory use, and the Admin case pages look the agent's name up by it. The id comes from the same live User Management check that authorizes each request; a profile without one is refused.
 
-- Cases used to be assigned by the agent's Cognito subject. V9 added the user id, the deploy's seed task linked every existing case (65 on dev), and V11 lets the old `assigned_agent_id` column be empty. This release neither reads nor writes it. A later release drops it.
+- Cases used to be assigned by the agent's Cognito subject. The move took four releases, so each one could be rolled back: V9 added the user id and the seed task linked every existing case (65 on dev), then cases were found by it, then V11 stopped using the subject, and V12 dropped `assigned_agent_id` and made the user id required.
 - Flags, mailbox connections, fetch settings, priority rules, draft uses and timeline entries still name the agent by Cognito subject.
 - The `local` header sign-in has no user id, so it gets one made from the `X-Agent-Id` value (a name-based UUID). The same header always reaches the same cases.
 

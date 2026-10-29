@@ -46,8 +46,8 @@ public class RequestCase {
     @Column(nullable = false)
     private CaseStatus status;
 
-    // The agent's User Management id. assigned_agent_id, their Cognito subject, is no longer read or written: see V11.
-    @Column(name = "assigned_user_id")
+    // The agent's User Management id. Cases named the agent by Cognito subject until V12.
+    @Column(name = "assigned_user_id", nullable = false)
     private UUID assignedUserId;
 
     @Enumerated(EnumType.STRING)

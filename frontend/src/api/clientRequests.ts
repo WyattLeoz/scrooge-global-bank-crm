@@ -37,7 +37,7 @@ export interface CaseSummary {
   status: CaseStatus;
   flaggedByMe: boolean;
   /** The assigned agent's User Management id, for their name. */
-  assignedUserId: string | null;
+  assignedUserId: string;
   nextStatuses: CaseStatus[];
   version: number;
   createdAt: string;
