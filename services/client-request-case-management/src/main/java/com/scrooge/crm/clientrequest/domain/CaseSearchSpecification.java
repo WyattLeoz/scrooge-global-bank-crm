@@ -23,15 +23,19 @@ public final class CaseSearchSpecification {
         };
     }
 
+    /** @param userId the agent's User Management id; null for the local header sign-in, which matches by subject only */
     public static Specification<RequestCase> forAgent(
         String agentId,
+        UUID userId,
         CaseStatus status,
         RequestCategory category,
         boolean flaggedOnly
     ) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
-            predicates.add(cb.equal(root.get("assignedAgentId"), agentId));
+            // The rule of RequestCase.assignedTo.
+            Predicate bySubject = cb.and(cb.isNull(root.get("assignedUserId")), cb.equal(root.get("assignedAgentId"), agentId));
+            predicates.add(userId == null ? bySubject : cb.or(cb.equal(root.get("assignedUserId"), userId), bySubject));
             if (status != null) {
                 predicates.add(cb.equal(root.get("status"), status));
             }

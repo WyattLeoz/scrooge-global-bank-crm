@@ -135,7 +135,7 @@ public class CaseService {
         if (threadId == null) {
             return Optional.empty();
         }
-        return cases.findFirstByAssignedAgentIdAndSourceThreadIdAndStatusNotInOrderByCreatedAtDesc(agentId, threadId, CLOSED);
+        return cases.findOpenCaseInThread(agentId, callerUserId(), threadId, CLOSED);
     }
 
     /**
@@ -188,7 +188,7 @@ public class CaseService {
                 PageRequest.of(page, size, newest));
             return withViews(found, agentId, Map.of());
         }
-        var spec = CaseSearchSpecification.forAgent(agentId, status, category, flaggedOnly);
+        var spec = CaseSearchSpecification.forAgent(agentId, callerUserId(), status, category, flaggedOnly);
         List<PriorityRule> rules = priorities.rulesFor(agentId).rules();
         if (priority == null && !byPriority) {
             Page<RequestCase> found = cases.findAll(spec, PageRequest.of(page, size, newest));
@@ -254,7 +254,7 @@ public class CaseService {
         RequestCase requestCase = load(caseNumber, agentId);
         return staffReads.isAdministrator()
             ? cases.findTop10ByClientRefAndIdNotOrderByCreatedAtDesc(requestCase.clientRef(), requestCase.id())
-            : cases.findTop10ByClientRefAndAssignedAgentIdAndIdNotOrderByCreatedAtDesc(requestCase.clientRef(), agentId, requestCase.id());
+            : cases.findOtherCasesForClient(requestCase.clientRef(), agentId, callerUserId(), requestCase.id());
     }
 
     @Transactional
@@ -419,13 +419,18 @@ public class CaseService {
         }
     }
 
+    /** The caller's User Management id, or null without one (the local header sign-in). */
+    private UUID callerUserId() {
+        return staffReads.userId().orElse(null);
+    }
+
     private String nextCaseNumber(Instant now) {
         return "CASE-%d-%d".formatted(now.atZone(ZoneOffset.UTC).getYear(), cases.nextCaseSequence());
     }
 
     private RequestCase load(String caseNumber, String agentId) {
         RequestCase requestCase = cases.findByCaseNumber(caseNumber)
-            .filter(found -> staffReads.isAdministrator() || found.assignedAgentId().equals(agentId))
+            .filter(found -> staffReads.isAdministrator() || found.assignedTo(agentId, callerUserId()))
             .orElseThrow(() -> new CaseNotFoundException(caseNumber));
         if (staffReads.isAdministrator()) {
             if (!staffReads.canReadClient(requestCase.clientRef())) throw new CaseNotFoundException(caseNumber);

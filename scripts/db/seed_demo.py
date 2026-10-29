@@ -342,8 +342,9 @@ def main():
     with connect("client_request_case_management") as connection:
         cases = seed_cases(connection, found, now)
         linked = link_case_users(connection, subjects())
-    if linked:
-        print(f"Cases linked to their agent's user id: {linked}.")
+        # Zero here on every environment is when the case service can stop reading assigned_agent_id.
+        unlinked = connection.execute("SELECT count(*) FROM client_request.request_case WHERE assigned_user_id IS NULL").fetchone()[0]
+    print(f"Cases linked to their agent's user id: {linked} now, {unlinked} still unlinked.")
     waiting = sum(1 for _, subject in found if not subject)
     print(f"Demo cases: {cases} created" + (f"; {waiting} Agent(s) get theirs after first sign-in." if waiting else "."))
     return 0

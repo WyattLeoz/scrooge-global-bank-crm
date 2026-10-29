@@ -228,6 +228,14 @@ public class RequestCase {
         return assignedUserId;
     }
 
+    /**
+     * Whether this is the agent's case: by User Management id once the case records it. By Cognito subject until then,
+     * which is also all a caller without a User Management id (the local header sign-in) can match.
+     */
+    public boolean assignedTo(String agentId, UUID userId) {
+        return assignedUserId != null ? assignedUserId.equals(userId) : assignedAgentId.equals(agentId);
+    }
+
     /** Records the assigned agent's User Management id; the first one recorded stays. */
     public void linkAssignedUser(UUID userId) {
         if (assignedUserId == null) {

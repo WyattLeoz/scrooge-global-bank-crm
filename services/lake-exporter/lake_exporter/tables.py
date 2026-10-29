@@ -86,7 +86,8 @@ def _cases(row, ctx):
     client = ctx.tokens.client_ref(row["client_ref"])
     return {"case": ctx.tokens.token("case", row["id"]), "case_number": row["case_number"], "category": row["category"],
             "status": row["status"], "source": row["source"], "client": client, "client_linked": client is not None,
-            "agent": ctx.agent(row["assigned_agent_id"]), "classified_by": row["classified_by"],
+            # The user id since the case service's V9; the subject, mapped to it, for a case not linked yet.
+            "agent": ctx.agent(row.get("assigned_user_id") or row["assigned_agent_id"]), "classified_by": row["classified_by"],
             "classification_confidence": row["classification_confidence"],
             "category_needs_review": row["category_needs_review"], "received_at": row["received_at"],
             "created_at": row["created_at"], "updated_at": row["updated_at"]}
@@ -177,9 +178,9 @@ TABLES = [
                 "ORDER BY transaction_id"),
     LakeTable("cases", CASES,
         {"client_request.request_case": ("id", "case_number", "category", "status", "source", "client_ref", "assigned_agent_id",
-                                         "classified_by", "classification_confidence", "category_needs_review", "received_at",
-                                         "created_at", "updated_at")},
-        "SELECT id, case_number, category, status, source, client_ref, assigned_agent_id, classified_by, "
+                                         "assigned_user_id", "classified_by", "classification_confidence",
+                                         "category_needs_review", "received_at", "created_at", "updated_at")},
+        "SELECT id, case_number, category, status, source, client_ref, assigned_agent_id, assigned_user_id, classified_by, "
         "classification_confidence, category_needs_review, received_at, created_at, updated_at "
         "FROM client_request.request_case ORDER BY id",
         _schema(("case", pa.string()), ("case_number", pa.string()), ("category", pa.string()), ("status", pa.string()),
@@ -190,8 +191,8 @@ TABLES = [
         _cases, "Client requests, without the client's name, email, subject or text.",
         # Every change to a case, its checklist or its emails moves updated_at.
         key=("case",),
-        changed="SELECT id, case_number, category, status, source, client_ref, assigned_agent_id, classified_by, "
-                "classification_confidence, category_needs_review, received_at, created_at, updated_at "
+        changed="SELECT id, case_number, category, status, source, client_ref, assigned_agent_id, assigned_user_id, "
+                "classified_by, classification_confidence, category_needs_review, received_at, created_at, updated_at "
                 "FROM client_request.request_case WHERE updated_at > %(since)s ORDER BY id"),
     LakeTable("case_events", CASES,
         {"client_request.case_event": ("id", "case_id", "event_type", "actor_id", "from_status", "to_status", "occurred_at")},

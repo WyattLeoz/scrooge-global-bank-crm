@@ -130,6 +130,12 @@ class Tables(unittest.TestCase):
         self.assertEqual(rows["clients"][0]["owning_agent"], rows["agents"][0]["agent"])
         self.assertEqual(rows["cases"][0]["agent"], rows["agents"][0]["agent"])
         self.assertEqual(rows["cases"][0]["client"], rows["clients"][0]["client"])
+
+    def test_a_case_linked_to_its_agents_user_id_gets_their_token_whatever_its_subject(self):
+        raw = raw_rows()
+        raw["cases"][0].update(assigned_user_id=AGENT, assigned_agent_id="a-subject-no-one-has")
+        rows = transform(raw, KEY, NOW.date(), min_group=1)
+        self.assertEqual(rows["cases"][0]["agent"], rows["agents"][0]["agent"])
         self.assertEqual(rows["transactions"][0]["client"], rows["clients"][0]["client"])
         self.assertTrue(rows["cases"][0]["client_linked"])
         self.assertEqual(rows["clients"][0]["age_band"], "30-39")

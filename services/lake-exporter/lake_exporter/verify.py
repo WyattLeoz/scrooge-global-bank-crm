@@ -91,9 +91,13 @@ def checks(sources, duck):
            _rows(clients, "SELECT count(*), sum(amount) FROM client_management.bank_transaction WHERE client_id = ANY(%s::uuid[])",
                  ([str(d).strip() for d in disputed],)),
            q(f"SELECT count(*), sum(amount) FROM transactions WHERE client IN (SELECT client FROM cases WHERE {OPEN_DISPUTE})"))
-    roles = {str(sub): role for sub, role in _rows(users, "SELECT cognito_sub, role FROM user_management.crm_user WHERE cognito_sub IS NOT NULL")}
+    roles = {}
+    for user_id, sub, role in _rows(users, "SELECT id, cognito_sub, role FROM user_management.crm_user"):
+        roles[str(user_id)] = role
+        if sub:
+            roles[str(sub)] = role
     by_role = {}
-    for (agent,) in _rows(cases, "SELECT assigned_agent_id FROM client_request.request_case"):
+    for (agent,) in _rows(cases, "SELECT coalesce(assigned_user_id::text, assigned_agent_id) FROM client_request.request_case"):
         role = roles.get(str(agent))
         if role:
             by_role[role] = by_role.get(role, 0) + 1

@@ -131,6 +131,33 @@ class CaseLifecycleIT {
         assertThat(assignedUser(older.id())).isNull();
     }
 
+    @Test
+    void aLinkedCaseBelongsToItsUserIdAndAnUnlinkedOneToItsSubject() {
+        java.util.UUID user = java.util.UUID.randomUUID();
+        String client = java.util.UUID.randomUUID().toString();
+        var unlinked = service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Priya Nair", client, "Old"), "owner-sub")
+            .view().requestCase();
+        var scope = org.mockito.Mockito.mock(com.scrooge.crm.clientrequest.domain.StaffReadScope.class);
+        org.mockito.Mockito.when(scope.userId()).thenReturn(java.util.Optional.of(user));
+        service.configureStaffReads(scope);
+        try {
+            var linked = service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Priya Nair", client, "New"), "owner-sub")
+                .view().requestCase();
+            String number = linked.caseNumber();
+            // The same person under another Cognito subject (say, after their sign-in was recreated) keeps the linked case.
+            assertThat(service.get(number, "new-sub").view().requestCase().caseNumber()).isEqualTo(number);
+            assertThat(service.list("new-sub", null, null, false, 0, 100).getContent())
+                .extracting(v -> v.requestCase().caseNumber()).contains(number).doesNotContain(unlinked.caseNumber());
+            // The unlinked case still answers to its subject.
+            assertThat(service.otherCasesForClient(number, "owner-sub")).extracting(c -> c.caseNumber()).containsExactly(unlinked.caseNumber());
+
+            org.mockito.Mockito.when(scope.userId()).thenReturn(java.util.Optional.of(java.util.UUID.randomUUID()));
+            assertThatThrownBy(() -> service.get(number, "owner-sub"))
+                .as("a subject alone does not reach a case linked to someone else")
+                .isInstanceOf(com.scrooge.crm.clientrequest.domain.CaseNotFoundException.class);
+        } finally { service.configureStaffReads(originalStaffScope); }
+    }
+
     private java.util.UUID assignedUser(java.util.UUID caseId) {
         return jdbc.queryForObject("select assigned_user_id from client_request.request_case where id = ?", java.util.UUID.class, caseId);
     }

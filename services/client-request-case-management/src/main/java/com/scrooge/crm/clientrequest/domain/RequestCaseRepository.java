@@ -16,11 +16,20 @@ public interface RequestCaseRepository extends JpaRepository<RequestCase, UUID>,
 
     List<RequestCase> findTop10ByClientRefAndIdNotOrderByCreatedAtDesc(String clientRef, UUID id);
 
-    List<RequestCase> findTop10ByClientRefAndAssignedAgentIdAndIdNotOrderByCreatedAtDesc(String clientRef, String assignedAgentId, UUID id);
+    /** The rule of {@link RequestCase#assignedTo}, for queries. A null userId matches by subject only. */
+    String ASSIGNED_TO = "(c.assignedUserId = :userId or (c.assignedUserId is null and c.assignedAgentId = :agentId))";
+
+    /** Up to 10 of this agent's other cases for the client, newest first. */
+    @Query("select c from RequestCase c where c.clientRef = :clientRef and c.id <> :id and " + ASSIGNED_TO
+        + " order by c.createdAt desc limit 10")
+    List<RequestCase> findOtherCasesForClient(@Param("clientRef") String clientRef, @Param("agentId") String agentId,
+                                              @Param("userId") UUID userId, @Param("id") UUID id);
 
     /** The most recent case of this agent's in a Gmail thread that is not closed. */
-    Optional<RequestCase> findFirstByAssignedAgentIdAndSourceThreadIdAndStatusNotInOrderByCreatedAtDesc(
-        String assignedAgentId, String sourceThreadId, Collection<CaseStatus> closed);
+    @Query("select c from RequestCase c where c.sourceThreadId = :threadId and c.status not in :closed and " + ASSIGNED_TO
+        + " order by c.createdAt desc limit 1")
+    Optional<RequestCase> findOpenCaseInThread(@Param("agentId") String agentId, @Param("userId") UUID userId,
+                                               @Param("threadId") String threadId, @Param("closed") Collection<CaseStatus> closed);
 
     /**
      * Links an agent's older cases to their User Management id. A bulk update, so it leaves each case's version alone:
