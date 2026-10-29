@@ -117,6 +117,16 @@ export interface CaseEvent {
 
 export type RequirementStatus = 'PENDING' | 'RECEIVED' | 'NOT_APPLICABLE';
 
+/** Profile fields an agent confirmed when completing a personal-details case; fields left out stay as they are. */
+export interface ProfileChanges {
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+  phoneNumber?: string;
+  address?: string;
+  postalCode?: string;
+}
+
 export interface CaseRequirement {
   code: string;
   label: string;
@@ -205,6 +215,9 @@ export interface CheckedDocument {
     periodFrom: string | null;
     periodTo: string | null;
     transactions: number;
+    /** What the client's email asks the profile to change to, for prefilling the profile update. */
+    requestedAddress: string | null;
+    requestedName: string | null;
   } | null;
   checks: DocumentCheck[];
   model: string | null;
@@ -411,8 +424,8 @@ export function createCasesApi(agentId: string) {
     get: (caseNumber: string) => call<CaseDetail>(agentId, cases(caseNumber)),
     create: (body: NewCase) => call<CaseDetail>(agentId, '/cases', { method: 'POST', body }),
     edit: (caseNumber: string, body: Partial<NewCase>) => call<CaseDetail>(agentId, cases(caseNumber), { method: 'PATCH', body }),
-    changeStatus: (caseNumber: string, targetStatus: CaseStatus, reason?: string) =>
-      call<CaseDetail>(agentId, `${cases(caseNumber)}/status`, { method: 'POST', body: { targetStatus, reason } }),
+    changeStatus: (caseNumber: string, targetStatus: CaseStatus, reason?: string, profileChanges?: ProfileChanges) =>
+      call<CaseDetail>(agentId, `${cases(caseNumber)}/status`, { method: 'POST', body: { targetStatus, reason, profileChanges } }),
     confirmCategory: (caseNumber: string) => call<CaseDetail>(agentId, `${cases(caseNumber)}/category/confirm`, { method: 'POST' }),
     updateRequirement: (
       caseNumber: string,

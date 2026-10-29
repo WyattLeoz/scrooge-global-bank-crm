@@ -10,6 +10,7 @@ import { ErrorPanel } from '../components/ui/misc';
 import { Badge } from '../components/ui/Badge';
 import { CaseForm } from '../components/cases/CaseForm';
 import { ClientContextCard } from '../components/cases/ClientContextCard';
+import { CompleteCaseDialog } from '../components/cases/CompleteCaseDialog';
 import { MeetingNotesCard } from '../components/cases/MeetingNotesCard';
 import {
   AttachmentsCard,
@@ -29,6 +30,7 @@ import {
   type CaseEvent,
   type CaseStatus,
   type MeetingNote,
+  type ProfileChanges,
 } from '../api/clientRequests';
 import { formatCaseDate, useCasesApi } from '../api/useCasesApi';
 import type { CaseStatus as StatusLabel } from '../types';
@@ -85,6 +87,7 @@ export function CaseWorkPage() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [pending, setPending] = useState<CaseStatus | null>(null);
+  const [completing, setCompleting] = useState(false);
   const [reason, setReason] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -138,9 +141,15 @@ export function CaseWorkPage() {
     }
   }
 
-  async function moveTo(target: CaseStatus, why?: string) {
-    const ok = await run(() => api.changeStatus(caseId, target, why), `Moved to ${STATUS_LABEL[target]}`);
-    if (ok) setPending(null);
+  async function moveTo(target: CaseStatus, why?: string, profileChanges?: ProfileChanges) {
+    const ok = await run(
+      () => api.changeStatus(caseId, target, why, profileChanges),
+      profileChanges ? "Completed; the client's profile was updated" : `Moved to ${STATUS_LABEL[target]}`,
+    );
+    if (ok) {
+      setPending(null);
+      setCompleting(false);
+    }
   }
 
   if (error) {
@@ -268,6 +277,9 @@ export function CaseWorkPage() {
                       if (REASON_REQUIRED.includes(target)) {
                         setReason('');
                         setPending(target);
+                      } else if (target === 'COMPLETED' && c.category === 'PERSONAL_DETAILS_CHANGE') {
+                        setActionError(null);
+                        setCompleting(true);
                       } else {
                         void moveTo(target);
                       }
@@ -307,6 +319,15 @@ export function CaseWorkPage() {
           }}
         />
       </Dialog>
+
+      <CompleteCaseDialog
+        open={completing}
+        caseNumber={c.caseNumber}
+        busy={busy}
+        error={actionError}
+        onClose={() => setCompleting(false)}
+        onComplete={(changes) => void moveTo('COMPLETED', undefined, changes)}
+      />
 
       <Dialog
         open={pending !== null}

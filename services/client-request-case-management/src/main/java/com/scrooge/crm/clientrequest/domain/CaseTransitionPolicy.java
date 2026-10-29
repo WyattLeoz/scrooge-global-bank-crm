@@ -23,7 +23,8 @@ public final class CaseTransitionPolicy {
         ALLOWED.put(IN_REVIEW, EnumSet.of(NEEDS_INFORMATION, ESCALATED, APPROVED, REJECTED));
         ALLOWED.put(NEEDS_INFORMATION, EnumSet.of(IN_REVIEW, REJECTED));
         ALLOWED.put(ESCALATED, EnumSet.of(IN_REVIEW, APPROVED, REJECTED));
-        // Completed only follows an approved action; the action itself is simulated for the MVP.
+        // Completed only follows an approved action. For a personal-details change that action is the profile update done by
+        // ClientProfileUpdateService; other categories' actions are still simulated for the MVP.
         ALLOWED.put(APPROVED, EnumSet.of(COMPLETED));
         ALLOWED.put(REJECTED, EnumSet.noneOf(CaseStatus.class));
         ALLOWED.put(COMPLETED, EnumSet.noneOf(CaseStatus.class));

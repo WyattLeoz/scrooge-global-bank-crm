@@ -4,6 +4,7 @@ import com.scrooge.crm.clientrequest.domain.CaseAccessDeniedException;
 import com.scrooge.crm.clientrequest.domain.CaseLockedException;
 import com.scrooge.crm.clientrequest.domain.CaseNotFoundException;
 import com.scrooge.crm.clientrequest.domain.CaseNotRepliableException;
+import com.scrooge.crm.clientrequest.domain.context.ProfileUpdateException;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingNoteException;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceException;
@@ -99,6 +100,24 @@ public class GlobalExceptionHandler {
         }
         log.warn("gmail unavailable: {}", exception.getMessage());
         return respond(HttpStatus.BAD_GATEWAY, "gmail-unavailable", "Gmail is unavailable", "Gmail did not respond. Try again shortly.", request);
+    }
+
+    @ExceptionHandler(ProfileUpdateException.class)
+    ResponseEntity<ProblemDetail> handleProfileUpdate(ProfileUpdateException exception, HttpServletRequest request) {
+        String unchanged = " The case is still Approved and nothing was changed on the client.";
+        return switch (exception.reason()) {
+            case NOT_VISIBLE -> respond(HttpStatus.FORBIDDEN, "client-access-denied", "Client access denied",
+                "Client Management does not let you change this client." + unchanged, request);
+            case CONFLICT -> respond(HttpStatus.CONFLICT, "profile-update-conflict", "Client profile could not be updated",
+                "The client's profile was changed meanwhile, or the new email or phone number belongs to another client. Review the client and try again." + unchanged, request);
+            case REJECTED -> respond(HttpStatus.UNPROCESSABLE_ENTITY, "profile-update-rejected", "New details refused",
+                "Client Management refused the new details. Check the address, name, phone and email formats." + unchanged, request);
+            case UNAVAILABLE -> {
+                log.warn("client profile update unavailable: {}", exception.getMessage());
+                yield respond(HttpStatus.BAD_GATEWAY, "client-management-unavailable", "Client Management unavailable",
+                    "The client's profile could not be updated. Try again shortly." + unchanged, request);
+            }
+        };
     }
 
     @ExceptionHandler(MeetingNoteException.class)

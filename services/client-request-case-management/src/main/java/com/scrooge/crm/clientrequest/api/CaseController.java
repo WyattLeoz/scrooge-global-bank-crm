@@ -18,6 +18,7 @@ import com.scrooge.crm.clientrequest.domain.RequestCategory;
 import com.scrooge.crm.clientrequest.domain.RequirementCode;
 import com.scrooge.crm.clientrequest.domain.UpdateCaseCommand;
 import com.scrooge.crm.clientrequest.domain.context.CaseContextService;
+import com.scrooge.crm.clientrequest.domain.context.ClientProfileUpdateService;
 import com.scrooge.crm.clientrequest.domain.drafting.ReplyDraftService;
 import com.scrooge.crm.clientrequest.domain.mailbox.CaseMailService;
 import jakarta.validation.Valid;
@@ -53,14 +54,16 @@ public class CaseController {
     private final CaseContextService contexts;
     private final ReplyDraftService drafts;
     private final DocumentCheckService documentChecks;
+    private final ClientProfileUpdateService profileUpdates;
 
     public CaseController(CaseService service, CaseMailService mail, CaseContextService contexts, ReplyDraftService drafts,
-                          DocumentCheckService documentChecks) {
+                          DocumentCheckService documentChecks, ClientProfileUpdateService profileUpdates) {
         this.service = service;
         this.mail = mail;
         this.contexts = contexts;
         this.drafts = drafts;
         this.documentChecks = documentChecks;
+        this.profileUpdates = profileUpdates;
     }
 
     @PostMapping
@@ -100,6 +103,9 @@ public class CaseController {
 
     @PostMapping("/{caseNumber}/status")
     CaseDetailResponse changeStatus(@PathVariable String caseNumber, @Valid @RequestBody ChangeStatusRequest request, Authentication caller) {
+        if (request.targetStatus() == CaseStatus.COMPLETED && request.profileChanges() != null && !request.profileChanges().toChanges().isEmpty()) {
+            return CaseDetailResponse.from(profileUpdates.complete(caseNumber, caller.getName(), request.profileChanges().toChanges()));
+        }
         return CaseDetailResponse.from(service.changeStatus(caseNumber, caller.getName(), request.targetStatus(), request.reason()));
     }
 

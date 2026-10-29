@@ -32,10 +32,12 @@ public record DocumentChecksResponse(List<Document> documents) {
         }
     }
 
+    /** @param requestedAddress the new address and name the client's email asks for, if any; they prefill the profile update */
     public record Read(String issuer, List<String> names, String address, LocalDate issueDate, LocalDate expiryDate, LocalDate periodFrom,
-                       LocalDate periodTo, int transactions) {
+                       LocalDate periodTo, int transactions, String requestedAddress, String requestedName) {
         static Read from(Extraction e) {
-            return new Read(e.issuer(), e.names(), e.address(), e.issueDate(), e.expiryDate(), e.periodFrom(), e.periodTo(), e.transactions().size());
+            return new Read(e.issuer(), e.names(), e.address(), e.issueDate(), e.expiryDate(), e.periodFrom(), e.periodTo(), e.transactions().size(),
+                e.requestedAddress(), e.requestedName());
         }
     }
 

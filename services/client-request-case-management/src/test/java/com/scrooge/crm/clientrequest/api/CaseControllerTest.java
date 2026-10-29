@@ -76,6 +76,9 @@ class CaseControllerTest {
     @MockitoBean
     com.scrooge.crm.clientrequest.domain.documents.DocumentCheckService documentChecks;
 
+    @MockitoBean
+    com.scrooge.crm.clientrequest.domain.context.ClientProfileUpdateService profileUpdates;
+
     @Test
     void createReturns401WithoutAnAgent() {
         assertThat(mvc.post().uri("/api/v1/cases").contentType(MediaType.APPLICATION_JSON).content(VALID_CREATE))
@@ -185,6 +188,42 @@ class CaseControllerTest {
             .content("{\"targetStatus\":\"ESCALATED\",\"reason\":\"Needs senior review\"}"))
             .hasStatusOk()
             .bodyJson().extractingPath("$.requestCase.status").isEqualTo("ESCALATED");
+    }
+
+    @Test
+    void completingWithConfirmedProfileChangesGoesThroughTheProfileUpdate() {
+        when(profileUpdates.complete(eq("CASE-2026-1001"), eq("agent-1"), any(com.scrooge.crm.clientrequest.domain.context.ProfileChanges.class)))
+            .thenReturn(detail(CaseStatus.COMPLETED));
+
+        assertThat(mvc.post().uri("/api/v1/cases/CASE-2026-1001/status").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"targetStatus\":\"COMPLETED\",\"profileChanges\":{\"address\":\"10 Marina Boulevard\",\"postalCode\":\"018983\"}}"))
+            .hasStatusOk()
+            .bodyJson().extractingPath("$.requestCase.status").isEqualTo("COMPLETED");
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void aFailedProfileUpdateIsReportedAndTheCaseStaysApproved() {
+        when(profileUpdates.complete(eq("CASE-2026-1001"), eq("agent-1"), any(com.scrooge.crm.clientrequest.domain.context.ProfileChanges.class)))
+            .thenThrow(new com.scrooge.crm.clientrequest.domain.context.ProfileUpdateException(
+                com.scrooge.crm.clientrequest.domain.context.ProfileUpdateException.Reason.UNAVAILABLE, "down", null));
+
+        assertThat(mvc.post().uri("/api/v1/cases/CASE-2026-1001/status").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"targetStatus\":\"COMPLETED\",\"profileChanges\":{\"address\":\"10 Marina Boulevard\"}}"))
+            .hasStatus(HttpStatus.BAD_GATEWAY);
+    }
+
+    @Test
+    void completingWithoutProfileChangesStillJustCompletes() {
+        when(service.changeStatus("CASE-2026-1001", "agent-1", CaseStatus.COMPLETED, null)).thenReturn(detail(CaseStatus.COMPLETED));
+
+        assertThat(mvc.post().uri("/api/v1/cases/CASE-2026-1001/status").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"targetStatus\":\"COMPLETED\",\"profileChanges\":{\"address\":\" \"}}"))
+            .hasStatusOk();
+        verifyNoInteractions(profileUpdates);
     }
 
     @Test
