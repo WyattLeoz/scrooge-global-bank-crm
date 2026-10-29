@@ -111,6 +111,10 @@ def read_file(s3, model, bucket, key, model_id):
     if why_not:
         return {**result, "status": "UNSUPPORTED", "detail": why_not}
     content = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+    why_not = extract.wrong_contents(content, mime_type)
+    if why_not:
+        log.warning("file contents do not match its type %s", mime_type)
+        return {**result, "status": "UNSUPPORTED", "detail": why_not}
     try:
         return {**result, "status": "READ", "extraction": extract.read(model, content, mime_type)}
     except extract.Unusable:
