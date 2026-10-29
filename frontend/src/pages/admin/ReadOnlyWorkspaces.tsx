@@ -11,9 +11,22 @@ import { Pagination } from '@/components/ui/Pagination';
 import { SelectField } from '@/components/ui/Field';
 import { Pill } from '@/components/ui/Badge';
 import { formatDateTime } from '@/lib/format';
+import { useAgentDirectory } from '../team/useAgentDirectory';
+
+/** The assigned agent's name from the staff directory, which uses User Management ids as cases now do. */
+function useAgentName() {
+  const directory = useAgentDirectory();
+  return (userId: string | null) => {
+    if (!userId) return 'Not linked yet';
+    if (directory.isPending) return '…';
+    const user = directory.data?.find((u) => u.id === userId);
+    return user ? `${user.firstName} ${user.lastName}` : 'Former agent';
+  };
+}
 
 export function AdminCaseInboxPage() {
   const api = useCasesApi();
+  const agentName = useAgentName();
   const [page, setPage] = useState(0);
   const [status, setStatus] = useState<CaseStatus | ''>('');
   const list = useQuery({
@@ -61,7 +74,7 @@ export function AdminCaseInboxPage() {
             { key: 'client', header: 'Client', cell: (c) => c.clientName },
             { key: 'category', header: 'Category', cell: (c) => CATEGORY_LABEL[c.category] },
             { key: 'status', header: 'Status', cell: (c) => STATUS_LABEL[c.status] },
-            { key: 'agent', header: 'Assigned Agent', cell: (c) => <span className="font-mono text-xs">{c.assignedAgentId}</span> },
+            { key: 'agent', header: 'Assigned Agent', cell: (c) => agentName(c.assignedUserId) },
             { key: 'updated', header: 'Updated', cell: (c) => formatDateTime(c.updatedAt) },
           ]}
           empty={<EmptyState title="No requests" message="Stored requests for accessible clients will appear here." />}
@@ -87,6 +100,7 @@ export function AdminCaseInboxPage() {
 export function AdminCaseDetailPage() {
   const { caseId = '' } = useParams();
   const api = useCasesApi();
+  const agentName = useAgentName();
   const result = useQuery({ queryKey: ['admin-case', caseId], queryFn: () => api.get(caseId) });
   if (result.isPending) return <PageSkeleton />;
   if (result.isError) return <ErrorPanel error={result.error} onRetry={() => void result.refetch()} />;
@@ -107,7 +121,7 @@ export function AdminCaseDetailPage() {
             <DataRow label="Client">
               <Link to={`/app/clients/${c.clientRef}`}>{c.clientName}</Link>
             </DataRow>
-            <DataRow label="Assigned Agent">{c.assignedAgentId}</DataRow>
+            <DataRow label="Assigned Agent">{agentName(c.assignedUserId)}</DataRow>
             <DataRow label="Updated">{formatDateTime(c.updatedAt)}</DataRow>
           </dl>
           <p className="mt-4 whitespace-pre-wrap text-sm">{c.details}</p>

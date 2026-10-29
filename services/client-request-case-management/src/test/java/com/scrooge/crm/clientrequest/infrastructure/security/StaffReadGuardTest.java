@@ -15,12 +15,15 @@ class StaffReadGuardTest {
     private final StaffReadScopeAdapter directory = mock(StaffReadScopeAdapter.class);
     private final StaffReadGuard guard = new StaffReadGuard(directory);
     @AfterEach void clear() { SecurityContextHolder.clearContext(); }
+    private static final java.util.UUID USER = java.util.UUID.fromString("3f2b8c1e-7a44-4c1d-9e0f-1a2b3c4d5e6f");
+    private MockHttpServletRequest last;
     private MockHttpServletResponse call(String method, String path, String role) throws Exception {
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(
             Jwt.withTokenValue("validated-bearer").header("alg", "RS256").subject("staff-sub").build()));
-        when(directory.currentRole()).thenReturn(role);
+        when(directory.currentStaff()).thenReturn(new StaffReadScopeAdapter.Staff(role, USER));
         var response = new MockHttpServletResponse();
         var request = new MockHttpServletRequest(method, path);
+        last = request;
         request.addHeader("X-Role", "AGENT"); // An untrusted header cannot turn an admin into an Agent.
         guard.filter().doFilter(request, response, (req, res) -> ((jakarta.servlet.http.HttpServletResponse)res).setStatus(204));
         return response;
@@ -41,9 +44,13 @@ class StaffReadGuardTest {
         assertThat(call("POST", "/api/v1/cases", "AGENT").getStatus()).isEqualTo(204);
         assertThat(call("GET", "/api/v1/cases", "UNKNOWN").getStatus()).isEqualTo(403);
     }
+    @Test void theCallersUserManagementIdComesFromTheSameLiveCheck() throws Exception {
+        assertThat(call("GET", "/api/v1/cases", "AGENT").getStatus()).isEqualTo(204);
+        assertThat(last.getAttribute(StaffReadGuard.USER_ID)).isEqualTo(USER);
+    }
     @Test void aLiveLookupFailureDoesNotUseAnyPreviousRole() throws Exception {
         assertThat(call("GET", "/api/v1/cases", "ADMIN").getStatus()).isEqualTo(204);
-        when(directory.currentRole()).thenThrow(new IllegalStateException("unavailable"));
+        when(directory.currentStaff()).thenThrow(new IllegalStateException("unavailable"));
         var response = new MockHttpServletResponse();
         FilterChain chain = mock(FilterChain.class);
         guard.filter().doFilter(new MockHttpServletRequest("GET", "/api/v1/cases"), response, chain);

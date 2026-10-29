@@ -49,6 +49,10 @@ public class RequestCase {
     @Column(name = "assigned_agent_id", nullable = false)
     private String assignedAgentId;
 
+    // The same agent's User Management id. Null until linked: see V9__case_assigned_user.sql.
+    @Column(name = "assigned_user_id")
+    private UUID assignedUserId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private CaseSource source;
@@ -218,6 +222,17 @@ public class RequestCase {
 
     public String assignedAgentId() {
         return assignedAgentId;
+    }
+
+    public UUID assignedUserId() {
+        return assignedUserId;
+    }
+
+    /** Records the assigned agent's User Management id; the first one recorded stays. */
+    public void linkAssignedUser(UUID userId) {
+        if (assignedUserId == null) {
+            assignedUserId = userId;
+        }
     }
 
     /**

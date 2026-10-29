@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import com.scrooge.crm.clientrequest.domain.priority.CaseFacts;
@@ -34,6 +35,7 @@ public class CaseService {
     private static final Set<CaseStatus> CLOSED = EnumSet.of(CaseStatus.REJECTED, CaseStatus.COMPLETED);
     private static final int MAX_NOTE = 1000;
 
+    private final Set<String> linkedAgents = ConcurrentHashMap.newKeySet();
     private com.scrooge.crm.clientrequest.domain.StaffReadScope staffReads = com.scrooge.crm.clientrequest.domain.StaffReadScope.NONE;
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -86,11 +88,27 @@ public class CaseService {
     public CaseDetail create(CreateCaseCommand command, String agentId) {
         requireClientAccess(agentId, command.clientRef());
         Instant now = clock.instant();
-        RequestCase created = cases.save(RequestCase.open(
-            nextCaseNumber(now), command.category(), command.clientName(), command.clientRef(), command.details(), agentId, now));
+        RequestCase opened = RequestCase.open(
+            nextCaseNumber(now), command.category(), command.clientName(), command.clientRef(), command.details(), agentId, now);
+        staffReads.userId().ifPresent(opened::linkAssignedUser);
+        RequestCase created = cases.save(opened);
         record(created, new CaseEvent(created.id(), CaseEventType.CREATED, agentId, null, CaseStatus.NEW, null, now));
         addRequirements(created);
         return detail(created, agentId);
+    }
+
+    /**
+     * Links the calling agent's cases from before their User Management id was recorded, once per agent per process.
+     * The deploy's seed task links everyone's; this covers cases opened since, by a release that did not record it.
+     */
+    @Transactional
+    public void linkAssignedUser(String agentId) {
+        Optional<UUID> userId = staffReads.userId();
+        if (staffReads.isAdministrator() || userId.isEmpty() || linkedAgents.contains(agentId)) {
+            return;
+        }
+        cases.linkAssignedUser(agentId, userId.get());
+        linkedAgents.add(agentId);
     }
 
     /** Opens a case from a client's email. Returns the new case number. */
@@ -98,9 +116,11 @@ public class CaseService {
     public String openFromEmail(MailMessage mail, ClientContact client, Classification classification, String agentId) {
         requireClientAccess(agentId, client.clientId());
         Instant now = clock.instant();
-        RequestCase created = cases.save(RequestCase.fromEmail(
+        RequestCase opened = RequestCase.fromEmail(
             nextCaseNumber(now), client.name(), client.clientId(), mail.fromAddress(), truncate(mail.subject(), 500),
-            caseDetails(mail), mail.id(), mail.threadId(), mail.receivedAt(), classification, agentId, now));
+            caseDetails(mail), mail.id(), mail.threadId(), mail.receivedAt(), classification, agentId, now);
+        staffReads.userId().ifPresent(opened::linkAssignedUser);
+        RequestCase created = cases.save(opened);
         record(created, new CaseEvent(created.id(), CaseEventType.CREATED, SYSTEM_ACTOR, null, CaseStatus.NEW,
             "Opened from an email the client sent to " + Optional.ofNullable(mail.toAddress()).orElse("the agent's mailbox"), now));
         record(created, new CaseEvent(created.id(), CaseEventType.CLASSIFIED, SYSTEM_ACTOR, null, null, classificationNote(classification), now));

@@ -82,6 +82,7 @@ public class CaseController {
         @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
         Authentication caller
     ) {
+        service.linkAssignedUser(caller.getName());
         return CasePageResponse.from(service.list(caller.getName(), status, category, flagged, priority, "priority".equals(sort), page, size));
     }
 

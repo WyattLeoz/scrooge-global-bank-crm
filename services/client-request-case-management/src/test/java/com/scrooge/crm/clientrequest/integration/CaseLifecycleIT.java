@@ -96,6 +96,46 @@ class CaseLifecycleIT {
     }
 
     @Test
+    void casesRecordTheAgentsUserIdAndOlderCasesAreLinkedOnce() {
+        java.util.UUID user = java.util.UUID.randomUUID();
+        var older = createCase("link-agent").view().requestCase();
+        var someoneElses = createCase("link-other").view().requestCase();
+        assertThat(older.assignedUserId()).isNull();
+        var scope = org.mockito.Mockito.mock(com.scrooge.crm.clientrequest.domain.StaffReadScope.class);
+        org.mockito.Mockito.when(scope.userId()).thenReturn(java.util.Optional.of(user));
+        service.configureStaffReads(scope);
+        try {
+            assertThat(createCase("link-agent").view().requestCase().assignedUserId()).isEqualTo(user);
+            service.linkAssignedUser("link-agent");
+            assertThat(assignedUser(older.id())).isEqualTo(user);
+            assertThat(assignedUser(someoneElses.id())).isNull();
+            assertThat(jdbc.queryForObject("select version from client_request.request_case where id = ?", Long.class, older.id()))
+                .as("linking does not make an agent's open edit stale").isEqualTo(older.version());
+
+            jdbc.update("update client_request.request_case set assigned_user_id = null where id = ?", older.id());
+            service.linkAssignedUser("link-agent");
+            assertThat(assignedUser(older.id())).as("once per agent per process").isNull();
+        } finally { service.configureStaffReads(originalStaffScope); }
+    }
+
+    @Test
+    void anAdministratorsReadsLinkNothing() {
+        var scope = org.mockito.Mockito.mock(com.scrooge.crm.clientrequest.domain.StaffReadScope.class);
+        org.mockito.Mockito.when(scope.isAdministrator()).thenReturn(true);
+        org.mockito.Mockito.when(scope.userId()).thenReturn(java.util.Optional.of(java.util.UUID.randomUUID()));
+        var older = createCase("admin-link").view().requestCase();
+        service.configureStaffReads(scope);
+        try {
+            service.linkAssignedUser("admin-link");
+        } finally { service.configureStaffReads(originalStaffScope); }
+        assertThat(assignedUser(older.id())).isNull();
+    }
+
+    private java.util.UUID assignedUser(java.util.UUID caseId) {
+        return jdbc.queryForObject("select assigned_user_id from client_request.request_case where id = ?", java.util.UUID.class, caseId);
+    }
+
+    @Test
     void anAgentSeesOnlyTheirOwnOtherCasesForTheSameClient() {
         String client = java.util.UUID.randomUUID().toString();
         var first = service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Priya Nair", client, "Hours"), "agent-1");

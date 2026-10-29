@@ -7,7 +7,9 @@ import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -43,16 +45,24 @@ public class StaffReadScopeAdapter implements StaffReadScope {
         return RestClient.builder().requestFactory(factory).build();
     }
 
-    String currentRole() { return currentRole(bearer()); }
+    Staff currentStaff() { return currentStaff(bearer()); }
 
-    String currentRole(String authorization) {
+    /** The caller's live role, and their User Management id: cases record it beside the Cognito subject. */
+    Staff currentStaff(String authorization) {
         Profile profile = http.get().uri(users + "/api/v1/me").header(HttpHeaders.AUTHORIZATION, authorization)
             .retrieve().body(Profile.class);
         if (profile == null || !"ACTIVE".equals(profile.status()) ||
             !Set.of("AGENT", "ADMIN", "ROOT_ADMIN").contains(profile.role() == null ? "" : profile.role())) {
             throw new org.springframework.web.client.HttpClientErrorException(org.springframework.http.HttpStatus.FORBIDDEN);
         }
-        return profile.role();
+        return new Staff(profile.role(), profile.id());
+    }
+
+    String currentRole(String authorization) { return currentStaff(authorization).role(); }
+
+    @Override public Optional<UUID> userId() {
+        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) return Optional.empty();
+        return attributes.getRequest().getAttribute(StaffReadGuard.USER_ID) instanceof UUID id ? Optional.of(id) : Optional.empty();
     }
 
     @Override public boolean isAdministrator() {
@@ -94,7 +104,8 @@ public class StaffReadScopeAdapter implements StaffReadScope {
         }
         throw new IllegalStateException("No validated staff bearer");
     }
-    @JsonIgnoreProperties(ignoreUnknown = true) record Profile(String role, String status) {}
+    @JsonIgnoreProperties(ignoreUnknown = true) record Profile(UUID id, String role, String status) {}
+    record Staff(String role, UUID userId) {}
     @JsonIgnoreProperties(ignoreUnknown = true) record Client(String clientId) {}
     @JsonIgnoreProperties(ignoreUnknown = true) record Page(int totalPages) {}
     @JsonIgnoreProperties(ignoreUnknown = true) record ClientPage(List<Client> items, Page page) {}

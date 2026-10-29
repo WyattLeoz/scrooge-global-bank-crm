@@ -234,10 +234,10 @@ def seed_cases(connection, agents_with_subjects, now):
                 number = connection.execute("SELECT nextval('client_request.case_number_seq')").fetchone()[0]
                 connection.execute(
                     "INSERT INTO request_case (id, case_number, category, client_name, client_ref, details, status, "
-                    "assigned_agent_id, version, created_at, updated_at, source, client_email, subject, category_needs_review) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, 'NEW', %s, 0, %s, %s, 'MANUAL', %s, %s, false)",
+                    "assigned_agent_id, assigned_user_id, version, created_at, updated_at, source, client_email, subject, "
+                    "category_needs_review) VALUES (%s, %s, %s, %s, %s, %s, 'NEW', %s, %s, 0, %s, %s, 'MANUAL', %s, %s, false)",
                     (case_id, f"CASE-{now.year}-{number}", category, name, str(client["client_id"]), details,
-                     subject, now, now, client["email_normalized"], title))
+                     subject, agent_id, now, now, client["email_normalized"], title))
                 connection.execute(
                     "INSERT INTO case_event (id, case_id, event_type, actor_id, to_status, occurred_at) "
                     "VALUES (%s, %s, 'CREATED', %s, 'NEW', %s)", (demo_id("case-event", case_id), case_id, subject, now))
@@ -247,6 +247,22 @@ def seed_cases(connection, agents_with_subjects, now):
                         (demo_id("requirement", case_id, code), case_id, code, position))
             created += 1
     return created
+
+
+def link_case_users(connection, users_with_subjects):
+    """Record each case's agent by User Management id beside their Cognito subject; returns how many were linked.
+
+    User Management is another database, so the case service's migration cannot do this. Only unlinked cases are
+    touched, one agent at a time, so a rerun picks up where a failed one stopped and an agent's later cases.
+    """
+    connection.execute("SET search_path TO client_request")
+    linked = 0
+    for user_id, subject in users_with_subjects:
+        if subject:
+            linked += connection.execute(
+                "UPDATE request_case SET assigned_user_id = %s WHERE assigned_agent_id = %s AND assigned_user_id IS NULL",
+                (user_id, subject)).rowcount
+    return linked
 
 
 def roster(connection, legal_entity):
@@ -299,6 +315,13 @@ def agents():
             "ORDER BY created_at, id").fetchall()]
 
 
+def subjects():
+    """(id, Cognito subject) for every user who has signed in, whatever their role or status now."""
+    with connect("user_management") as connection:
+        return [(str(found), subject) for (found, subject) in connection.execute(
+            "SELECT id, cognito_sub FROM user_management.crm_user WHERE cognito_sub IS NOT NULL ORDER BY id").fetchall()]
+
+
 def main():
     found = agents()
     if not found:
@@ -318,6 +341,9 @@ def main():
         print(f"Warning: the simulator roster was not published ({error}).", flush=True)
     with connect("client_request_case_management") as connection:
         cases = seed_cases(connection, found, now)
+        linked = link_case_users(connection, subjects())
+    if linked:
+        print(f"Cases linked to their agent's user id: {linked}.")
     waiting = sum(1 for _, subject in found if not subject)
     print(f"Demo cases: {cases} created" + (f"; {waiting} Agent(s) get theirs after first sign-in." if waiting else "."))
     return 0

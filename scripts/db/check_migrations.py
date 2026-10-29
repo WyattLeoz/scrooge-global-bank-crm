@@ -142,6 +142,11 @@ def check_demo_cases(database, store):
         assert seed_demo.seed_cases(connection, agents, now) == 0, 'Repeat demo seed created cases again'
         requirements = connection.execute('SELECT count(*) FROM client_request.case_requirement').fetchone()[0]
         assert requirements == sum(len(seed_demo.REQUIREMENTS[c[2]]) for c in seed_demo.CASES), 'Checklists missing'
+        linked = connection.execute('SELECT DISTINCT assigned_user_id::text FROM client_request.request_case').fetchall()
+        assert linked == [(agents[0][0],)], f'Demo cases must record the Agent\'s user id: {linked}'
+        connection.execute("UPDATE client_request.request_case SET assigned_user_id = NULL")
+        assert seed_demo.link_case_users(connection, agents) == created, 'Older cases were not linked'
+        assert seed_demo.link_case_users(connection, agents) == 0, 'Repeat link changed linked cases'
     with psycopg.connect(host=os.environ['DB_HOST'], port=os.environ.get('PGPORT', '5432'), dbname=database,
                          user=store.values['app']['username'], password=store.values['app']['password'],
                          sslmode='disable', autocommit=True) as connection:

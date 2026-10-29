@@ -8,6 +8,7 @@ import com.scrooge.crm.clientrequest.domain.RequestCase;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 public record CaseResponse(
     String caseNumber,
@@ -18,6 +19,8 @@ public record CaseResponse(
     CaseStatus status,
     boolean flaggedByMe,
     String assignedAgentId,
+    /** The assigned agent's User Management id, for looking up their name; null until linked. */
+    UUID assignedUserId,
     List<CaseStatus> nextStatuses,
     Long version,
     Instant createdAt,
@@ -48,6 +51,7 @@ public record CaseResponse(
             c.status(),
             view.flaggedByMe(),
             c.assignedAgentId(),
+            c.assignedUserId(),
             view.nextStatuses().stream().sorted().toList(),
             c.version(),
             c.createdAt(),

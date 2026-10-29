@@ -89,4 +89,11 @@ The case page's **Client** card reads Client Management live, with the agent's o
 * Deployed profiles require a Cognito access token and current authorization from User Management. Agents access their own cases; administrators have read-only case visibility within their legal entity.
 * `local` profile only: the agent id is read from the `X-Agent-Id` header. Never enable this profile in a deployed environment.
 
+**Which id names the agent.** A case is assigned by the agent's Cognito subject (`assignedAgentId`), and since V9 also by their User Management user id (`assignedUserId`), the id Client Management, Outreach and the staff directory use. The Admin case pages look the agent's name up by it.
+
+- New cases record it from the same live User Management check that authorizes the request.
+- Older cases get it from the deploy's seed task, which links every case of every user who has signed in (User Management is another database, so a migration can't), and when their agent next opens the inbox.
+- Until linked it is `null`, and the Admin pages say "Not linked yet".
+- Filtering still uses the Cognito subject, so the previous release keeps working. A later release switches to the user id and drops the subject.
+
 Client ownership and legal-entity restrictions apply to case access; see the [product overview](../../../README.md#client-requests-case-service).

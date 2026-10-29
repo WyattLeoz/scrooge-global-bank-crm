@@ -32,9 +32,19 @@ class StaffReadScopeAdapterTest {
     }
     @Test void currentAdministratorRoleIsReadFromUserManagement() {
         server.expect(requestTo("https://users.test/api/v1/me")).andExpect(header("Authorization", "Bearer original"))
-            .andRespond(withSuccess("{\"role\":\"ROOT_ADMIN\",\"status\":\"ACTIVE\"}", MediaType.APPLICATION_JSON));
-        assertThat(scope.currentRole("Bearer original")).isEqualTo("ROOT_ADMIN");
+            .andRespond(withSuccess("{\"id\":\"3f2b8c1e-7a44-4c1d-9e0f-1a2b3c4d5e6f\",\"role\":\"ROOT_ADMIN\",\"status\":\"ACTIVE\"}",
+                MediaType.APPLICATION_JSON));
+        assertThat(scope.currentStaff("Bearer original")).isEqualTo(new StaffReadScopeAdapter.Staff(
+            "ROOT_ADMIN", java.util.UUID.fromString("3f2b8c1e-7a44-4c1d-9e0f-1a2b3c4d5e6f")));
         server.verify();
+    }
+    @Test void theCallersUserIdIsReadFromTheCurrentRequestOnly() {
+        assertThat(scope.userId()).isEmpty();
+        var request = new MockHttpServletRequest("GET", "/api/v1/cases");
+        java.util.UUID id = java.util.UUID.randomUUID();
+        request.setAttribute(StaffReadGuard.USER_ID, id);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        assertThat(scope.userId()).contains(id);
     }
     @Test void administratorClientScopeIsPaginatedAndDeniedClientReadsStayDenied() {
         var request = new MockHttpServletRequest("GET", "/api/v1/cases");

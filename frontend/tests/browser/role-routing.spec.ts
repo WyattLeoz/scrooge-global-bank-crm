@@ -182,6 +182,7 @@ function summary(caseNumber: string, priority: unknown, extra: Record<string, un
     status: 'NEW',
     flaggedByMe: false,
     assignedAgentId: 'test-user',
+    assignedUserId: 'test-user',
     nextStatuses: ['IN_REVIEW'],
     version: 0,
     createdAt: '2026-10-20T02:00:00Z',
@@ -227,6 +228,37 @@ async function inboxStubs(page: Page) {
   );
   return listed;
 }
+
+test('Admin inbox names the assigned agent from the staff directory, not by an id', async ({ page }) => {
+  await signedIn(page, 'ADMIN');
+  await page.route('**/api/v1/users**', (route) =>
+    route.fulfill({
+      json: {
+        items: [{ id: 'agent-1', firstName: 'Mei', lastName: 'Tan', email: 'mei@example.test', role: 'AGENT', status: 'ACTIVE' }],
+        page: 0,
+        size: 100,
+        totalItems: 1,
+      },
+    }),
+  );
+  await page.route('**/api/v1/cases?**', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          summary('CASE-2026-1001', null, { assignedAgentId: 'cognito-subject-1', assignedUserId: 'agent-1' }),
+          summary('CASE-2026-1002', null, { assignedAgentId: 'cognito-subject-2', assignedUserId: 'deleted-agent' }),
+          summary('CASE-2026-1003', null, { assignedAgentId: 'cognito-subject-3', assignedUserId: null }),
+        ],
+        page: { number: 0, size: 20, totalElements: 3, totalPages: 1 },
+      },
+    }),
+  );
+  await page.goto('/app/cases/inbox');
+  await expect(page.getByRole('row').filter({ hasText: 'CASE-2026-1001' })).toContainText('Mei Tan');
+  await expect(page.getByRole('row').filter({ hasText: 'CASE-2026-1002' })).toContainText('Former agent');
+  await expect(page.getByRole('row').filter({ hasText: 'CASE-2026-1003' })).toContainText('Not linked yet');
+  await expect(page.getByText('cognito-subject-1')).toHaveCount(0);
+});
 
 test('Agent inbox lists cases most urgent first, shows which rule each matched and why, and filters by priority', async ({ page }) => {
   await signedIn(page, 'AGENT');

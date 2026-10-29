@@ -16,6 +16,7 @@ import java.io.IOException;
 @Component
 public class StaffReadGuard {
     static final String ROLE = "crm.trusted-staff-role";
+    static final String USER_ID = "crm.trusted-staff-user-id";
     private final StaffReadScopeAdapter scope;
     public StaffReadGuard(StaffReadScopeAdapter scope) { this.scope = scope; }
 
@@ -34,9 +35,11 @@ public class StaffReadGuard {
                     chain.doFilter(request, response); return;
                 }
                 try {
-                    String role = SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken
-                        ? scope.currentRole() : scope.currentRole(request.getHeader("Authorization"));
+                    StaffReadScopeAdapter.Staff staff = SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken
+                        ? scope.currentStaff() : scope.currentStaff(request.getHeader("Authorization"));
+                    String role = staff.role();
                     request.setAttribute(ROLE, role);
+                    if (staff.userId() != null) request.setAttribute(USER_ID, staff.userId());
                     if (!"AGENT".equals(role) && !(("ADMIN".equals(role) || "ROOT_ADMIN".equals(role)) && "GET".equals(request.getMethod()) &&
                         request.getRequestURI().substring(request.getContextPath().length()).matches(
                             "/api/v1/cases(?:/[^/]+)?"))) {
