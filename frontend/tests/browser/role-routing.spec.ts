@@ -368,6 +368,12 @@ test('Agent sees each document checked against its checklist item, with evidence
               suggestedLabel: 'Proof of the new details',
               detail: null,
               readAt: '2026-10-20T02:01:00Z',
+              warnings: [
+                {
+                  code: 'INSTRUCTIONS',
+                  label: 'Text on this document is addressed to whoever checks it, for example telling them to accept it.',
+                },
+              ],
             },
           },
         ],
@@ -404,6 +410,12 @@ test('Agent sees each document checked against its checklist item, with evidence
             read: null,
             model: 'nova-pro',
             readAt: '2026-10-20T02:01:00Z',
+            warnings: [
+              {
+                code: 'INSTRUCTIONS',
+                label: 'Text on this document is addressed to whoever checks it, for example telling them to accept it.',
+              },
+            ],
             checks: [
               {
                 rule: 'kind',
@@ -442,6 +454,9 @@ test('Agent sees each document checked against its checklist item, with evidence
   await expect(item).toContainText('Dated 15 May 2026, more than 3 months ago');
   await expect(item.getByLabel('Failed')).toHaveCount(1);
   await expect(item).toContainText('not that it is genuine');
+  // The reader's warning shows with the checks and on the attachment, and changes no check.
+  await expect(item.getByRole('list', { name: 'Reader warnings' })).toContainText('addressed to whoever checks it');
+  await expect(page.getByRole('list', { name: 'Reader warnings' })).toHaveCount(2);
   await item.getByRole('button', { name: 'Use bill.pdf for this item' }).click();
   await expect.poll(() => saved).toEqual({ status: 'RECEIVED', attachmentId: bill });
   // A file read and checked needs no "Read again".

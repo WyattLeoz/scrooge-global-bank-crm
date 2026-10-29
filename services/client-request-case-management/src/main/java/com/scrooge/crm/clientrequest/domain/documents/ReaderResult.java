@@ -47,7 +47,7 @@ public record ReaderResult(String key, ReadingStatus status, Extraction extracti
         read.path("foundAt").properties().forEach(e -> foundAt.put(e.getKey(), e.getValue().asString()));
         return new Extraction(DocumentKind.valueOf(read.get("kind").asString()), names, text(read, "address"),
             date(text(read, "issueDate")), date(text(read, "expiryDate")), text(read, "issuer"), date(text(read, "periodFrom")),
-            date(text(read, "periodTo")), lines, null, null, foundAt);
+            date(text(read, "periodTo")), lines, null, null, foundAt, ReadingWarning.from(read.path("warnings")));
     }
 
     private static String text(JsonNode node, String field) {

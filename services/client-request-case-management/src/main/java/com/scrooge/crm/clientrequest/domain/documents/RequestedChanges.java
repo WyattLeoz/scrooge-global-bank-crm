@@ -54,7 +54,7 @@ public class RequestedChanges {
             name = null;
         }
         return new Extraction(doc.kind(), doc.names(), doc.address(), doc.issueDate(), doc.expiryDate(), doc.issuer(), doc.periodFrom(),
-            doc.periodTo(), doc.transactions(), address, name, doc.foundAt());
+            doc.periodTo(), doc.transactions(), address, name, doc.foundAt(), doc.warnings());
     }
 
     private String askNewName(String email) {

@@ -16,7 +16,7 @@ import {
   type ReplyDraft,
   type RequirementStatus,
 } from '../../api/clientRequests';
-import { DocumentChecksList } from './DocumentChecks';
+import { DocumentChecksList, ReadingWarnings } from './DocumentChecks';
 import { formatCaseDate, useCasesApi } from '../../api/useCasesApi';
 
 /** Where a case came from, shown wherever cases are listed: email cases can be answered in the CRM. */
@@ -455,6 +455,9 @@ function ReadingSummary({
       ) : (
         <span className="text-slate-400">· not evidence for any item on this case</span>
       )}
+      <div className="basis-full">
+        <ReadingWarnings warnings={reading.warnings} />
+      </div>
     </div>
   );
 }

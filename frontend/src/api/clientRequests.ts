@@ -165,6 +165,14 @@ export interface AttachmentReading {
   suggestedLabel: string | null;
   detail: string | null;
   readAt: string;
+  /** Why the reading should not be taken at face value; empty when there are none. */
+  warnings: ReadingWarning[];
+}
+
+/** A flag the document reader set on a reading, with what it means for the agent. */
+export interface ReadingWarning {
+  code: 'INSTRUCTIONS' | 'ONE_SIDE' | 'DATES_CONTRADICT' | 'FUTURE_DATE';
+  label: string;
 }
 
 export type CheckOutcome = 'PASS' | 'FAIL' | 'UNKNOWN';
@@ -200,6 +208,7 @@ export interface CheckedDocument {
   checks: DocumentCheck[];
   model: string | null;
   readAt: string | null;
+  warnings: ReadingWarning[];
 }
 
 export interface CaseAttachment {

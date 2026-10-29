@@ -68,12 +68,12 @@ public record CaseDetailResponse(
     /** Whether an attachment was read and what kind of document it is; its checks come from /document-checks. */
     public record ReadingResponse(
         ReadingStatus status, DocumentKind kind, DocumentType documentType, RequirementCode suggestedRequirement, String suggestedLabel,
-        String detail, Instant readAt
+        String detail, Instant readAt, List<DocumentChecksResponse.Warning> warnings
     ) {
         static ReadingResponse from(AttachmentReading r) {
             RequirementCode suggested = r.suggestedRequirement();
             return new ReadingResponse(r.status(), r.kind(), r.documentType(), suggested, suggested == null ? null : suggested.label(),
-                r.detail(), r.readAt());
+                r.detail(), r.readAt(), DocumentChecksResponse.Warning.of(r.extraction().map(e -> e.warnings()).orElse(List.of())));
         }
     }
 }

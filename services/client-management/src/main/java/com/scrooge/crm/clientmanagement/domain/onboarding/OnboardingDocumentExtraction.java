@@ -21,14 +21,25 @@ public record OnboardingDocumentExtraction(
     LocalDate issueDate,
     LocalDate expiryDate,
     LocalDate periodTo,
-    Map<String, String> foundAt
+    Map<String, String> foundAt,
+    List<String> warnings
 ) {
+
+    /** Warning codes the document reader sets, in the order checks show them; any other code is left out. */
+    public static final List<String> WARNINGS = List.of("INSTRUCTIONS", "ONE_SIDE", "DATES_CONTRADICT", "FUTURE_DATE");
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     public OnboardingDocumentExtraction {
         names = names != null ? List.copyOf(names) : List.of();
         foundAt = foundAt != null ? Map.copyOf(foundAt) : Map.of();
+        warnings = warnings != null ? List.copyOf(warnings) : List.of();
+    }
+
+    /** A reading with no warnings. */
+    public OnboardingDocumentExtraction(String kind, List<String> names, LocalDate dateOfBirth, String address, LocalDate issueDate,
+                                        LocalDate expiryDate, LocalDate periodTo, Map<String, String> foundAt) {
+        this(kind, names, dateOfBirth, address, issueDate, expiryDate, periodTo, foundAt, List.of());
     }
 
     /**
@@ -72,6 +83,16 @@ public record OnboardingDocumentExtraction(
                 });
             }
 
+            List<String> warnings = new ArrayList<>();
+            JsonNode warningsNode = root.path("warnings");
+            for (String code : WARNINGS) {
+                for (JsonNode w : warningsNode) {
+                    if (w.isTextual() && code.equals(w.asText()) && !warnings.contains(code)) {
+                        warnings.add(code);
+                    }
+                }
+            }
+
             return new OnboardingDocumentExtraction(
                 kind,
                 names,
@@ -80,7 +101,8 @@ public record OnboardingDocumentExtraction(
                 issueDate,
                 expiryDate,
                 periodTo,
-                foundAt
+                foundAt,
+                warnings
             );
         } catch (Exception failure) {
             throw new IllegalArgumentException("Failed to parse document extraction JSON", failure);

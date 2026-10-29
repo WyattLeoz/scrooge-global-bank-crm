@@ -63,6 +63,7 @@ With `CRM_DOCUMENTS_PROVIDER=reader` (on in dev; `none`, the default, reads noth
 **3. Storage and display:**
 - **On the case page,** the checks show on the checklist item, worked out again each time. The agent still ticks the item: nothing is approved automatically.
 - **The checks do not prove a document is genuine:** a forged bill can pass them all.
+- **Reader warnings** show above a document's checks and on its attachment, in plain words: text on the document addressed to whoever checks it (`INSTRUCTIONS`), one side of an identity card only (`ONE_SIDE`), dates that cannot all be right (`DATES_CONTRADICT`), and a date in the future (`FUTURE_DATE`). They change no check. They are kept in `extraction_json`; a reading from before they were kept has none, and a code this service doesn't know is left out.
 - **`attachment_reading` keeps** the kind, the fields read, and each check's outcome as worked out when it was read (for the lake). No document text is kept.
 - **How well it reads** is measured through the [document-check evaluation](testing.md#run-the-ci-safety-checks-locally).
 

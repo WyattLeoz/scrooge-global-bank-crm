@@ -32,7 +32,7 @@ class OnboardingChecksTest {
 
         List<OnboardingChecks.Check> checks = OnboardingChecks.checkIdentityDocument(doc, CLIENT_NAME, CLIENT_DOB, TODAY);
 
-        assertThat(checks).hasSize(4);
+        assertThat(checks).hasSize(5);
         assertThat(checks).allMatch(c -> c.outcome() == OnboardingChecks.Outcome.PASS);
 
         OnboardingChecks.Check expiryCheck = checks.stream()
@@ -156,7 +156,7 @@ class OnboardingChecksTest {
             TODAY
         );
 
-        assertThat(checks).hasSize(4);
+        assertThat(checks).hasSize(5);
         assertThat(checks).allMatch(c -> c.outcome() == OnboardingChecks.Outcome.PASS);
     }
 
@@ -383,6 +383,36 @@ class OnboardingChecksTest {
             "123 Clementi Ave 3",
             "123 Clementi Ave 3 #05-12, 120123"
         )).isEqualTo(AddressMatch.Result.CANNOT_TELL);
+    }
+
+    @Test
+    @DisplayName("a document the reader flagged holds the client for review, with what was flagged")
+    void aFlaggedDocumentIsNotAutoApproved() {
+        OnboardingDocumentExtraction idDoc = new OnboardingDocumentExtraction(
+            "ID_CARD", List.of("Tan Wei Ming"), CLIENT_DOB, null, null, null, null, Map.of(), List.of("INSTRUCTIONS"));
+        OnboardingDocumentExtraction addressDoc = new OnboardingDocumentExtraction(
+            "BANK_STATEMENT", List.of("Tan Wei Ming"), null, "123 Clementi Ave 3 #05-12 Singapore 120123",
+            TODAY.minusWeeks(2), null, null, Map.of());
+
+        OnboardingChecks.VerificationEvaluation evaluation = OnboardingChecks.evaluate(
+            idDoc, addressDoc, CLIENT_NAME, CLIENT_DOB, CLIENT_ADDRESS, CLIENT_POSTAL, TODAY);
+
+        assertThat(evaluation.autoApproved()).isFalse();
+        assertThat(evaluation.summary()).contains("id.warnings=UNKNOWN");
+        OnboardingChecks.Check flagged = evaluation.idChecks().getLast();
+        assertThat(flagged.rule()).isEqualTo("warnings");
+        assertThat(flagged.outcome()).isEqualTo(OnboardingChecks.Outcome.UNKNOWN);
+        assertThat(flagged.evidence()).startsWith("Text on the document is addressed to whoever checks it");
+        assertThat(evaluation.addressChecks().getLast().outcome()).isEqualTo(OnboardingChecks.Outcome.PASS);
+    }
+
+    @Test
+    @DisplayName("only warning codes this service knows are kept, once each and in a fixed order")
+    void extractionKeepsKnownWarnings() {
+        OnboardingDocumentExtraction doc = OnboardingDocumentExtraction.fromJson("""
+            {"kind": "PASSPORT", "warnings": ["FUTURE_DATE", "SOMETHING_NEW", "INSTRUCTIONS", "FUTURE_DATE", 3]}""");
+        assertThat(doc.warnings()).containsExactly("INSTRUCTIONS", "FUTURE_DATE");
+        assertThat(OnboardingDocumentExtraction.fromJson("{\"kind\": \"PASSPORT\"}").warnings()).isEmpty();
     }
 
     @Test

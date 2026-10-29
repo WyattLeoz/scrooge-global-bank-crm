@@ -1,5 +1,5 @@
-import { CheckCircle2, CircleHelp, XCircle } from 'lucide-react';
-import type { CheckOutcome, CheckedDocument } from '../../api/clientRequests';
+import { AlertTriangle, CheckCircle2, CircleHelp, XCircle } from 'lucide-react';
+import type { CheckOutcome, CheckedDocument, ReadingWarning } from '../../api/clientRequests';
 
 const ICON = { PASS: CheckCircle2, FAIL: XCircle, UNKNOWN: CircleHelp } as const;
 const TONE: Record<CheckOutcome, string> = { PASS: 'text-emerald-600', FAIL: 'text-rose-600', UNKNOWN: 'text-amber-600' };
@@ -12,6 +12,21 @@ export function checksSummary(document: CheckedDocument) {
   if (count('FAIL')) parts.push(`${count('FAIL')} failed`);
   if (count('UNKNOWN')) parts.push(`${count('UNKNOWN')} can't tell`);
   return parts.join(', ');
+}
+
+/** What the reader flagged on a document. It changes no check: it tells the agent to look at the file before trusting it. */
+export function ReadingWarnings({ warnings }: { warnings: ReadingWarning[] | undefined }) {
+  if (!warnings?.length) return null;
+  return (
+    <ul className="mt-2 space-y-1 rounded-md border border-amber-200 bg-amber-50 p-2" aria-label="Reader warnings">
+      {warnings.map((warning) => (
+        <li key={warning.code} className="flex items-start gap-1.5 text-xs text-amber-900">
+          <AlertTriangle size={13} className="mt-px shrink-0 text-amber-600" aria-hidden />
+          <span>{warning.label}</span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /**
@@ -27,6 +42,7 @@ export function DocumentChecksList({ document }: { document: CheckedDocument }) 
         </div>
         <div className="text-[11px] text-slate-500">{checksSummary(document)}</div>
       </div>
+      <ReadingWarnings warnings={document.warnings} />
       <ul className="mt-2 space-y-1.5">
         {document.checks.map((check) => {
           const Icon = ICON[check.outcome];

@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -36,6 +37,25 @@ public final class OnboardingChecks {
     );
 
     public OnboardingChecks() {}
+
+    private static final Map<String, String> WARNING_LABELS = Map.of(
+        "INSTRUCTIONS", "Text on the document is addressed to whoever checks it, for example telling them to accept it",
+        "ONE_SIDE", "Only one side of an identity card, without the holder's name",
+        "DATES_CONTRADICT", "Its dates cannot all be right (issued after it expires, a period that ends before it starts, "
+            + "or a holder born after it was issued)",
+        "FUTURE_DATE", "An issue date or date of birth is after the day it was read");
+
+    /**
+     * What the document reader flagged on the document. Any flag holds the client for a person to review: it says the
+     * reading should not be taken at face value, whatever the other checks found.
+     */
+    static Check warningsCheck(OnboardingDocumentExtraction doc) {
+        if (doc == null || doc.warnings().isEmpty()) {
+            return new Check("warnings", "Reader Warnings", Outcome.PASS, "Nothing on the document was flagged for a second look");
+        }
+        return new Check("warnings", "Reader Warnings", Outcome.UNKNOWN,
+            String.join(". ", doc.warnings().stream().map(WARNING_LABELS::get).toList()) + ". Check the document itself.");
+    }
 
     /**
      * Checks an identity document against client profile information.
@@ -99,6 +119,7 @@ public final class OnboardingChecks {
             checks.add(new Check("expiry", "Document Expiry", Outcome.UNKNOWN, "Document has no expiry date"));
         }
 
+        checks.add(warningsCheck(doc));
         return List.copyOf(checks);
     }
 
@@ -174,6 +195,7 @@ public final class OnboardingChecks {
             }
         }
 
+        checks.add(warningsCheck(doc));
         return List.copyOf(checks);
     }
 

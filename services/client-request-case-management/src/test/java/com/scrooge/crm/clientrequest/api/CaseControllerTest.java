@@ -288,7 +288,8 @@ class CaseControllerTest {
             new com.scrooge.crm.clientrequest.domain.MailMessage.Attachment("att-1", "bill.pdf", "application/pdf", 1000), NOW);
         var extraction = new com.scrooge.crm.clientrequest.domain.documents.Extraction(
             com.scrooge.crm.clientrequest.domain.documents.DocumentKind.UTILITY_BILL, List.of("TAN WEI MING"), "Blk 412 #05-118 Singapore 460412",
-            java.time.LocalDate.of(2026, 10, 2), null, "Lion City Utilities", null, null, List.of(), null, null, null);
+            java.time.LocalDate.of(2026, 10, 2), null, "Lion City Utilities", null, null, List.of(), null, null, null,
+            List.of(com.scrooge.crm.clientrequest.domain.documents.ReadingWarning.INSTRUCTIONS));
         var check = new com.scrooge.crm.clientrequest.domain.documents.DocumentChecks.Check("recent", "Dated within the last 3 months",
             com.scrooge.crm.clientrequest.domain.documents.DocumentChecks.Outcome.PASS, "Dated 2 Oct 2026");
         when(documentChecks.forCase("CASE-2026-1001", "agent-1")).thenReturn(List.of(new com.scrooge.crm.clientrequest.domain.documents.DocumentCheckService.DocumentResult(
@@ -300,7 +301,9 @@ class CaseControllerTest {
             .hasPathSatisfying("$.documents[0].requirement", v -> v.assertThat().isEqualTo("PROOF_OF_NEW_DETAILS"))
             .hasPathSatisfying("$.documents[0].read.issueDate", v -> v.assertThat().isEqualTo("2026-10-02"))
             .hasPathSatisfying("$.documents[0].checks[0].outcome", v -> v.assertThat().isEqualTo("PASS"))
-            .hasPathSatisfying("$.documents[0].checks[0].evidence", v -> v.assertThat().isEqualTo("Dated 2 Oct 2026"));
+            .hasPathSatisfying("$.documents[0].checks[0].evidence", v -> v.assertThat().isEqualTo("Dated 2 Oct 2026"))
+            .hasPathSatisfying("$.documents[0].warnings[0].code", v -> v.assertThat().isEqualTo("INSTRUCTIONS"))
+            .hasPathSatisfying("$.documents[0].warnings[0].label", v -> v.assertThat().asString().startsWith("Text on this document"));
     }
 
     private static CaseDetail detail(CaseStatus status) {

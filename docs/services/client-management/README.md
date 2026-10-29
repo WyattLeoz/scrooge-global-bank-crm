@@ -45,6 +45,13 @@ The Spring Boot application keeps API, domain and infrastructure code together a
 CRM users cannot create, modify, or delete transactions; the external source is
 authoritative for transaction content.
 
+## Onboarding document checks
+
+A new client's identity document and proof of address are read by the [document reader](../document-reader/api.md), and fixed rules in [`OnboardingChecks`](../../../services/client-management/src/main/java/com/scrooge/crm/clientmanagement/domain/onboarding/OnboardingChecks.java) check them against the profile. The client is approved automatically only when every check passes.
+
+- Each document also gets a **Reader Warnings** check. It passes when the reader flagged nothing. When it flagged something (text addressed to the checker, one side of an ID card, impossible or future dates), it is "can't tell", with the reason. The client is then held for an agent to review, whatever the other checks found.
+- The checks say what a document shows, not that it is genuine.
+
 ## Legal-entity isolation
 
 Each deployment processes exactly one configured legal entity (Singapore is the

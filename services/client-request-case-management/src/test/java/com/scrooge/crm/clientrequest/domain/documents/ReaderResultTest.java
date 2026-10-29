@@ -34,6 +34,35 @@ class ReaderResultTest {
     }
 
     @Test
+    void warningsAreKeptOnceEachAndUnknownCodesLeftOut() {
+        ReaderResult result = ReaderResult.parse("""
+            {"key": "cases/c1/a1", "status": "READ", "extraction": {"kind": "PASSPORT", "names": ["Tan Wei Ming"],
+               "warnings": ["INSTRUCTIONS", "SOMETHING_NEW", "future_date", "INSTRUCTIONS", 7]}}""");
+        assertThat(result.extraction().warnings()).containsExactly(ReadingWarning.INSTRUCTIONS, ReadingWarning.FUTURE_DATE);
+        assertThat(ReaderResult.parse("""
+            {"key": "cases/c1/a1", "status": "READ", "extraction": {"kind": "PASSPORT"}}""").extraction().warnings()).isEmpty();
+    }
+
+    @Test
+    void storedReadingsKeepTheirWarningsAndOlderOnesHaveNone() throws Exception {
+        Extraction read = ReaderResult.parse("""
+            {"key": "k", "status": "READ", "extraction": {"kind": "ID_CARD", "warnings": ["ONE_SIDE"]}}""").extraction();
+        AttachmentReading reading = new AttachmentReading(java.util.UUID.randomUUID());
+        reading.read(read, null, java.util.List.of(), "nova-pro", java.time.Instant.parse("2026-10-29T00:00:00Z"));
+        assertThat(reading.extraction().orElseThrow().warnings()).containsExactly(ReadingWarning.ONE_SIDE);
+
+        // A reading stored by the previous release has no warnings field.
+        var field = AttachmentReading.class.getDeclaredField("extractionJson");
+        field.setAccessible(true);
+        field.set(reading, "{\"kind\":\"ID_CARD\",\"names\":[],\"transactions\":[],\"foundAt\":{}}");
+        assertThat(reading.extraction().orElseThrow().warnings()).isEmpty();
+
+        // And the previous release, which reads with the same settings, skips a field it does not know, such as warnings.
+        field.set(reading, "{\"kind\":\"ID_CARD\",\"fieldFromALaterRelease\":[\"X\"]}");
+        assertThat(reading.extraction().orElseThrow().kind()).isEqualTo(DocumentKind.ID_CARD);
+    }
+
+    @Test
     void aFileNotReadHasOnlyItsReason() {
         ReaderResult result = ReaderResult.parse("""
             {"key": "cases/c1/a2", "status": "UNSUPPORTED", "detail": "Only PDF, PNG, JPEG, WebP and GIF files are read", "model": "nova-pro"}""");
