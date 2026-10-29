@@ -42,6 +42,8 @@ export default defineConfig(({ command, mode }) => {
   return {
     plugins: [react(), tailwindcss()],
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-    server: { port: 5173, proxy },
+    // Browser tests fake every response they check and run no services: a request they leave unfaked gets a plain 404
+    // from Vite instead of a connection error logged for each attempt to reach a service that is not there.
+    server: { port: 5173, proxy: env.CRM_DEV_PROXY === 'off' ? {} : proxy },
   };
 });
