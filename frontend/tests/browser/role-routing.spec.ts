@@ -181,7 +181,6 @@ function summary(caseNumber: string, priority: unknown, extra: Record<string, un
     details: 'My card was stolen',
     status: 'NEW',
     flaggedByMe: false,
-    assignedAgentId: 'test-user',
     assignedUserId: 'test-user',
     nextStatuses: ['IN_REVIEW'],
     version: 0,
@@ -245,9 +244,9 @@ test('Admin inbox names the assigned agent from the staff directory, not by an i
     route.fulfill({
       json: {
         items: [
-          summary('CASE-2026-1001', null, { assignedAgentId: 'cognito-subject-1', assignedUserId: 'agent-1' }),
-          summary('CASE-2026-1002', null, { assignedAgentId: 'cognito-subject-2', assignedUserId: 'deleted-agent' }),
-          summary('CASE-2026-1003', null, { assignedAgentId: 'cognito-subject-3', assignedUserId: null }),
+          summary('CASE-2026-1001', null, { assignedUserId: 'agent-1' }),
+          summary('CASE-2026-1002', null, { assignedUserId: 'deleted-agent' }),
+          summary('CASE-2026-1003', null, { assignedUserId: null }),
         ],
         page: { number: 0, size: 20, totalElements: 3, totalPages: 1 },
       },
@@ -256,8 +255,7 @@ test('Admin inbox names the assigned agent from the staff directory, not by an i
   await page.goto('/app/cases/inbox');
   await expect(page.getByRole('row').filter({ hasText: 'CASE-2026-1001' })).toContainText('Mei Tan');
   await expect(page.getByRole('row').filter({ hasText: 'CASE-2026-1002' })).toContainText('Former agent');
-  await expect(page.getByRole('row').filter({ hasText: 'CASE-2026-1003' })).toContainText('Not linked yet');
-  await expect(page.getByText('cognito-subject-1')).toHaveCount(0);
+  await expect(page.getByRole('row').filter({ hasText: 'CASE-2026-1003' })).toContainText('No agent recorded');
 });
 
 test('Agent inbox lists cases most urgent first, shows which rule each matched and why, and filters by priority', async ({ page }) => {

@@ -34,12 +34,12 @@ class CaseContextServiceTest {
 
     @BeforeEach
     void setUp() {
-        earlier = RequestCase.open("CASE-2026-7", RequestCategory.GENERAL_ENQUIRY, "Priya Nair", CLIENT.toString(), "Opening hours", "agent-1", NOW);
+        earlier = RequestCase.open("CASE-2026-7", RequestCategory.GENERAL_ENQUIRY, "Priya Nair", CLIENT.toString(), "Opening hours", java.util.UUID.randomUUID(), NOW);
         when(cases.otherCasesForClient(any(), any())).thenReturn(List.of(earlier));
     }
 
     static CaseDetail detail(String clientRef, String details) {
-        RequestCase requestCase = RequestCase.open("CASE-2026-9", RequestCategory.TRANSACTION_DISPUTE, "Priya Nair", clientRef, details, "agent-1", NOW);
+        RequestCase requestCase = RequestCase.open("CASE-2026-9", RequestCategory.TRANSACTION_DISPUTE, "Priya Nair", clientRef, details, java.util.UUID.randomUUID(), NOW);
         return new CaseDetail(new CaseView(requestCase, false, EnumSet.noneOf(CaseStatus.class), false), List.of(), List.of(), List.of(), List.of(), List.of());
     }
 

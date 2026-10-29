@@ -308,7 +308,7 @@ class CaseControllerTest {
 
     private static CaseDetail detail(CaseStatus status) {
         RequestCase requestCase = RequestCase.open(
-            "CASE-2026-1001", RequestCategory.PERSONAL_DETAILS_CHANGE, "Tan Wei Ming", "CLI-1001", "Moved house", "agent-1", NOW);
+            "CASE-2026-1001", RequestCategory.PERSONAL_DETAILS_CHANGE, "Tan Wei Ming", "CLI-1001", "Moved house", java.util.UUID.randomUUID(), NOW);
         if (status != CaseStatus.NEW) {
             requestCase.moveTo(status, NOW);
         }

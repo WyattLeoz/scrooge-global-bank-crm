@@ -18,8 +18,7 @@ public record CaseResponse(
     String details,
     CaseStatus status,
     boolean flaggedByMe,
-    String assignedAgentId,
-    /** The assigned agent's User Management id, for looking up their name; null until linked. */
+    /** The assigned agent's User Management id, for looking up their name. */
     UUID assignedUserId,
     List<CaseStatus> nextStatuses,
     Long version,
@@ -50,7 +49,6 @@ public record CaseResponse(
             c.details(),
             c.status(),
             view.flaggedByMe(),
-            c.assignedAgentId(),
             c.assignedUserId(),
             view.nextStatuses().stream().sorted().toList(),
             c.version(),

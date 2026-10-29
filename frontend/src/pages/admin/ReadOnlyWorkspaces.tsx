@@ -17,7 +17,7 @@ import { useAgentDirectory } from '../team/useAgentDirectory';
 function useAgentName() {
   const directory = useAgentDirectory();
   return (userId: string | null) => {
-    if (!userId) return 'Not linked yet';
+    if (!userId) return 'No agent recorded';
     if (directory.isPending) return '…';
     const user = directory.data?.find((u) => u.id === userId);
     return user ? `${user.firstName} ${user.lastName}` : 'Former agent';

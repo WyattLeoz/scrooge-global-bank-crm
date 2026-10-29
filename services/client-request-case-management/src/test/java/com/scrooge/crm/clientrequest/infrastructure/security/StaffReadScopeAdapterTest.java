@@ -21,13 +21,17 @@ class StaffReadScopeAdapterTest {
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
     private final StaffReadScopeAdapter scope = new StaffReadScopeAdapter(builder.build(), "https://users.test", "https://clients.test");
     @AfterEach void clear() { SecurityContextHolder.clearContext(); RequestContextHolder.resetRequestAttributes(); }
-    @Test void liveRoleLookupForwardsTheBearerAndRejectsDisabledOrUnknownProfiles() {
-        for (String body : new String[] {"{\"role\":\"ADMIN\",\"status\":\"DISABLED\"}", "{\"role\":\"UNKNOWN\",\"status\":\"ACTIVE\"}"}) {
+    @Test void liveRoleLookupForwardsTheBearerAndRejectsDisabledUnknownOrIdlessProfiles() {
+        String id = "\"id\":\"3f2b8c1e-7a44-4c1d-9e0f-1a2b3c4d5e6f\",";
+        // Disabled, an unknown role, and an active Agent with no id, which cases could not be assigned by.
+        for (String body : new String[] {"{" + id + "\"role\":\"ADMIN\",\"status\":\"DISABLED\"}",
+            "{" + id + "\"role\":\"UNKNOWN\",\"status\":\"ACTIVE\"}", "{\"role\":\"AGENT\",\"status\":\"ACTIVE\"}"}) {
             server.expect(requestTo("https://users.test/api/v1/me")).andExpect(header("Authorization", "Bearer original"))
                 .andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
         }
-        assertThatThrownBy(() -> scope.currentRole("Bearer original")).isInstanceOf(org.springframework.web.client.HttpClientErrorException.class);
-        assertThatThrownBy(() -> scope.currentRole("Bearer original")).isInstanceOf(org.springframework.web.client.HttpClientErrorException.class);
+        for (int i = 0; i < 3; i++) {
+            assertThatThrownBy(() -> scope.currentRole("Bearer original")).isInstanceOf(org.springframework.web.client.HttpClientErrorException.class);
+        }
         server.verify();
     }
     @Test void currentAdministratorRoleIsReadFromUserManagement() {

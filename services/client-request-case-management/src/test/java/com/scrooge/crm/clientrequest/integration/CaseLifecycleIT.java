@@ -96,64 +96,31 @@ class CaseLifecycleIT {
     }
 
     @Test
-    void casesRecordTheAgentsUserIdAndOlderCasesAreLinkedOnce() {
-        java.util.UUID user = java.util.UUID.randomUUID();
-        var older = createCase("link-agent").view().requestCase();
-        var someoneElses = createCase("link-other").view().requestCase();
-        assertThat(older.assignedUserId()).isNull();
-        var scope = org.mockito.Mockito.mock(com.scrooge.crm.clientrequest.domain.StaffReadScope.class);
-        org.mockito.Mockito.when(scope.userId()).thenReturn(java.util.Optional.of(user));
-        service.configureStaffReads(scope);
-        try {
-            assertThat(createCase("link-agent").view().requestCase().assignedUserId()).isEqualTo(user);
-            service.linkAssignedUser("link-agent");
-            assertThat(assignedUser(older.id())).isEqualTo(user);
-            assertThat(assignedUser(someoneElses.id())).isNull();
-            assertThat(jdbc.queryForObject("select version from client_request.request_case where id = ?", Long.class, older.id()))
-                .as("linking does not make an agent's open edit stale").isEqualTo(older.version());
-
-            jdbc.update("update client_request.request_case set assigned_user_id = null where id = ?", older.id());
-            service.linkAssignedUser("link-agent");
-            assertThat(assignedUser(older.id())).as("once per agent per process").isNull();
-        } finally { service.configureStaffReads(originalStaffScope); }
-    }
-
-    @Test
-    void anAdministratorsReadsLinkNothing() {
-        var scope = org.mockito.Mockito.mock(com.scrooge.crm.clientrequest.domain.StaffReadScope.class);
-        org.mockito.Mockito.when(scope.isAdministrator()).thenReturn(true);
-        org.mockito.Mockito.when(scope.userId()).thenReturn(java.util.Optional.of(java.util.UUID.randomUUID()));
-        var older = createCase("admin-link").view().requestCase();
-        service.configureStaffReads(scope);
-        try {
-            service.linkAssignedUser("admin-link");
-        } finally { service.configureStaffReads(originalStaffScope); }
-        assertThat(assignedUser(older.id())).isNull();
-    }
-
-    @Test
-    void aLinkedCaseBelongsToItsUserIdAndAnUnlinkedOneToItsSubject() {
+    void aCaseBelongsToItsAgentsUserIdWhateverTheirCognitoSubject() {
         java.util.UUID user = java.util.UUID.randomUUID();
         String client = java.util.UUID.randomUUID().toString();
-        var unlinked = service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Priya Nair", client, "Old"), "owner-sub")
-            .view().requestCase();
         var scope = org.mockito.Mockito.mock(com.scrooge.crm.clientrequest.domain.StaffReadScope.class);
         org.mockito.Mockito.when(scope.userId()).thenReturn(java.util.Optional.of(user));
         service.configureStaffReads(scope);
         try {
-            var linked = service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Priya Nair", client, "New"), "owner-sub")
+            var first = service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Priya Nair", client, "Old"), "owner-sub")
                 .view().requestCase();
-            String number = linked.caseNumber();
-            // The same person under another Cognito subject (say, after their sign-in was recreated) keeps the linked case.
+            var second = service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Priya Nair", client, "New"), "owner-sub")
+                .view().requestCase();
+            assertThat(assignedUser(first.id())).isEqualTo(user);
+            assertThat(jdbc.queryForObject("select assigned_agent_id from client_request.request_case where id = ?", String.class, first.id()))
+                .as("the subject is no longer written").isNull();
+
+            // The same person under another Cognito subject (say, after their sign-in was recreated) keeps their cases.
+            String number = second.caseNumber();
             assertThat(service.get(number, "new-sub").view().requestCase().caseNumber()).isEqualTo(number);
             assertThat(service.list("new-sub", null, null, false, 0, 100).getContent())
-                .extracting(v -> v.requestCase().caseNumber()).contains(number).doesNotContain(unlinked.caseNumber());
-            // The unlinked case still answers to its subject.
-            assertThat(service.otherCasesForClient(number, "owner-sub")).extracting(c -> c.caseNumber()).containsExactly(unlinked.caseNumber());
+                .extracting(v -> v.requestCase().caseNumber()).contains(number, first.caseNumber());
+            assertThat(service.otherCasesForClient(number, "new-sub")).extracting(c -> c.caseNumber()).containsExactly(first.caseNumber());
 
             org.mockito.Mockito.when(scope.userId()).thenReturn(java.util.Optional.of(java.util.UUID.randomUUID()));
             assertThatThrownBy(() -> service.get(number, "owner-sub"))
-                .as("a subject alone does not reach a case linked to someone else")
+                .as("the subject alone reaches nothing")
                 .isInstanceOf(com.scrooge.crm.clientrequest.domain.CaseNotFoundException.class);
         } finally { service.configureStaffReads(originalStaffScope); }
     }

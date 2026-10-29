@@ -137,7 +137,7 @@ class PriorityRulesTest {
 
     private static RequestCase emailed(RequestCategory category, String body) {
         return RequestCase.fromEmail("CASE-2026-1", "Lim Mei Ling", "CLI-1", "mei@example.com", "About my account", body, "gm-1", "t-1",
-            OPENED, new Classification(category, 0.5, "", "test-model", true), "agent-1", OPENED);
+            OPENED, new Classification(category, 0.5, "", "test-model", true), java.util.UUID.randomUUID(), OPENED);
     }
 
     private static CaseMessage inbound(Instant at) {

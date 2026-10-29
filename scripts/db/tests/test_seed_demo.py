@@ -104,18 +104,6 @@ class DemoCasesTest(unittest.TestCase):
         self.assertEqual(len({key for key, *_ in seed_demo.CASES}), len(seed_demo.CASES))
 
 
-class LinkCaseUsersTest(unittest.TestCase):
-    def test_only_unlinked_cases_of_signed_in_users_are_linked(self):
-        connection = MagicMock()
-        connection.execute.return_value.rowcount = 3
-        linked = seed_demo.link_case_users(connection, [(AGENTS[0], "subject-0"), (AGENTS[1], None)])
-        self.assertEqual(3, linked)
-        update = [c for c in connection.execute.call_args_list if c.args[0].startswith("UPDATE")]
-        self.assertEqual(1, len(update))
-        self.assertIn("assigned_user_id IS NULL", update[0].args[0])
-        self.assertEqual((AGENTS[0], "subject-0"), update[0].args[1])
-
-
 class RosterTest(unittest.TestCase):
     class Connection:
         def __init__(self, rows):

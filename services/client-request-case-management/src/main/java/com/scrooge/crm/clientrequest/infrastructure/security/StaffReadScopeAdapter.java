@@ -51,7 +51,7 @@ public class StaffReadScopeAdapter implements StaffReadScope {
     Staff currentStaff(String authorization) {
         Profile profile = http.get().uri(users + "/api/v1/me").header(HttpHeaders.AUTHORIZATION, authorization)
             .retrieve().body(Profile.class);
-        if (profile == null || !"ACTIVE".equals(profile.status()) ||
+        if (profile == null || profile.id() == null || !"ACTIVE".equals(profile.status()) ||
             !Set.of("AGENT", "ADMIN", "ROOT_ADMIN").contains(profile.role() == null ? "" : profile.role())) {
             throw new org.springframework.web.client.HttpClientErrorException(org.springframework.http.HttpStatus.FORBIDDEN);
         }

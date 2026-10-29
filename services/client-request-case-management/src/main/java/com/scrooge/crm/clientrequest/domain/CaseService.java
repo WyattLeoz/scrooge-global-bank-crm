@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientrequest.domain;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -9,7 +10,6 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import com.scrooge.crm.clientrequest.domain.priority.CaseFacts;
@@ -35,7 +35,6 @@ public class CaseService {
     private static final Set<CaseStatus> CLOSED = EnumSet.of(CaseStatus.REJECTED, CaseStatus.COMPLETED);
     private static final int MAX_NOTE = 1000;
 
-    private final Set<String> linkedAgents = ConcurrentHashMap.newKeySet();
     private com.scrooge.crm.clientrequest.domain.StaffReadScope staffReads = com.scrooge.crm.clientrequest.domain.StaffReadScope.NONE;
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -88,27 +87,11 @@ public class CaseService {
     public CaseDetail create(CreateCaseCommand command, String agentId) {
         requireClientAccess(agentId, command.clientRef());
         Instant now = clock.instant();
-        RequestCase opened = RequestCase.open(
-            nextCaseNumber(now), command.category(), command.clientName(), command.clientRef(), command.details(), agentId, now);
-        staffReads.userId().ifPresent(opened::linkAssignedUser);
-        RequestCase created = cases.save(opened);
+        RequestCase created = cases.save(RequestCase.open(
+            nextCaseNumber(now), command.category(), command.clientName(), command.clientRef(), command.details(), callerUserId(agentId), now));
         record(created, new CaseEvent(created.id(), CaseEventType.CREATED, agentId, null, CaseStatus.NEW, null, now));
         addRequirements(created);
         return detail(created, agentId);
-    }
-
-    /**
-     * Links the calling agent's cases from before their User Management id was recorded, once per agent per process.
-     * The deploy's seed task links everyone's; this covers cases opened since, by a release that did not record it.
-     */
-    @Transactional
-    public void linkAssignedUser(String agentId) {
-        Optional<UUID> userId = staffReads.userId();
-        if (staffReads.isAdministrator() || userId.isEmpty() || linkedAgents.contains(agentId)) {
-            return;
-        }
-        cases.linkAssignedUser(agentId, userId.get());
-        linkedAgents.add(agentId);
     }
 
     /** Opens a case from a client's email. Returns the new case number. */
@@ -116,11 +99,9 @@ public class CaseService {
     public String openFromEmail(MailMessage mail, ClientContact client, Classification classification, String agentId) {
         requireClientAccess(agentId, client.clientId());
         Instant now = clock.instant();
-        RequestCase opened = RequestCase.fromEmail(
+        RequestCase created = cases.save(RequestCase.fromEmail(
             nextCaseNumber(now), client.name(), client.clientId(), mail.fromAddress(), truncate(mail.subject(), 500),
-            caseDetails(mail), mail.id(), mail.threadId(), mail.receivedAt(), classification, agentId, now);
-        staffReads.userId().ifPresent(opened::linkAssignedUser);
-        RequestCase created = cases.save(opened);
+            caseDetails(mail), mail.id(), mail.threadId(), mail.receivedAt(), classification, callerUserId(agentId), now));
         record(created, new CaseEvent(created.id(), CaseEventType.CREATED, SYSTEM_ACTOR, null, CaseStatus.NEW,
             "Opened from an email the client sent to " + Optional.ofNullable(mail.toAddress()).orElse("the agent's mailbox"), now));
         record(created, new CaseEvent(created.id(), CaseEventType.CLASSIFIED, SYSTEM_ACTOR, null, null, classificationNote(classification), now));
@@ -135,7 +116,7 @@ public class CaseService {
         if (threadId == null) {
             return Optional.empty();
         }
-        return cases.findOpenCaseInThread(agentId, callerUserId(), threadId, CLOSED);
+        return cases.findFirstByAssignedUserIdAndSourceThreadIdAndStatusNotInOrderByCreatedAtDesc(callerUserId(agentId), threadId, CLOSED);
     }
 
     /**
@@ -188,7 +169,7 @@ public class CaseService {
                 PageRequest.of(page, size, newest));
             return withViews(found, agentId, Map.of());
         }
-        var spec = CaseSearchSpecification.forAgent(agentId, callerUserId(), status, category, flaggedOnly);
+        var spec = CaseSearchSpecification.forAgent(callerUserId(agentId), agentId, status, category, flaggedOnly);
         List<PriorityRule> rules = priorities.rulesFor(agentId).rules();
         if (priority == null && !byPriority) {
             Page<RequestCase> found = cases.findAll(spec, PageRequest.of(page, size, newest));
@@ -254,7 +235,8 @@ public class CaseService {
         RequestCase requestCase = load(caseNumber, agentId);
         return staffReads.isAdministrator()
             ? cases.findTop10ByClientRefAndIdNotOrderByCreatedAtDesc(requestCase.clientRef(), requestCase.id())
-            : cases.findOtherCasesForClient(requestCase.clientRef(), agentId, callerUserId(), requestCase.id());
+            : cases.findTop10ByClientRefAndAssignedUserIdAndIdNotOrderByCreatedAtDesc(requestCase.clientRef(), callerUserId(agentId),
+                requestCase.id());
     }
 
     @Transactional
@@ -419,9 +401,12 @@ public class CaseService {
         }
     }
 
-    /** The caller's User Management id, or null without one (the local header sign-in). */
-    private UUID callerUserId() {
-        return staffReads.userId().orElse(null);
+    /**
+     * The User Management id cases are assigned by. A deployed request always has one: the staff guard refuses a request
+     * whose live check returns none. The local header sign-in and tests have none, so get one made from their agent id.
+     */
+    private UUID callerUserId(String agentId) {
+        return staffReads.userId().orElseGet(() -> UUID.nameUUIDFromBytes(("local-agent:" + agentId).getBytes(StandardCharsets.UTF_8)));
     }
 
     private String nextCaseNumber(Instant now) {
@@ -430,7 +415,7 @@ public class CaseService {
 
     private RequestCase load(String caseNumber, String agentId) {
         RequestCase requestCase = cases.findByCaseNumber(caseNumber)
-            .filter(found -> staffReads.isAdministrator() || found.assignedTo(agentId, callerUserId()))
+            .filter(found -> staffReads.isAdministrator() || found.assignedTo(callerUserId(agentId)))
             .orElseThrow(() -> new CaseNotFoundException(caseNumber));
         if (staffReads.isAdministrator()) {
             if (!staffReads.canReadClient(requestCase.clientRef())) throw new CaseNotFoundException(caseNumber);

@@ -46,7 +46,7 @@ def raw_rows():
                           "type": "WITHDRAWAL", "amount": Decimal("89.9000"), "currency": "SGD", "occurred_at": at,
                           "status": "COMPLETED", "source_updated_at": None, "imported_at": at}],
         "cases": [{"id": case_id, "case_number": "CASE-2026-1001", "category": "TRANSACTION_DISPUTE", "status": "NEW",
-                   "source": "GMAIL", "client_ref": str(CLIENT), "assigned_agent_id": SUB, "classified_by": "KEYWORD_RULES",
+                   "source": "GMAIL", "client_ref": str(CLIENT), "assigned_user_id": AGENT, "classified_by": "KEYWORD_RULES",
                    "classification_confidence": Decimal("0.80"), "category_needs_review": False, "received_at": at,
                    "created_at": at, "updated_at": at}],
         "case_events": [{"id": uuid.uuid4(), "case_id": case_id, "event_type": "CREATED", "actor_id": SUB, "from_status": None,
@@ -131,14 +131,6 @@ class Tables(unittest.TestCase):
         self.assertEqual(rows["cases"][0]["agent"], rows["agents"][0]["agent"])
         self.assertEqual(rows["cases"][0]["client"], rows["clients"][0]["client"])
 
-    def test_a_case_linked_to_its_agents_user_id_gets_their_token_whatever_its_subject(self):
-        raw = raw_rows()
-        raw["cases"][0].update(assigned_user_id=AGENT, assigned_agent_id="a-subject-no-one-has")
-        rows = transform(raw, KEY, NOW.date(), min_group=1)
-        self.assertEqual(rows["cases"][0]["agent"], rows["agents"][0]["agent"])
-        self.assertEqual(rows["transactions"][0]["client"], rows["clients"][0]["client"])
-        self.assertTrue(rows["cases"][0]["client_linked"])
-        self.assertEqual(rows["clients"][0]["age_band"], "30-39")
 
     def test_the_reader_is_granted_columns_not_whole_tables(self):
         grants = grants_sql()

@@ -46,10 +46,7 @@ public class RequestCase {
     @Column(nullable = false)
     private CaseStatus status;
 
-    @Column(name = "assigned_agent_id", nullable = false)
-    private String assignedAgentId;
-
-    // The same agent's User Management id. Null until linked: see V9__case_assigned_user.sql.
+    // The agent's User Management id. assigned_agent_id, their Cognito subject, is no longer read or written: see V11.
     @Column(name = "assigned_user_id")
     private UUID assignedUserId;
 
@@ -100,7 +97,7 @@ public class RequestCase {
         String clientName,
         String clientRef,
         String details,
-        String assignedAgentId,
+        UUID assignedUserId,
         Instant now
     ) {
         RequestCase requestCase = new RequestCase();
@@ -111,7 +108,7 @@ public class RequestCase {
         requestCase.details = details;
         requestCase.status = CaseStatus.NEW;
         requestCase.source = CaseSource.MANUAL;
-        requestCase.assignedAgentId = assignedAgentId;
+        requestCase.assignedUserId = assignedUserId;
         requestCase.createdAt = now;
         requestCase.updatedAt = now;
         return requestCase;
@@ -129,10 +126,10 @@ public class RequestCase {
         String threadId,
         Instant receivedAt,
         Classification classification,
-        String assignedAgentId,
+        UUID assignedUserId,
         Instant now
     ) {
-        RequestCase requestCase = open(caseNumber, classification.category(), clientName, clientRef, details, assignedAgentId, now);
+        RequestCase requestCase = open(caseNumber, classification.category(), clientName, clientRef, details, assignedUserId, now);
         requestCase.source = CaseSource.GMAIL;
         requestCase.externalRequestId = "gmail:" + gmailMessageId;
         requestCase.clientEmail = clientEmail;
@@ -220,27 +217,13 @@ public class RequestCase {
         return status;
     }
 
-    public String assignedAgentId() {
-        return assignedAgentId;
-    }
-
     public UUID assignedUserId() {
         return assignedUserId;
     }
 
-    /**
-     * Whether this is the agent's case: by User Management id once the case records it. By Cognito subject until then,
-     * which is also all a caller without a User Management id (the local header sign-in) can match.
-     */
-    public boolean assignedTo(String agentId, UUID userId) {
-        return assignedUserId != null ? assignedUserId.equals(userId) : assignedAgentId.equals(agentId);
-    }
-
-    /** Records the assigned agent's User Management id; the first one recorded stays. */
-    public void linkAssignedUser(UUID userId) {
-        if (assignedUserId == null) {
-            assignedUserId = userId;
-        }
+    /** Whether this is the case of the agent with this User Management id. */
+    public boolean assignedTo(UUID userId) {
+        return userId != null && userId.equals(assignedUserId);
     }
 
     /**

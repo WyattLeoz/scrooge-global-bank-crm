@@ -71,8 +71,10 @@ def seed():
 def history(connection):
     """Spread the demo cases over six weeks and move some along, as weeks of real work would."""
     rng = random.Random(7)
-    cases = connection.execute("SELECT id, category, assigned_agent_id FROM client_request.request_case ORDER BY case_number").fetchall()
-    for case_id, category, agent in cases:
+    subject = {str(crm_id): sub for crm_id, sub, _ in STAFF}  # Case events still name the agent by Cognito subject.
+    cases = connection.execute("SELECT id, category, assigned_user_id FROM client_request.request_case ORDER BY case_number").fetchall()
+    for case_id, category, user_id in cases:
+        agent = subject.get(str(user_id))
         opened = NOW - timedelta(days=rng.randint(1, 42), hours=rng.randint(0, 9))
         connection.execute("UPDATE client_request.request_case SET created_at = %s, updated_at = %s, received_at = %s, source = 'GMAIL' "
                            "WHERE id = %s", (opened, opened, opened, case_id))
@@ -97,10 +99,10 @@ def history(connection):
     # A hand-entered case for someone who is not a client yet.
     walk_in = uuid.uuid5(seed_demo.NAMESPACE, "local-walk-in")
     connection.execute(
-        "INSERT INTO client_request.request_case (id, case_number, category, client_name, client_ref, details, status, assigned_agent_id, "
+        "INSERT INTO client_request.request_case (id, case_number, category, client_name, client_ref, details, status, assigned_user_id, "
         "version, created_at, updated_at, source, category_needs_review) VALUES (%s, 'CASE-2026-9001', 'GENERAL_ENQUIRY', 'Tan Ah Kow', "
         "'Walk-in Tan Ah Kow', 'Asked about opening an account.', 'NEW', %s, 0, %s, %s, 'MANUAL', false) ON CONFLICT DO NOTHING",
-        (walk_in, STAFF[1][1], NOW - timedelta(days=3), NOW - timedelta(days=3)))
+        (walk_in, STAFF[1][0], NOW - timedelta(days=3), NOW - timedelta(days=3)))
 
 
 def reader_login():
@@ -120,8 +122,9 @@ def change():
             "legal_entity_id, type, amount, currency, occurred_at, status, imported_at) VALUES (%s, 'DEMO', %s, %s, %s, 'sg', 'WITHDRAWAL', "
             "64.30, 'SGD', %s, 'COMPLETED', %s)", (uuid.uuid4(), f"LOCAL-{uuid.uuid4()}", client, account, NOW, NOW))
     with seed_demo.connect("client_request_case_management") as connection:
-        case_id, agent, status = connection.execute(
-            "SELECT id, assigned_agent_id, status FROM client_request.request_case WHERE status = 'NEW' ORDER BY case_number LIMIT 1").fetchone()
+        case_id, user_id, status = connection.execute(
+            "SELECT id, assigned_user_id, status FROM client_request.request_case WHERE status = 'NEW' ORDER BY case_number LIMIT 1").fetchone()
+        agent = {str(crm_id): sub for crm_id, sub, _ in STAFF}.get(str(user_id))
         connection.execute("UPDATE client_request.request_case SET status = 'REJECTED', updated_at = %s WHERE id = %s", (NOW, case_id))
         connection.execute(
             "INSERT INTO client_request.case_event (id, case_id, event_type, actor_id, from_status, to_status, note, occurred_at) "

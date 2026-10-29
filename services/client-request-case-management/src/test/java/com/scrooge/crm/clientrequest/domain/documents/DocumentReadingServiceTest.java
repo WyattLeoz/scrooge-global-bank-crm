@@ -75,7 +75,7 @@ class DocumentReadingServiceTest {
 
     private final RequestCase requestCase = RequestCase.fromEmail("CASE-2026-1", "Tan Wei Ming", "CLI-1", "wm@example.com", "New address",
         "Please update my address.", "gm-0", "t-1", NOW, new Classification(RequestCategory.PERSONAL_DETAILS_CHANGE, 0.9, "", "test", false),
-        "agent-1", NOW);
+        java.util.UUID.randomUUID(), NOW);
 
     @BeforeEach
     void setUp() {

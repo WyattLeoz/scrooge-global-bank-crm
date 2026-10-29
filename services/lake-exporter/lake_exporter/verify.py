@@ -97,7 +97,7 @@ def checks(sources, duck):
         if sub:
             roles[str(sub)] = role
     by_role = {}
-    for (agent,) in _rows(cases, "SELECT coalesce(assigned_user_id::text, assigned_agent_id) FROM client_request.request_case"):
+    for (agent,) in _rows(cases, "SELECT assigned_user_id FROM client_request.request_case"):
         role = roles.get(str(agent))
         if role:
             by_role[role] = by_role.get(role, 0) + 1

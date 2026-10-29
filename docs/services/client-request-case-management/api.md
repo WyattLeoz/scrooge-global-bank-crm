@@ -90,11 +90,10 @@ The case page's **Client** card reads Client Management live, with the agent's o
 * Deployed profiles require a Cognito access token and current authorization from User Management. Agents access their own cases; administrators have read-only case visibility within their legal entity.
 * `local` profile only: the agent id is read from the `X-Agent-Id` header. Never enable this profile in a deployed environment.
 
-**Which id names the agent.** A case belongs to its agent's User Management user id (`assignedUserId`), the id Client Management, Outreach and the staff directory use. The Admin case pages look the agent's name up by it. Cases also still record the agent's Cognito subject (`assignedAgentId`), which they were owned by before.
+**Which id names the agent.** A case belongs to its agent's User Management user id (`assignedUserId`), the id Client Management, Outreach and the staff directory use, and the Admin case pages look the agent's name up by it. The id comes from the same live User Management check that authorizes each request; a profile without one is refused.
 
-- New cases record the user id from the same live User Management check that authorizes the request.
-- Older cases got it from the deploy's seed task, which links every case of every user who has signed in (User Management is another database, so a migration can't), and get it when their agent next opens the inbox.
-- A case not linked yet still belongs to its subject; until then the Admin pages say "Not linked yet". So does every case for the `local` header sign-in, which has no user id.
-- The seed task logs how many cases are still unlinked. Once that is 0 on every environment, a later release can make the user id required and drop the subject. Until then, writing the subject keeps a rollback to the previous release working.
+- Cases used to be assigned by the agent's Cognito subject. V9 added the user id, the deploy's seed task linked every existing case (65 on dev), and V11 lets the old `assigned_agent_id` column be empty. This release neither reads nor writes it. A later release drops it.
+- Flags, mailbox connections, fetch settings, priority rules, draft uses and timeline entries still name the agent by Cognito subject.
+- The `local` header sign-in has no user id, so it gets one made from the `X-Agent-Id` value (a name-based UUID). The same header always reaches the same cases.
 
 Client ownership and legal-entity restrictions apply to case access; see the [product overview](../../../README.md#client-requests-case-service).

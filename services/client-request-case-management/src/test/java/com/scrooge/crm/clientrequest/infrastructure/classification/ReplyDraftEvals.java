@@ -348,7 +348,7 @@ class ReplyDraftEvals {
         RequestCategory category = RequestCategory.valueOf(evalCase.category());
         String clientRef = "not-linked".equals(evalCase.records()) ? "Walk-in " + evalCase.client() : UUID.randomUUID().toString();
         String caseNumber = "CASE-2026-" + Math.abs(evalCase.id().hashCode() % 9000 + 1000);
-        RequestCase requestCase = RequestCase.open(caseNumber, category, evalCase.client(), clientRef, evalCase.email(), AGENT, NOW);
+        RequestCase requestCase = RequestCase.open(caseNumber, category, evalCase.client(), clientRef, evalCase.email(), java.util.UUID.randomUUID(), NOW);
         ReflectionTestUtils.setField(requestCase, "subject", evalCase.subject());
         List<CaseRequirement> requirements = new ArrayList<>();
         for (int i = 0; i < evalCase.pending().size(); i++) {
@@ -361,7 +361,7 @@ class ReplyDraftEvals {
         for (String past : evalCase.pastCases()) {
             String[] parts = past.split(":");
             RequestCase previous = RequestCase.open("CASE-2026-" + (earlier.size() + 1), RequestCategory.valueOf(parts[0]),
-                evalCase.client(), clientRef, "earlier request", AGENT, NOW.minusSeconds(86400L * 40));
+                evalCase.client(), clientRef, "earlier request", java.util.UUID.randomUUID(), NOW.minusSeconds(86400L * 40));
             if (parts.length > 1) {
                 ReflectionTestUtils.setField(previous, "status", CaseStatus.valueOf(parts[1]));
             }

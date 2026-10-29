@@ -39,7 +39,7 @@ class DocumentCheckServiceTest {
 
     CaseDetail dispute(AttachmentReading reading, CaseAttachment attachment) {
         RequestCase c = RequestCase.open("CASE-2026-5", RequestCategory.TRANSACTION_DISPUTE, "Tan Wei Ming", UUID.randomUUID().toString(),
-            "I was charged S$45.90 twice by GrabFood.", "agent-1", NOW);
+            "I was charged S$45.90 twice by GrabFood.", UUID.randomUUID(), NOW);
         return new CaseDetail(new CaseView(c, false, EnumSet.noneOf(CaseStatus.class), false), List.of(), List.of(), List.of(), List.of(attachment),
             reading == null ? List.of() : List.of(reading));
     }
