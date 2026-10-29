@@ -48,6 +48,8 @@ const REASONS: Record<string, string> = {
   sample: 'random sample',
 };
 
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 const GROUNDING: Record<LakeGrounding, { tone: Tone; label: string }> = {
   checked: { tone: 'emerald', label: 'Numbers checked' },
   rechecked: { tone: 'amber', label: 'Rechecked once' },
@@ -352,6 +354,13 @@ function ReviewDialog({
             {d.seconds !== null ? ` in ${d.seconds}s` : ''}
             {name && d.askedBy?.length ? ` · given to ${d.askedBy.map(name).join(', ')}` : ''}
           </p>
+          {d.totals && (
+            <p className="-mt-3 text-xs text-ink-muted">
+              {plural(d.totals.calls, 'model call')} ({d.totals.model_s}s) · {plural(d.totals.queries, 'query', 'queries')} (
+              {d.totals.query_s}s) · {(d.totals.in + d.totals.out).toLocaleString()} tokens
+              {d.timedOut ? ' · answered at the time limit' : ''}
+            </p>
+          )}
           <div className="rounded-lg border border-line-subtle bg-slate-50/60 p-3">
             <LakeMarkdown text={d.answer} />
           </div>

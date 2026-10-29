@@ -100,6 +100,17 @@ export interface LakeReviews {
   judge?: { agreed: number; compared: number };
 }
 
+/** How an answer's time went: model calls against queries, and the tokens the calls used. */
+export interface LakeTotals {
+  seconds: number;
+  calls: number;
+  model_s: number;
+  queries: number;
+  query_s: number;
+  in: number;
+  out: number;
+}
+
 export interface LakeReviewDetail {
   id: string;
   question: string;
@@ -117,6 +128,10 @@ export interface LakeReviewDetail {
   feedback: { helpful: boolean; note: string; at: string; by?: string }[];
   askedBy: string[] | null;
   triage: LakeTriageRecord | null;
+  /** Answers given before timings were kept have none. */
+  totals?: LakeTotals | null;
+  /** Answered at the server's deadline, or ran out of time. */
+  timedOut?: boolean;
 }
 
 /** A long question finishes in the background: the service answers 202 with a job to fetch it by. */
@@ -172,6 +187,7 @@ async function call<T>(path: string, options: RequestOptions = {}): Promise<T> {
 }
 
 const POLL_MS = 1500;
+// The agent answers within LAKE_ANSWER_SECONDS (150 s by default), so a page still waiting after this has lost it.
 const GIVE_UP_MS = 180_000;
 
 /**

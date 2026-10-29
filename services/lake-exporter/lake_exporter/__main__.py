@@ -89,7 +89,7 @@ def main(argv):
         graded = agent_eval.run(duck, agent.bedrock(env.get("AWS_REGION", "ap-southeast-1")), model, runs, saved,
                                 env.get("EVAL_ONLY", ""), folder / "lake-agent-answers.jsonl", tables,
                                 int(env.get("EVAL_WORKERS", "4")), examples.pool(saved) if with_examples else None,
-                                env.get("LAKE_AGENT_KEEP_REASONING", "0") == "1")
+                                env.get("LAKE_AGENT_KEEP_REASONING", "0") == "1", float(env.get("LAKE_ANSWER_SECONDS", "150")))
         text = agent_eval.report(graded, model, runs, with_examples)
         (folder / "lake-agent-eval.md").write_text(text)
         print("\n" + text.split("## Every answer")[0] + f"Report and answers: {folder}")

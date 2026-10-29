@@ -31,6 +31,24 @@ Working directory for component commands and source paths: `services/lake-export
 
 **Long answers.** CloudFront allows an origin 30 seconds. `POST /ask` waits up to 20 seconds (or `wait` seconds, if given); if the answer isn't ready it returns 202 with a job id and the steps so far, and the page polls `GET /ask/{job}`. The page sends `wait: 1`, so it can show progress from the first second.
 
+**A deadline.** The page gives up after 180 seconds, so the agent must answer within `LAKE_ANSWER_SECONDS` (150 by default). When the time left is less than 45 seconds plus the length of the last model call (the next one will likely take as long), the next call is told to answer from the results it has and say what it couldn't finish. If it runs one more query anyway, the query runs, since queries take milliseconds. Only the deadline itself stops the agent: a model call still running then is abandoned, and the agent replies that it ran out of time, with the queries it ran. Before this, a hard question could finish after the page had already shown "taking too long" (266 s on 28 October). An answer cut short is never cached, and the reviews page marks it "answered at the time limit".
+
+**Where the time goes.** Every answer records each model call (seconds, input and output tokens) and each query (seconds, rows), and the totals show in the Answer reviews dialog. The agent also logs one line per answer, with numbers and labels only, never the question, SQL or answer:
+
+```json
+{"event": "lake-answer", "model": "global.moonshotai.kimi-k3", "cached": false, "timedOut": false, "rechecked": 0, "unchecked": 0, "flags": 0, "examples": 1, "stepLimit": false, "seconds": 41.3, "calls": 3, "model_s": 41.2, "queries": 2, "query_s": 0.04, "in": 7420, "out": 2310}
+```
+
+A cached answer logs only its serving time. On dev, CloudWatch Logs Insights over the agent's log group gives the picture:
+
+```
+filter event = "lake-answer" and not cached
+| stats count() as answers, pct(seconds, 50) as median_s, pct(seconds, 90) as p90_s, avg(calls) as calls,
+        sum(timedOut) as cut_short, sum(stepLimit) as step_limit, avg(rechecked) as sent_back by bin(1h)
+```
+
+This query hasn't been run against dev yet. If `sum` doesn't count the true/false fields, use `filter timedOut = 1 | stats count()` for those.
+
 **The data profile.** With each question the agent gets a short profile of the data, rebuilt after every export: the few values each text column takes (`status` is one of NEW, IN_REVIEW, …) the dates each time column covers, and which columns are sometimes empty (whether, never how often). It has no tokens and no counts, so the model can't quote a number from it instead of querying. With it, the agent stopped scouting the data before answering:
 
 | | Before | With the profile |

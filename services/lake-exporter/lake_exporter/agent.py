@@ -10,6 +10,7 @@ import json
 import os
 import re
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -23,6 +24,10 @@ MODEL = "global.moonshotai.kimi-k3"
 MAX_STEPS = 10
 MAX_ROWS = 50
 QUERY_SECONDS = 20
+# With a deadline, the agent is told to answer from what it has once fewer seconds than this, plus the length of
+# its last call, are left: the next call will likely take as long, and the answer still needs one (calls took 3 to
+# 64 s on hard questions, once 161 s).
+WRAP_UP_SECONDS = 45
 MAX_QUESTION_CHARS = 1000
 
 CLIENT_TOKEN = re.compile(r"^client_[0-9a-f]{16}$")
@@ -91,6 +96,13 @@ Earlier questions like this one, with SQL that answered them on an earlier expor
 not the answer: check that the tables, filters and grouping fit this question before reusing any of it.
 {examples}"""
 
+# Added to the system prompt for the last call before the deadline.
+WRAP_UP = """
+
+Time is nearly up. Do not run another query: answer now from the results you already have, and say plainly
+which part of the question you could not finish."""
+OUT_OF_TIME = "I ran out of time before finishing. The queries I ran are below; try a narrower question."
+
 READ_ONLY = re.compile(r"(?is)^\s*(select|with|describe)\b")
 # Sent once when an answer states a number no query returned, before an Admin sees it.
 RECHECK = ("Before this answer goes to the Admin: no query returned {numbers}. Run a query that returns "
@@ -107,6 +119,18 @@ class Answer:
     unchecked: list = field(default_factory=list)  # numbers it stated that no query returned, even after a retry
     steps: list = field(default_factory=list)  # what it did, in order, as shown to the Admin while it works
     rechecked: list = field(default_factory=list)  # numbers it was sent back to check before answering
+    timings: list = field(default_factory=list)  # each model call and query, in order, with seconds and tokens
+    seconds: float = 0.0  # from start to answer
+    timed_out: bool = False  # answered at the deadline, or ran out of time
+
+    @property
+    def totals(self):
+        """How the time went, with no content: for the logs, the reviews page and the eval."""
+        models = [t for t in self.timings if t["kind"] == "model"]
+        queries = [t for t in self.timings if t["kind"] == "query"]
+        return {"seconds": round(self.seconds, 1), "calls": len(models), "model_s": round(sum(t["s"] for t in models), 1),
+                "queries": len(queries), "query_s": round(sum(t["s"] for t in queries), 2),
+                "in": sum(t.get("in") or 0 for t in models), "out": sum(t.get("out") or 0 for t in models)}
 
     @property
     def results(self):
@@ -280,8 +304,33 @@ def without_reasoning(messages):
     return kept
 
 
+class CallTimeout(Exception):
+    """A model call still running when the deadline passed."""
+
+
+def _within(call, seconds):
+    """call(), or CallTimeout if it takes longer than `seconds`. The call itself cannot be cancelled: it finishes in
+    the background and its reply is dropped."""
+    box = {}
+
+    def run():
+        try:
+            box["reply"] = call()
+        except BaseException as error:  # noqa: BLE001 - handed to the caller below
+            box["error"] = error
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(max(seconds, 0))
+    if worker.is_alive():
+        raise CallTimeout()
+    if "error" in box:
+        raise box["error"]
+    return box["reply"]
+
+
 def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None, profile=None, on_step=None, examples=(),
-        keep_reasoning=False):
+        keep_reasoning=False, deadline=None, wrap_up_seconds=WRAP_UP_SECONDS):
     """Runs the tool loop. `converse(**request)` is a Bedrock Converse call (a boto3 client's .converse).
 
     `history` is earlier (question, answer) pairs in this conversation, so "and by agent?" makes sense.
@@ -290,8 +339,11 @@ def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None, profi
     step as it happens, so a page can show progress. `examples` are (question, sql) pairs known to answer
     questions like this one (examples.similar). The model's earlier reasoning is not sent back on later calls
     unless `keep_reasoning`: it halved input tokens with no change in accuracy (AWS advises the same for Kimi K3).
+    With a `deadline` (seconds), the last call that fits is told to answer from what it has, and a call still
+    running at the deadline is abandoned, so an answer always comes back in time.
     """
     answer = Answer("")
+    started = time.monotonic()
 
     def record(**item):
         answer.steps.append(item)
@@ -302,6 +354,15 @@ def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None, profi
         answer.text = f"Please ask a shorter question (at most {MAX_QUESTION_CHARS} characters)."
         answer.flags.append("question too long")
         return answer
+    try:
+        return _ask(question, duck, converse, model, history, sql_cache, profile, examples, keep_reasoning, deadline,
+                    wrap_up_seconds, answer, record, started)
+    finally:
+        answer.seconds = time.monotonic() - started
+
+
+def _ask(question, duck, converse, model, history, sql_cache, profile, examples, keep_reasoning, deadline, wrap_up_seconds,
+         answer, record, started):
     messages = []
     for earlier_question, earlier_answer in list(history)[-3:]:
         messages += [{"role": "user", "content": [{"text": earlier_question[:MAX_QUESTION_CHARS]}]},
@@ -312,21 +373,41 @@ def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None, profi
     if examples:
         system += EXAMPLES.format(examples="\n".join(f"\nQ: {q}\n```sql\n{sql.strip()}\n```" for q, sql in examples))
     rechecked = False
+    last_call = 0.0
     for step in range(MAX_STEPS):
+        left = None if deadline is None else deadline - (time.monotonic() - started)
+        if left is not None and left <= 0:
+            return out_of_time(answer)
+        wrapping = left is not None and left < wrap_up_seconds + last_call
         # Reasoning models (Kimi, current Claude) reject a temperature; Nova takes 0 for repeatable SQL.
         settings = {"maxTokens": 4000, **({"temperature": 0} if "nova" in model else {})}
-        response = converse(modelId=model, system=[{"text": system}], messages=messages if keep_reasoning else without_reasoning(messages),
-                            toolConfig={"tools": TOOLS}, inferenceConfig=settings)
+        request = {"modelId": model, "system": [{"text": system + (WRAP_UP if wrapping else "")}],
+                   "messages": messages if keep_reasoning else without_reasoning(messages),
+                   "toolConfig": {"tools": TOOLS}, "inferenceConfig": settings}
+        called = time.monotonic()
+        try:
+            response = converse(**request) if left is None else _within(lambda: converse(**request), left)
+        except CallTimeout:
+            answer.timings.append({"kind": "model", "s": round(time.monotonic() - called, 2), "timedOut": True})
+            return out_of_time(answer)
+        usage = response.get("usage") or {}
+        last_call = time.monotonic() - called
+        answer.timings.append({"kind": "model", "s": round(last_call, 2), "in": usage.get("inputTokens"),
+                               "out": usage.get("outputTokens"), "stop": response.get("stopReason")})
         message = response["output"]["message"]
         messages.append(message)
         uses = [block["toolUse"] for block in message["content"] if "toolUse" in block]
+        if wrapping:
+            # Told to answer, it may query once more: a query takes milliseconds, so it runs, and only the
+            # deadline itself stops the agent.
+            answer.timed_out = True
         if not uses:
             text = "".join(block.get("text", "") for block in message["content"])
             text, answer.follow_ups = split_follow_ups(re.sub(r"(?s)<thinking>.*?</thinking>", "", text).strip())
             # Every number should be one a query returned, so an Admin can find it under "How it got this".
             given = given_numbers_text(question, answer.queries, history)
             unchecked = grounding.ungrounded_numbers(text, answer.results, given) if answer.results else []
-            if unchecked and not rechecked and step < MAX_STEPS - 1:
+            if unchecked and not rechecked and not wrapping and step < MAX_STEPS - 1:
                 rechecked = True
                 answer.rechecked = unchecked
                 numbers = ", ".join(unchecked[:8])
@@ -343,6 +424,7 @@ def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None, profi
         for use in uses:
             sql = use["input"].get("sql", "")
             label = describe_step(sql, use["input"].get("purpose"))
+            ran = time.monotonic()
             try:
                 key = " ".join(sql.split()).lower()
                 if sql_cache is not None and key in sql_cache:
@@ -351,18 +433,26 @@ def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None, profi
                     columns, rows = run_sql(duck, sql)
                     if sql_cache is not None:
                         sql_cache[key] = (columns, rows)
+                answer.timings.append({"kind": "query", "s": round(time.monotonic() - ran, 3), "rows": len(rows), "ok": True})
                 answer.queries.append((sql, columns, rows, None))
                 record(kind="query", text=label, rows=len(rows))
                 payload, status = {"columns": columns, "rows": [[_plain(v) for v in row] for row in rows]}, "success"
             except ValueError as error:
                 if str(error) == PROFILE_REFUSAL:
                     answer.flags.append("refused a result that profiled individual clients")
+                answer.timings.append({"kind": "query", "s": round(time.monotonic() - ran, 3), "rows": 0, "ok": False})
                 answer.queries.append((sql, [], None, str(error)))
                 record(kind="query", text=label, error="refused" if str(error) == PROFILE_REFUSAL else "failed; trying again")
                 payload, status = {"error": str(error)}, "error"
             results.append({"toolResult": {"toolUseId": use["toolUseId"], "content": [{"text": json.dumps(payload)}], "status": status}})
         messages.append({"role": "user", "content": results})
     answer.text = "I could not finish within the step limit. The queries I ran are below."
+    return answer
+
+
+def out_of_time(answer):
+    answer.timed_out = True
+    answer.text = OUT_OF_TIME
     return answer
 
 

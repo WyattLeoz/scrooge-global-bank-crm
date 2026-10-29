@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import tempfile
 import threading
@@ -133,6 +135,25 @@ class LakeAgentServer(unittest.TestCase):
         self.assertIn("SELECT agent, count(*) AS n FROM cases GROUP BY 1", system)
         self.assertNotIn("renamed_since", system)
         self.assertEqual(self.app.state.get("remembered", answer["id"])["examples"][0], "Open cases per agent this week")
+
+    def test_each_answer_logs_how_its_time_went_and_nothing_it_said(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            first = self.app.ask("How many cases are there?", [], asker=("admin-1", "ADMIN"))
+            self.app.ask("How many cases are there?", [], asker=("admin-1", "ADMIN"))
+        lines = [json.loads(line) for line in out.getvalue().splitlines() if '"lake-answer"' in line]
+        self.assertEqual([(line["cached"], line.get("calls"), line.get("queries")) for line in lines], [(False, 2, 1), (True, None, None)])
+        self.assertTrue(all(isinstance(line["seconds"], float) for line in lines))
+        self.assertFalse({"question", "sql", "answer", "text", "rows"} & set(lines[0]))
+        self.assertEqual(self.app.review(("root-1", "ROOT_ADMIN"), first["id"])["totals"]["calls"], 2)
+
+    def test_an_answer_cut_short_by_the_deadline_is_kept_but_never_cached(self):
+        app = server.App({"LAKE_DIR": self.dir.name, "LAKE_AGENT_AUTH": "local", "LAKE_AGENT_MODEL": "test-model",
+                          "LAKE_ANSWER_SECONDS": "0"}, self.converse)
+        first = app.ask("How many cases are there?", [])
+        self.assertTrue(first["timedOut"])
+        self.assertFalse(app.ask("How many cases are there?", [])["cached"])
+        self.assertTrue(app.state.get("remembered", first["id"])["timedOut"])
 
     def test_an_unhelpful_answer_leaves_the_cache_and_is_recorded(self):
         first = self.app.ask("How many cases are there?", [])

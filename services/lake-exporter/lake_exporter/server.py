@@ -141,6 +141,8 @@ class App:
         self.env = env
         self.model = env.get("LAKE_AGENT_MODEL", agent.MODEL)
         self.keep_reasoning = env.get("LAKE_AGENT_KEEP_REASONING", "0") == "1"  # 1: send earlier reasoning back
+        # The page gives up after 180 s (GIVE_UP_MS in frontend/src/api/lake.ts), so an answer must come back before.
+        self.deadline = float(env.get("LAKE_ANSWER_SECONDS", "150"))
         self.converse = converse or agent.bedrock(env.get("AWS_REGION", "ap-southeast-1"))
         self.lake = Lake(env)
         self.state = state.open_state(env)
@@ -250,7 +252,7 @@ class App:
             shown = self.examples_for(question, duck, version)
             answer = agent.ask(question, duck, self.converse, self.model, history=history, sql_cache=self.sql_cache(version),
                                profile=self.lake.profile or None, on_step=on_step, examples=shown,
-                               keep_reasoning=self.keep_reasoning)
+                               keep_reasoning=self.keep_reasoning, deadline=self.deadline)
             result = {
                 "id": secrets.token_urlsafe(12), "question": question, "answer": answer.text,
                 "queries": [{"sql": sql.strip(), "columns": columns, "rows": [[agent._plain(v) for v in row] for row in rows or []],
@@ -258,11 +260,11 @@ class App:
                 "followUps": answer.follow_ups or self.suggest(question, limit=3, exclude=question),
                 "flags": answer.flags, "unchecked": answer.unchecked, "rechecked": answer.rechecked, "steps": answer.steps,
                 "dataAsOf": version, "model": self.model, "cached": False, "seconds": round(time.monotonic() - started, 1),
-                "examples": [earlier for earlier, _ in shown],
+                "examples": [earlier for earlier, _ in shown], "timedOut": answer.timed_out, "totals": answer.totals,
                 "answeredAt": datetime.now(timezone.utc).isoformat(),
             }
             refused = any(q["error"] for q in result["queries"]) and not any(not q["error"] for q in result["queries"])
-            if not history and not answer.flags and not answer.unchecked and not refused and answer.queries:
+            if not history and not answer.flags and not answer.unchecked and not refused and answer.queries and not answer.timed_out:
                 try:
                     self.state.put("answer", key, result, ANSWER_TTL)
                 except Exception as error:  # too large to keep, say: answered, just not cached
@@ -273,8 +275,17 @@ class App:
             "sql": [q["sql"] for q in result["queries"]], "goodSql": [q["sql"] for q in result["queries"] if not q["error"]],
             "flags": result["flags"], "unchecked": result["unchecked"], "rechecked": result.get("rechecked", []),
             "seconds": result.get("seconds"), "model": result["model"], "answeredAt": result.get("answeredAt"),
-            "examples": result.get("examples", []),
+            "examples": result.get("examples", []), "timedOut": result.get("timedOut", False), "totals": result.get("totals"),
         }, REMEMBERED_TTL)
+        # How the time went, one line per answer: numbers and labels only, never the question, SQL or answer.
+        print(json.dumps({"event": "lake-answer", "model": result["model"], "cached": result["cached"],
+                          "timedOut": result.get("timedOut", False), "rechecked": len(result.get("rechecked") or []),
+                          "unchecked": len(result.get("unchecked") or []), "flags": len(result.get("flags") or []),
+                          "examples": len(result.get("examples") or []),
+                          "stepLimit": result["answer"].startswith("I could not finish within the step limit"),
+                          # A cached answer made no model calls now: only how long it took to serve.
+                          **({"seconds": round(time.monotonic() - started, 2)} if result["cached"] else result.get("totals") or {})}),
+              flush=True)
         if asker:
             at = datetime.now(timezone.utc)
             # One record per time someone is given an answer: a cached answer can reach several Admins.
@@ -421,6 +432,7 @@ class App:
         return {
             "id": answer_id, "question": saved["question"], "answer": saved["answer"], "dataAsOf": saved["dataAsOf"],
             "model": saved.get("model"), "seconds": saved.get("seconds"), "answeredAt": saved.get("answeredAt"),
+            "totals": saved.get("totals"), "timedOut": saved.get("timedOut", False),
             "queries": [{"sql": sql, "ok": sql in good} for sql in saved.get("sql", [])],
             "grounding": grounding(saved), "flags": saved.get("flags", []), "unchecked": saved.get("unchecked", []),
             "rechecked": saved.get("rechecked", []), "review": self.state.get("review", answer_id),

@@ -21,7 +21,7 @@ def ungrounded_numbers(text, results, given=""):
     text = re.sub(r"[‐-―−]", "-", text)
     cleaned = re.sub(r"\b(client|agent|account|case|transaction)_[0-9a-f]{16}\b|CASE-\d{4}-\d+|\b\d{4}-\d{2}(-\d{2})?\b|"
                      r"\b\d{1,2}:\d{2}(:\d{2})?\b|\b(19|20)\d{2}\b|\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*|"
-                     r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w* \d{1,2}\b",
+                     r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w* \d{1,2}\b(-\d{1,2}\b)?",  # and a range: Jul 25-31
                      " ", text)
     values = [0.0]
     for rows in results:
