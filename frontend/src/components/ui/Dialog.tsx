@@ -13,13 +13,26 @@ interface DialogProps {
   icon?: ReactNode;
   /** Keep header/actions visible when a longer form needs its own scroll area. */
   scrollable?: boolean;
+  /** `wide` for a dialog that holds a table; every other dialog keeps the default width. */
+  size?: 'default' | 'wide';
 }
 
 /**
  * Native modal dialog: the browser provides the focus trap, inert background,
  * Escape handling and focus restoration to the triggering control.
  */
-export function Dialog({ open, onClose, title, description, children, footer, tone = 'default', icon, scrollable = false }: DialogProps) {
+export function Dialog({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+  tone = 'default',
+  icon,
+  scrollable = false,
+  size = 'default',
+}: DialogProps) {
   const titleId = useId();
   const ref = useRef<HTMLDialogElement>(null);
 
@@ -39,7 +52,7 @@ export function Dialog({ open, onClose, title, description, children, footer, to
         onClose();
       }}
       aria-labelledby={titleId}
-      className="m-auto w-[min(520px,calc(100vw-2rem))] rounded-lg border border-line bg-white p-0 text-ink shadow-xl"
+      className={`m-auto ${size === 'wide' ? 'w-[min(760px,calc(100vw-2rem))]' : 'w-[min(520px,calc(100vw-2rem))]'} rounded-lg border border-line bg-white p-0 text-ink shadow-xl`}
     >
       {open && (
         <div className={scrollable ? 'flex max-h-[calc(100dvh-2rem)] flex-col' : undefined}>

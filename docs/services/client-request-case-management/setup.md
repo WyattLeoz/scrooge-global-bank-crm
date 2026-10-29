@@ -19,3 +19,17 @@ Without Docker for the API itself (needs Java 25 and the database above running)
 ```sh
 mvn spring-boot:run "-Dspring-boot.run.profiles=local"
 ```
+
+## Meeting notes
+
+**Team, once.** In the Google Cloud project used for Gmail intake, enable the **Google Calendar API** and add the scope `https://www.googleapis.com/auth/calendar.events.readonly` to the OAuth consent screen. No new secret is needed: the Fireflies key is sealed with `CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY`, and the model is the same one as classification (`CRM_CLASSIFICATION_PROVIDER=bedrock`, `CRM_CLASSIFICATION_MODEL_ID`). Outbound HTTPS to `api.fireflies.ai` and `www.googleapis.com` goes through the existing NAT.
+
+**Each Agent.** On the Request inbox, **Meeting sources**: reconnect Gmail once so Google asks for Calendar too (a Gmail-only connection keeps working, it just has no Calendar), and paste their own Fireflies API key (Fireflies, Integrations, Fireflies API).
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `CRM_MEETINGS_PROVIDER` | `fireflies` | `fireflies`, or `seed` for bundled synthetic meetings with no network and no keys |
+| `CRM_FIREFLIES_API_BASE_URL` | `https://api.fireflies.ai` | |
+| `CRM_GOOGLE_CALENDAR_API_BASE_URL` | `https://www.googleapis.com` | |
+
+**Local and demos.** Run with `CRM_MEETINGS_PROVIDER=seed` and a model (`CRM_CLASSIFICATION_PROVIDER=bedrock` with AWS credentials). Meetings from `src/main/resources/meetings/seed-meetings.json` then appear for the clients `jane.tan@example.com`, `bala.kumar@example.com` and `chen.wei@example.com` that Client Management's local seed creates. Open a case for one of them, press **Find meetings**, then **Add to case**.

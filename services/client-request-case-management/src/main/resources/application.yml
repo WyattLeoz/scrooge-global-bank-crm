@@ -60,6 +60,12 @@ crm:
       timeout-seconds: ${CRM_CLASSIFICATION_TIMEOUT_SECONDS:20}
       # Below this a model's answer is still used but marked for the agent to confirm.
       min-confidence: ${CRM_CLASSIFICATION_MIN_CONFIDENCE:0.6}
+    meetings:
+      # fireflies: each agent saves their own Fireflies key and connects Google Calendar through Gmail;
+      # seed: bundled synthetic meetings, no network, for local runs and demos.
+      provider: ${CRM_MEETINGS_PROVIDER:fireflies}
+      fireflies-api-base-url: ${CRM_FIREFLIES_API_BASE_URL:https://api.fireflies.ai}
+      calendar-api-base-url: ${CRM_GOOGLE_CALENDAR_API_BASE_URL:https://www.googleapis.com}
     audit:
       enabled: ${CRM_AUDIT_PUBLISHING_ENABLED:false}
       event-bus-name: ${CRM_AUDIT_EVENT_BUS_NAME:}

@@ -98,6 +98,11 @@ public class MailboxConnection {
         return keyId;
     }
 
+    /** Whether Google granted this permission when the agent connected. */
+    public boolean hasScope(String scope) {
+        return java.util.Arrays.asList(grantedScopes.split(" ")).contains(scope);
+    }
+
     public boolean needsReauth() {
         return NEEDS_REAUTH.equals(status);
     }

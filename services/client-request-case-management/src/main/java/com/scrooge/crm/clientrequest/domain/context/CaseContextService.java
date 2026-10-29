@@ -5,6 +5,8 @@ import com.scrooge.crm.clientrequest.domain.CaseMessage;
 import com.scrooge.crm.clientrequest.domain.CaseService;
 import com.scrooge.crm.clientrequest.domain.RequestCase;
 import com.scrooge.crm.clientrequest.domain.context.ClientRecords.Transaction;
+import com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNote;
+import com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNoteRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -33,11 +35,13 @@ public class CaseContextService {
 
     private final CaseService cases;
     private final ClientRecordsPort records;
+    private final CaseMeetingNoteRepository meetingNotes;
     private final Clock clock;
 
-    public CaseContextService(CaseService cases, ClientRecordsPort records, Clock clock) {
+    public CaseContextService(CaseService cases, ClientRecordsPort records, CaseMeetingNoteRepository meetingNotes, Clock clock) {
         this.cases = cases;
         this.records = records;
+        this.meetingNotes = meetingNotes;
         this.clock = clock;
     }
 
@@ -46,6 +50,11 @@ public class CaseContextService {
     }
 
     public CaseContext contextFor(CaseDetail detail, String agentId) {
+        List<CaseMeetingNote> notes = meetingNotes.findByCaseIdAndRemovedAtIsNullOrderByStartedAtDesc(detail.view().requestCase().id());
+        return build(detail, agentId, notes).withMeetings(notes);
+    }
+
+    private CaseContext build(CaseDetail detail, String agentId, List<CaseMeetingNote> notes) {
         RequestCase requestCase = detail.view().requestCase();
         List<CaseContext.PastCase> past = cases.otherCasesForClient(requestCase.caseNumber(), agentId).stream()
             .map(c -> new CaseContext.PastCase(c.caseNumber(), c.category(), c.status(), c.subject(), c.createdAt()))
@@ -64,7 +73,7 @@ public class CaseContextService {
                 ? unavailable(CaseContext.Status.NOT_VISIBLE, "Client Management does not show you this client.", past)
                 : unavailable(CaseContext.Status.UNAVAILABLE, "Client Management could not be reached. Try again shortly.", past);
         }
-        Set<BigDecimal> mentioned = TransactionInsights.amountsMentioned(clientWords(requestCase, detail.messages()));
+        Set<BigDecimal> mentioned = TransactionInsights.amountsMentioned(clientWords(requestCase, detail.messages(), notes));
         List<Observation> observations = TransactionInsights.observe(found.transactions(), mentioned, now);
         return new CaseContext(CaseContext.Status.AVAILABLE, null, found, observations,
             relevant(found.transactions(), observations), past);
@@ -81,10 +90,13 @@ public class CaseContextService {
         return chosen.stream().sorted(newestFirst).toList();
     }
 
-    private static String clientWords(RequestCase requestCase, List<CaseMessage> messages) {
-        return Stream.concat(
+    /** What the client wrote, and the quotes kept from meetings, which are the client's own words by construction. */
+    private static String clientWords(RequestCase requestCase, List<CaseMessage> messages, List<CaseMeetingNote> notes) {
+        return Stream.of(
                 Stream.of(requestCase.subject(), requestCase.details()),
-                messages.stream().filter(m -> m.direction() == CaseMessage.Direction.INBOUND).map(CaseMessage::bodyText))
+                messages.stream().filter(m -> m.direction() == CaseMessage.Direction.INBOUND).map(CaseMessage::bodyText),
+                notes.stream().flatMap(n -> n.facts().statements().stream()).map(statement -> statement.quote()))
+            .flatMap(stream -> stream)
             .filter(text -> text != null)
             .collect(Collectors.joining("\n"));
     }

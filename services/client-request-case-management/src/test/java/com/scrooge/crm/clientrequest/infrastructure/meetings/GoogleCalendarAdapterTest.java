@@ -1,0 +1,82 @@
+package com.scrooge.crm.clientrequest.infrastructure.meetings;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.queryParam;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+import com.scrooge.crm.clientrequest.domain.meetings.CalendarPort.CalendarEvent;
+import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceException;
+import com.scrooge.crm.clientrequest.infrastructure.config.MeetingsProperties;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+
+class GoogleCalendarAdapterTest {
+
+    static final String CLIENT = "jane.tan@example.com";
+    static final Instant FROM = Instant.parse("2026-09-01T00:00:00Z");
+    static final Instant TO = Instant.parse("2026-10-15T00:00:00Z");
+
+    final RestClient.Builder builder = RestClient.builder();
+    final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    final GoogleCalendarAdapter adapter = new GoogleCalendarAdapter(builder.build(), new MeetingsProperties(null, null, "https://cal.test"));
+
+    @Test
+    void onlyEventsThatListTheClientAsAnAttendeeAreKeptEarliestFirst() {
+        server.expect(requestTo(startsWith("https://cal.test/calendar/v3/calendars/primary/events")))
+            .andExpect(queryParam("q", CLIENT))
+            .andExpect(queryParam("singleEvents", "true"))
+            .andExpect(queryParam("orderBy", "startTime"))
+            .andExpect(queryParam("maxResults", "20"))
+            .andExpect(header("Authorization", "Bearer token-1"))
+            .andRespond(withSuccess("""
+                {"items":[
+                  {"id":"late","summary":"Follow-up","start":{"dateTime":"2026-10-10T03:00:00Z"},"end":{"dateTime":"2026-10-10T03:30:00Z"},
+                   "attendees":[{"email":"Jane.Tan@Example.com"}]},
+                  {"id":"other","summary":"Team sync","start":{"dateTime":"2026-10-09T03:00:00Z"},
+                   "attendees":[{"email":"someone.else@example.com"}]},
+                  {"id":"cancelled","summary":"Dropped","status":"cancelled","start":{"dateTime":"2026-10-08T03:00:00Z"},
+                   "attendees":[{"email":"jane.tan@example.com"}]},
+                  {"id":"early","summary":"Card review","start":{"dateTime":"2026-10-03T10:00:00+08:00"},
+                   "attendees":[{"email":"jane.tan@example.com"}]},
+                  {"id":"noattendees","summary":"Solo","start":{"dateTime":"2026-10-02T03:00:00Z"}}
+                ]}""", MediaType.APPLICATION_JSON));
+
+        List<CalendarEvent> events = adapter.events("token-1", CLIENT, FROM, TO);
+
+        assertThat(events).extracting(CalendarEvent::id).containsExactly("early", "late");
+        assertThat(events.getFirst().start()).isEqualTo(Instant.parse("2026-10-03T02:00:00Z"));
+    }
+
+    @Test
+    void anAllDayEventStartsAtMidnightUtc() {
+        server.expect(requestTo(startsWith("https://cal.test/"))).andRespond(withSuccess("""
+            {"items":[{"id":"day","summary":"Branch visit","start":{"date":"2026-10-12"},"attendees":[{"email":"jane.tan@example.com"}]}]}""",
+            MediaType.APPLICATION_JSON));
+
+        assertThat(adapter.events("t", CLIENT, FROM, TO).getFirst().start()).isEqualTo(Instant.parse("2026-10-12T00:00:00Z"));
+    }
+
+    @Test
+    void aRefusedPermissionAsksTheAgentToReconnect() {
+        server.expect(requestTo(startsWith("https://cal.test/"))).andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+        assertThatThrownBy(() -> adapter.events("t", CLIENT, FROM, TO)).isInstanceOf(MeetingSourceException.NotConnected.class);
+    }
+
+    @Test
+    void aServerErrorIsUnavailable() {
+        server.expect(requestTo(startsWith("https://cal.test/"))).andRespond(withStatus(HttpStatus.BAD_GATEWAY));
+
+        assertThatThrownBy(() -> adapter.events("t", CLIENT, FROM, TO)).isInstanceOf(MeetingSourceException.Unavailable.class);
+    }
+}

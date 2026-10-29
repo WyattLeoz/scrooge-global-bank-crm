@@ -28,8 +28,17 @@ record ReplyFacts(
     List<RequirementCode> givenInEmail,
     List<String> findings,
     List<String> transactions,
-    List<String> pastCases
+    List<String> pastCases,
+    List<RequirementCode> givenInMeeting,
+    List<String> meetingLines,
+    String callDate
 ) {
+
+    ReplyFacts(RequestCategory category, String addressAs, String subject, String latestClientEmail, List<RequirementCode> stillNeeded,
+               List<RequirementCode> givenInEmail, List<String> findings, List<String> transactions, List<String> pastCases) {
+        this(category, addressAs, subject, latestClientEmail, stillNeeded, givenInEmail, findings, transactions, pastCases,
+            List.of(), List.of(), null);
+    }
 
     static final int MAX_TRANSACTIONS = 10;
     /**
@@ -48,6 +57,8 @@ record ReplyFacts(
             + "|my (debit |credit )?card (is|was|got|has been) (lost|stolen)|stolen card)"));
     static final int MAX_EMAIL_CHARS = 3000;
     private static final java.time.ZoneId SINGAPORE = java.time.ZoneId.of("Asia/Singapore");
+    private static final java.time.format.DateTimeFormatter DAY =
+        java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH);
     private static final java.time.format.DateTimeFormatter MONTH =
         java.time.format.DateTimeFormatter.ofPattern("MMM yyyy", java.util.Locale.ENGLISH);
 
@@ -65,7 +76,12 @@ record ReplyFacts(
             .toList();
         // The checklist stays as it is for the agent; the draft just does not ask again for what the email gave.
         List<RequirementCode> given = open.stream().filter(code -> answeredBy(code, latest)).toList();
-        List<RequirementCode> pending = open.stream().filter(code -> !given.contains(code)).toList();
+        List<RequirementCode> notGiven = open.stream().filter(code -> !given.contains(code)).toList();
+        // The same for a kept meeting statement: the agent still ticks the checklist, the draft just does not ask again.
+        Set<RequirementCode> saidInMeeting = context.meetings().stream().flatMap(n -> n.facts().statements().stream())
+            .flatMap(statement -> statement.type().requirement().stream()).collect(Collectors.toSet());
+        List<RequirementCode> givenInMeeting = notGiven.stream().filter(saidInMeeting::contains).toList();
+        List<RequirementCode> pending = notGiven.stream().filter(code -> !givenInMeeting.contains(code)).toList();
         List<Observation> relevant = relevantTo(requestCase.category(), context.observations());
         List<String> findings = relevant.stream().map(Observation::summary).toList();
         Set<UUID> pointedAt = relevant.stream().flatMap(o -> o.transactionIds().stream()).collect(Collectors.toSet());
@@ -86,7 +102,19 @@ record ReplyFacts(
             ? context.records().profile().firstName()
             : blankToNull(requestCase.clientName());
         return new ReplyFacts(requestCase.category(), name, requestCase.subject(), truncate(latest),
-            pending, given, findings, transactions, pastCases);
+            pending, given, findings, transactions, pastCases, givenInMeeting, meetingLines(context),
+            context.meetings().isEmpty() ? null : DAY.format(context.meetings().getFirst().startedAt().atZone(SINGAPORE)));
+    }
+
+    /** What the stored meeting notes say, as short lines: when, the summary, and what the agent said they would do. */
+    private static List<String> meetingLines(CaseContext context) {
+        List<String> lines = new ArrayList<>();
+        context.meetings().forEach(note -> {
+            String day = DAY.format(note.startedAt().atZone(SINGAPORE));
+            lines.add("Call on " + day + ": " + note.summary());
+            note.facts().agentCommitments().forEach(commitment -> lines.add("On the call on " + day + " the agent said they would: " + commitment));
+        });
+        return lines;
     }
 
     /**
@@ -121,6 +149,8 @@ record ReplyFacts(
         List<String> lines = new ArrayList<>();
         stillNeeded.forEach(code -> lines.add("Still needed: " + code.label()));
         givenInEmail.forEach(code -> lines.add("Given in the email, not asked again: " + code.label()));
+        givenInMeeting.forEach(code -> lines.add("Said in the meeting, not asked again: " + code.label()));
+        lines.addAll(meetingLines);
         lines.addAll(findings);
         if (!transactions.isEmpty()) {
             lines.add(transactions.size() + " recent or matching transactions");

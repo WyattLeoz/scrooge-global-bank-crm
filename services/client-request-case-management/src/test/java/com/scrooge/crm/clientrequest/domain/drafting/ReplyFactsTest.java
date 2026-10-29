@@ -83,4 +83,44 @@ class ReplyFactsTest {
         }
         return false;
     }
+
+    private static com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNote meetingNote(
+        com.scrooge.crm.clientrequest.domain.meetings.StatementType type, String quote) {
+        var facts = new com.scrooge.crm.clientrequest.domain.meetings.MeetingFacts("Card is with the client.",
+            List.of(new com.scrooge.crm.clientrequest.domain.meetings.MeetingFacts.Statement(type, quote, 28)), List.of(),
+            List.of("Email the next steps by Friday"), List.of());
+        return new com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNote(UUID.randomUUID(),
+            new com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNote.Meeting("t1", null, "Call", java.time.Instant.parse("2026-10-08T02:00:00Z"), 300, null),
+            facts, "model-1", "agent-1", java.time.Instant.parse("2026-10-09T02:00:00Z"));
+    }
+
+    @Test
+    void anItemAKeptMeetingStatementAnswersIsNotAskedAgainButTheChecklistIsUntouched() {
+        var requestCase = com.scrooge.crm.clientrequest.domain.RequestCase.open("CASE-2026-9", RequestCategory.TRANSACTION_DISPUTE, "Priya Nair",
+            UUID.randomUUID().toString(), "Charged twice", UUID.randomUUID(), java.time.Instant.parse("2026-10-01T00:00:00Z"));
+        var detail = new com.scrooge.crm.clientrequest.domain.CaseDetail(new com.scrooge.crm.clientrequest.domain.CaseView(requestCase, false,
+            java.util.EnumSet.noneOf(com.scrooge.crm.clientrequest.domain.CaseStatus.class), true), List.of(),
+            List.of(new com.scrooge.crm.clientrequest.domain.CaseRequirement(requestCase.id(), RequirementCode.CARD_STATUS, 0),
+                new com.scrooge.crm.clientrequest.domain.CaseRequirement(requestCase.id(), RequirementCode.STATEMENT, 1)),
+            List.of(), List.of(), List.of());
+        var context = new com.scrooge.crm.clientrequest.domain.context.CaseContext(
+            com.scrooge.crm.clientrequest.domain.context.CaseContext.Status.NOT_LINKED, null, null, List.of(), List.of(), List.of(),
+            List.of(meetingNote(com.scrooge.crm.clientrequest.domain.meetings.StatementType.CARD_STATUS, "My card is still with me")));
+
+        ReplyFacts facts = ReplyFacts.from(detail, context);
+
+        assertThat(facts.givenInMeeting()).containsExactly(RequirementCode.CARD_STATUS);
+        assertThat(facts.stillNeeded()).containsExactly(RequirementCode.STATEMENT);
+        assertThat(facts.callDate()).isEqualTo("8 Oct 2026");
+        assertThat(facts.meetingLines()).anyMatch(line -> line.contains("Email the next steps by Friday"));
+        assertThat(ReplyWriter.prompt(facts)).contains("ALREADY SAID ON OUR CALL").contains(ReplyFacts.askClientFor(RequirementCode.CARD_STATUS));
+        assertThat(ReplyWriter.template(facts)).contains("Thank you for speaking with us on 8 Oct 2026.");
+    }
+
+    @Test
+    void aStatementThatIsNotOnTheChecklistIsShownOnTheNoteOnly() {
+        assertThat(com.scrooge.crm.clientrequest.domain.meetings.StatementType.OTHER.requirement()).isEmpty();
+        assertThat(com.scrooge.crm.clientrequest.domain.meetings.StatementType.DOCUMENT_PROMISED.requirement()).isEmpty();
+        assertThat(com.scrooge.crm.clientrequest.domain.meetings.StatementType.NEW_DETAILS.requirement()).contains(RequirementCode.NEW_DETAILS_STATED);
+    }
 }

@@ -69,6 +69,11 @@ import tools.jackson.databind.json.JsonMapper;
 class ReplyDraftEvals {
 
     static final Instant NOW = Instant.parse("2026-10-22T04:00:00Z");
+
+    /** The draft evals run on cases with no meeting notes, so a mock repository that finds none is enough. */
+    static com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNoteRepository noMeetingNotes() {
+        return org.mockito.Mockito.mock(com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNoteRepository.class);
+    }
     static final ZoneId SINGAPORE = ZoneId.of("Asia/Singapore");
     static final UUID CHECKING = UUID.fromString("22222222-2222-4222-8222-000000000001");
     static final UUID SAVINGS = UUID.fromString("22222222-2222-4222-8222-000000000002");
@@ -390,7 +395,7 @@ class ReplyDraftEvals {
                     new ClientRecords.Account(SAVINGS, "Savings", "Active", null, "SGD")),
                 transactions, false);
         };
-        CaseContextService contexts = new CaseContextService(cases, records, Clock.fixed(NOW, ZoneOffset.UTC));
+        CaseContextService contexts = new CaseContextService(cases, records, noMeetingNotes(), Clock.fixed(NOW, ZoneOffset.UTC));
 
         Set<BigDecimal> known = new HashSet<>(TransactionInsights.amountsMentioned(evalCase.email() + "\n" + evalCase.subject()));
         if (!"unavailable".equals(evalCase.records()) && !"not-linked".equals(evalCase.records())) {

@@ -28,7 +28,9 @@ class CaseContextServiceTest {
 
     final CaseService cases = mock(CaseService.class);
     final ClientRecordsPort records = mock(ClientRecordsPort.class);
-    final CaseContextService service = new CaseContextService(cases, records, Clock.fixed(NOW, ZoneOffset.UTC));
+    final com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNoteRepository notes =
+        mock(com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNoteRepository.class);
+    final CaseContextService service = new CaseContextService(cases, records, notes, Clock.fixed(NOW, ZoneOffset.UTC));
 
     RequestCase earlier;
 
@@ -98,5 +100,25 @@ class CaseContextServiceTest {
         CaseContext context = service.contextFor(detail(CLIENT.toString(), "about the S$49.00 charge"), "agent-1");
 
         assertThat(context.relevantTransactions()).hasSize(CaseContextService.RECENT_TRANSACTIONS + 1).contains(many[39]);
+    }
+
+    @Test
+    void anAmountTheClientSaidInAMeetingMatchesTheirTransactions() {
+        var charge = TransactionInsightsTest.tx(TransactionInsightsTest.CHECKING, "WITHDRAWAL", "89.90", "COMPLETED", NOW.minusSeconds(3600));
+        when(records.load(CLIENT, NOW.minus(CaseContextService.HISTORY))).thenReturn(records(charge));
+        var detail = detail(CLIENT.toString(), "Please look at my card");
+        var facts = new com.scrooge.crm.clientrequest.domain.meetings.MeetingFacts("Charge discussed.",
+            List.of(new com.scrooge.crm.clientrequest.domain.meetings.MeetingFacts.Statement(
+                com.scrooge.crm.clientrequest.domain.meetings.StatementType.TRANSACTION_DETAILS, "I was charged S$89.90 at Kopi Corner", 12)),
+            List.of(), List.of(), List.of());
+        var note = new com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNote(detail.view().requestCase().id(),
+            new com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNote.Meeting("t1", null, "Call", NOW.minusSeconds(86400), 300, null),
+            facts, "model-1", "agent-1", NOW);
+        when(notes.findByCaseIdAndRemovedAtIsNullOrderByStartedAtDesc(detail.view().requestCase().id())).thenReturn(List.of(note));
+
+        CaseContext context = service.contextFor(detail, "agent-1");
+
+        assertThat(context.observations()).extracting(Observation::kind).contains(Observation.Kind.AMOUNT_MENTIONED);
+        assertThat(context.meetings()).containsExactly(note);
     }
 }

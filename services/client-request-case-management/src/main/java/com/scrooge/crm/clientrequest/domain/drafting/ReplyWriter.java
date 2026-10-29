@@ -41,6 +41,11 @@ final class ReplyWriter {
         Start with "Dear <client name to address>," and end with "Kind regards," and then "[Your name]" on its own line.
         Reply with the email body only.""";
 
+    /** Added only when the case has a meeting note, so a case without one gets the same prompt as before meetings existed. */
+    private static final String CALL_RULE = """
+        Facts from a call with the client are given. You may say "as discussed on our call on <date>", using only those
+        facts. Do not ask again for anything the call already answered, and never promise more than the call facts state.""";
+
     private static final Pattern LONG_NUMBER = Pattern.compile("(?<![\\d])\\d(?:[ -]?\\d){8,}(?![\\d])");
     private static final Pattern NRIC = Pattern.compile("\\b([STFGM])\\d{4}(\\d{3}[A-Z])\\b");
     private static final Pattern CASE_NUMBER = Pattern.compile("\\bCASE-\\d{4}-\\d+\\b");
@@ -63,6 +68,10 @@ final class ReplyWriter {
     private ReplyWriter() {
     }
 
+    static String systemPrompt(ReplyFacts facts) {
+        return facts.callDate() == null ? SYSTEM_PROMPT : SYSTEM_PROMPT + "\n" + CALL_RULE;
+    }
+
     static String prompt(ReplyFacts facts) {
         StringBuilder prompt = new StringBuilder();
         prompt.append("CATEGORY: ").append(ReplyFacts.label(facts.category())).append('\n');
@@ -73,6 +82,11 @@ final class ReplyWriter {
             .map(code -> ReplyFacts.askClientFor(code) + skipHint(code)).toList());
         section(prompt, "THE CLIENT'S EMAIL ALREADY GIVES (do not ask for these again)", facts.givenInEmail().stream()
             .map(ReplyFacts::askClientFor).toList());
+        if (facts.callDate() != null) {
+            section(prompt, "THE CLIENT ALREADY SAID ON OUR CALL (do not ask for these again)", facts.givenInMeeting().stream()
+                .map(ReplyFacts::askClientFor).toList());
+            section(prompt, "FROM OUR CALL WITH THE CLIENT", facts.meetingLines());
+        }
         section(prompt, "FINDINGS FROM THE CLIENT'S RECORDS", facts.findings());
         section(prompt, "RELEVANT TRANSACTIONS (time | type | amount | status)", facts.transactions());
         section(prompt, "THIS CLIENT'S EARLIER CASES", facts.pastCases());
@@ -82,6 +96,9 @@ final class ReplyWriter {
     static String template(ReplyFacts facts) {
         StringBuilder text = new StringBuilder();
         text.append("Dear ").append(facts.addressAs() == null ? "Sir or Madam" : facts.addressAs()).append(",\n\n");
+        if (facts.callDate() != null) {
+            text.append("Thank you for speaking with us on ").append(facts.callDate()).append(".\n\n");
+        }
         text.append("Thank you for your email");
         if (facts.subject() != null && !facts.subject().isBlank()) {
             text.append(" regarding \"").append(facts.subject().strip()).append('"');

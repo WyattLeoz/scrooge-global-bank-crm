@@ -102,7 +102,9 @@ export type CaseEventType =
   | 'CLASSIFIED'
   | 'REQUIREMENT_UPDATED'
   | 'REPLY_SENT'
-  | 'CLIENT_REPLIED';
+  | 'CLIENT_REPLIED'
+  | 'MEETING_NOTE_ADDED'
+  | 'MEETING_NOTE_REMOVED';
 
 export interface CaseEvent {
   type: CaseEventType;
@@ -419,6 +421,13 @@ export function createCasesApi(agentId: string) {
     ) => call<CaseDetail>(agentId, `${cases(caseNumber)}/requirements/${encodeURIComponent(code)}`, { method: 'PUT', body }),
     clientContext: (caseNumber: string) => call<CaseClientContext>(agentId, `${cases(caseNumber)}/client-context`),
     documentChecks: (caseNumber: string) => call<{ documents: CheckedDocument[] }>(agentId, `${cases(caseNumber)}/document-checks`),
+    /** Stored meeting notes; with find, also the client's meetings from the agent's Calendar and Fireflies. Nothing is stored by looking. */
+    meetings: (caseNumber: string, find = false) =>
+      call<MeetingOverview>(agentId, `${cases(caseNumber)}/meetings${find ? '?find=true' : ''}`),
+    addMeeting: (caseNumber: string, firefliesTranscriptId: string) =>
+      call<MeetingNote>(agentId, `${cases(caseNumber)}/meetings`, { method: 'POST', body: { firefliesTranscriptId } }),
+    removeMeeting: (caseNumber: string, noteId: string) =>
+      call<void>(agentId, `${cases(caseNumber)}/meetings/${encodeURIComponent(noteId)}`, { method: 'DELETE' }),
     replyDraft: (caseNumber: string) => call<ReplyDraft>(agentId, `${cases(caseNumber)}/reply-draft`, { method: 'POST' }),
     reply: (caseNumber: string, body: string) =>
       call<CaseDetail>(agentId, `${cases(caseNumber)}/replies`, { method: 'POST', body: { body } }),
@@ -439,5 +448,75 @@ export function createMailboxApi(agentId: string) {
     preferences: () => call<MailboxPreferences>(agentId, '/mailbox/preferences'),
     savePreferences: (body: MailboxPreferences) => call<MailboxPreferences>(agentId, '/mailbox/preferences', { method: 'PUT', body }),
     fetch: () => call<FetchResult>(agentId, '/mailbox/fetch', { method: 'POST' }),
+  };
+}
+
+export type MeetingStatementType = 'NEW_DETAILS' | 'DISPUTE_REASON' | 'CARD_STATUS' | 'TRANSACTION_DETAILS' | 'DOCUMENT_PROMISED' | 'OTHER';
+
+/** What the client said, word for word, and where in the recording. Kept only if the words are in the recording. */
+export interface MeetingStatement {
+  type: MeetingStatementType;
+  quote: string;
+  atSeconds: number;
+}
+
+/** The checked facts of one meeting. The transcript is never stored. */
+export interface MeetingNote {
+  id: string;
+  provider: string;
+  title: string;
+  startedAt: string;
+  durationSeconds: number | null;
+  sourceUrl: string | null;
+  summary: string;
+  statements: MeetingStatement[];
+  amounts: string[];
+  agentCommitments: string[];
+  followUps: string[];
+  addedBy: string;
+  addedAt: string;
+}
+
+/** A past meeting with the client. transcriptId is null when only the Calendar knows of it. */
+export interface MeetingCandidate {
+  transcriptId: string | null;
+  title: string;
+  startedAt: string;
+  durationSeconds: number | null;
+  hasTranscript: boolean;
+  alreadyAdded: boolean;
+}
+
+export type MeetingLookupStatus = 'NOT_RUN' | 'OK' | 'PARTIAL' | 'UNAVAILABLE' | 'NO_CLIENT_EMAIL' | 'CASE_CLOSED' | 'READ_ONLY';
+
+export interface MeetingLookup {
+  status: MeetingLookupStatus;
+  message: string | null;
+}
+
+export interface MeetingOverview {
+  notes: MeetingNote[];
+  candidates: MeetingCandidate[];
+  nextMeeting: { title: string; startsAt: string } | null;
+  lookup: MeetingLookup;
+}
+
+export type CalendarState = 'NOT_CONFIGURED' | 'NOT_CONNECTED' | 'RECONNECT_FOR_CALENDAR' | 'CONNECTED';
+export type FirefliesState = 'NOT_CONFIGURED' | 'NOT_CONNECTED' | 'CONNECTED';
+
+export interface MeetingSources {
+  calendar: { state: CalendarState };
+  fireflies: { state: FirefliesState; accountEmail: string | null; connectedAt: string | null };
+  /** True when bundled example meetings stand in for both sources (CRM_MEETINGS_PROVIDER=seed). */
+  builtIn: boolean;
+}
+
+/** The agent's own meeting sources: Google Calendar comes with the Gmail connection; the Fireflies key is saved here. */
+export function createMeetingSourcesApi(agentId: string) {
+  return {
+    status: () => call<MeetingSources>(agentId, '/mailbox/meeting-sources'),
+    saveFireflies: (apiKey: string) =>
+      call<MeetingSources['fireflies']>(agentId, '/mailbox/meeting-sources/fireflies', { method: 'PUT', body: { apiKey } }),
+    disconnectFireflies: () => call<void>(agentId, '/mailbox/meeting-sources/fireflies', { method: 'DELETE' }),
   };
 }

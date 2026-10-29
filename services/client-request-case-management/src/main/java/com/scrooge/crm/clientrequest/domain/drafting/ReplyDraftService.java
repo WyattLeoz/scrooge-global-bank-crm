@@ -33,9 +33,9 @@ public class ReplyDraftService {
         this.model = model;
     }
 
-    private String complete(String caseNumber, String prompt) {
+    private String complete(String caseNumber, String system, String prompt) {
         try {
-            return model.complete(ReplyWriter.SYSTEM_PROMPT, prompt, MAX_TOKENS, TEMPERATURE);
+            return model.complete(system, prompt, MAX_TOKENS, TEMPERATURE);
         } catch (RuntimeException e) {
             // The prompt holds client data, so only the failure type is logged.
             log.warn("Reply draft model call failed for {}: {}", caseNumber, e.getClass().getSimpleName());
@@ -62,12 +62,13 @@ public class ReplyDraftService {
         String fallback = recordsDown ? "records-unavailable" : model.isEnabled() ? null : "model-off";
         if (model.isEnabled() && !recordsDown) {
             String prompt = ReplyWriter.prompt(facts);
-            written = complete(caseNumber, prompt);
+            String system = ReplyWriter.systemPrompt(facts);
+            written = complete(caseNumber, system, prompt);
             String claim = written == null ? null : ReplyWriter.claimedOutcome(written);
             if (claim != null) {
                 // Text in the email (a fake "attached document", say) can talk the model into saying a change was
                 // made. A rule in the prompt was not enough, so the draft is checked: one rewrite, then the template.
-                written = complete(caseNumber, prompt + ReplyWriter.withoutClaim(claim));
+                written = complete(caseNumber, system, prompt + ReplyWriter.withoutClaim(claim));
                 if (written != null && ReplyWriter.claimedOutcome(written) != null) {
                     written = null;
                     fallback = "claimed-outcome";

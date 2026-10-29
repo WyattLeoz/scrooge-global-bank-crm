@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useCurrentUser } from '../auth/session';
-import { createCasesApi, createMailboxApi } from './clientRequests';
+import { createCasesApi, createMailboxApi, createMeetingSourcesApi } from './clientRequests';
 
 /** Case service client bound to the signed-in agent. */
 export function useCasesApi() {
@@ -12,6 +12,12 @@ export function useCasesApi() {
 export function useMailboxApi() {
   const { id } = useCurrentUser();
   return useMemo(() => createMailboxApi(id), [id]);
+}
+
+/** The signed-in agent's own Fireflies key and Calendar state. */
+export function useMeetingSourcesApi() {
+  const { id } = useCurrentUser();
+  return useMemo(() => createMeetingSourcesApi(id), [id]);
 }
 
 export function formatCaseDate(iso: string) {

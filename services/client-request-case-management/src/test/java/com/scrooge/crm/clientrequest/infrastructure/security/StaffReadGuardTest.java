@@ -30,12 +30,14 @@ class StaffReadGuardTest {
     }
     @Test void bothAdministratorRolesCanBrowseOnlyStoredWorkspaceReads() throws Exception {
         for (String role : new String[] {"ADMIN", "ROOT_ADMIN"}) {
-            for (String path : new String[] {"/api/v1/cases", "/api/v1/cases/CASE-2026-1"})
+            for (String path : new String[] {"/api/v1/cases", "/api/v1/cases/CASE-2026-1", "/api/v1/cases/CASE-2026-1/meetings"})
                 assertThat(call("GET", path, role).getStatus()).as(role + " " + path).isEqualTo(204);
-            for (String method : new String[] {"POST", "PATCH", "PUT", "DELETE"})
+            for (String method : new String[] {"POST", "PATCH", "PUT", "DELETE"}) {
                 assertThat(call(method, "/api/v1/cases/CASE-2026-1", role).getStatus()).isEqualTo(403);
+                assertThat(call(method, "/api/v1/cases/CASE-2026-1/meetings", role).getStatus()).isEqualTo(403);
+            }
             for (String path : new String[] {"/api/v1/mailbox/status", "/api/v1/cases/CASE-1/attachments/a1",
-                "/api/v1/cases/CASE-1/client-context"})
+                "/api/v1/cases/CASE-1/client-context", "/api/v1/mailbox/meeting-sources"})
                 assertThat(call("GET", path, role).getStatus()).isEqualTo(403);
         }
     }

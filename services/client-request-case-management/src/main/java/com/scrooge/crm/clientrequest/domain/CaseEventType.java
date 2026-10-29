@@ -13,5 +13,9 @@ public enum CaseEventType {
     /** The agent sent the client a reply from the case. */
     REPLY_SENT,
     /** The client wrote again in the same email thread. */
-    CLIENT_REPLIED
+    CLIENT_REPLIED,
+    /** A checked meeting note was added from a meeting with the client. */
+    MEETING_NOTE_ADDED,
+    /** A meeting note was removed. */
+    MEETING_NOTE_REMOVED
 }

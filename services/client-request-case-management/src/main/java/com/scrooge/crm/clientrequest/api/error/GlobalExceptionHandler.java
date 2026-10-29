@@ -5,6 +5,8 @@ import com.scrooge.crm.clientrequest.domain.CaseLockedException;
 import com.scrooge.crm.clientrequest.domain.CaseNotFoundException;
 import com.scrooge.crm.clientrequest.domain.CaseNotRepliableException;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
+import com.scrooge.crm.clientrequest.domain.meetings.MeetingNoteException;
+import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceException;
 import com.scrooge.crm.clientrequest.domain.CaseValidationException;
 import com.scrooge.crm.clientrequest.domain.IllegalCaseTransitionException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -97,6 +99,26 @@ public class GlobalExceptionHandler {
         }
         log.warn("gmail unavailable: {}", exception.getMessage());
         return respond(HttpStatus.BAD_GATEWAY, "gmail-unavailable", "Gmail is unavailable", "Gmail did not respond. Try again shortly.", request);
+    }
+
+    @ExceptionHandler(MeetingNoteException.class)
+    ResponseEntity<ProblemDetail> handleMeetingNote(MeetingNoteException exception, HttpServletRequest request) {
+        if (exception instanceof MeetingNoteException.ModelOff) {
+            return respond(HttpStatus.CONFLICT, "meeting-notes-need-model", "Meeting notes need the model", exception.getMessage(), request);
+        }
+        return respond(HttpStatus.UNPROCESSABLE_ENTITY, "meeting-note-unprocessable", "Meeting note not added", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(MeetingSourceException.class)
+    ResponseEntity<ProblemDetail> handleMeetingSource(MeetingSourceException exception, HttpServletRequest request) {
+        if (exception instanceof MeetingSourceException.NotConnected) {
+            return respond(HttpStatus.CONFLICT, "meeting-source-not-connected", "Meeting source not connected", exception.getMessage(), request);
+        }
+        if (exception instanceof MeetingSourceException.Rejected) {
+            return respond(HttpStatus.UNPROCESSABLE_ENTITY, "meeting-source-rejected", "Meeting source refused the key", exception.getMessage(), request);
+        }
+        log.warn("meeting source unavailable: {}", exception.getMessage());
+        return respond(HttpStatus.SERVICE_UNAVAILABLE, "meeting-source-unavailable", "Meeting source unavailable", exception.getMessage(), request);
     }
 
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)

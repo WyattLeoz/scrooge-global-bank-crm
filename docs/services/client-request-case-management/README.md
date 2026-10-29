@@ -44,6 +44,10 @@ Each agent orders their own open cases with their own rules (`priority_rule_set`
 
 `CRM_CLASSIFICATION_PROVIDER=bedrock` uses Amazon Bedrock's Converse API, so any Bedrock model works by changing `CRM_CLASSIFICATION_MODEL_ID` (for example `amazon.nova-lite-v1:0`) and `CRM_CLASSIFICATION_REGION`. AWS credentials come from the default chain (the task role when deployed). The model's answer is validated (JSON, known category, confidence 0 to 1); an unusable answer is retried once, then keyword rules decide. Keyword answers and answers below `CRM_CLASSIFICATION_MIN_CONFIDENCE` (0.6) are marked for the agent to confirm. With `keywords` (the default) no model is called.
 
+## Meeting notes
+
+An Agent can add facts from a meeting with the case's client. **Find meetings** looks in the Agent's own Google Calendar and Fireflies and stores nothing. **Add to case** reads one transcript once, has the model pick out what matters to the case, and checks every fact in code against the transcript. Only the checked facts are stored, never the transcript. See [api](api.md#meeting-notes) for the rules and [setup](setup.md#meeting-notes) for what each Agent and the team must set up.
+
 ## Component details
 
 Spring Boot service that owns agent case requests and their lifecycle. Cases come from an agent's own Gmail (each email from one of the agent's registered clients becomes a classified case) or are created manually.

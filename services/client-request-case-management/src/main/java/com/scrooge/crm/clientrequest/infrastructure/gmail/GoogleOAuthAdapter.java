@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxAuthorizationPort;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
+import com.scrooge.crm.clientrequest.domain.meetings.CalendarPort;
 import com.scrooge.crm.clientrequest.infrastructure.config.GmailProperties;
 import com.scrooge.crm.clientrequest.infrastructure.config.HttpClientConfig;
 import java.net.URI;
@@ -62,7 +63,8 @@ class GoogleOAuthAdapter implements MailboxAuthorizationPort {
             .queryParam("state", state)
             .queryParam("code_challenge", codeChallenge)
             .queryParam("code_challenge_method", "S256")
-            .queryParam("scope", READ_SCOPE + " " + SEND_SCOPE)
+            // Calendar is asked for too but optional: exchangeCode still requires only the Gmail permissions.
+            .queryParam("scope", READ_SCOPE + " " + SEND_SCOPE + " " + CalendarPort.SCOPE)
             .queryParam("access_type", "offline")
             .queryParam("prompt", "consent")
             .build().encode().toUri();

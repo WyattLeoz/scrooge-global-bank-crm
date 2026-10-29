@@ -10,6 +10,7 @@ import { ErrorPanel } from '../components/ui/misc';
 import { Badge } from '../components/ui/Badge';
 import { CaseForm } from '../components/cases/CaseForm';
 import { ClientContextCard } from '../components/cases/ClientContextCard';
+import { MeetingNotesCard } from '../components/cases/MeetingNotesCard';
 import {
   AttachmentsCard,
   CaseSourceLabel,
@@ -20,7 +21,15 @@ import {
   RequirementsCard,
 } from '../components/cases/CaseWorkspace';
 import { useToast } from '../api';
-import { CATEGORY_LABEL, REASON_REQUIRED, STATUS_LABEL, type CaseDetail, type CaseEvent, type CaseStatus } from '../api/clientRequests';
+import {
+  CATEGORY_LABEL,
+  REASON_REQUIRED,
+  STATUS_LABEL,
+  type CaseDetail,
+  type CaseEvent,
+  type CaseStatus,
+  type MeetingNote,
+} from '../api/clientRequests';
 import { formatCaseDate, useCasesApi } from '../api/useCasesApi';
 import type { CaseStatus as StatusLabel } from '../types';
 
@@ -50,6 +59,10 @@ function describe(event: CaseEvent) {
       return 'Reply sent';
     case 'CLIENT_REPLIED':
       return 'Client replied';
+    case 'MEETING_NOTE_ADDED':
+      return 'Meeting note added';
+    case 'MEETING_NOTE_REMOVED':
+      return 'Meeting note removed';
   }
 }
 
@@ -67,6 +80,7 @@ export function CaseWorkPage() {
     shown.current += 1;
     setShownDetail(next);
   }, []);
+  const [meetingNotes, setMeetingNotes] = useState<MeetingNote[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -212,6 +226,12 @@ export function CaseWorkPage() {
           </Card>
 
           <ClientContextCard caseNumber={c.caseNumber} />
+          <MeetingNotesCard
+            caseNumber={c.caseNumber}
+            clientName={c.clientName}
+            closed={c.status === 'REJECTED' || c.status === 'COMPLETED'}
+            onNotes={setMeetingNotes}
+          />
           <EmailThreadCard detail={detail} />
           <ReplyCard detail={detail} busy={busy} run={run} />
 
@@ -230,7 +250,7 @@ export function CaseWorkPage() {
         </div>
 
         <div className="space-y-6">
-          <RequirementsCard detail={detail} busy={busy} run={run} />
+          <RequirementsCard detail={detail} busy={busy} run={run} meetingNotes={meetingNotes} />
 
           <Card className="p-5">
             <h2 className="text-sm font-semibold text-ink">Change status</h2>

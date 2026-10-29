@@ -14,6 +14,7 @@ import { Pagination } from '../components/ui/Pagination';
 import { Badge } from '../components/ui/Badge';
 import { SelectField } from '../components/ui/Field';
 import { GmailIntakePanel } from '../components/cases/GmailIntakePanel';
+import { MeetingSourcesPanel } from '../components/cases/MeetingSourcesPanel';
 import {
   CASE_STATUSES,
   CATEGORY_LABEL,
@@ -119,6 +120,9 @@ export function CaseInboxPage() {
 
       <div className="mt-4">
         <GmailIntakePanel landing={params.get('gmail')} onFetched={load} />
+      </div>
+      <div className="mt-4">
+        <MeetingSourcesPanel />
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">

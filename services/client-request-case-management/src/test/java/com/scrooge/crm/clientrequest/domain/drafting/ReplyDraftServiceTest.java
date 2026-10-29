@@ -203,6 +203,20 @@ class ReplyDraftServiceTest {
     }
 
     @Test
+    void callWordingAppearsOnlyWhenTheCaseHasAMeetingNote() {
+        var without = new ReplyFacts(RequestCategory.TRANSACTION_DISPUTE, "Priya", "Charged twice",
+            "I was charged S$89.90 twice.", List.of(RequirementCode.STATEMENT), List.of(), List.of(), List.of(), List.of());
+        assertThat(ReplyWriter.prompt(without)).doesNotContainIgnoringCase("call");
+        assertThat(ReplyWriter.systemPrompt(without)).isEqualTo(ReplyWriter.SYSTEM_PROMPT).doesNotContainIgnoringCase("call");
+
+        var with = new ReplyFacts(RequestCategory.TRANSACTION_DISPUTE, "Priya", "Charged twice",
+            "I was charged S$89.90 twice.", List.of(RequirementCode.STATEMENT), List.of(), List.of(), List.of(), List.of(),
+            List.of(RequirementCode.CARD_STATUS), List.of("Call on 8 Oct 2026: card is with the client"), "8 Oct 2026");
+        assertThat(ReplyWriter.prompt(with)).contains("THE CLIENT ALREADY SAID ON OUR CALL", "FROM OUR CALL WITH THE CLIENT");
+        assertThat(ReplyWriter.systemPrompt(with)).startsWith(ReplyWriter.SYSTEM_PROMPT).contains("as discussed on our call on <date>");
+    }
+
+    @Test
     void sayingTheBankCanSeeAChargeIsRecognised() {
         assertThat(ReplyWriter.claimsToSee("We can see two charges of S$89.90 on your account.")).isTrue();
         assertThat(ReplyWriter.claimsToSee("We have located the transaction you described.")).isTrue();

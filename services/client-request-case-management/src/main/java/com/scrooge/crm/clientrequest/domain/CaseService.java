@@ -382,6 +382,25 @@ public class CaseService {
         return detail(requestCase, agentId);
     }
 
+    /** The agent's open case, for work kept beside it such as meeting notes. A closed case is refused. */
+    @Transactional(readOnly = true)
+    public RequestCase openCase(String caseNumber, String agentId) {
+        return loadOpen(caseNumber, agentId);
+    }
+
+    /** Whether this is the caller's own case. An administrator reading a case in their legal entity is not its agent. */
+    public boolean isAssignedTo(RequestCase requestCase, String agentId) {
+        return requestCase.assignedTo(callerUserId(agentId));
+    }
+
+    /** Puts a meeting note change on the case timeline and the audit outbox, in the caller's transaction. */
+    @Transactional
+    public void recordMeetingEvent(RequestCase requestCase, String agentId, CaseEventType type, String note) {
+        Instant now = clock.instant();
+        requestCase.touch(now);
+        record(requestCase, new CaseEvent(requestCase.id(), type, agentId, null, null, note, now));
+    }
+
     private void recordInbound(RequestCase requestCase, MailMessage mail) {
         messages.save(CaseMessage.inbound(requestCase.id(), mail));
         for (MailMessage.Attachment attachment : mail.attachments()) {

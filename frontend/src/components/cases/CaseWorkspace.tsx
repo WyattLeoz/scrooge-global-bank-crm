@@ -13,10 +13,12 @@ import {
   type CaseSummary,
   type CheckedDocument,
   type DocumentKind,
+  type MeetingNote,
   type ReplyDraft,
   type RequirementStatus,
 } from '../../api/clientRequests';
 import { DocumentChecksList, ReadingWarnings } from './DocumentChecks';
+import { evidenceText, meetingEvidence } from './meetingNotes';
 import { formatCaseDate, useCasesApi } from '../../api/useCasesApi';
 
 /** Where a case came from, shown wherever cases are listed: email cases can be answered in the CRM. */
@@ -123,8 +125,20 @@ const STATUS_TEXT: Record<RequirementStatus, string> = {
 };
 
 /** What the category needs before approval. The agent decides each item; nothing is ticked automatically. */
-export function RequirementsCard({ detail, busy, run }: { detail: CaseDetail; busy: boolean; run: Run }) {
+export function RequirementsCard({
+  detail,
+  busy,
+  run,
+  meetingNotes = [],
+}: {
+  detail: CaseDetail;
+  busy: boolean;
+  run: Run;
+  /** Kept meeting statements show under the pending item they answer. They never tick it. */
+  meetingNotes?: MeetingNote[];
+}) {
   const c = detail.requestCase;
+  const evidence = meetingEvidence(detail.requirements, meetingNotes);
   const api = useCasesApi();
   const [documents, setDocuments] = useState<CheckedDocument[]>([]);
   // Read again whenever an attachment is read, or its reading changes.
@@ -166,6 +180,7 @@ export function RequirementsCard({ detail, busy, run }: { detail: CaseDetail; bu
             requirement={requirement}
             attachments={detail.attachments}
             documents={documents.filter((d) => d.requirement === requirement.code && d.checks.length > 0)}
+            said={(evidence[requirement.code] ?? []).map(evidenceText)}
             locked={busy || c.nextStatuses.length === 0}
             run={run}
           />
@@ -180,6 +195,7 @@ function RequirementRow({
   requirement,
   attachments,
   documents,
+  said,
   locked,
   run,
 }: {
@@ -188,6 +204,8 @@ function RequirementRow({
   attachments: CaseAttachment[];
   /** Documents read as evidence for this item, with their checks. */
   documents: CheckedDocument[];
+  /** What the client said in a meeting that answers this item, already worded for the agent. */
+  said: string[];
   locked: boolean;
   run: Run;
 }) {
@@ -215,6 +233,11 @@ function RequirementRow({
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium text-ink">{requirement.label}</div>
           <div className="text-xs text-slate-500">{requirement.guidance}</div>
+          {said.map((line) => (
+            <div key={line} className="mt-1 text-xs text-sky-800">
+              {line}
+            </div>
+          ))}
           {linked && (
             <div className="mt-1 flex items-center gap-1 text-xs text-slate-600">
               <Paperclip size={11} aria-hidden /> {linked.filename}

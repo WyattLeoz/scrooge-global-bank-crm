@@ -85,6 +85,47 @@ The case page's **Client** card reads Client Management live, with the agent's o
 
 **Local testing:** set `CRM_CLIENT_MANAGEMENT_LOCAL_IDENTITY=agent.active-assigned` (local profile only) and run Client Management with its `local-console` profile. Calls then use that preset's `X-CRM-Local-Identity` header instead of a token.
 
+## Meeting notes
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/api/v1/mailbox/meeting-sources` | `{calendar: {state}, fireflies: {state, accountEmail, connectedAt}, builtIn}`. `builtIn` is true only with `CRM_MEETINGS_PROVIDER=seed`, where example meetings stand in for both sources and nothing can be connected. |
+| PUT | `/api/v1/mailbox/meeting-sources/fireflies` | `{apiKey}`. Checked with Fireflies, then saved sealed. A key Fireflies refuses answers 422 and is not saved. |
+| DELETE | `/api/v1/mailbox/meeting-sources/fireflies` | Disconnect. |
+| GET | `/api/v1/cases/{caseNumber}/meetings` | `{notes, candidates, nextMeeting, lookup: {status, message}}`. With `?find=true` it also looks up meetings; otherwise it returns stored notes only. |
+| POST | `/api/v1/cases/{caseNumber}/meetings` | `{firefliesTranscriptId}`. 201 with the new note, or 200 with the existing one if the meeting was already added. |
+| DELETE | `/api/v1/cases/{caseNumber}/meetings/{noteId}` | Soft delete. |
+
+**Who:** only the case's own Agent can find, add or remove, and not on a closed case (`REJECTED`, `COMPLETED`). Admins can read the stored notes on a case in their legal entity (GET only, no lookup). `/mailbox/meeting-sources` is for Agents only.
+
+**Finding meetings** uses the client's email from the case, else from Client Management's profile. The window is 30 days before the case was created to 14 days after now.
+- **Google Calendar** is read with the Agent's own Gmail access token (`events?q=<email>`). Only events that list the client as an attendee are kept.
+- **Fireflies** is read with the Agent's own key (GraphQL `transcripts(participants: [email])`).
+- A recording and an event are the same meeting if the recording names the event, or they start within 15 minutes of each other.
+- `candidates` are past meetings: title, date, length, whether a transcript exists, whether it is already added. `nextMeeting` is the next Calendar event with the client within 14 days.
+- If one source fails, the other still shows (`lookup.status` `PARTIAL`). Fireflies rate limits (free plan: 30 a minute, 500 a day) answer 503 with a plain message.
+
+**Adding a note** needs the model (`CRM_CLASSIFICATION_PROVIDER=bedrock`); with it off the answer is 409 and nothing is stored.
+1. The service reads that one transcript, and refuses (422) if the client is not among its participants.
+2. It sends the model the case category, the pending checklist items and the transcript as numbered lines, `[mm:ss] SPEAKER (agent|client): text`, cut to about 12,000 characters (start and end kept). The transcript is described as untrusted data. Temperature 0, 800 tokens.
+3. The model answers with one JSON object. Code then keeps:
+   - a **statement** only if its type is known and its quote is, word for word (ignoring case, spacing, punctuation and curly quotes), inside one sentence by someone who is not the Agent. The time in the recording replaces the model's;
+   - an **amount** only if it is said in the transcript;
+   - a summary of at most 3 sentences or 500 characters, and at most 5 commitments and 5 follow-ups of 200 characters;
+   - nothing from a line that tries to instruct the system ("ignore your instructions…").
+   NRIC numbers and long digit runs are masked in everything kept.
+4. An answer that is not the expected JSON is asked for once more; if it is still unusable, nothing is stored (422 "could not read this meeting").
+
+The Agent's sentences are those whose speaker is the Agent's Fireflies account (name or email) or the meeting organiser, unless the organiser is the client.
+
+**Where the notes are used.** AI reads and code decides; the Agent still ticks the checklist and sends the reply.
+- A kept statement shows under the pending checklist item it answers (`NEW_DETAILS` → new details stated, `DISPUTE_REASON`, `CARD_STATUS`, `TRANSACTION_DETAILS`). `DOCUMENT_PROMISED` and `OTHER` show on the note only. Nothing is ticked automatically.
+- Kept client quotes count as the client's words when amounts are matched against transactions.
+- Draft reply does not ask again for what a call answered, may say "as discussed on our call on <date>", and keeps every existing draft check.
+- Adding and removing a note go on the case timeline and the audit outbox (`CASE_MEETING_NOTE_ADDED`, `CASE_MEETING_NOTE_REMOVED`) with the note id and meeting date only, never a quote.
+
+**Stored** in `case_meeting_note` (title, date, length, link to the recording, summary, the checked facts as JSON, model id, who and when) and `meeting_source_connection` (the sealed Fireflies key). **Never stored:** the transcript, the prompt, the model's raw answer, the Fireflies key in plain text. The new tables are not exported to the lake.
+
 ## Authentication
 
 * Deployed profiles require a Cognito access token and current authorization from User Management. Agents access their own cases; administrators have read-only case visibility within their legal entity.

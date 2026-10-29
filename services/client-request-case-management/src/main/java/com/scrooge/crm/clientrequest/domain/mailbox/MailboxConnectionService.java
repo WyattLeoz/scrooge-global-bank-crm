@@ -181,6 +181,13 @@ public class MailboxConnectionService {
         connections.findByAgentIdAndDisconnectedAtIsNull(agentId).ifPresent(connection -> connection.recordFetch(clock.instant()));
     }
 
+    /** Whether the agent's live connection holds this Google permission. */
+    @Transactional(readOnly = true)
+    public boolean hasScope(String agentId, String scope) {
+        return connections.findByAgentIdAndDisconnectedAtIsNull(agentId)
+            .map(connection -> !connection.needsReauth() && connection.hasScope(scope)).orElse(false);
+    }
+
     /** The address the agent connected, used as the From of replies. */
     @Transactional(readOnly = true)
     public Optional<String> emailAddress(String agentId) {

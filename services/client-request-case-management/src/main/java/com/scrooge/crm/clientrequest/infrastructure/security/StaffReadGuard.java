@@ -42,7 +42,7 @@ public class StaffReadGuard {
                     if (staff.userId() != null) request.setAttribute(USER_ID, staff.userId());
                     if (!"AGENT".equals(role) && !(("ADMIN".equals(role) || "ROOT_ADMIN".equals(role)) && "GET".equals(request.getMethod()) &&
                         request.getRequestURI().substring(request.getContextPath().length()).matches(
-                            "/api/v1/cases(?:/[^/]+)?"))) {
+                            "/api/v1/cases(?:/[^/]+(?:/meetings)?)?"))) {
                         problem(response, 403); return;
                     }
                 } catch (org.springframework.web.client.RestClientResponseException e) {

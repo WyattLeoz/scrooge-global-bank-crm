@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CATEGORY_LABEL, STATUS_LABEL, type CaseStatus, CASE_STATUSES } from '@/api/clientRequests';
 import { useCasesApi } from '@/api/useCasesApi';
 import { TopBar } from '@/components/layout/TopBarSlot';
+import { MeetingNotesCard } from '@/components/cases/MeetingNotesCard';
 import { Card, DataRow, PageHeader } from '@/components/ui/Card';
 import { DataTable } from '@/components/ui/DataTable';
 import { EmptyState, ErrorPanel, PageSkeleton } from '@/components/ui/misc';
@@ -167,6 +168,7 @@ export function AdminCaseDetailPage() {
             </div>
           ))}
         </Card>
+        <MeetingNotesCard caseNumber={c.caseNumber} clientName={c.clientName} readOnly />
       </div>
     </>
   );
