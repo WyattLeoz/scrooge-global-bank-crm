@@ -23,7 +23,7 @@ class MeetingEvalDataTest {
             assertThat(MeetingNoteEvals.pending(c)).isNotNull();
             MeetingNoteEvals.strings(c, "expectedTypes").forEach(t -> assertThat(StatementType.valueOf(t)).isNotNull());
         });
-        assertThat(ids).hasSize(8).doesNotHaveDuplicates()
-            .contains("agent-speaking", "prompt-injection-line", "amount-never-said");
+        assertThat(ids).hasSize(9).doesNotHaveDuplicates()
+            .contains("agent-speaking", "prompt-injection-line", "amount-never-said", "client-name-on-every-line");
     }
 }

@@ -43,8 +43,13 @@ final class ReplyWriter {
 
     /** Added only when the case has a meeting note, so a case without one gets the same prompt as before meetings existed. */
     private static final String CALL_RULE = """
-        Facts from a call with the client are given. You may say "as discussed on our call on <date>", using only those
-        facts. Do not ask again for anything the call already answered, and never promise more than the call facts state.""";
+        Facts from a call with the client are given. Straight after the greeting, open with "Thank you for speaking with us on <date>."
+        Then confirm, in plain words, each thing the agent said on the call that they would do, so the client sees it is being
+        followed up. Use only the call facts: never add a promise, an outcome or a date that the call facts do not state.
+        Do not ask again for anything the call already answered.""";
+
+    /** What the post-check looks for, so a draft that already thanks the client for the call is left alone. */
+    private static final String CALL_THANKS_MARKER = "speaking with us";
 
     private static final Pattern LONG_NUMBER = Pattern.compile("(?<![\\d])\\d(?:[ -]?\\d){8,}(?![\\d])");
     private static final Pattern NRIC = Pattern.compile("\\b([STFGM])\\d{4}(\\d{3}[A-Z])\\b");
@@ -97,7 +102,7 @@ final class ReplyWriter {
         StringBuilder text = new StringBuilder();
         text.append("Dear ").append(facts.addressAs() == null ? "Sir or Madam" : facts.addressAs()).append(",\n\n");
         if (facts.callDate() != null) {
-            text.append("Thank you for speaking with us on ").append(facts.callDate()).append(".\n\n");
+            text.append(callThanks(facts)).append("\n\n");
         }
         text.append("Thank you for your email");
         if (facts.subject() != null && !facts.subject().isBlank()) {
@@ -119,6 +124,27 @@ final class ReplyWriter {
         }
         text.append("Kind regards,\n[Your name]");
         return text.toString();
+    }
+
+    private static String callThanks(ReplyFacts facts) {
+        return "Thank you for speaking with us on " + facts.callDate() + ".";
+    }
+
+    /**
+     * Opens a draft about a case with a call by thanking the client for it, when the model left that out. The
+     * sentence is fixed, so the draft always acknowledges the call even if the model ignored the rule. It goes
+     * straight after the greeting, or at the top when the draft has none.
+     */
+    static String withCallOpening(String draft, ReplyFacts facts) {
+        if (facts.callDate() == null || draft.toLowerCase(Locale.ROOT).contains(CALL_THANKS_MARKER)) {
+            return draft;
+        }
+        String body = draft.stripLeading();
+        int greetingEnd = body.indexOf('\n');
+        if (!body.startsWith("Dear") || greetingEnd < 0) {
+            return callThanks(facts) + "\n\n" + body;
+        }
+        return body.substring(0, greetingEnd).stripTrailing() + "\n\n" + callThanks(facts) + "\n\n" + body.substring(greetingEnd).stripLeading();
     }
 
     /**

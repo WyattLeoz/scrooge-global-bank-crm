@@ -35,12 +35,15 @@ export function MeetingNotesCard({
   readOnly = false,
   closed = false,
   onNotes,
+  onChanged,
 }: {
   caseNumber: string;
   clientName: string;
   readOnly?: boolean;
   closed?: boolean;
   onNotes?: (notes: MeetingNote[]) => void;
+  /** Called after a note was added or removed, so the page can reload what the change also touched, such as the timeline. */
+  onChanged?: () => void;
 }) {
   const api = useCasesApi();
   const [overview, setOverview] = useState<MeetingOverview | null>(null);
@@ -96,6 +99,7 @@ export function MeetingNotesCard({
         lookup: overview?.lookup ?? fresh.lookup,
       });
       setAdded(true);
+      onChanged?.();
     } catch (e) {
       setDialogError(message(e, 'Could not add the meeting'));
     } finally {
@@ -115,6 +119,7 @@ export function MeetingNotesCard({
         nextMeeting: overview?.nextMeeting ?? null,
         lookup: overview?.lookup ?? fresh.lookup,
       });
+      onChanged?.();
     } catch (e) {
       setError(message(e, 'Could not remove the note'));
     } finally {

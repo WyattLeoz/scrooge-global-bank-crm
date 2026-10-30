@@ -8,10 +8,16 @@ import com.scrooge.crm.clientrequest.domain.CaseService;
 import com.scrooge.crm.clientrequest.domain.CaseStatus;
 import com.scrooge.crm.clientrequest.domain.CreateCaseCommand;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
+import com.scrooge.crm.clientrequest.domain.mailbox.CredentialCipherPort;
+import com.scrooge.crm.clientrequest.domain.mailbox.MailboxAuthorizationPort;
+import com.scrooge.crm.clientrequest.domain.mailbox.MailboxOAuthState;
+import com.scrooge.crm.clientrequest.domain.mailbox.MailboxOAuthStateRepository;
 import com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNote;
 import com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNoteRepository;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingFacts;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingNoteStore;
+import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceConnection;
+import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceConnectionRepository;
 import com.scrooge.crm.clientrequest.domain.meetings.StatementType;
 import java.time.Instant;
 import java.util.List;
@@ -19,8 +25,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -53,6 +61,12 @@ class MeetingNotesIT {
     @Autowired
     JdbcTemplate jdbc;
 
+    @Autowired
+    MeetingSourceConnectionRepository connections;
+
+    @Autowired
+    MailboxOAuthStateRepository states;
+
     private String newCase(String agent) {
         return cases.create(new CreateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, "Jane Tan", "CLI-2001", "Charged twice"), agent)
             .view().requestCase().caseNumber();
@@ -70,6 +84,8 @@ class MeetingNotesIT {
             String.class, saved.note().caseId())).contains("CASE_MEETING_NOTE_ADDED");
         assertThat(jdbc.queryForObject("select count(*) from client_request.case_event where case_id = ? and event_type = 'MEETING_NOTE_ADDED'",
             Integer.class, saved.note().caseId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select note from client_request.case_event where case_id = ? and event_type = 'MEETING_NOTE_ADDED'",
+            String.class, saved.note().caseId())).isEqualTo("Meeting 'Call with Jane' of 3 Oct 2026 added");
     }
 
     @Test
@@ -97,6 +113,37 @@ class MeetingNotesIT {
             Integer.class, note.id())).isEqualTo(1);
         assertThat(jdbc.queryForList("select action from client_request.audit_outbox where case_id = ?", String.class, note.caseId()))
             .contains("CASE_MEETING_NOTE_REMOVED");
+        String removed = jdbc.queryForObject("select note from client_request.case_event where case_id = ? and event_type = 'MEETING_NOTE_REMOVED'",
+            String.class, note.caseId());
+        assertThat(removed).isEqualTo("Meeting 'Call with Jane' of 3 Oct 2026 removed").doesNotContain(note.id().toString());
+    }
+
+    @Test
+    void aCalendarConnectionIsStoredBesideAFirefliesKeyAndOnlyOnePerSource() {
+        CredentialCipherPort.Encrypted sealed = new CredentialCipherPort.Encrypted("sealed", "k1");
+        Instant now = Instant.parse("2026-10-03T02:00:00Z");
+        connections.saveAndFlush(MeetingSourceConnection.connect("cal-agent-1", MeetingSourceConnection.GOOGLE_CALENDAR, sealed, "cal@example.com", null, now));
+        connections.saveAndFlush(MeetingSourceConnection.connect("cal-agent-1", sealed, "ff@example.com", "Ryan Lim", now));
+
+        MeetingSourceConnection calendar = connections
+            .findByAgentIdAndProviderAndDisconnectedAtIsNull("cal-agent-1", MeetingSourceConnection.GOOGLE_CALENDAR).orElseThrow();
+        assertThat(calendar.accountEmail()).isEqualTo("cal@example.com");
+        assertThat(calendar.needsReauth()).isFalse();
+        assertThatThrownBy(() -> connections.saveAndFlush(
+            MeetingSourceConnection.connect("cal-agent-1", MeetingSourceConnection.GOOGLE_CALENDAR, sealed, "again@example.com", null, now)))
+            .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @Transactional
+    void aStateStartedForOneSourceCannotBeSpentForTheOther() {
+        states.saveAndFlush(new MailboxOAuthState("hash-cal", "cal-agent-2", "binding-hash", new CredentialCipherPort.Encrypted("v", "k1"),
+            MailboxAuthorizationPort.Purpose.CALENDAR, Instant.parse("2026-10-03T02:00:00Z"), Instant.parse("2026-10-03T02:10:00Z")));
+        Instant now = Instant.parse("2026-10-03T02:01:00Z");
+
+        assertThat(states.consume("hash-cal", MailboxAuthorizationPort.Purpose.GMAIL, now)).isZero();
+        assertThat(states.consume("hash-cal", MailboxAuthorizationPort.Purpose.CALENDAR, now)).isEqualTo(1);
+        assertThat(states.consume("hash-cal", MailboxAuthorizationPort.Purpose.CALENDAR, now)).isZero();
     }
 
     @Test

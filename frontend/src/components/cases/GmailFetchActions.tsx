@@ -1,20 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Inbox, Mail, RefreshCw, Settings2, Unplug } from 'lucide-react';
-import { Card } from '../ui/Card';
+import { useEffect, useState } from 'react';
+import { RefreshCw, Settings2 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Notice } from '../ui/misc';
 import { TextField } from '../ui/Field';
 import { ApiError } from '../../api/http';
-import type { FetchResult, MailboxPreferences, MailboxStatus } from '../../api/clientRequests';
-import { formatCaseDate, useMailboxApi } from '../../api/useCasesApi';
+import type { FetchResult, MailboxPreferences } from '../../api/clientRequests';
+import { useMailboxApi } from '../../api/useCasesApi';
 
-function message(error: unknown) {
+export function message(error: unknown) {
   if (error instanceof ApiError) return error.detail ?? error.title;
   return error instanceof Error ? error.message : 'Something went wrong';
 }
 
-function summary(result: FetchResult) {
+export function fetchSummary(result: FetchResult) {
   const parts = [`${result.createdCases.length} new ${result.createdCases.length === 1 ? 'case' : 'cases'}`];
   if (result.updatedCases.length)
     parts.push(`${result.updatedCases.length} client ${result.updatedCases.length === 1 ? 'reply' : 'replies'} added`);
@@ -26,124 +25,46 @@ function summary(result: FetchResult) {
   return `${parts.join(' · ')} (${result.scanned} emails checked)`;
 }
 
-/** Connect the agent's own Gmail, fetch client emails into cases, and set what is fetched. */
-export function GmailIntakePanel({
-  landing,
+/**
+ * "Fetch from Gmail" and "Fetch settings", shown while Gmail is connected. The page owns the result and
+ * error banners so they sit under the header, not inside this pair of buttons.
+ */
+export function GmailFetchActions({
+  onResult,
+  onError,
   onFetched,
-  onDisconnected,
 }: {
-  landing: string | null;
+  onResult: (result: FetchResult) => void;
+  onError: (message: string | null) => void;
   onFetched: () => void;
-  onDisconnected?: () => void;
 }) {
   const api = useMailboxApi();
-  const [status, setStatus] = useState<MailboxStatus | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<FetchResult | null>(null);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
 
-  const load = useCallback(() => {
-    api
-      .status()
-      .then(setStatus)
-      .catch((e) => setError(message(e)));
-  }, [api]);
-
-  useEffect(load, [load]);
-
-  async function run(action: () => Promise<void>) {
+  async function fetchNow() {
     setBusy(true);
-    setError(null);
+    onError(null);
     try {
-      await action();
+      onResult(await api.fetch());
+      onFetched();
     } catch (e) {
-      setError(message(e));
-      load();
+      onError(message(e));
     } finally {
       setBusy(false);
     }
   }
 
-  const connect = () =>
-    run(async () => {
-      const { authorizationUrl } = await api.connect();
-      window.location.assign(authorizationUrl);
-    });
-
-  const fetchNow = () =>
-    run(async () => {
-      const fetched = await api.fetch();
-      setResult(fetched);
-      onFetched();
-      load();
-    });
-
-  const disconnect = () =>
-    run(async () => {
-      setStatus(await api.disconnect());
-      setResult(null);
-      onDisconnected?.();
-    });
-
-  const state = status?.state;
-
   return (
-    <Card className="p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 rounded-md bg-slate-100 p-2 text-slate-600">
-            <Mail size={16} aria-hidden />
-          </span>
-          <div>
-            <h2 className="text-sm font-semibold text-ink">Gmail intake</h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {state === 'CONNECTED' && (
-                <>
-                  Connected as <span className="font-medium text-ink">{status?.emailAddress ?? 'your Gmail'}</span>
-                  {status?.lastFetchedAt ? ` · last fetched ${formatCaseDate(status.lastFetchedAt)}` : ' · not fetched yet'}
-                </>
-              )}
-              {state === 'NOT_CONNECTED' && 'Connect your Gmail to turn emails from your clients into cases.'}
-              {state === 'NEEDS_REAUTH' && 'Google no longer accepts the saved permission. Reconnect to keep fetching.'}
-              {state === 'NOT_CONFIGURED' && 'Gmail is not set up for this environment yet.'}
-              {!status && 'Checking your Gmail connection…'}
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {state === 'CONNECTED' && (
-            <>
-              <Button variant="primary" onClick={fetchNow} loading={busy} disabled={busy}>
-                <RefreshCw size={14} /> Fetch from Gmail
-              </Button>
-              <Button variant="secondary" onClick={() => setPreferencesOpen(true)} disabled={busy}>
-                <Settings2 size={14} /> Fetch settings
-              </Button>
-              <Button variant="ghost" onClick={disconnect} disabled={busy}>
-                <Unplug size={14} /> Disconnect
-              </Button>
-            </>
-          )}
-          {(state === 'NOT_CONNECTED' || state === 'NEEDS_REAUTH') && (
-            <Button variant="primary" onClick={connect} loading={busy} disabled={busy}>
-              <Inbox size={14} /> {state === 'NEEDS_REAUTH' ? 'Reconnect Gmail' : 'Connect Gmail'}
-            </Button>
-          )}
-        </div>
-      </div>
-
-      <div className="mt-3 space-y-2 empty:hidden">
-        {landing === 'connected' && state === 'CONNECTED' && !result && (
-          <Notice tone="emerald">Gmail connected. Fetch to import client emails.</Notice>
-        )}
-        {landing === 'failed' && <Notice tone="rose">Gmail was not connected. Try again and allow reading and sending email.</Notice>}
-        {error && <Notice tone="rose">{error}</Notice>}
-        {result && <Notice tone={result.failed ? 'amber' : 'emerald'}>{summary(result)}</Notice>}
-      </div>
-
+    <>
+      <Button variant="secondary" onClick={fetchNow} loading={busy} disabled={busy}>
+        <RefreshCw size={14} /> Fetch from Gmail
+      </Button>
+      <Button variant="ghost" onClick={() => setPreferencesOpen(true)} disabled={busy}>
+        <Settings2 size={14} /> Fetch settings
+      </Button>
       <PreferencesDialog open={preferencesOpen} onClose={() => setPreferencesOpen(false)} />
-    </Card>
+    </>
   );
 }
 

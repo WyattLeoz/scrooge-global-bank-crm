@@ -13,16 +13,19 @@ public interface MailboxAuthorizationPort {
     /** The scopes a working connection must hold: reading mail and sending replies. */
     Set<String> requiredScopes();
 
-    URI authorizationUrl(String state, String codeChallenge);
+    /** What a handshake connects. Each asks Google for its own permissions and returns to its own callback. */
+    enum Purpose { GMAIL, CALENDAR }
+
+    URI authorizationUrl(String state, String codeChallenge, Purpose purpose);
 
     /** The app page the agent lands on after Google's consent screen. */
-    URI landingUrl(boolean connected);
+    URI landingUrl(boolean connected, Purpose purpose);
 
     /**
      * @throws MailboxException.Rejected if Google refuses the code or grants no offline access
      * @throws MailboxException.PermissionMissing if the agent unticked a required permission
      */
-    Grant exchangeCode(String code, String codeVerifier);
+    Grant exchangeCode(String code, String codeVerifier, Purpose purpose);
 
     /** @throws MailboxException.Revoked if Google no longer accepts the refresh token */
     Access refresh(String refreshToken);

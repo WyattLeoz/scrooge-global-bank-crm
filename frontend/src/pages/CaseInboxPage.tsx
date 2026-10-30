@@ -9,12 +9,13 @@ import { CaseStatusBadge } from '../components/ui/CaseStatusBadge';
 import { CaseSourceLabel } from '../components/cases/CaseWorkspace';
 import { TableContainer, THead, Th, Tr, Td } from '../components/ui/Table';
 import { Button, ButtonLink } from '../components/ui/Button';
-import { ErrorPanel } from '../components/ui/misc';
+import { ErrorPanel, Notice } from '../components/ui/misc';
 import { Pagination } from '../components/ui/Pagination';
 import { Badge } from '../components/ui/Badge';
 import { SelectField } from '../components/ui/Field';
-import { GmailIntakePanel } from '../components/cases/GmailIntakePanel';
-import { MeetingSourcesPanel } from '../components/cases/MeetingSourcesPanel';
+import { ConnectorsDialog } from '../components/cases/ConnectorsDialog';
+import { GmailFetchActions, fetchSummary } from '../components/cases/GmailFetchActions';
+import { connectorRows, connectorsHint, landingNotices } from '../components/cases/connectors';
 import {
   CASE_STATUSES,
   CATEGORY_LABEL,
@@ -22,11 +23,14 @@ import {
   STATUS_LABEL,
   type CasePage,
   type CaseSummary,
+  type FetchResult,
+  type MailboxStatus,
+  type MeetingSources,
   type PriorityRule,
   type CaseStatus,
   type RequestCategory,
 } from '../api/clientRequests';
-import { formatCaseDate, useCasesApi } from '../api/useCasesApi';
+import { formatCaseDate, useCasesApi, useMailboxApi, useMeetingSourcesApi } from '../api/useCasesApi';
 import type { CaseStatus as StatusLabel } from '../types';
 
 const PAGE_SIZE = 20;
@@ -58,6 +62,8 @@ function PriorityCell({ c }: { c: CaseSummary }) {
 
 export function CaseInboxPage() {
   const api = useCasesApi();
+  const mailboxApi = useMailboxApi();
+  const sourcesApi = useMeetingSourcesApi();
   const [params] = useSearchParams();
   const [status, setStatus] = useState<CaseStatus | undefined>();
   const [category, setCategory] = useState<RequestCategory | undefined>();
@@ -70,7 +76,12 @@ export function CaseInboxPage() {
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [counts, setCounts] = useState({ open: 0, escalated: 0, flagged: 0, completed: 0 });
-  const [sourcesVersion, setSourcesVersion] = useState(0);
+  const [mailbox, setMailbox] = useState<MailboxStatus | null>(null);
+  const [sources, setSources] = useState<MeetingSources | null>(null);
+  const [fetchResult, setFetchResult] = useState<FetchResult | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  // Coming back from Google's consent screen, show the connectors so the new state is in front of the agent.
+  const [connectorsOpen, setConnectorsOpen] = useState(() => params.has('gmail') || params.has('calendar'));
 
   const load = useCallback(() => {
     setLoading(true);
@@ -83,6 +94,23 @@ export function CaseInboxPage() {
   }, [api, status, category, flaggedOnly, priority, sort, pageIndex]);
 
   useEffect(load, [load]);
+
+  // One place loads both connector statuses, so the button hint and the dialog never disagree.
+  const reloadConnectors = useCallback(() => {
+    mailboxApi
+      .status()
+      .then(setMailbox)
+      .catch(() => setMailbox(null));
+    sourcesApi
+      .status()
+      .then(setSources)
+      .catch(() => setSources(null));
+  }, [mailboxApi, sourcesApi]);
+
+  useEffect(reloadConnectors, [reloadConnectors]);
+
+  const hint = connectorsHint(connectorRows(mailbox, sources));
+  const landing = landingNotices(params.get('gmail'), params.get('calendar'), mailbox?.state === 'CONNECTED');
 
   // The agent's rules name the priority filter's options.
   useEffect(() => {
@@ -119,22 +147,37 @@ export function CaseInboxPage() {
         Cases assigned to you, from your clients' emails or entered by hand. Flags are private to you.
       </p>
 
-      <div className="mt-4">
-        <GmailIntakePanel landing={params.get('gmail')} onFetched={load} onDisconnected={() => setSourcesVersion((v) => v + 1)} />
-      </div>
-      <div className="mt-4">
-        {/* Calendar rides on the Gmail connection, so a new key reloads its status after Gmail changes. */}
-        <MeetingSourcesPanel key={sourcesVersion} />
-      </div>
-
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-4 flex flex-wrap items-center gap-2">
         <ButtonLink to="/app/cases/new" variant="primary">
           New case
         </ButtonLink>
         <ButtonLink to="/app/cases/priority-rules" variant="secondary">
           Priority rules
         </ButtonLink>
+        <Button variant="secondary" onClick={() => setConnectorsOpen(true)}>
+          {hint.needsAttention && <span className="size-2 rounded-full bg-amber-500" role="img" aria-label="A connector needs attention" />}
+          {hint.label}
+        </Button>
+        {mailbox?.state === 'CONNECTED' && <GmailFetchActions onResult={setFetchResult} onError={setFetchError} onFetched={load} />}
       </div>
+
+      <div className="mt-3 space-y-2 empty:hidden">
+        {landing.map((notice) => (
+          <Notice key={notice.text} tone={notice.tone}>
+            {notice.text}
+          </Notice>
+        ))}
+        {fetchError && <Notice tone="rose">{fetchError}</Notice>}
+        {fetchResult && <Notice tone={fetchResult.failed ? 'amber' : 'emerald'}>{fetchSummary(fetchResult)}</Notice>}
+      </div>
+
+      <ConnectorsDialog
+        open={connectorsOpen}
+        onClose={() => setConnectorsOpen(false)}
+        mailbox={mailbox}
+        sources={sources}
+        onChanged={reloadConnectors}
+      />
 
       <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard label="Open cases" value={String(counts.open)} />

@@ -2,6 +2,8 @@ package com.scrooge.crm.clientrequest.domain.mailbox;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
@@ -30,6 +32,10 @@ public class MailboxOAuthState {
     @Column(name = "key_id", nullable = false, updatable = false)
     private String keyId;
 
+    @Column(nullable = false, updatable = false)
+    @Enumerated(EnumType.STRING)
+    private MailboxAuthorizationPort.Purpose purpose;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -43,11 +49,12 @@ public class MailboxOAuthState {
     }
 
     public MailboxOAuthState(String stateHash, String agentId, String bindingHash, CredentialCipherPort.Encrypted verifier,
-                             Instant now, Instant expiresAt) {
+                             MailboxAuthorizationPort.Purpose purpose, Instant now, Instant expiresAt) {
         this.id = UUID.randomUUID();
         this.stateHash = stateHash;
         this.agentId = agentId;
         this.bindingHash = bindingHash;
+        this.purpose = purpose;
         this.codeVerifierEncrypted = verifier.ciphertext();
         this.keyId = verifier.keyId();
         this.createdAt = now;

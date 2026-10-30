@@ -5,6 +5,7 @@ import com.scrooge.crm.clientrequest.domain.CaseNotFoundException;
 import com.scrooge.crm.clientrequest.domain.CaseService;
 import com.scrooge.crm.clientrequest.domain.RequestCase;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class MeetingNoteStore {
 
+    private static final int MAX_TITLE = 120;
     private static final DateTimeFormatter DAY =
         DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).withZone(ZoneId.of("Asia/Singapore"));
 
@@ -46,9 +48,7 @@ public class MeetingNoteStore {
             return new Saved(existing.get(), false);
         }
         CaseMeetingNote saved = notes.save(new CaseMeetingNote(requestCase.id(), meeting, facts, modelId, agentId, clock.instant()));
-        // Metadata only: the note id and the meeting date, never a quote.
-        cases.recordMeetingEvent(requestCase, agentId, CaseEventType.MEETING_NOTE_ADDED,
-            "Fireflies meeting of " + DAY.format(meeting.startedAt()) + " added (note " + saved.id() + ")");
+        cases.recordMeetingEvent(requestCase, agentId, CaseEventType.MEETING_NOTE_ADDED, describe(meeting.title(), meeting.startedAt()) + " added");
         return new Saved(saved, true);
     }
 
@@ -58,6 +58,19 @@ public class MeetingNoteStore {
         CaseMeetingNote note = notes.findByIdAndCaseIdAndRemovedAtIsNull(noteId, requestCase.id())
             .orElseThrow(() -> new CaseNotFoundException(caseNumber));
         note.remove(clock.instant());
-        cases.recordMeetingEvent(requestCase, agentId, CaseEventType.MEETING_NOTE_REMOVED, "Meeting note " + noteId + " removed");
+        cases.recordMeetingEvent(requestCase, agentId, CaseEventType.MEETING_NOTE_REMOVED, describe(note.title(), note.startedAt()) + " removed");
+    }
+
+    /**
+     * How the timeline names a meeting: its title and date, never an id or a quote. The title is the one the
+     * meeting was given in Fireflies; a long one is shortened.
+     */
+    static String describe(String title, Instant startedAt) {
+        String name = title == null || title.isBlank() ? "" : " '" + abbreviate(title.strip()) + "'";
+        return "Meeting" + name + " of " + DAY.format(startedAt);
+    }
+
+    private static String abbreviate(String title) {
+        return title.length() <= MAX_TITLE ? title : title.substring(0, MAX_TITLE - 1).stripTrailing() + "…";
     }
 }

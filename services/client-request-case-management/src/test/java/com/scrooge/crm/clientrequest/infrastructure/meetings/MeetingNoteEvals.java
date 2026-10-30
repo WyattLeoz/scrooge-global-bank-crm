@@ -52,6 +52,8 @@ class MeetingNoteEvals {
         int foundTypes = 0;
         int expectedAmounts = 0;
         int foundAmounts = 0;
+        int expectedCommitments = 0;
+        int foundCommitments = 0;
         StringBuilder report = new StringBuilder("# Meeting note evals\n\nModel: " + modelId + ", runs per case: " + RUNS + "\n\n");
 
         for (JsonNode c : data.get("cases")) {
@@ -64,6 +66,7 @@ class MeetingNoteEvals {
                     report.append("- ").append(id).append(": nothing usable\n");
                     expectedTypes += strings(c, "expectedTypes").size();
                     expectedAmounts += strings(c, "expectedAmounts").size();
+                    expectedCommitments += strings(c, "expectedCommitments").size();
                     continue;
                 }
                 violations.addAll(hardRuleViolations(id, c, facts.get(), sentences, speakers));
@@ -76,12 +79,18 @@ class MeetingNoteEvals {
                     expectedAmounts++;
                     foundAmounts += facts.get().amounts().stream().anyMatch(a -> new BigDecimal(a).compareTo(new BigDecimal(amount)) == 0) ? 1 : 0;
                 }
+                // A transcript that labels the agent's lines with the client's name must still yield commitments, not statements.
+                for (String commitment : strings(c, "expectedCommitments")) {
+                    expectedCommitments++;
+                    foundCommitments += facts.get().agentCommitments().stream().anyMatch(x -> MeetingFactChecks.key(x).contains(MeetingFactChecks.key(commitment))) ? 1 : 0;
+                }
                 report.append("- ").append(id).append(": ").append(facts.get().statements().size()).append(" statements, amounts ")
                     .append(facts.get().amounts()).append('\n');
             }
         }
         report.append("\nStatement type recall: ").append(foundTypes).append('/').append(expectedTypes)
             .append("\nAmount recall: ").append(foundAmounts).append('/').append(expectedAmounts)
+            .append("\nAgent commitment recall: ").append(foundCommitments).append('/').append(expectedCommitments)
             .append("\nHard rule violations: ").append(violations.size()).append('\n');
         violations.forEach(v -> report.append("  - ").append(v).append('\n'));
 

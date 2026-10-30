@@ -240,6 +240,7 @@ export function CaseWorkPage() {
             clientName={c.clientName}
             closed={c.status === 'REJECTED' || c.status === 'COMPLETED'}
             onNotes={setMeetingNotes}
+            onChanged={load}
           />
           <EmailThreadCard detail={detail} />
           <ReplyCard detail={detail} busy={busy} run={run} />

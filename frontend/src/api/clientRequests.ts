@@ -515,20 +515,29 @@ export interface MeetingOverview {
   lookup: MeetingLookup;
 }
 
-export type CalendarState = 'NOT_CONFIGURED' | 'NOT_CONNECTED' | 'RECONNECT_FOR_CALENDAR' | 'CONNECTED';
+export type CalendarState = 'NOT_CONFIGURED' | 'NOT_CONNECTED' | 'RECONNECT' | 'CONNECTED';
 export type FirefliesState = 'NOT_CONFIGURED' | 'NOT_CONNECTED' | 'CONNECTED';
 
 export interface MeetingSources {
-  calendar: { state: CalendarState };
-  fireflies: { state: FirefliesState; accountEmail: string | null; connectedAt: string | null };
+  calendar: {
+    state: CalendarState;
+    accountEmail: string | null;
+    connectedAt: string | null;
+    lastUsedAt: string | null;
+    /** Connected through an older Gmail grant, so there is no separate Calendar connection to remove. */
+    viaGmail: boolean;
+  };
+  fireflies: { state: FirefliesState; accountEmail: string | null; connectedAt: string | null; lastUsedAt: string | null };
   /** True when bundled example meetings stand in for both sources (CRM_MEETINGS_PROVIDER=seed). */
   builtIn: boolean;
 }
 
-/** The agent's own meeting sources: Google Calendar comes with the Gmail connection; the Fireflies key is saved here. */
+/** The agent's own meeting sources: Google Calendar has its own Google consent; the Fireflies key is saved here. */
 export function createMeetingSourcesApi(agentId: string) {
   return {
     status: () => call<MeetingSources>(agentId, '/mailbox/meeting-sources'),
+    connectCalendar: () => call<{ authorizationUrl: string }>(agentId, '/mailbox/meeting-sources/calendar/connect', { method: 'POST' }),
+    disconnectCalendar: () => call<void>(agentId, '/mailbox/meeting-sources/calendar', { method: 'DELETE' }),
     saveFireflies: (apiKey: string) =>
       call<MeetingSources['fireflies']>(agentId, '/mailbox/meeting-sources/fireflies', { method: 'PUT', body: { apiKey } }),
     disconnectFireflies: () => call<void>(agentId, '/mailbox/meeting-sources/fireflies', { method: 'DELETE' }),

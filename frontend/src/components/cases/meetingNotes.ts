@@ -1,11 +1,4 @@
-import type {
-  CalendarState,
-  FirefliesState,
-  MeetingCandidate,
-  MeetingLookup,
-  MeetingNote,
-  MeetingStatementType,
-} from '../../api/clientRequests';
+import type { MeetingCandidate, MeetingLookup, MeetingNote, MeetingStatementType } from '../../api/clientRequests';
 
 /** The checklist item a kept statement is evidence for. Mirrors the backend's StatementType; the others show on the note only. */
 export const STATEMENT_REQUIREMENT: Record<MeetingStatementType, string | null> = {
@@ -136,40 +129,3 @@ export function lookupMessage(lookup: MeetingLookup): string | null {
 
 export const BUILT_IN_MEETINGS_TEXT =
   'This environment uses built-in example meetings. No Google Calendar or Fireflies account is connected.';
-
-export function calendarStateText(state: CalendarState): string {
-  switch (state) {
-    case 'CONNECTED':
-      return 'Connected through Gmail.';
-    case 'RECONNECT_FOR_CALENDAR':
-      return 'Reconnect Gmail and allow Calendar access to see meetings with clients.';
-    case 'NOT_CONNECTED':
-      return 'Connect Gmail first. Calendar access is requested with it.';
-    case 'NOT_CONFIGURED':
-      return 'Google is not set up for this environment yet.';
-  }
-}
-
-/** The button that starts the Gmail sign-in with the Calendar permission; null when there is nothing to do. */
-export function calendarAction(state: CalendarState): 'Connect' | 'Reconnect' | null {
-  switch (state) {
-    case 'NOT_CONNECTED':
-      return 'Connect';
-    case 'RECONNECT_FOR_CALENDAR':
-      return 'Reconnect';
-    case 'CONNECTED':
-    case 'NOT_CONFIGURED':
-      return null;
-  }
-}
-
-export function firefliesStateText(state: FirefliesState, accountEmail: string | null): string {
-  switch (state) {
-    case 'CONNECTED':
-      return accountEmail ? `Connected as ${accountEmail}.` : 'Connected.';
-    case 'NOT_CONNECTED':
-      return 'Add your Fireflies API key to find recorded meetings with clients. You can find it in Fireflies under Integrations, then Fireflies API.';
-    case 'NOT_CONFIGURED':
-      return 'Saving a Fireflies key is not set up for this environment yet.';
-  }
-}

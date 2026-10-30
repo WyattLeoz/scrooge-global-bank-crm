@@ -206,6 +206,15 @@ async function inboxStubs(page: Page) {
   await page.route('**/api/v1/mailbox', (route) =>
     route.fulfill({ json: { state: 'NOT_CONFIGURED', emailAddress: null, connectedAt: null, lastFetchedAt: null } }),
   );
+  await page.route('**/api/v1/mailbox/meeting-sources', (route) =>
+    route.fulfill({
+      json: {
+        calendar: { state: 'NOT_CONFIGURED', accountEmail: null, connectedAt: null, lastUsedAt: null, viaGmail: false },
+        fireflies: { state: 'NOT_CONFIGURED', accountEmail: null, connectedAt: null, lastUsedAt: null },
+        builtIn: false,
+      },
+    }),
+  );
   await page.route('**/api/v1/cases?**', (route) => {
     listed.push(new URL(route.request().url()));
     return route.fulfill({

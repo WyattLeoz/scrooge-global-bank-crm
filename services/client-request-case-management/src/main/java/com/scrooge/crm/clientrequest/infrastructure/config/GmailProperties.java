@@ -41,8 +41,21 @@ public record GmailProperties(
         return trimSlash(redirectBaseUrl) + "/api/v1/mailbox/callback";
     }
 
+    /** Google Calendar is connected on its own, so it has its own redirect URI to register with Google. */
+    public String calendarCallbackUrl() {
+        return trimSlash(redirectBaseUrl) + "/api/v1/mailbox/meeting-sources/calendar/callback";
+    }
+
     public String landingUrl(boolean connected) {
-        return trimSlash(frontendBaseUrl) + "/app/cases/inbox?gmail=" + (connected ? "connected" : "failed");
+        return landingUrl("gmail", connected);
+    }
+
+    public String calendarLandingUrl(boolean connected) {
+        return landingUrl("calendar", connected);
+    }
+
+    private String landingUrl(String source, boolean connected) {
+        return trimSlash(frontendBaseUrl) + "/app/cases/inbox?" + source + "=" + (connected ? "connected" : "failed");
     }
 
     private static String trimSlash(String url) {

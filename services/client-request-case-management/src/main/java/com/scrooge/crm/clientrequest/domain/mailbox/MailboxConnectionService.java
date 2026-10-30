@@ -91,8 +91,8 @@ public class MailboxConnectionService {
         return authorization.isConfigured() && cipher.isConfigured();
     }
 
-    public URI landingUrl(boolean connected) {
-        return authorization.landingUrl(connected);
+    public URI landingUrl(boolean connected, MailboxAuthorizationPort.Purpose purpose) {
+        return authorization.landingUrl(connected, purpose);
     }
 
     @Transactional(readOnly = true)
@@ -106,8 +106,14 @@ public class MailboxConnectionService {
             connection.emailAddress(), connection.connectedAt(), connection.lastFetchedAt());
     }
 
+    /** Starts a Gmail handshake. */
     @Transactional
     public Handshake begin(String agentId) {
+        return begin(agentId, MailboxAuthorizationPort.Purpose.GMAIL);
+    }
+
+    @Transactional
+    public Handshake begin(String agentId, MailboxAuthorizationPort.Purpose purpose) {
         if (!isConfigured()) {
             throw new MailboxException.NotConfigured();
         }
@@ -117,37 +123,52 @@ public class MailboxConnectionService {
         String binding = randomToken();
         String verifier = randomToken();
         states.save(new MailboxOAuthState(sha256Hex(state), agentId, sha256Hex(binding), cipher.encrypt(verifier),
-            now, now.plus(HANDSHAKE_LIFETIME)));
-        return new Handshake(authorization.authorizationUrl(state, pkceChallenge(verifier)), binding, HANDSHAKE_LIFETIME);
+            purpose, now, now.plus(HANDSHAKE_LIFETIME)));
+        return new Handshake(authorization.authorizationUrl(state, pkceChallenge(verifier), purpose), binding, HANDSHAKE_LIFETIME);
     }
 
-    /** Finishes a handshake from Google's redirect. Never throws for a bad callback; returns false instead. */
+    /** Finishes a Gmail handshake from Google's redirect. Never throws for a bad callback; returns false instead. */
     @Transactional
     public boolean complete(String state, String bindingToken, String code) {
+        return spend(state, bindingToken, code, MailboxAuthorizationPort.Purpose.GMAIL)
+            .map(spent -> {
+                store(spent.agentId(), spent.grant());
+                return true;
+            }).orElse(false);
+    }
+
+    /** A handshake that checked out: whose it was and what Google granted. */
+    public record Spent(String agentId, MailboxAuthorizationPort.Grant grant) {
+    }
+
+    /**
+     * Spends the one-time state and exchanges the code, for either kind of handshake. Empty for any bad
+     * callback, whatever the reason; the caller decides what a good one stores.
+     */
+    @Transactional
+    public Optional<Spent> spend(String state, String bindingToken, String code, MailboxAuthorizationPort.Purpose purpose) {
         if (isBlank(state)) {
-            return false;
+            return Optional.empty();
         }
         String stateHash = sha256Hex(state);
-        if (states.consume(stateHash, clock.instant()) != 1) {
-            return false;
+        if (states.consume(stateHash, purpose, clock.instant()) != 1) {
+            return Optional.empty();
         }
         MailboxOAuthState handshake = states.findByStateHash(stateHash).orElse(null);
         if (handshake == null || isBlank(code) || isBlank(bindingToken)) {
-            return false;
+            return Optional.empty();
         }
         if (!MessageDigest.isEqual(handshake.bindingHash().getBytes(StandardCharsets.UTF_8),
             sha256Hex(bindingToken).getBytes(StandardCharsets.UTF_8))) {
-            log.info("gmail callback from a browser that did not start the handshake");
-            return false;
+            log.info("{} callback from a browser that did not start the handshake", purpose);
+            return Optional.empty();
         }
         try {
             String verifier = cipher.decrypt(handshake.codeVerifierEncrypted(), handshake.keyId());
-            MailboxAuthorizationPort.Grant grant = authorization.exchangeCode(code, verifier);
-            store(handshake.agentId(), grant);
-            return true;
+            return Optional.of(new Spent(handshake.agentId(), authorization.exchangeCode(code, verifier, purpose)));
         } catch (RuntimeException e) {
-            log.info("gmail connect failed: {}", e.getClass().getSimpleName());
-            return false;
+            log.info("{} connect failed: {}", purpose, e.getClass().getSimpleName());
+            return Optional.empty();
         }
     }
 

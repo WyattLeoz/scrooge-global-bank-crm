@@ -41,7 +41,7 @@ class GoogleCalendarAdapter implements CalendarPort {
     private static MeetingSourceException forbidden(RestClientResponseException e) {
         String body = e.getResponseBodyAsString().toLowerCase(java.util.Locale.ROOT);
         if (body.contains("insufficient")) {
-            return new MeetingSourceException.NotConnected("Reconnect Gmail and allow Calendar access");
+            return new MeetingSourceException.NotConnected("Reconnect Google Calendar and allow access to your events");
         }
         if (body.contains("service_disabled") || body.contains("accessnotconfigured")) {
             return new MeetingSourceException.Unavailable("The Google Calendar API is not enabled for this deployment", e);

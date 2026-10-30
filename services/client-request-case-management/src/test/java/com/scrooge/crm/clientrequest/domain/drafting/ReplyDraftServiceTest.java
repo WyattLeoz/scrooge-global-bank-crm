@@ -213,7 +213,57 @@ class ReplyDraftServiceTest {
             "I was charged S$89.90 twice.", List.of(RequirementCode.STATEMENT), List.of(), List.of(), List.of(), List.of(),
             List.of(RequirementCode.CARD_STATUS), List.of("Call on 8 Oct 2026: card is with the client"), "8 Oct 2026");
         assertThat(ReplyWriter.prompt(with)).contains("THE CLIENT ALREADY SAID ON OUR CALL", "FROM OUR CALL WITH THE CLIENT");
-        assertThat(ReplyWriter.systemPrompt(with)).startsWith(ReplyWriter.SYSTEM_PROMPT).contains("as discussed on our call on <date>");
+        assertThat(ReplyWriter.systemPrompt(with)).startsWith(ReplyWriter.SYSTEM_PROMPT)
+            .contains("open with \"Thank you for speaking with us on <date>.\"", "each thing the agent said on the call that they would do")
+            .contains("never add a promise")
+            .doesNotContain("You may say");
+    }
+
+    private static ReplyFacts factsWithCallOn(String callDate) {
+        return new ReplyFacts(RequestCategory.TRANSACTION_DISPUTE, "Priya", "Charged twice", "I was charged S$89.90 twice.",
+            List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of("Call on 8 Oct 2026: card is with the client"), callDate);
+    }
+
+    @Test
+    void aDraftThatIgnoresTheCallIsOpenedWithTheThanksAfterTheGreeting() {
+        String draft = "Dear Priya,\n\nWe are blocking the card now.\n\nKind regards,\n[Your name]";
+
+        assertThat(ReplyWriter.withCallOpening(draft, factsWithCallOn("8 Oct 2026")))
+            .isEqualTo("Dear Priya,\n\nThank you for speaking with us on 8 Oct 2026.\n\nWe are blocking the card now.\n\nKind regards,\n[Your name]");
+    }
+
+    @Test
+    void aDraftThatAlreadyThanksTheClientForTheCallIsLeftAlone() {
+        String draft = "Dear Priya,\n\nThanks for speaking with us earlier this week.\n\nKind regards,\n[Your name]";
+
+        assertThat(ReplyWriter.withCallOpening(draft, factsWithCallOn("8 Oct 2026"))).isEqualTo(draft);
+    }
+
+    @Test
+    void aDraftIsLeftAloneWhenTheCaseHasNoCall() {
+        String draft = "Dear Priya,\n\nWe are looking into this.\n\nKind regards,\n[Your name]";
+
+        assertThat(ReplyWriter.withCallOpening(draft, factsWithCallOn(null))).isEqualTo(draft);
+    }
+
+    @Test
+    void aDraftWithoutAGreetingGetsTheThanksAtTheTop() {
+        assertThat(ReplyWriter.withCallOpening("We are blocking the card now.", factsWithCallOn("8 Oct 2026")))
+            .isEqualTo("Thank you for speaking with us on 8 Oct 2026.\n\nWe are blocking the card now.");
+    }
+
+    @Test
+    void theCallOpeningIsAddedOnceAndBeforeTheCardNumberReminder() {
+        var facts = new ReplyFacts(RequestCategory.TRANSACTION_DISPUTE, "Priya", "Charged twice", "I was charged S$89.90 twice.",
+            List.of(RequirementCode.STATEMENT), List.of(), List.of(), List.of(), List.of(), List.of(),
+            List.of("Call on 8 Oct 2026: card is with the client"), "8 Oct 2026");
+        String draft = "Dear Priya,\n\nPlease send the statement.\n\nKind regards,\n[Your name]";
+
+        String result = ReplyWriter.withReminder(ReplyWriter.withCallOpening(draft, facts), facts);
+
+        assertThat(result).startsWith("Dear Priya,\n\nThank you for speaking with us on 8 Oct 2026.\n\nPlease send the statement.")
+            .endsWith("Please do not send your full card number or any passwords by email.\n\nKind regards,\n[Your name]");
+        assertThat(result.split("speaking with us", -1)).hasSize(2);
     }
 
     @Test

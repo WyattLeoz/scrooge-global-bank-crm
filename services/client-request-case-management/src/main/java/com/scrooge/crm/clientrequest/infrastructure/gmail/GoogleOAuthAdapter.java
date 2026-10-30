@@ -7,10 +7,12 @@ import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
 import com.scrooge.crm.clientrequest.domain.meetings.CalendarPort;
 import com.scrooge.crm.clientrequest.infrastructure.config.GmailProperties;
 import com.scrooge.crm.clientrequest.infrastructure.config.HttpClientConfig;
+import com.scrooge.crm.clientrequest.infrastructure.config.MeetingsProperties;
 import java.net.URI;
 import java.time.Clock;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
@@ -36,11 +38,14 @@ class GoogleOAuthAdapter implements MailboxAuthorizationPort {
 
     private final RestClient http;
     private final GmailProperties properties;
+    private final String calendarApiBaseUrl;
     private final Clock clock;
 
-    GoogleOAuthAdapter(@Qualifier(HttpClientConfig.OUTBOUND) RestClient http, GmailProperties properties, Clock clock) {
+    GoogleOAuthAdapter(@Qualifier(HttpClientConfig.OUTBOUND) RestClient http, GmailProperties properties,
+                       MeetingsProperties meetings, Clock clock) {
         this.http = http;
         this.properties = properties;
+        this.calendarApiBaseUrl = meetings.calendarApiBaseUrl();
         this.clock = clock;
     }
 
@@ -55,32 +60,31 @@ class GoogleOAuthAdapter implements MailboxAuthorizationPort {
     }
 
     @Override
-    public URI authorizationUrl(String state, String codeChallenge) {
+    public URI authorizationUrl(String state, String codeChallenge, Purpose purpose) {
         return UriComponentsBuilder.fromUriString(properties.authorizationUri())
             .queryParam("response_type", "code")
             .queryParam("client_id", properties.clientId())
-            .queryParam("redirect_uri", properties.callbackUrl())
+            .queryParam("redirect_uri", callbackUrl(purpose))
             .queryParam("state", state)
             .queryParam("code_challenge", codeChallenge)
             .queryParam("code_challenge_method", "S256")
-            // Calendar is asked for too but optional: exchangeCode still requires only the Gmail permissions.
-            .queryParam("scope", READ_SCOPE + " " + SEND_SCOPE + " " + CalendarPort.SCOPE)
+            .queryParam("scope", String.join(" ", scopesFor(purpose)))
             .queryParam("access_type", "offline")
             .queryParam("prompt", "consent")
             .build().encode().toUri();
     }
 
     @Override
-    public URI landingUrl(boolean connected) {
-        return URI.create(properties.landingUrl(connected));
+    public URI landingUrl(boolean connected, Purpose purpose) {
+        return URI.create(purpose == Purpose.CALENDAR ? properties.calendarLandingUrl(connected) : properties.landingUrl(connected));
     }
 
     @Override
-    public Grant exchangeCode(String code, String codeVerifier) {
+    public Grant exchangeCode(String code, String codeVerifier, Purpose purpose) {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("grant_type", "authorization_code");
         form.add("code", code);
-        form.add("redirect_uri", properties.callbackUrl());
+        form.add("redirect_uri", callbackUrl(purpose));
         form.add("code_verifier", codeVerifier);
         TokenResponse response;
         try {
@@ -94,11 +98,12 @@ class GoogleOAuthAdapter implements MailboxAuthorizationPort {
             throw new MailboxException.Rejected("Google granted no offline access", null);
         }
         Set<String> granted = scopes(response.scope());
-        if (!granted.containsAll(SCOPES)) {
+        if (!granted.containsAll(scopesFor(purpose))) {
             // The consent screen lets the agent untick individual permissions.
             throw new MailboxException.PermissionMissing();
         }
-        return new Grant(response.refreshToken(), granted, emailAddress(response.accessToken()));
+        String email = purpose == Purpose.CALENDAR ? calendarEmailAddress(response.accessToken()) : emailAddress(response.accessToken());
+        return new Grant(response.refreshToken(), granted, email);
     }
 
     @Override
@@ -151,6 +156,29 @@ class GoogleOAuthAdapter implements MailboxAuthorizationPort {
         }
     }
 
+    /**
+     * The Google account behind a Calendar connection. The primary calendar is titled with the account's
+     * address, and listing events is allowed by the one Calendar permission asked for, so no extra
+     * permission is needed. Best effort.
+     */
+    private String calendarEmailAddress(String accessToken) {
+        try {
+            CalendarListing listing = http.get().uri(calendarApiBaseUrl + "/calendar/v3/calendars/primary/events?maxResults=1")
+                .headers(h -> h.setBearerAuth(accessToken)).retrieve().body(CalendarListing.class);
+            return listing == null || blank(listing.summary()) ? null : listing.summary();
+        } catch (RestClientException e) {
+            return null;
+        }
+    }
+
+    private String callbackUrl(Purpose purpose) {
+        return purpose == Purpose.CALENDAR ? properties.calendarCallbackUrl() : properties.callbackUrl();
+    }
+
+    private static List<String> scopesFor(Purpose purpose) {
+        return purpose == Purpose.CALENDAR ? List.of(CalendarPort.SCOPE) : List.of(READ_SCOPE, SEND_SCOPE);
+    }
+
     private static String errorCode(RestClientResponseException e) {
         try {
             ErrorBody body = e.getResponseBodyAs(ErrorBody.class);
@@ -188,5 +216,9 @@ class GoogleOAuthAdapter implements MailboxAuthorizationPort {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record Profile(String emailAddress) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record CalendarListing(String summary) {
     }
 }

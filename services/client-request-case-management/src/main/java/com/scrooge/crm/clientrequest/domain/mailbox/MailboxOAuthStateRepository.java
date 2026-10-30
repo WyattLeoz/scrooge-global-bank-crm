@@ -13,8 +13,9 @@ public interface MailboxOAuthStateRepository extends JpaRepository<MailboxOAuthS
 
     /** Spends a handshake. Returns 1 only for the first use of a live state, however often a callback is replayed. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update MailboxOAuthState s set s.consumedAt = :now where s.stateHash = :stateHash and s.consumedAt is null and s.expiresAt > :now")
-    int consume(String stateHash, Instant now);
+    @Query("update MailboxOAuthState s set s.consumedAt = :now where s.stateHash = :stateHash and s.purpose = :purpose"
+        + " and s.consumedAt is null and s.expiresAt > :now")
+    int consume(String stateHash, MailboxAuthorizationPort.Purpose purpose, Instant now);
 
     @Modifying
     @Query("delete from MailboxOAuthState s where s.expiresAt < :cutoff")

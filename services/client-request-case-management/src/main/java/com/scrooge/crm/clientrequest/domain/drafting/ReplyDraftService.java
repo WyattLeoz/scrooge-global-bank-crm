@@ -83,7 +83,8 @@ public class ReplyDraftService {
             }
         }
         boolean fromModel = written != null && !written.isBlank();
-        ReplyWriter.Checked checked = ReplyWriter.check(fromModel ? ReplyWriter.withReminder(written, facts) : ReplyWriter.template(facts));
+        ReplyWriter.Checked checked = ReplyWriter.check(fromModel
+            ? ReplyWriter.withReminder(ReplyWriter.withCallOpening(written, facts), facts) : ReplyWriter.template(facts));
         warnings.addAll(checked.warnings());
         if (facts.findings().isEmpty() && ReplyWriter.claimsToSee(checked.text())) {
             // The model sometimes restates the client's own claim as something the bank found.

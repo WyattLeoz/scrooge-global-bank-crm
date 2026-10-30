@@ -2,10 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   BUILT_IN_MEETINGS_TEXT,
-  calendarAction,
-  calendarStateText,
   evidenceText,
-  firefliesStateText,
   formatDuration,
   formatOffset,
   lookupMessage,
@@ -79,18 +76,6 @@ test('built-in example meetings are not described as a connection', () => {
   );
 });
 
-test('Calendar states tell the agent what to do next', () => {
-  assert.equal(calendarStateText('CONNECTED'), 'Connected through Gmail.');
-  assert.equal(calendarStateText('RECONNECT_FOR_CALENDAR'), 'Reconnect Gmail and allow Calendar access to see meetings with clients.');
-  assert.equal(calendarStateText('NOT_CONNECTED'), 'Connect Gmail first. Calendar access is requested with it.');
-  assert.equal(calendarStateText('NOT_CONFIGURED'), 'Google is not set up for this environment yet.');
-  assert.notEqual(calendarStateText('RECONNECT_FOR_CALENDAR'), calendarStateText('CONNECTED'));
-  assert.equal(calendarAction('NOT_CONNECTED'), 'Connect');
-  assert.equal(calendarAction('RECONNECT_FOR_CALENDAR'), 'Reconnect');
-  assert.equal(calendarAction('CONNECTED'), null);
-  assert.equal(calendarAction('NOT_CONFIGURED'), null);
-});
-
 test('a recording is either a transcript or calendar only', () => {
   assert.equal(recordingLabel({ hasTranscript: true }), 'Transcript');
   assert.equal(recordingLabel({ hasTranscript: false }), 'Calendar only');
@@ -133,14 +118,4 @@ test('meetings list newest first without reordering the original', () => {
     ['2026-10-09T00:00:00Z', '2026-10-05T00:00:00Z', '2026-10-01T00:00:00Z'],
   );
   assert.equal(items[0].startedAt, '2026-10-01T00:00:00Z');
-});
-
-test('Fireflies states say where to find the key and who it belongs to', () => {
-  assert.equal(firefliesStateText('CONNECTED', 'a@example.com'), 'Connected as a@example.com.');
-  assert.equal(firefliesStateText('CONNECTED', null), 'Connected.');
-  assert.equal(
-    firefliesStateText('NOT_CONNECTED', null),
-    'Add your Fireflies API key to find recorded meetings with clients. You can find it in Fireflies under Integrations, then Fireflies API.',
-  );
-  assert.equal(firefliesStateText('NOT_CONFIGURED', null), 'Saving a Fireflies key is not set up for this environment yet.');
 });

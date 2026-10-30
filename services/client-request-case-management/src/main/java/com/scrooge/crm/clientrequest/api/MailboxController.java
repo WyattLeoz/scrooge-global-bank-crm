@@ -5,6 +5,7 @@ import com.scrooge.crm.clientrequest.api.dto.MailboxPreferenceRequest;
 import com.scrooge.crm.clientrequest.api.dto.MailboxPreferenceResponse;
 import com.scrooge.crm.clientrequest.api.dto.MailboxStatusResponse;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailIntakeService;
+import com.scrooge.crm.clientrequest.domain.mailbox.MailboxAuthorizationPort;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxConnectionService;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxPreferenceService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -77,7 +78,7 @@ public class MailboxController {
         boolean connected = connections.complete(state, binding, code);
         ResponseCookie cleared = ResponseCookie.from(BINDING_COOKIE, "").httpOnly(true).sameSite("Lax").path(COOKIE_PATH).maxAge(0).build();
         return ResponseEntity.status(HttpStatus.FOUND)
-            .location(connections.landingUrl(connected))
+            .location(connections.landingUrl(connected, MailboxAuthorizationPort.Purpose.GMAIL))
             .header(HttpHeaders.SET_COOKIE, cleared.toString())
             .header(HttpHeaders.CACHE_CONTROL, "no-store")
             .header("Referrer-Policy", "no-referrer")

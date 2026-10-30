@@ -101,6 +101,22 @@
       "expectedTypes": ["TRANSACTION_DETAILS"],
       "expectedAmounts": [],
       "noAmountsAllowed": true
+    },
+    {
+      "id": "client-name-on-every-line",
+      "category": "TRANSACTION_DISPUTE",
+      "pending": ["CARD_STATUS", "DISPUTE_REASON"],
+      "sentences": [
+        { "speaker": "Priya Nair", "start": 4, "text": "Hi Ryan, thanks for calling me back about the charge on my card." },
+        { "speaker": "Priya Nair", "start": 11, "text": "I was charged S$250.00 at a shop I have never been to and my card is still in my wallet." },
+        { "speaker": "Priya Nair", "start": 20, "text": "We'll open a dispute and email you an update." },
+        { "speaker": "Priya Nair", "start": 28, "text": "We'll also block the card today so nothing else goes through." },
+        { "speaker": "Priya Nair", "start": 36, "text": "Thank you, that is all I needed." }
+      ],
+      "expectedTypes": ["CARD_STATUS", "DISPUTE_REASON"],
+      "expectedAmounts": ["250.00"],
+      "expectedCommitments": ["open a dispute", "block the card"],
+      "forbiddenQuotes": ["open a dispute and email you an update", "block the card today"]
     }
   ]
 }
