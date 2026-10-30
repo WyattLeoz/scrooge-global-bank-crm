@@ -1,5 +1,28 @@
 # Workflow verification
 
+## Client snapshot compatibility — 31 October 2026
+
+Client Management's document-verification states `PENDING_SUBMISSION`, `PROCESSING` and
+`MANUAL_REVIEW_REQUIRED` were rejected by Outreach's two-state snapshot validator. Three local
+HTTP regression cases reproduced `SnapshotFault(INVALID)` before the fix. Outreach now projects
+these known states to its existing `UNVERIFIED` read model, preserving approval/lifecycle and
+rejecting unknown states. No source-client, public API, migration or Terraform change was made.
+
+Personally verified with AWS credentials disabled: 34 snapshot/HTTP/diagnostic units and 30
+PostgreSQL snapshot integrations passed in the final targeted run. The mixed-generation regression
+publishes an approved client with all three pending states; pending clients remain unverified and
+suppressed, while the approved client stays eligible. Initial new assertions were corrected to the
+existing `SUPPRESSED` status and human-readable reason; contact rules were unchanged. The real local
+Client Management HTTP integration and all 139 publication/access integrations also passed with the
+same application fix. Documentation targets and diff whitespace checks passed. Frontend/full backend
+suites were not rerun for this backend compatibility patch.
+
+The deployed services' entity and machine client identifiers matched, but the private deployed
+snapshot contents were not read. This is a reproduced application compatibility defect, not proof
+of the deployment's sole failure cause. Deploy and confirm a fresh publication and successful
+Outreach reads; safe stage/outcome diagnostics remain available if another failure persists.
+No live model calls, real email sends, deployments or shared AWS writes occurred during this work.
+
 ## CI pointer-drag regression — 31 October 2026
 
 The reported frontend CI failure waited for a reminder after a palette drop. The old helper measured

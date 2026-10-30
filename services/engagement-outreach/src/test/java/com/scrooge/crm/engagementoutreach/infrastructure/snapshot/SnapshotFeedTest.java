@@ -30,4 +30,12 @@ class SnapshotFeedTest {
         assertThat(SnapshotFeed.compare(UUID.fromString("7fffffff-ffff-ffff-ffff-ffffffffffff"),
                 UUID.fromString("80000000-0000-0000-0000-000000000000"))).isNegative();
     }
+    @ParameterizedTest @ValueSource(strings = {"APPROVED", "UNVERIFIED", "REJECTED", "UNKNOWN", "approved", ""})
+    void onlyKnownSourceApprovalStatesPassWithoutPromotion(String status) {
+        var facts = new SnapshotFeed.Facts(UUID.randomUUID(), "sg", "agent", "Synthetic", LocalDate.of(1980,1,1),
+                LocalDate.of(2020,1,1), "INACTIVE", status, List.of(), 0, "0.0000");
+        assertThat(facts.verificationStatus()).isEqualTo(status);
+        if (Set.of("APPROVED", "UNVERIFIED").contains(status)) assertThatCode(() -> facts.validate(manifest)).doesNotThrowAnyException();
+        else assertThatThrownBy(() -> facts.validate(manifest)).isInstanceOf(SnapshotFault.class);
+    }
 }

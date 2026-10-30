@@ -120,4 +120,18 @@ class HttpSnapshotFeedTest {
         assertThat(contract.path("components").path("schemas").path("OutreachClientFacts").path("required").size()).isEqualTo(11);
         assertThat(contract.path("paths").has("/internal/v1/outreach-client-snapshots/{snapshotId}/clients")).isTrue();
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"PENDING_SUBMISSION", "PROCESSING", "MANUAL_REVIEW_REQUIRED"})
+    void documentVerificationStatesRemainUnverifiedWithoutRejectingTheWholeFeed(String status) {
+        var m = new SnapshotFeed.Manifest(1, manifest.snapshotId(), "sg", manifest.capturedAt(), manifest.expiresAt(), 1);
+        var facts = new SnapshotFeed.Facts(UUID.randomUUID(), "sg", "synthetic-agent", "Synthetic",
+                LocalDate.of(1980, 1, 1), LocalDate.of(2020, 1, 1), "INACTIVE", "UNVERIFIED", List.of(), 0, "0.0000");
+        body = mapper.writeValueAsString(new SnapshotFeed.Page(1, m.snapshotId(), "sg", m.capturedAt(), m.expiresAt(), 1, List.of(facts), null))
+                .replace("\"UNVERIFIED\"", "\"" + status + "\"");
+        var page = feed.page(m, null, 100);
+        page.validate(m, 100);
+        assertThat(page.items().getFirst().verificationStatus()).isEqualTo("UNVERIFIED");
+        assertThat(page.items().getFirst().clientLifecycle()).isEqualTo("INACTIVE");
+    }
 }

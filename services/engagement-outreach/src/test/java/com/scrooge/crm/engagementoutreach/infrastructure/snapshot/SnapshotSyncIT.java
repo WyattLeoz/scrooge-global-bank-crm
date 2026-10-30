@@ -148,6 +148,29 @@ class SnapshotSyncIT {
         assertThat(value("owning_agent_id", "campaign_membership", A)).isEqualTo("new");
         assertThat(count("client_closure")).isZero();
     }
+    @Test void pendingDocumentReviewsDoNotBlockPublicationOrBecomeEligible() {
+        campaign("sg");
+        var incoming = new ArrayList<SnapshotFeed.Facts>();
+        incoming.add(facts(A, "agent", "ACTIVE"));
+        int index = 2;
+        for (String state : List.of("PENDING_SUBMISSION", "PROCESSING", "MANUAL_REVIEW_REQUIRED")) {
+            var pending = facts(new UUID(0, index++), "agent", "INACTIVE");
+            incoming.add(new SnapshotFeed.Facts(pending.clientId(), pending.legalEntityId(), pending.owningAgentId(),
+                    pending.displayName(), pending.dateOfBirth(), pending.relationshipStart(), pending.clientLifecycle(),
+                    state, pending.accountTypes(), pending.activeAccountCount(), pending.totalInitialDeposit()));
+        }
+        publish(incoming.toArray(SnapshotFeed.Facts[]::new));
+        assertThat(count("client_profile_snapshot")).isEqualTo(4);
+        assertThat(count("snapshot_publication")).isEqualTo(1);
+        assertThat(value("verification_status", "client_profile_snapshot", A)).isEqualTo("APPROVED");
+        assertThat(value("status", "campaign_membership", A)).isEqualTo("ELIGIBLE");
+        for (var pending : incoming.subList(1, incoming.size())) {
+            assertThat(value("verification_status", "client_profile_snapshot", pending.clientId())).isEqualTo("UNVERIFIED");
+            assertThat(value("status", "campaign_membership", pending.clientId())).isEqualTo("SUPPRESSED");
+            assertThat(value("status_reason", "campaign_membership", pending.clientId()))
+                    .isEqualTo("Client is not active and verified in Client Management");
+        }
+    }
     @Test void foreignCampaignRefusesPublicationAndSourceWithoutChangingAnyRows() {
         campaign("other");
         var feed = new Feed(manifest(0, NOW));

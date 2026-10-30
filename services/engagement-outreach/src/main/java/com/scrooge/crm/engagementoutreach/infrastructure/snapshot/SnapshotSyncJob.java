@@ -13,12 +13,17 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 
 /** One integrated-mode worker across replicas, with durable recovery at every network boundary. */
 public class SnapshotSyncJob {
+    private static final Logger LOG = LoggerFactory.getLogger(SnapshotSyncJob.class);
+    private enum Stage { CONNECT, LOCK, LOCAL_CHECK, CAPTURE, DOWNLOAD, STAGING, PUBLISH }
+    private static final class Progress { Stage stage = Stage.CONNECT; }
     public static final long LOCK_KEY = 0x534e415053594e43L;
     public static final int PAGE_SIZE = 100;
     private final DataSource dataSource;
@@ -68,17 +73,28 @@ public class SnapshotSyncJob {
     public String runOnce() {
         if (!config.enabled() || mode.mode() != OutreachMode.INTEGRATED) return "DISABLED";
         String result;
+        var progress = new Progress();
         long start = System.nanoTime();
         try (Connection lock = dataSource.getConnection()) {
+            progress.stage = Stage.LOCK;
             if (!advisory(lock, "pg_try_advisory_lock")) return "LOCKED";
-            try { result = synchronize(lock); }
+            try { result = synchronize(lock, progress); }
             finally { if (!lock.isClosed()) advisory(lock, "pg_advisory_unlock"); }
         } catch (RuntimeException | SQLException failure) { result = "UNAVAILABLE"; }
+        if (!java.util.Set.of("PUBLISHED", "REPLAYED", "NOT_DUE", "CHECKPOINTED").contains(result)) {
+            // Never pass exception messages/causes to the logger: JDBC and HTTP errors can
+            // contain credentials, source facts or customer content. These fields are bounded.
+            LOG.warn("Outreach snapshot sync diagnostic={} stage={} outcome={}",
+                    java.util.UUID.randomUUID(), progress.stage, result);
+        } else if (result.equals("PUBLISHED") || result.equals("REPLAYED")) {
+            LOG.info("Outreach snapshot sync stage={} outcome={}", progress.stage, result);
+        }
         meters.counter("outreach.snapshot.runs", "result", result).increment();
         meters.timer("outreach.snapshot.duration").record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
         return result;
     }
-    private String synchronize(Connection lock) throws SQLException {
+    private String synchronize(Connection lock, Progress progress) throws SQLException {
+        progress.stage = Stage.LOCAL_CHECK;
         integration.requireComplete();
         String entity = integration.legalEntityId(), caller = integration.clientId();
         SnapshotCheckpoints.Run run = null;
@@ -90,17 +106,21 @@ public class SnapshotSyncJob {
             run = checkpoints.startOrResume(entity, caller, calendar.now());
             long deadline = System.nanoTime() + Duration.ofMinutes(2).toNanos();
             if (run.phase().equals("CREATE")) {
+                progress.stage = Stage.CAPTURE;
                 validConnection(lock);
                 run = checkpoints.acceptManifest(run, feed.get().capture(run.key()), calendar.now());
             }
             while (run.phase().equals("DOWNLOAD") && System.nanoTime() < deadline) {
+                progress.stage = Stage.DOWNLOAD;
                 validConnection(lock);
                 run.manifest().validate(entity, calendar.now());
                 var page = feed.get().page(run.manifest(), run.cursor(), PAGE_SIZE);
                 validConnection(lock);
+                progress.stage = Stage.STAGING;
                 run = checkpoints.stage(run, page, PAGE_SIZE, calendar.now());
             }
             if (run.phase().equals("READY")) {
+                progress.stage = Stage.PUBLISH;
                 validConnection(lock);
                 return publisher.publish(run.id()) ? "PUBLISHED" : "REPLAYED";
             }

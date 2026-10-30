@@ -21,6 +21,12 @@ permissions, cancellation, concurrent/restarted workers and duplicate protection
 NightlyJobIT cover contact-rule/callback regressions. The complete suite owns additional contract,
 authorisation, migration, publication and cross-service HTTP checks.
 
+Snapshot regressions cover Client Management's document-verification states on the HTTP wire:
+`PENDING_SUBMISSION`, `PROCESSING` and `MANUAL_REVIEW_REQUIRED` project to Outreach's `UNVERIFIED`.
+Mixed approved/pending generations must publish atomically while inactive pending clients remain
+suppressed from campaigns. Unknown states remain invalid. Worker diagnostic tests ensure failures
+identify the stage without logging exception messages, credentials or source facts.
+
 Optional real local HTTP/PostgreSQL/browser evidence, still using fake AI and captured delivery:
 
 ```sh

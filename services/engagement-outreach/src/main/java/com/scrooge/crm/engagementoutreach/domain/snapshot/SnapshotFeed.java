@@ -28,7 +28,13 @@ public interface SnapshotFeed {
             LocalDate dateOfBirth, LocalDate relationshipStart, String clientLifecycle,
             String verificationStatus, List<String> accountTypes, int activeAccountCount,
             String totalInitialDeposit) {
-        public Facts { if (accountTypes != null) accountTypes = List.copyOf(accountTypes); }
+        public Facts {
+            if (accountTypes != null) accountTypes = List.copyOf(accountTypes);
+            // Client Management's document-review states are not identity approval. Project
+            // these known states onto our existing read model; unknown states still fail validation.
+            if ("PENDING_SUBMISSION".equals(verificationStatus) || "PROCESSING".equals(verificationStatus)
+                    || "MANUAL_REVIEW_REQUIRED".equals(verificationStatus)) verificationStatus = "UNVERIFIED";
+        }
         public void validate(Manifest manifest) {
             var date = manifest.capturedAt().atZone(ZoneId.of("Asia/Singapore")).toLocalDate();
             require(clientId != null && manifest.legalEntityId().equals(legalEntityId)

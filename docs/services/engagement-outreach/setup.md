@@ -142,3 +142,111 @@ range-checked at startup: out of range, wrong sign, or inconsistent (for example
 not below `high-from`) and the service refuses to start, naming the field. Override any value
 with an environment variable, for example `CRM_OUTREACH_RULES_DAILYLIMIT=2`.
 
+## Troubleshoot deployed Outreach
+
+A healthy ECS task/readiness check proves that the process and its database are available;
+it does not prove that a fresh Client Management publication exists or that Bedrock is enabled.
+Do not replace synchronized data with demo facts or bypass freshness checks to clear an error.
+
+### Client data unavailable
+
+Compatibility fix (31 October 2026): Client Management's document verification added
+`PENDING_SUBMISSION`, `PROCESSING` and `MANUAL_REVIEW_REQUIRED`. The earlier Outreach decoder
+rejected these values, invalidating an entire source generation even when other clients were
+approved. Outreach now projects these three known states to `UNVERIFIED` in its own read model.
+Source records are untouched; pending clients do not become approved or eligible. Unknown
+states still fail validation. No database migration or infrastructure change is required.
+After deploying this application fix, normal sync can retry and publish a fresh generation.
+If publication still fails, use the diagnostics below; the deployed snapshot's exact contents
+have not been read, so this reproduced compatibility bug is not proof of its sole failure cause.
+
+First check the **running task revision**, rather than Terraform's default values, for
+`CRM_OUTREACH_SNAPSHOT_SYNC_ENABLED=true`. The worker polls every minute, publishes a new
+generation approximately every 15 minutes, and rejects source captures at least one hour old.
+Client Management's Clients screen and Outreach's local fact publication are separate reads.
+
+Filter the Outreach container logs for `Outreach snapshot sync`. Failure entries contain a
+diagnostic UUID, a controlled `stage` and `outcome`, with no source facts, HTTP bodies,
+exception messages or credentials. Successful publications log `stage=PUBLISH outcome=PUBLISHED`.
+This diagnostic logging requires the revision containing it to be deployed; older revisions
+record the run counters/checkpoints without these log entries.
+
+| Stage/outcome | Next check |
+|---|---|
+| `CONNECT` / `UNAVAILABLE` | Database connectivity and pool availability. |
+| `LOCAL_CHECK` / `LOCAL_STATE` | Existing local provenance, entity and machine-client consistency. Do not delete rows to bypass this guard. |
+| `CAPTURE` or `DOWNLOAD` / `AUTHORIZATION` | Outreach's configured machine identity, facts scope and Client Management's registered caller. |
+| `CAPTURE` or `DOWNLOAD` / `UNAVAILABLE` | Source/token endpoint reachability, timeouts and source health. |
+| `CAPTURE`, `DOWNLOAD` or `STAGING` / `INVALID` | Source contract, required fields, count/order and manifest consistency. |
+| `STALE` or `EXPIRED` | Source capture timestamps and persisted replacement-run progress. |
+| `PUBLISH` / `UNAVAILABLE` | Publication transaction, database locks and derived-state processing. |
+
+An operator with existing authorized database access can inspect **metadata only**, without
+creating a maintenance task, exposing database credentials or reading client payloads:
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL search_path TO engagement_outreach;
+SELECT phase, failure_code, count(*) AS runs, max(completed_at) AS last_completed_at
+FROM snapshot_sync_run GROUP BY phase, failure_code ORDER BY phase, failure_code;
+SELECT phase, created_at, staged_count FROM snapshot_sync_run
+WHERE phase IN ('CREATE', 'DOWNLOAD', 'READY');
+SELECT published_at, manifest->>'capturedAt' AS source_captured_at,
+       manifest->>'expiresAt' AS source_expires_at
+FROM snapshot_publication;
+ROLLBACK;
+```
+
+These checks identify the failing boundary; a local passing test does not establish which
+failure happened in the deployed database. Preserve the old publication while investigating.
+
+### Workflow model unavailable
+
+The workflow model defaults to `disabled`, including integrated mode. A frontend deployment,
+code merge or browser AWS login does not configure the service's model or credentials.
+An approved deployment must explicitly configure `crm.outreach.workflow.model=bedrock`,
+`crm.outreach.workflow.model-id` and `crm.outreach.workflow.region`, and authorize the
+Outreach task role for the chosen model. Do not use another service's credentials or silently
+fall back to another region/model. Local defaults remain fake/disabled and email remains captured.
+
+The existing five-request limit is **per process**, including correction attempts. It is not
+a shared spending cap across ECS replicas or task replacements. Agree deployment usage controls
+before enabling shared-account generation; this diagnostic change does not enable it.
+
+### Handover to the infrastructure owner
+
+Outreach owns the application diagnostics and any resulting application fix. The infrastructure
+owner owns reviewed task configuration, IAM and deployment. No Terraform or shared AWS changes
+are part of this diagnostic patch.
+
+For the project deployment in account `123456789012`, service `engagement-outreach`, Singapore
+(`ap-southeast-1`), prepare the following **without enabling inference until acceptance is agreed**:
+
+| Task environment setting | Requested configuration |
+|---|---|
+| `CRM_OUTREACH_WORKFLOW_MODEL` | `bedrock` only for an explicitly approved live session; otherwise `disabled`. |
+| `CRM_OUTREACH_WORKFLOW_MODEL_ID` | Intended model `amazon.nova-pro-v1:0`, subject to read-only confirmation of availability and access in the project account/region. Stop if unsupported; no fallback. |
+| `CRM_OUTREACH_WORKFLOW_REGION` | Explicit `ap-southeast-1`, matching this deployment. Personal Sydney acceptance does not establish Singapore/project-account access. |
+| `CRM_OUTREACH_WORKFLOW_MAX_LIVE_REQUESTS` | Preserve `5`; this is per process, not five across the two deployed tasks. |
+| `CRM_OUTREACH_SNAPSHOT_SYNC_ENABLED` | Already observed as `true` on task revision 13; investigate its failure rather than merely switching it on again. |
+
+Authorize **only Outreach's task role** for the approved inference resource. The adapter calls
+non-streaming `Converse`, which requires `bedrock:InvokeModel`; see the
+[AWS Converse permissions documentation](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html).
+Choose the resource ARN after confirming the supported invocation target. Do not copy a personal
+CLI profile/static credentials into ECS or grant broad Bedrock access from another service's role.
+No SES permissions, subscriptions, worker enablement or email adapter changes are requested here.
+
+For client sync, inspect the metadata queries above or deploy the Outreach diagnostic revision
+through the normal reviewed release process and return only the controlled stage/outcome and
+timestamps. Check source reachability, the `client-management/outreach-facts.read` scope and the
+registered Outreach machine identity **if the failure points to them**. Do not grant permissions
+or change source configuration speculatively. A successful new publication must precede checking
+Campaigns, Outreach Today and the workflow audience/selector with the signed-in Agent's clients.
+
+After data is healthy, arrange a separately authorized sequential model acceptance pass. One
+Generate click can use two calls, including the single correction; failed calls count, output
+is capped at 2,200 tokens per call, and input tokens also contribute to usage. The process limit
+does not coordinate across replicas/replacements, so do not advertise it as a shared budget cap.
+Keep email captured and verify no real sends. Local application tests remain model-mocked.
+
