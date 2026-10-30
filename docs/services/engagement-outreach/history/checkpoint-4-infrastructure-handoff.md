@@ -1,11 +1,11 @@
 # Checkpoint 4: infrastructure-owner handoff
 
-> Dated engineering reference restored from main. Its recorded results and gap inventory describe the original review, not a fresh run. Use [cloud operations](../../cloud/operations.md) for current deployment steps and [final acceptance](final-acceptance-2026-10-27.md) for the later dated evidence.
+> Dated engineering reference restored from main. Its recorded results and gap inventory describe the original review, not a fresh run. Use [cloud operations](../../../cloud/operations.md) for current deployment steps and [final acceptance](final-acceptance-2026-10-27.md) for the later dated evidence.
 
 24 October implementation follow-up: dev deployment wiring, isolated Aurora database/schema,
 dedicated identities/scopes, migration packaging, public ALB routing and an exact private HTTP
 origin allowance are now implemented. Automatic sync remains off by default and requires a
-separately approved rollout. See [the dev operations guide](../../cloud/operations.md#deploy-updates).
+separately approved rollout. See [the dev operations guide](../../../cloud/operations.md#deploy-updates).
 The gap inventory below records the 22 October inspection; it is not the current deployment
 implementation status. No live AWS deployment or shared-environment acceptance is implied.
 

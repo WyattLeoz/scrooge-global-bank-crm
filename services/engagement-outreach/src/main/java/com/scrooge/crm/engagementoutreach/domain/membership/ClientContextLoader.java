@@ -62,10 +62,10 @@ public class ClientContextLoader {
         List<HistoryAttempt> attempts = history.attempts(clientId, lookBackStart(now), null);
         ContactState state = history.contactState(clientId, now);
         ContactContext context = new ContactContext(engagement, state.openClosureAt(), activeAndVerified(snapshot),
-                state.suppressedChannels(), state.openCallbackDueAt(), attempts.stream()
+                state.suppressedChannels(), state.openCallbackDueAt(), java.util.stream.Stream.concat(attempts.stream()
                         .filter(a -> a.direction() == Direction.OUTBOUND)
-                        .map(a -> new OutboundAttempt(a.occurredAt(), a.campaignId()))
-                        .toList());
+                        .map(a -> new OutboundAttempt(a.occurredAt(), a.campaignId())),
+                        java.util.Optional.ofNullable(history.dispatches(clientId)).orElse(List.of()).stream()).toList());
         ClientAttributes attributes = ClientAttributes.of(snapshot, engagement, convertedProducts(attempts),
                 calendar, now);
         return new ClientContext(snapshot, engagement, attempts, context, attributes);

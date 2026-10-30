@@ -900,7 +900,7 @@ may do this at all is open question Q5.
 ### 11.1 Every request
 
 The original authorization design is summarized below. For current scope names, caller
-registrations and service dependencies, use the [infrastructure handoff](checkpoint-4-infrastructure-handoff.md).
+registrations and service dependencies, use the [infrastructure handoff](history/checkpoint-4-infrastructure-handoff.md).
 
 1. Validate the Cognito access token (`token_use=access`, allowed app client) and scope:
    `outreach/read` for GETs, `outreach/write` for mutations.

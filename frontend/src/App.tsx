@@ -38,6 +38,7 @@ const CaseDetailPage = lazy(() => import('@/pages/CaseDetailPage').then((module)
 const SpecialistReviewPage = lazy(() =>
   import('@/pages/SpecialistReviewPage').then((module) => ({ default: module.SpecialistReviewPage })),
 );
+const WorkflowPage = lazy(() => import('@/pages/outreach/WorkflowPage').then((module) => ({ default: module.WorkflowPage })));
 const TodayPage = lazy(() => import('@/pages/outreach/AgentPages').then((module) => ({ default: module.TodayPage })));
 const CampaignsPage = lazy(() => import('@/pages/outreach/AgentPages').then((module) => ({ default: module.CampaignsPage })));
 const CampaignDashboardPage = lazy(() =>
@@ -411,6 +412,22 @@ export function App() {
                 element={
                   <RequireRole roles={clientReaders}>
                     <TransactionDetailPage />
+                  </RequireRole>
+                }
+              />
+              <Route
+                path="outreach/workflows"
+                element={
+                  <RequireRole roles={agent}>
+                    <WorkflowPage />
+                  </RequireRole>
+                }
+              />
+              <Route
+                path="outreach/admin/workflows"
+                element={
+                  <RequireRole roles={admin}>
+                    <WorkflowPage admin />
                   </RequireRole>
                 }
               />

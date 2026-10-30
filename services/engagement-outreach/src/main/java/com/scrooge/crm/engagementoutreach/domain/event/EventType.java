@@ -11,5 +11,7 @@ public enum EventType {
     CLIENT_OUTREACH_CLOSED,
     CLIENT_OUTREACH_REOPENED,
     /** Campaign created, edited or its status changed (admin, step 16). */
+    WORKFLOW_CHANGED,
+    WORKFLOW_RUN_CHANGED,
     CAMPAIGN_CHANGED
 }

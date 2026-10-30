@@ -228,7 +228,7 @@ public class AttemptLoggingService {
                 .filter(a -> campaign.getCampaignId().equals(a.campaignId()))
                 .toList();
         return new CampaignFacts(campaign.getCampaignId(), campaign.getAttemptCap(),
-                (int) inCampaign.stream().filter(a -> a.direction() == Direction.OUTBOUND).count(),
+                (int) context.context().recentOutbound().stream().filter(a -> campaign.getCampaignId().equals(a.campaignId())).count(),
                 inCampaign.stream().anyMatch(a -> a.outcome() == Outcome.CONVERTED),
                 inCampaign.stream().anyMatch(a -> a.outcome() == Outcome.NOT_INTERESTED),
                 true);

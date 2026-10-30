@@ -156,7 +156,7 @@ public class MembershipService {
         List<HistoryAttempt> inCampaign = client.attempts().stream()
                 .filter(attempt -> campaignId.equals(attempt.campaignId()))
                 .toList();
-        int outbound = (int) inCampaign.stream().filter(a -> a.direction() == Direction.OUTBOUND).count();
+        int outbound = (int) client.context().recentOutbound().stream().filter(a -> campaign.getCampaignId().equals(a.campaignId())).count();
         CampaignFacts facts = new CampaignFacts(campaignId, campaign.getAttemptCap(), outbound,
                 inCampaign.stream().anyMatch(a -> a.outcome() == Outcome.CONVERTED),
                 inCampaign.stream().anyMatch(a -> a.outcome() == Outcome.NOT_INTERESTED),

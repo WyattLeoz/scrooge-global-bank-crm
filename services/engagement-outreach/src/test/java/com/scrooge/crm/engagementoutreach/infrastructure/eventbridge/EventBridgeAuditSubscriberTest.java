@@ -40,4 +40,23 @@ class EventBridgeAuditSubscriberTest {
         when(client.putEvents(any(PutEventsRequest.class))).thenReturn(PutEventsResponse.builder().failedEntryCount(1).build());
         assertThat(subscriber.deliver(event())).isEqualTo(DeliveryResult.RETRY);
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "WORKFLOW_CHANGED,OUTREACH_WORKFLOW_CHANGED",
+        "WORKFLOW_RUN_CHANGED,OUTREACH_WORKFLOW_RUN_CHANGED"
+    })
+    void publishesWorkflowMetadataWithoutMessageContent(String type, String action) {
+        when(client.putEvents(any(PutEventsRequest.class))).thenReturn(PutEventsResponse.builder().failedEntryCount(0).build());
+        UUID clientId = type.equals("WORKFLOW_RUN_CHANGED") ? UUID.randomUUID() : null;
+        var event = new DomainEvent(UUID.randomUUID(), type, 1, clientId, "actor", "correlation",
+                Instant.now(), JsonMapper.builder().build().readTree("{\"body\":\"private workflow email\"}"));
+        assertThat(subscriber.deliver(event)).isEqualTo(DeliveryResult.DELIVERED);
+        var request = ArgumentCaptor.forClass(PutEventsRequest.class);
+        verify(client).putEvents(request.capture());
+        var detail = JsonMapper.builder().build().readTree(request.getValue().entries().getFirst().detail());
+        assertThat(detail.path("action").asString()).isEqualTo(action);
+        assertThat(detail.has("clientId")).isEqualTo(clientId != null);
+        assertThat(detail.toString()).doesNotContain("private workflow email");
+    }
 }

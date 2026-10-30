@@ -21,6 +21,182 @@ tags:
   - name: Demo
 
 paths:
+  /workflows/demo/advance:
+    post:
+      tags: [Demo]
+      operationId: advanceWorkflowDemoClock
+      summary: Advance local demo service clock only when explicitly enabled
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [days]
+              properties:
+                days: {type: integer, minimum: 1, maximum: 60}
+      responses:
+        "200":
+          description: New demo clock instant; affects all local Outreach time rules
+          content:
+            application/json:
+              schema: {type: string, format: date-time}
+        default: {$ref: "#/components/responses/Problem"}
+  /workflows:
+    get:
+      tags: [Agent]
+      operationId: listWorkflows
+      summary: List own workflows and shared templates
+      responses:
+        "200":
+          description: Validated workflow result; Cache-Control no-store
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/Workflow"}}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /workflows/generate:
+    post:
+      tags: [Agent]
+      operationId: generateWorkflow
+      summary: Generate a validated proposal or clarification without side effects
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/WorkflowGenerate"}
+      responses:
+        "200":
+          description: Validated workflow result; Cache-Control no-store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/WorkflowProposal"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /workflows/{id}:
+    put:
+      tags: [Agent]
+      operationId: saveWorkflow
+      summary: Save own draft or Admin shared template with optimistic revision
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/WorkflowSave"}
+      responses:
+        "200":
+          description: Validated workflow result; Cache-Control no-store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Workflow"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /workflows/{id}/publish:
+    post:
+      tags: [Agent]
+      operationId: publishWorkflow
+      summary: Explicitly publish an immutable version
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/WorkflowPublish"}
+      responses:
+        "200":
+          description: Validated workflow result; Cache-Control no-store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Workflow"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /workflows/{id}/control:
+    post:
+      tags: [Agent]
+      operationId: controlWorkflow
+      summary: Pause resume or permanently emergency stop
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/WorkflowControl"}
+      responses:
+        "200":
+          description: Validated workflow result; Cache-Control no-store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Workflow"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /workflows/preview:
+    post:
+      tags: [Agent]
+      operationId: previewWorkflow
+      summary: Agent own-client audience and rendered email preview without side effects
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/WorkflowPreview"}
+      responses:
+        "200":
+          description: Validated workflow result; Cache-Control no-store
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/WorkflowAudience"}}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /workflows/{id}/runs:
+    get:
+      tags: [Agent]
+      operationId: workflowRuns
+      summary: Agent own-client workflow history
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: Validated workflow result; Cache-Control no-store
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/WorkflowRun"}}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /workflows/{id}/tick:
+    post:
+      tags: [Agent]
+      operationId: tickWorkflow
+      summary: Execute due work using local captured delivery only
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: Validated workflow result; Cache-Control no-store
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/WorkflowRun"}}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /workflows/{id}/runs/{runId}/response:
+    post:
+      tags: [Agent]
+      operationId: recordWorkflowResponse
+      summary: Record manual inbound response and cancel future work
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: runId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: Validated workflow result; Cache-Control no-store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/WorkflowRun"}
+        default: {$ref: "#/components/responses/Problem"}
+
   /me:
     get:
       tags: [Agent]
@@ -494,6 +670,156 @@ components:
           schema: {$ref: "#/components/schemas/CampaignAdmin"}
 
   schemas:
+    Workflow:
+      type: object
+      required: [id, campaignId, owner, draft, revision, publishedVersion, paused, stopped]
+      properties:
+        id: {type: string, format: uuid}
+        campaignId: {type: string, format: uuid}
+        owner: {type: string}
+        draft: {$ref: "#/components/schemas/WorkflowDefinition"}
+        revision: {type: integer}
+        publishedVersion: {type: [string, 'null'], format: uuid}
+        paused: {type: boolean}
+        stopped: {type: boolean}
+    WorkflowProposal:
+      type: object
+      required: [definition, notes, provider]
+      properties:
+        definition:
+          anyOf:
+            - {$ref: "#/components/schemas/WorkflowDefinition"}
+            - {type: 'null'}
+        notes: {type: array, items: {type: string}}
+        provider: {type: string}
+    WorkflowAudience:
+      type: object
+      required: [clientId, name, included, reasons, subject, body]
+      properties:
+        clientId: {type: string, format: uuid}
+        name: {type: string}
+        included: {type: boolean}
+        reasons: {type: array, items: {type: string}}
+        subject: {type: string}
+        body: {type: string}
+    WorkflowRun:
+      type: object
+      required: [id, workflowId, versionId, campaignId, clientId, agentId, occasion, state, messageStatus, expiresAt, subject, body, taskStatus]
+      properties:
+        id: {type: string, format: uuid}
+        workflowId: {type: string, format: uuid}
+        versionId: {type: string, format: uuid}
+        campaignId: {type: string, format: uuid}
+        clientId: {type: string, format: uuid}
+        agentId: {type: string}
+        occasion: {type: string}
+        state: {type: string, enum: [QUEUED, WAITING, TASK_OPEN, RESPONDED, CANCELLED, COMPLETED]}
+        messageStatus: {type: string, enum: [QUEUED, CAPTURED, ACCEPTED, DELIVERED, FAILED, UNKNOWN]}
+        sentAt: {type: [string, 'null'], format: date-time}
+        dueAt: {type: [string, 'null'], format: date-time}
+        expiresAt: {type: string, format: date-time}
+        subject: {type: string}
+        body: {type: string}
+        responseAttemptId: {type: [string, 'null'], format: uuid}
+        taskStatus: {type: string, enum: [NONE, OPEN, CANCELLED]}
+        nextStep: {type: integer}
+        clientName: {type: [string, 'null']}
+        progress: {type: array, items: {$ref: "#/components/schemas/WorkflowStepProgress"}}
+    WorkflowDefinition:
+      oneOf:
+        - {$ref: "#/components/schemas/VisualWorkflowDefinition"}
+        - {$ref: "#/components/schemas/LegacyWorkflowDefinition"}
+    VisualWorkflowDefinition:
+      type: object
+      additionalProperties: false
+      required: [schemaVersion, trigger, noSuccessfulContactMonths, steps]
+      properties:
+        schemaVersion: {type: integer, const: 2}
+        trigger: {type: string, const: CHECK_IN}
+        noSuccessfulContactMonths: {type: integer, minimum: 3, maximum: 12}
+        steps:
+          type: array
+          minItems: 3
+          maxItems: 7
+          items: {$ref: "#/components/schemas/WorkflowStep"}
+      description: Locked eligibility first and End last; one or two emails; exactly one wait between actions; optional final call task. Total waits at most 30 business days, fixed expiry 45 calendar days.
+    WorkflowStep:
+      type: object
+      additionalProperties: false
+      required: [id, type, name]
+      properties:
+        id: {type: string, pattern: '^[a-z][a-z0-9-]{0,39}$'}
+        type: {type: string, enum: [ELIGIBILITY, EMAIL, WAIT, CALL_TASK, END]}
+        name: {type: string, minLength: 1, maxLength: 80}
+        businessDays: {type: integer, minimum: 1, maximum: 30}
+        email:
+          type: object
+          additionalProperties: false
+          required: [subject, body]
+          properties:
+            subject: {type: string, minLength: 1, maxLength: 150}
+            body: {type: string, minLength: 1, maxLength: 4000}
+      description: Only EMAIL has email settings; only WAIT has businessDays. Step-type settings and sequence grammar are validated on the server.
+    WorkflowStepProgress:
+      type: object
+      properties:
+        stepId: {type: string}
+        type: {type: string}
+        name: {type: string}
+        status: {type: string, enum: [PENDING, COMPLETED, CAPTURED, WAITING, OPEN, CANCELLED, RESPONSE_RECORDED]}
+        at: {type: [string, 'null'], format: date-time}
+        dueAt: {type: [string, 'null'], format: date-time}
+        messageId: {type: [string, 'null'], format: uuid}
+        subject: {type: [string, 'null']}
+        body: {type: [string, 'null']}
+        responseAttemptId: {type: [string, 'null'], format: uuid}
+    LegacyWorkflowDefinition:
+      type: object
+      additionalProperties: false
+      required: [schemaVersion, trigger, noSuccessfulContactMonths, email, waitBusinessDays, followUp]
+      properties:
+        schemaVersion: {type: integer, const: 1}
+        trigger: {type: string, const: CHECK_IN}
+        noSuccessfulContactMonths: {type: integer, minimum: 3, maximum: 12}
+        waitBusinessDays: {type: integer, minimum: 1, maximum: 30}
+        followUp: {type: string, const: CALL_TASK_IF_NO_RESPONSE_RECORDED}
+        email:
+          type: object
+          additionalProperties: false
+          required: [subject, body]
+          properties:
+            subject: {type: string, minLength: 1, maxLength: 150}
+            body: {type: string, minLength: 1, maxLength: 4000}
+    WorkflowGenerate:
+      type: object
+      required: [instruction]
+      properties:
+        instruction: {type: string, minLength: 1, maxLength: 2000}
+        current: {$ref: "#/components/schemas/WorkflowDefinition"}
+    WorkflowSave:
+      type: object
+      required: [campaignId, definition, revision]
+      properties:
+        campaignId: {type: string, format: uuid}
+        definition: {$ref: "#/components/schemas/WorkflowDefinition"}
+        revision: {type: integer, minimum: 0}
+    WorkflowPublish:
+      type: object
+      required: [revision]
+      properties:
+        revision: {type: integer, minimum: 1}
+    WorkflowControl:
+      type: object
+      required: [paused, emergencyStop]
+      properties:
+        paused: {type: boolean}
+        emergencyStop: {type: boolean}
+    WorkflowPreview:
+      type: object
+      required: [campaignId, definition]
+      properties:
+        campaignId: {type: string, format: uuid}
+        definition: {$ref: "#/components/schemas/WorkflowDefinition"}
     # --- vocabulary ------------------------------------------------------------------------
     Role: {type: string, enum: [AGENT, ADMIN, ROOT_ADMIN]}
     EngagementState: {type: string, enum: [ACTIVE, QUIET, DORMANT, UNREACHABLE, CLOSED]}

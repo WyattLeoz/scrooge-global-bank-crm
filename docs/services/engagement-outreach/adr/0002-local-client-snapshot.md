@@ -51,12 +51,12 @@ purge may erase that guarantee. Neither decision is infrastructure or live Cogni
 
 Stage A source implementation was approved by the user. Stage B implements the dedicated facts
 consumer, committed request keys/page checkpoints, source expiry recovery and atomic publication;
-see [Stage B review evidence](../verification.md). It preserves original source
+see [Stage B review evidence](../history/verification.md). It preserves original source
 capture time as the freshness timestamp and rejects partial, foreign, malformed and stale exports.
 
 Stage B was approved by the user. Stage C implements configured campaign entities, scoped population
 queries, coherent service transactions and one-hour freshness enforcement including pause/end.
-See [Stage C review evidence](../verification.md). The `@PublishedOperation` service
+See [Stage C review evidence](../history/verification.md). The `@PublishedOperation` service
 boundary uses repeatable-read transactions with a shared generation lock; publication takes the
 exclusive lock. Source age is checked before work, after response/count assembly and before commit.
 Nested refresh inside publication evaluates only its validated candidate in a publisher-owned scope.
@@ -67,6 +67,6 @@ for integrated mutations occurs after successful commit. Existing campaign IDs/h
 entity-scoped creation keys also recognize legacy same-entity IDs for backward-compatible replay.
 
 The worker remains off by default (`CRM_OUTREACH_SNAPSHOT_SYNC_ENABLED=false`). Bounded local
-browser integration is approved; see [verification](../verification.md). Private HTTP compatibility
+browser integration is approved; see [verification](../history/verification.md). Private HTTP compatibility
 still needs the infrastructure owner's decision. Local signed-token fixtures do not establish live
 Cognito/shared-environment acceptance; follow the infrastructure handoff before deployment.

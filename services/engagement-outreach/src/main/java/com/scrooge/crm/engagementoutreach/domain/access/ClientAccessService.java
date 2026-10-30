@@ -47,6 +47,12 @@ public class ClientAccessService {
         return snapshot;
     }
 
+    /** Non-throwing denial for internal runners; dependency errors still fail closed. */
+    @Transactional(readOnly = true)
+    public boolean mayWrite(String callerId, UUID clientId) {
+        return snapshots.findById(clientId).isPresent() && access.mayRecordOutreach(callerId,clientId);
+    }
+
     /**
      * The caller's accessible client. Integrated deletion revokes reads when published, while
      * retained tombstones/history remain available to internal reconciliation. Demo is unchanged.

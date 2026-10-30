@@ -95,7 +95,9 @@ export function Frame({
         badges={
           API_MODE === 'mock' ? (
             <span className="rounded border border-line bg-subtle px-2 py-0.5 text-[11px] font-normal text-ink-legal">
-              Mock data · in-browser
+              {import.meta.env.VITE_WORKFLOW_LOCAL_DEMO && pathname.endsWith('/workflows')
+                ? 'Local workflow backend'
+                : 'Mock data · in-browser'}
             </span>
           ) : undefined
         }

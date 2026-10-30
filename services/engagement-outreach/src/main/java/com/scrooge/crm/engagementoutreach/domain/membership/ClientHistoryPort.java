@@ -25,6 +25,9 @@ public interface ClientHistoryPort {
     /** Suppressions in force, the OPEN callback and the open closure, at {@code now}. */
     ContactState contactState(UUID clientId, Instant now);
 
+    /** Delivery reservations count toward limits without pretending a successful conversation happened. */
+    default List<com.scrooge.crm.engagementoutreach.domain.rules.ContactContext.OutboundAttempt> dispatches(UUID clientId) { return List.of(); }
+
     /** One attempt, with its campaign's name and product (both null when it had no campaign). */
     record HistoryAttempt(
             UUID attemptId, UUID campaignId, String campaignName, Product campaignProduct, Direction direction,

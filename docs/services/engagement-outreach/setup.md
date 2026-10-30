@@ -12,8 +12,6 @@ docker compose up -d postgres
 curl http://localhost:8086/actuator/health/readiness
 ```
 
-
-
 ### Demo data
 
 Local databases and all Outreach PostgreSQL tests use the exact `postgres:17.7-alpine` image,
@@ -74,7 +72,8 @@ login, network and image. Normal application startup never invokes it. No Terraf
 are added. Disabled sync or missing facts produces a deployment warning, not an acceptance pass.
 The next Deploy/Resume retries; do not enable sync without the existing operational approval.
 
-For **local integrated development**, first migrate the database through V5, run Client
+For **local integrated development**, first apply all pending migrations (the maintenance receipts
+require V5 or later), run Client
 Management's shared synthetic seed and let the normal Outreach server publish a fresh snapshot.
 With the service's normal integrated connection/identity configuration already exported:
 
@@ -94,7 +93,7 @@ any environment other than `local`/`dev`, or non-integrated mode fails before bo
 must not configure this command/enablement. This is a maintenance action, not a public API.
 
 AWS acceptance steps and dated evidence are in the
-[final acceptance record](final-acceptance-2026-10-27.md).
+[final acceptance record](history/final-acceptance-2026-10-27.md).
 
 ### Configuration
 

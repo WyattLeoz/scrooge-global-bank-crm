@@ -19,8 +19,10 @@ public class DomainSettingsConfig {
 
     /** System time in UTC. Tests replace it with a fixed clock. */
     @Bean
-    Clock clock() {
-        return Clock.systemUTC();
+    Clock clock(@org.springframework.beans.factory.annotation.Value("${crm.outreach.workflow.demo-clock:false}") boolean demoClock,
+            @org.springframework.beans.factory.annotation.Value("${crm.outreach.mode:demo}") String mode) {
+        if (demoClock && !mode.equalsIgnoreCase("demo")) throw new IllegalArgumentException("Workflow demo clock requires demo mode");
+        return demoClock ? new com.scrooge.crm.engagementoutreach.domain.workflow.WorkflowDemoClock(Clock.systemUTC()) : Clock.systemUTC();
     }
 
     @Bean

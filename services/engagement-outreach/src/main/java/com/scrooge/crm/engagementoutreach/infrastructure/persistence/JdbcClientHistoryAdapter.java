@@ -83,6 +83,13 @@ class JdbcClientHistoryAdapter implements ClientHistoryPort {
         return new ContactState(suppressed, callbackDue, closedAt);
     }
 
+    @Override
+    public List<com.scrooge.crm.engagementoutreach.domain.rules.ContactContext.OutboundAttempt> dispatches(UUID clientId) {
+        return jdbc.query("SELECT d.reserved_at,d.campaign_id FROM outreach_workflow_dispatch d JOIN campaign c USING(campaign_id) WHERE d.client_id=:clientId AND c.legal_entity_id=:entity",
+                new MapSqlParameterSource("clientId",clientId).addValue("entity",entity.entity()),
+                (rs,row) -> new com.scrooge.crm.engagementoutreach.domain.rules.ContactContext.OutboundAttempt(instant(rs,"reserved_at"),rs.getObject("campaign_id",UUID.class)));
+    }
+
     private static Instant instant(ResultSet rs, String column) throws SQLException {
         OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
         return value == null ? null : value.toInstant();

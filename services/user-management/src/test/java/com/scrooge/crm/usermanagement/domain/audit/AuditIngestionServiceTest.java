@@ -28,9 +28,9 @@ class AuditIngestionServiceTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"OUTREACH_ATTEMPT_LOGGED", "CONTACT_RULE_OVERRIDDEN",
         "ENGAGEMENT_STATE_CHANGED", "CLIENT_OUTREACH_CLOSED", "CLIENT_OUTREACH_REOPENED",
-        "CAMPAIGN_CREATED", "CAMPAIGN_UPDATED", "CAMPAIGN_STATUS_CHANGED"})
+        "CAMPAIGN_CREATED", "CAMPAIGN_UPDATED", "CAMPAIGN_STATUS_CHANGED", "OUTREACH_WORKFLOW_CHANGED", "OUTREACH_WORKFLOW_RUN_CHANGED"})
     void outreachActionsRequireTheirOwnSourceEncryptedPayloadAndCorrectResource(String action) {
-        UUID client = action.startsWith("CAMPAIGN_") ? null : CLIENT_ID;
+        UUID client = (action.startsWith("CAMPAIGN_") || action.equals("OUTREACH_WORKFLOW_CHANGED")) ? null : CLIENT_ID;
         var request = new AuditIngestionCommand(1, EVENT_ID, "key", "SG", "corr", "actor", null,
                 client, null, null, action, AuditOutcome.SUCCEEDED, null,
                 Instant.parse("2026-09-21T00:00:00Z"), "key-1", new byte[]{1, 2, 3, 4});

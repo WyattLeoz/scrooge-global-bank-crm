@@ -135,10 +135,10 @@ public record CanonicalAuditEvent(
             UUID transactionId, CanonicalAuditPayload payload) {
         switch (source) {
             case ENGAGEMENT_OUTREACH -> {
-                boolean campaign = Set.of("CAMPAIGN_CREATED", "CAMPAIGN_UPDATED", "CAMPAIGN_STATUS_CHANGED")
+                boolean campaign = Set.of("CAMPAIGN_CREATED", "CAMPAIGN_UPDATED", "CAMPAIGN_STATUS_CHANGED", "OUTREACH_WORKFLOW_CHANGED")
                         .contains(action);
                 boolean client = Set.of("OUTREACH_ATTEMPT_LOGGED", "CONTACT_RULE_OVERRIDDEN",
-                        "ENGAGEMENT_STATE_CHANGED", "CLIENT_OUTREACH_CLOSED", "CLIENT_OUTREACH_REOPENED")
+                        "ENGAGEMENT_STATE_CHANGED", "CLIENT_OUTREACH_CLOSED", "CLIENT_OUTREACH_REOPENED", "OUTREACH_WORKFLOW_RUN_CHANGED")
                         .contains(action);
                 if ((!campaign && !client) || (client && clientId == null) || (campaign && clientId != null)
                         || accountId != null || transactionId != null

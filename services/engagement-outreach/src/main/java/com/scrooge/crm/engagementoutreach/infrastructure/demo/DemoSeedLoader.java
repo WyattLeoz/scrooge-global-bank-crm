@@ -114,7 +114,7 @@ public class DemoSeedLoader implements DemoResetPort {
 
     /** Every outreach table, children first. */
     private static final String TRUNCATE_ALL = """
-            TRUNCATE shared_audit_envelope, event_delivery, domain_event, attempt_log_response, scheduled_callback, campaign_membership,
+            TRUNCATE outreach_workflow_dispatch, outreach_workflow_run, outreach_workflow_version, outreach_workflow, shared_audit_envelope, event_delivery, domain_event, attempt_log_response, scheduled_callback, campaign_membership,
                      engagement_transition, engagement_state, client_closure, channel_suppression, contact_attempt,
                      campaign, client_profile_snapshot, scheduled_job_run
             """;

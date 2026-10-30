@@ -1,6 +1,6 @@
 # Checkpoint 4: live-acceptance checklist
 
-> Dated engineering reference restored from main. Its recorded results and gap inventory describe the original review, not a fresh run. Use [cloud operations](../../cloud/operations.md) for current deployment steps and [final acceptance](final-acceptance-2026-10-27.md) for the later dated evidence.
+> Dated engineering reference restored from main. Its recorded results and gap inventory describe the original review, not a fresh run. Use [cloud operations](../../../cloud/operations.md) for current deployment steps and [final acceptance](final-acceptance-2026-10-27.md) for the later dated evidence.
 
 Prepared 22 October 2026. **All checks below are pending, not executed.** Stage D approval covers
 bounded local Feature 6 integration only. Use the [infrastructure-owner handoff](checkpoint-4-infrastructure-handoff.md)

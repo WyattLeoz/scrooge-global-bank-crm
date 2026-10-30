@@ -1,24 +1,43 @@
 # Engagement & Outreach
 
-Spring Boot service for client engagement, contact history, callbacks and campaign targeting. Eligibility and priority use deterministic rules; recording contact does not send a message or create a bank transaction.
+Agents review clients, record contact outcomes, manage callbacks and work campaign audiences. Eligibility,
+contact restrictions and priority are deterministic. Client/account facts come from Client Management;
+User Management supplies current authorisation and the shared audit pipeline receives change metadata.
+Recording contact does not send a message or create a bank transaction.
 
-The application and integrated-development seeding are implemented. AWS wiring is checked in; live Cognito, shared-audit and Aurora acceptance is separate. Synchronization defaults off until the approved operational enablement.
+The AI-assisted Check-in workflow is a local captured-email milestone: describe a strategy, inspect an
+AI proposal, edit, preview, save, publish and execute a fixed sequence. Four selected personal Bedrock
+scenarios passed once on 30 October 2026. Real SES delivery and deployed workflow acceptance remain pending.
 
-Audit delivery now publishes metadata from the existing event outbox directly to EventBridge. The [centralized audit guide](../user-management/audit.md) supersedes the older HTTP delivery details in the retained specifications and handoff records.
+## Current guides
 
-## Run and verify
+| Task | Guide |
+| --- | --- |
+| Start the workflow demo and test fake or personal Bedrock in Chrome | [Workflow testing walkthrough](workflow-testing.md) |
+| Understand workflow rules, UI, storage and execution | [Workflow architecture](lifecycle-outreach.md) |
+| Review dated workflow test results and live-call usage | [Workflow verification](workflow-verification.md) |
+| Coordinate real email delivery with the SES owner | [SES integration handover](workflow-ses-handover.md) |
+| Run the standalone service or configure integrated development | [Service setup](setup.md) |
+| Run automated fake/model-mocked checks and local integration tests | [Testing](testing.md) |
 
-- [Local setup and required configuration](setup.md)
-- [Tests and load tools](testing.md)
-- [Dated final acceptance record](final-acceptance-2026-10-27.md)
-- [Cloud deployment](../../cloud/operations.md)
+Other CRM screens in the workflow sandbox use separate sample fixtures. See the testing walkthrough
+for the exact synthetic boundary. Current AWS deployment and audit operations belong to
+[cloud operations](../../cloud/operations.md) and the [shared audit guide](../user-management/audit.md).
 
-## Requirements and design
+## Design and contracts
 
-- [Original backend specification](spec.md): domain rules, quality targets, architecture rationale and CS301 traceability.
-- [Accepted integration contract](checkpoint-2-contract.md): supersedes older snapshot/freshness assumptions in the spec.
-- [Architecture decisions](adr/README.md)
-- [Infrastructure configuration handoff](checkpoint-4-infrastructure-handoff.md) and [live acceptance checklist](checkpoint-4-live-acceptance.md): retain the original dated review context.
-- [Earlier verification record](verification.md): historical evidence, not current test results.
+- [Backend specification](spec.md): domain requirements and architecture rationale.
+- [Accepted integration contract](checkpoint-2-contract.md): snapshot, freshness and service boundaries.
+- [Architecture decisions](adr/README.md).
+- [OpenAPI contract](../../../services/engagement-outreach/openapi/engagement-outreach-v1.yaml).
 
-The [OpenAPI contract](../../../services/engagement-outreach/openapi/engagement-outreach-v1.yaml) remains beside source. Design/reference documents are distinct from the concise setup and cloud operations guides.
+## Historical review records
+
+These dated records preserve earlier evidence and decisions. They are not current startup instructions
+or proof of deployed status; later cloud operations and the current guides supersede obsolete details.
+
+- [Earlier backend verification](history/verification.md).
+- [27 October acceptance](history/final-acceptance-2026-10-27.md).
+- [Infrastructure-owner handoff](history/checkpoint-4-infrastructure-handoff.md).
+- [Live-environment acceptance checklist](history/checkpoint-4-live-acceptance.md).
+- [Earlier workflow reviews](history/workflow-reviews-2026-10.md).

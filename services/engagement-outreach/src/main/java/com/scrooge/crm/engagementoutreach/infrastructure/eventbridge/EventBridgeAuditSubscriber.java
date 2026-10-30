@@ -58,6 +58,8 @@ public final class EventBridgeAuditSubscriber implements EventSubscriberPort {
             case ENGAGEMENT_STATE_CHANGED -> "ENGAGEMENT_STATE_CHANGED";
             case CLIENT_OUTREACH_CLOSED -> "CLIENT_OUTREACH_CLOSED";
             case CLIENT_OUTREACH_REOPENED -> "CLIENT_OUTREACH_REOPENED";
+            case WORKFLOW_CHANGED -> "OUTREACH_WORKFLOW_CHANGED";
+            case WORKFLOW_RUN_CHANGED -> "OUTREACH_WORKFLOW_RUN_CHANGED";
             case CAMPAIGN_CHANGED -> switch (event.getPayload().path("change").asString("")) {
                 case "CREATED" -> "CAMPAIGN_CREATED";
                 case "STATUS_CHANGED" -> "CAMPAIGN_STATUS_CHANGED";

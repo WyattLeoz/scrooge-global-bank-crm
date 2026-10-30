@@ -91,6 +91,8 @@ public final class SharedAuditSubscriber implements EventSubscriberPort {
     /** The §12 audit action names. Campaign changes split by what changed. */
     static String action(DomainEvent event) {
         return switch (EventType.valueOf(event.getEventType())) {
+            case WORKFLOW_CHANGED -> "OUTREACH_WORKFLOW_CHANGED";
+            case WORKFLOW_RUN_CHANGED -> "OUTREACH_WORKFLOW_RUN_CHANGED";
             case ATTEMPT_LOGGED -> "OUTREACH_ATTEMPT_LOGGED";
             case CONTACT_RULE_OVERRIDDEN -> "CONTACT_RULE_OVERRIDDEN";
             case ENGAGEMENT_STATE_CHANGED -> "ENGAGEMENT_STATE_CHANGED";

@@ -5,7 +5,7 @@ import { defineConfig, devices } from '@playwright/test';
 // Build dist/ first; the static host proxies APIs to the configured service URLs.
 const staticHost = process.env.PLAYWRIGHT_STATIC_HOST === 'true';
 const PORT = 4317;
-const baseURL = `http://localhost:${PORT}`;
+const baseURL = process.env.WORKFLOW_SANDBOX_URL ?? `http://localhost:${PORT}`;
 
 export default defineConfig({
   testDir: './e2e',
@@ -35,23 +35,25 @@ export default defineConfig({
           testIgnore: /access\.spec\.ts/,
         },
       ],
-  webServer: staticHost
-    ? {
-        command: 'node scripts/static-host.mjs',
-        url: `${baseURL}/runtime-config.json`,
-        reuseExistingServer: false,
-        timeout: 60_000,
-        env: {
-          PORT: String(PORT),
-          CLIENT_MANAGEMENT_URL: process.env.CLIENT_MANAGEMENT_URL ?? 'http://localhost:8080',
-          USER_MANAGEMENT_URL: process.env.USER_MANAGEMENT_URL ?? 'http://localhost:8081',
+  webServer: process.env.WORKFLOW_SANDBOX_URL
+    ? undefined
+    : staticHost
+      ? {
+          command: 'node scripts/static-host.mjs',
+          url: `${baseURL}/runtime-config.json`,
+          reuseExistingServer: false,
+          timeout: 60_000,
+          env: {
+            PORT: String(PORT),
+            CLIENT_MANAGEMENT_URL: process.env.CLIENT_MANAGEMENT_URL ?? 'http://localhost:8080',
+            USER_MANAGEMENT_URL: process.env.USER_MANAGEMENT_URL ?? 'http://localhost:8081',
+          },
+        }
+      : {
+          command: `npx vite --port ${PORT} --strictPort`,
+          url: baseURL,
+          env: { VITE_API_MODE: 'mock' },
+          reuseExistingServer: false,
+          timeout: 60_000,
         },
-      }
-    : {
-        command: `npx vite --port ${PORT} --strictPort`,
-        url: baseURL,
-        env: { VITE_API_MODE: 'mock' },
-        reuseExistingServer: false,
-        timeout: 60_000,
-      },
 });

@@ -70,10 +70,12 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
   if (isAgent) {
     core.push({ to: '/app/outreach', label: 'Outreach Today', icon: ListChecks, end: true, count: outreachQueue.data?.items.length });
     core.push({ to: '/app/outreach/campaigns', label: 'Campaigns', icon: Megaphone });
+    core.push({ to: '/app/outreach/workflows', label: 'Check-in workflows', icon: ListChecks });
   }
   const admin: NavItem[] = [];
   if (isAdmin) {
     admin.push({ to: '/app/outreach/admin/campaigns', label: 'Campaign Admin', icon: Megaphone });
+    admin.push({ to: '/app/outreach/admin/workflows', label: 'Check-in workflows', icon: ListChecks });
     admin.push({ to: '/app/outreach/admin/closures', label: 'Outreach Closures', icon: ShieldOff });
     admin.push({ to: '/app/team', label: 'Team', icon: UsersRound, count: team.data });
     admin.push({ to: '/app/audit', label: 'Audit log', icon: FileLock2 });

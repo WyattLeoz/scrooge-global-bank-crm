@@ -89,7 +89,7 @@ class PublishedAccessIT {
         jdbc.execute("DROP TRIGGER IF EXISTS stage_c_slow_flush ON client_closure");
         jdbc.execute("DROP FUNCTION IF EXISTS stage_c_slow_flush()");
         jdbc.execute("""
-            TRUNCATE snapshot_sync_anomaly,snapshot_publication,snapshot_sync_page,snapshot_sync_client,snapshot_sync_run,
+            TRUNCATE outreach_workflow_dispatch,outreach_workflow_run,outreach_workflow_version,outreach_workflow, snapshot_sync_anomaly,snapshot_publication,snapshot_sync_page,snapshot_sync_client,snapshot_sync_run,
               shared_audit_envelope,event_delivery,domain_event,attempt_log_response,scheduled_callback,campaign_membership,
               contact_attempt,channel_suppression,client_closure,engagement_transition,engagement_state,campaign,
               client_profile_snapshot,scheduled_job_run

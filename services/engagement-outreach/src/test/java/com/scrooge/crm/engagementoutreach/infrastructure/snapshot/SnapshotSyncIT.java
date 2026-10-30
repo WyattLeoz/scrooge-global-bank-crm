@@ -58,7 +58,7 @@ class SnapshotSyncIT {
         jdbc.execute("DROP FUNCTION IF EXISTS fail_staging()");
         // Only this class's disposable Testcontainer; never an application/demo database.
         jdbc.execute("""
-            TRUNCATE snapshot_sync_anomaly, snapshot_publication, snapshot_sync_page, snapshot_sync_client,
+            TRUNCATE outreach_workflow_dispatch,outreach_workflow_run,outreach_workflow_version,outreach_workflow, snapshot_sync_anomaly, snapshot_publication, snapshot_sync_page, snapshot_sync_client,
                 snapshot_sync_run, shared_audit_envelope, event_delivery, domain_event, attempt_log_response,
                 scheduled_callback, campaign_membership, contact_attempt, channel_suppression, client_closure,
                 engagement_transition, engagement_state, campaign, client_profile_snapshot, scheduled_job_run

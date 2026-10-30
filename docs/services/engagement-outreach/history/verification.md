@@ -1,6 +1,6 @@
 # Feature 6 verification
 
-> Dated engineering reference restored from main. Its recorded results and gap inventory describe the original review, not a fresh run. Use [cloud operations](../../cloud/operations.md) for current deployment steps and [final acceptance](final-acceptance-2026-10-27.md) for the later dated evidence.
+> Dated engineering reference restored from main. Its recorded results and gap inventory describe the original review, not a fresh run. Use [cloud operations](../../../cloud/operations.md) for current deployment steps and [final acceptance](final-acceptance-2026-10-27.md) for the later dated evidence.
 
 Recorded local results through 22 October 2026, consolidated on 23 October 2026. This cleanup
 reruns documentation checks only. It does not rerun application suites or establish deployment

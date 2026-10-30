@@ -2,7 +2,7 @@
 
 Accepted 21 October 2026, including stale pause/end rejection and permanent compact export
 receipts. The source, consumer, access safeguards and bounded local browser integration have
-since been implemented and reviewed. See [verification](verification.md) for results and limits.
+since been implemented and reviewed. See [verification](history/verification.md) for results and limits.
 
 This document defines the accepted application contract. Synchronization remains disabled by
 default; live acceptance and the infrastructure owner's transport/configuration decisions remain
@@ -31,7 +31,7 @@ separate. Acceptance requirements below do not themselves claim executed tests.
 
 The sections below define the approved design. Implementation status must be assessed separately: Stage A covers source export. Stage B adds consumer synchronization and atomic publication;
 Stage C implements campaign entity configuration, request consistency and freshness enforcement;
-its evidence is recorded separately in [verification](verification.md).
+its evidence is recorded separately in [verification](history/verification.md).
 
 ## Inspected source and field mapping
 
