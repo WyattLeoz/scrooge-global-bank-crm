@@ -68,9 +68,26 @@ class GoogleCalendarAdapterTest {
 
     @Test
     void aRefusedPermissionAsksTheAgentToReconnect() {
-        server.expect(requestTo(startsWith("https://cal.test/"))).andRespond(withStatus(HttpStatus.FORBIDDEN));
+        server.expect(requestTo(startsWith("https://cal.test/"))).andRespond(withStatus(HttpStatus.FORBIDDEN)
+            .contentType(MediaType.APPLICATION_JSON).body("{\"error\":{\"errors\":[{\"reason\":\"insufficientPermissions\"}]}}"));
 
         assertThatThrownBy(() -> adapter.events("t", CLIENT, FROM, TO)).isInstanceOf(MeetingSourceException.NotConnected.class);
+    }
+
+    @Test
+    void aDisabledCalendarApiIsUnavailableNotAReconnect() {
+        server.expect(requestTo(startsWith("https://cal.test/"))).andRespond(withStatus(HttpStatus.FORBIDDEN)
+            .contentType(MediaType.APPLICATION_JSON).body("{\"error\":{\"details\":[{\"reason\":\"SERVICE_DISABLED\"}]}}"));
+
+        assertThatThrownBy(() -> adapter.events("t", CLIENT, FROM, TO)).isInstanceOf(MeetingSourceException.Unavailable.class)
+            .hasMessageContaining("not enabled");
+    }
+
+    @Test
+    void anyOtherRefusalIsUnavailableNotAReconnect() {
+        server.expect(requestTo(startsWith("https://cal.test/"))).andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+        assertThatThrownBy(() -> adapter.events("t", CLIENT, FROM, TO)).isInstanceOf(MeetingSourceException.Unavailable.class);
     }
 
     @Test

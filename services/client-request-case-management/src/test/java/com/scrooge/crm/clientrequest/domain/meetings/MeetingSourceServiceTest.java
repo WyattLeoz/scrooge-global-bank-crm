@@ -9,7 +9,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.clientrequest.domain.mailbox.CredentialCipherPort;
+import com.scrooge.crm.clientrequest.domain.mailbox.MailboxAuthorizationPort;
+import com.scrooge.crm.clientrequest.domain.mailbox.MailboxConnection;
+import com.scrooge.crm.clientrequest.domain.mailbox.MailboxConnectionRepository;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxConnectionService;
+import com.scrooge.crm.clientrequest.domain.mailbox.MailboxOAuthStateRepository;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceService.CalendarState;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceService.FirefliesState;
 import java.time.Clock;
@@ -61,6 +65,24 @@ class MeetingSourceServiceTest {
         gmailIs(MailboxConnectionService.State.NEEDS_REAUTH, false);
 
         assertThat(service.sources("agent-1").calendar()).isEqualTo(CalendarState.RECONNECT_FOR_CALENDAR);
+    }
+
+    /** Real mailbox service over stored scopes, so the status and the lookup are shown to use the same test. */
+    @Test
+    void storedScopesWithoutCalendarReportReconnectForBothStatusAndLookup() {
+        MailboxConnectionRepository stored = mock(MailboxConnectionRepository.class);
+        when(stored.findByAgentIdAndDisconnectedAtIsNull("agent-1")).thenReturn(Optional.of(MailboxConnection.connect("agent-1",
+            "a@example.com", new CredentialCipherPort.Encrypted("sealed", "k1"),
+            "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send", NOW)));
+        MailboxAuthorizationPort authorization = mock(MailboxAuthorizationPort.class);
+        when(authorization.isConfigured()).thenReturn(true);
+        MailboxConnectionService realMailbox = new MailboxConnectionService(Clock.fixed(NOW, ZoneOffset.UTC), authorization, cipher,
+            stored, mock(MailboxOAuthStateRepository.class));
+        MeetingSourceService real = new MeetingSourceService(Clock.fixed(NOW, ZoneOffset.UTC), cipher, realMailbox, connections,
+            transcripts, calendar);
+
+        assertThat(real.sources("agent-1").calendar()).isEqualTo(CalendarState.RECONNECT_FOR_CALENDAR);
+        assertThatThrownBy(() -> real.calendarAccessToken("agent-1")).isInstanceOf(MeetingSourceException.NotConnected.class);
     }
 
     @Test

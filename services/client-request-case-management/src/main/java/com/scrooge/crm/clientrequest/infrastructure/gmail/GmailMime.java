@@ -47,6 +47,7 @@ final class GmailMime {
         StringBuilder plain = new StringBuilder();
         StringBuilder html = new StringBuilder();
         walk(payload, plain, html, attachments);
+        boolean hasCalendarPart = hasCalendarPart(payload);
         String body = plain.length() > 0 ? plain.toString() : htmlToText(html.toString());
         if (body.length() > MAX_BODY_CHARS) {
             body = body.substring(0, MAX_BODY_CHARS);
@@ -62,7 +63,18 @@ final class GmailMime {
             header(headers, "Subject").orElse(""),
             body.strip(),
             received,
-            attachments);
+            attachments,
+            hasCalendarPart);
+    }
+
+    /** Google Calendar invitations, updates and replies carry an iCalendar part next to the readable text. */
+    private static boolean hasCalendarPart(Part part) {
+        if (part == null) {
+            return false;
+        }
+        String mimeType = part.mimeType() == null ? "" : part.mimeType().toLowerCase(Locale.ROOT);
+        return mimeType.startsWith("text/calendar") || mimeType.startsWith("application/ics")
+            || (part.parts() != null && part.parts().stream().anyMatch(GmailMime::hasCalendarPart));
     }
 
     private static void walk(Part part, StringBuilder plain, StringBuilder html, List<MailMessage.Attachment> attachments) {

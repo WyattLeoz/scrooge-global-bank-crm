@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -61,6 +62,7 @@ public class MailIntakeService {
         int scanned,
         int alreadyImported,
         int skippedNotClient,
+        int skippedCalendar,
         int failed,
         List<String> createdCases,
         List<String> updatedCases
@@ -74,6 +76,7 @@ public class MailIntakeService {
 
         int alreadyImported = 0;
         int skippedNotClient = 0;
+        int skippedCalendar = 0;
         int failed = 0;
         List<String> created = new ArrayList<>();
         List<String> updated = new ArrayList<>();
@@ -85,6 +88,11 @@ public class MailIntakeService {
             }
             try {
                 MailMessage mail = gmail.message(accessToken, id);
+                // Before the thread match: an "Accepted:" reply in a case's thread is not something the client wrote.
+                if (isCalendarInvitation(mail)) {
+                    skippedCalendar++;
+                    continue;
+                }
                 Optional<RequestCase> openCase = cases.openCaseInThread(agentId, mail.threadId());
                 if (openCase.isPresent() && mail.fromAddress().equalsIgnoreCase(openCase.get().clientEmail())) {
                     cases.recordClientReply(openCase.get().id(), mail);
@@ -112,7 +120,17 @@ public class MailIntakeService {
             }
         }
         connections.recordFetch(agentId);
-        return new FetchResult(query, ids.size(), alreadyImported, skippedNotClient, failed, created, updated);
+        return new FetchResult(query, ids.size(), alreadyImported, skippedNotClient, skippedCalendar, failed, created, updated);
+    }
+
+    /** Subjects Google Calendar puts on invitation emails and on the replies to them. */
+    private static final Pattern CALENDAR_SUBJECT = Pattern.compile(
+        "^(invitation|updated invitation|accepted|declined|tentatively accepted|canceled event|cancelled event)( with note)?:",
+        Pattern.CASE_INSENSITIVE);
+
+    /** An invitation carries an iCalendar part; the subject catches the ones whose part Gmail did not expose. */
+    static boolean isCalendarInvitation(MailMessage mail) {
+        return mail.hasCalendarPart() || CALENDAR_SUBJECT.matcher(mail.subject() == null ? "" : mail.subject().strip()).find();
     }
 
     /** Best effort: a file that cannot be read never fails the fetch. */

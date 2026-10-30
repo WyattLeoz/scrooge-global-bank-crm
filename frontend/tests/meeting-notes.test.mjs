@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   BUILT_IN_MEETINGS_TEXT,
+  calendarAction,
   calendarStateText,
   evidenceText,
   firefliesStateText,
@@ -83,6 +84,11 @@ test('Calendar states tell the agent what to do next', () => {
   assert.equal(calendarStateText('RECONNECT_FOR_CALENDAR'), 'Reconnect Gmail and allow Calendar access to see meetings with clients.');
   assert.equal(calendarStateText('NOT_CONNECTED'), 'Connect Gmail first. Calendar access is requested with it.');
   assert.equal(calendarStateText('NOT_CONFIGURED'), 'Google is not set up for this environment yet.');
+  assert.notEqual(calendarStateText('RECONNECT_FOR_CALENDAR'), calendarStateText('CONNECTED'));
+  assert.equal(calendarAction('NOT_CONNECTED'), 'Connect');
+  assert.equal(calendarAction('RECONNECT_FOR_CALENDAR'), 'Reconnect');
+  assert.equal(calendarAction('CONNECTED'), null);
+  assert.equal(calendarAction('NOT_CONFIGURED'), null);
 });
 
 test('a recording is either a transcript or calendar only', () => {

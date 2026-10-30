@@ -46,6 +46,24 @@ class FirefliesTranscriptAdapterTest {
     }
 
     @Test
+    void theListQueryDeclaresTheEmailAsANonNullString() {
+        // Fireflies' participants argument is [String!], so a nullable variable fails validation with a 400.
+        assertThat(FirefliesTranscriptAdapter.LIST).contains("$email: String!");
+    }
+
+    @Test
+    void theDateRangeIsSentToTheMillisecond() {
+        server.expect(requestTo("https://ff.test/graphql"))
+            .andExpect(jsonPath("$.variables.from").value("2026-09-01T00:00:00.000Z"))
+            .andExpect(jsonPath("$.variables.to").value("2026-10-15T08:30:15.123Z"))
+            .andRespond(withSuccess("{\"data\":{\"transcripts\":[]}}", MediaType.APPLICATION_JSON));
+
+        adapter.transcripts("key-1", "jane.tan@example.com", FROM, Instant.parse("2026-10-15T08:30:15.123456Z"));
+
+        server.verify();
+    }
+
+    @Test
     void meetingsAreListedNewestFirstWithMinutesTurnedIntoSeconds() {
         server.expect(requestTo("https://ff.test/graphql")).andExpect(jsonPath("$.variables.email").value("jane.tan@example.com"))
             .andRespond(withSuccess("""

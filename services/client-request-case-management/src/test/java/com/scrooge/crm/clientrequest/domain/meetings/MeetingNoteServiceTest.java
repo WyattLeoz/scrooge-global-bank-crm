@@ -100,6 +100,18 @@ class MeetingNoteServiceTest {
     }
 
     @Test
+    void eachSourceProblemIsAFullSentenceJoinedWithASpace() {
+        when(calendar.events(any(), any(), any(), any())).thenThrow(new MeetingSourceException.NotConnected("Reconnect Gmail and allow Calendar access"));
+        when(transcripts.transcripts(any(), any(), any(), any())).thenThrow(new MeetingSourceException.Unavailable("Fireflies is limiting requests. Try again in a minute.", null));
+
+        MeetingNoteService.Overview overview = service.overview("CASE-2026-1", "agent-1", true);
+
+        assertThat(overview.lookup().status()).isEqualTo(MeetingNoteService.LookupStatus.UNAVAILABLE);
+        assertThat(overview.lookup().message()).isEqualTo(
+            "Google Calendar: Reconnect Gmail and allow Calendar access. Fireflies: Fireflies is limiting requests. Try again in a minute.");
+    }
+
+    @Test
     void anAdministratorGetsStoredNotesOnlyAndNoLookup() {
         MeetingNoteService.Overview overview = service.overview("CASE-2026-1", "admin-1", true);
 

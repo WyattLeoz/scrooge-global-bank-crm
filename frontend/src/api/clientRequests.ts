@@ -339,6 +339,7 @@ export interface FetchResult {
   scanned: number;
   alreadyImported: number;
   skippedNotClient: number;
+  skippedCalendar: number;
   failed: number;
   createdCases: string[];
   updatedCases: string[];

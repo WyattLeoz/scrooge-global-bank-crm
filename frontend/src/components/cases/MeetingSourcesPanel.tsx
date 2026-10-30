@@ -6,7 +6,7 @@ import { Notice } from '../ui/misc';
 import { ApiError } from '../../api/http';
 import type { MeetingSources } from '../../api/clientRequests';
 import { useMailboxApi, useMeetingSourcesApi } from '../../api/useCasesApi';
-import { BUILT_IN_MEETINGS_TEXT, calendarStateText, firefliesStateText } from './meetingNotes';
+import { BUILT_IN_MEETINGS_TEXT, calendarAction, calendarStateText, firefliesStateText } from './meetingNotes';
 
 const message = (e: unknown) => (e instanceof ApiError ? (e.detail ?? e.title ?? 'Something went wrong') : 'Something went wrong');
 
@@ -84,9 +84,9 @@ export function MeetingSourcesPanel() {
                 <p className="text-xs text-slate-600">
                   <span className="font-medium text-ink">Google Calendar.</span> {calendar ? calendarStateText(calendar) : 'Checking…'}
                 </p>
-                {(calendar === 'RECONNECT_FOR_CALENDAR' || calendar === 'NOT_CONNECTED') && (
+                {calendar && calendarAction(calendar) && (
                   <Button size="sm" variant="secondary" onClick={reconnectGoogle} loading={busy} disabled={busy}>
-                    Reconnect
+                    {calendarAction(calendar)}
                   </Button>
                 )}
               </div>

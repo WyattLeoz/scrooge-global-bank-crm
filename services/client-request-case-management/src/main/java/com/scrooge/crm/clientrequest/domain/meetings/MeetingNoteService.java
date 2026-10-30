@@ -148,14 +148,14 @@ public class MeetingNoteService {
             events = calendar.events(sources.calendarAccessToken(agentId).orElse(null), email, from, to);
             calendarOk = true;
         } catch (MeetingSourceException e) {
-            problems.add("Google Calendar: " + e.getMessage());
+            problems.add(sentence("Google Calendar: " + e.getMessage()));
         }
         try {
             MeetingSourceService.FirefliesAccess access = sources.firefliesAccess(agentId);
             found = transcripts.transcripts(access.key(), email, from, now);
             firefliesOk = true;
         } catch (MeetingSourceException e) {
-            problems.add("Fireflies: " + e.getMessage());
+            problems.add(sentence("Fireflies: " + e.getMessage()));
         }
         Set<String> added = stored.stream().map(CaseMeetingNote::externalMeetingId).collect(Collectors.toSet());
         List<Candidate> candidates = new ArrayList<>();
@@ -174,6 +174,12 @@ public class MeetingNoteService {
             .map(e -> new NextMeeting(e.title(), e.start())).orElse(null);
         LookupStatus status = calendarOk && firefliesOk ? LookupStatus.OK : calendarOk || firefliesOk ? LookupStatus.PARTIAL : LookupStatus.UNAVAILABLE;
         return new Overview(stored, candidates, next, new Lookup(status, problems.isEmpty() ? null : String.join(" ", problems)));
+    }
+
+    /** Source messages arrive with or without a full stop; each is shown as its own sentence. */
+    private static String sentence(String text) {
+        String trimmed = text.strip();
+        return trimmed.endsWith(".") || trimmed.endsWith("!") || trimmed.endsWith("?") ? trimmed : trimmed + ".";
     }
 
     private ClientEmail clientEmail(RequestCase requestCase) {

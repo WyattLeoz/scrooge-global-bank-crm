@@ -71,6 +71,35 @@ class MailIntakeServiceTest {
     }
 
     @Test
+    void calendarInvitationsNeverOpenACaseOrJoinOne() {
+        when(gmail.searchMessageIds(eq("token"), anyString(), anyInt())).thenReturn(List.of("inv", "part", "acc"));
+        when(gmail.message("token", "inv")).thenReturn(new MailMessage("inv", "t1", null, "mei@example.com", null, null,
+            "Invitation: Card review @ Thu 5 Nov", "Join with Google Meet", Instant.EPOCH, List.of()));
+        when(gmail.message("token", "part")).thenReturn(new MailMessage("part", "t2", null, "mei@example.com", null, null,
+            "Card review", "See attached", Instant.EPOCH, List.of(), true));
+        when(gmail.message("token", "acc")).thenReturn(new MailMessage("acc", "t3", null, "mei@example.com", null, null,
+            "Accepted: Card review @ Thu 5 Nov", "Mei has accepted", Instant.EPOCH, List.of()));
+
+        MailIntakeService.FetchResult result = intake.fetch("agent-1");
+
+        assertThat(result.skippedCalendar()).isEqualTo(3);
+        assertThat(result.skippedNotClient()).isZero();
+        assertThat(result.createdCases()).isEmpty();
+        assertThat(result.updatedCases()).isEmpty();
+        verify(cases, never()).openFromEmail(any(), any(), any(), any());
+        verify(cases, never()).recordClientReply(any(), any());
+        verify(classifier, never()).classify(anyString(), anyString());
+    }
+
+    @Test
+    void anOrdinaryEmailThatMentionsAnInvitationIsStillACase() {
+        MailMessage mail = new MailMessage("m", "t", null, "mei@example.com", null, null, "Question about my invitation to the card event",
+            "Body", Instant.EPOCH, List.of());
+
+        assertThat(MailIntakeService.isCalendarInvitation(mail)).isFalse();
+    }
+
+    @Test
     void aClientReplyInAnOpenThreadIsAddedToThatCase() {
         RequestCase open = mock(RequestCase.class);
         when(open.clientEmail()).thenReturn("mei@example.com");

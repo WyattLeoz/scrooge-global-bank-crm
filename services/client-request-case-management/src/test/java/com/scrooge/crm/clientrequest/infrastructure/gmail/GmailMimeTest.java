@@ -50,6 +50,19 @@ class GmailMimeTest {
     }
 
     @Test
+    void aCalendarPartMarksTheMessageAsAnInvitation() {
+        GmailMime.GmailMessage invitation = new GmailMime.GmailMessage("m1", "t1", "0", new GmailMime.Part("multipart/mixed", "",
+            List.of(new GmailMime.Header("From", "a@x.com")), null, List.of(
+                new GmailMime.Part("text/plain", "", List.of(), new GmailMime.Body(null, 1L, b64("You are invited")), null),
+                new GmailMime.Part("text/calendar; method=REQUEST", "", List.of(), new GmailMime.Body(null, 1L, b64("BEGIN:VCALENDAR")), null))));
+        GmailMime.GmailMessage plain = new GmailMime.GmailMessage("m2", "t2", "0", new GmailMime.Part("text/plain", "",
+            List.of(new GmailMime.Header("From", "a@x.com")), new GmailMime.Body(null, 1L, b64("Hello")), null));
+
+        assertThat(GmailMime.toMailMessage(invitation).hasCalendarPart()).isTrue();
+        assertThat(GmailMime.toMailMessage(plain).hasCalendarPart()).isFalse();
+    }
+
+    @Test
     void aReplyIsThreadedAndCannotGainHeaders() {
         String raw = GmailMime.raw(new GmailPort.OutgoingMail("agent@bank.example", "mei@example.com\r\nBcc: evil@x.com",
             "Re: Change of address", "Please send your NRIC.", "t1", "<abc@mail.example.com>"));

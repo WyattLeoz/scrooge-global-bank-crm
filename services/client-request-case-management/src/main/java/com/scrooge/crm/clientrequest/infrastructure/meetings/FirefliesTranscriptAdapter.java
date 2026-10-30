@@ -5,6 +5,8 @@ import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort;
 import com.scrooge.crm.clientrequest.infrastructure.config.HttpClientConfig;
 import com.scrooge.crm.clientrequest.infrastructure.config.MeetingsProperties;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -31,10 +33,13 @@ import tools.jackson.databind.json.JsonMapper;
 class FirefliesTranscriptAdapter implements TranscriptPort {
 
     static final String ACCOUNT = "query { user { email name } }";
-    static final String LIST = "query($email: String, $from: DateTime, $to: DateTime) { transcripts(participants: [$email], "
+    static final String LIST = "query($email: String!, $from: DateTime, $to: DateTime) { transcripts(participants: [$email], "
         + "fromDate: $from, toDate: $to, limit: 10) { id title date duration transcript_url cal_id calendar_id participants organizer_email } }";
     static final String ONE = "query($id: String!) { transcript(id: $id) { id title date duration transcript_url cal_id "
         + "calendar_id organizer_email participants speakers { id name } sentences { index speaker_name speaker_id text start_time } } }";
+
+    /** Fireflies documents YYYY-MM-DDTHH:mm:ss.sssZ; Instant.toString() drops the fraction when it is zero. */
+    private static final DateTimeFormatter FIREFLIES_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC);
 
     private final RestClient http;
     private final String endpoint;
@@ -56,7 +61,7 @@ class FirefliesTranscriptAdapter implements TranscriptPort {
 
     @Override
     public List<TranscriptSummary> transcripts(String key, String clientEmail, Instant from, Instant to) {
-        JsonNode found = query(key, LIST, Map.of("email", clientEmail, "from", from.toString(), "to", to.toString())).path("transcripts");
+        JsonNode found = query(key, LIST, Map.of("email", clientEmail, "from", FIREFLIES_DATE.format(from), "to", FIREFLIES_DATE.format(to))).path("transcripts");
         List<TranscriptSummary> summaries = new ArrayList<>();
         if (found.isArray()) {
             found.forEach(node -> summary(node).ifPresent(summaries::add));

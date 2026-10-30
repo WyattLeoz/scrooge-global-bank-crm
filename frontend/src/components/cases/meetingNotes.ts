@@ -150,6 +150,19 @@ export function calendarStateText(state: CalendarState): string {
   }
 }
 
+/** The button that starts the Gmail sign-in with the Calendar permission; null when there is nothing to do. */
+export function calendarAction(state: CalendarState): 'Connect' | 'Reconnect' | null {
+  switch (state) {
+    case 'NOT_CONNECTED':
+      return 'Connect';
+    case 'RECONNECT_FOR_CALENDAR':
+      return 'Reconnect';
+    case 'CONNECTED':
+    case 'NOT_CONFIGURED':
+      return null;
+  }
+}
+
 export function firefliesStateText(state: FirefliesState, accountEmail: string | null): string {
   switch (state) {
     case 'CONNECTED':

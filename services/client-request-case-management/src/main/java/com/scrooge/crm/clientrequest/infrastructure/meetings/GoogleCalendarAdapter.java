@@ -34,6 +34,21 @@ class GoogleCalendarAdapter implements CalendarPort {
         this.base = properties.calendarApiBaseUrl();
     }
 
+    /**
+     * A 403 is only a missing permission when Google says so. A disabled Calendar API or a quota refusal also
+     * arrives as 403, and asking the agent to reconnect would not help with either. The body is never passed on.
+     */
+    private static MeetingSourceException forbidden(RestClientResponseException e) {
+        String body = e.getResponseBodyAsString().toLowerCase(java.util.Locale.ROOT);
+        if (body.contains("insufficient")) {
+            return new MeetingSourceException.NotConnected("Reconnect Gmail and allow Calendar access");
+        }
+        if (body.contains("service_disabled") || body.contains("accessnotconfigured")) {
+            return new MeetingSourceException.Unavailable("The Google Calendar API is not enabled for this deployment", e);
+        }
+        return new MeetingSourceException.Unavailable("Google Calendar refused the request (403)", e);
+    }
+
     @Override
     public List<CalendarEvent> events(String accessToken, String clientEmail, Instant from, Instant to) {
         URI uri = UriComponentsBuilder.fromUriString(base + "/calendar/v3/calendars/primary/events")
@@ -49,7 +64,7 @@ class GoogleCalendarAdapter implements CalendarPort {
             list = http.get().uri(uri).headers(h -> h.setBearerAuth(accessToken)).retrieve().body(EventList.class);
         } catch (RestClientResponseException e) {
             if (e.getStatusCode().value() == 403) {
-                throw new MeetingSourceException.NotConnected("Reconnect Gmail to share your Google Calendar");
+                throw forbidden(e);
             }
             throw new MeetingSourceException.Unavailable("Google Calendar answered " + e.getStatusCode().value(), e);
         } catch (RestClientException e) {

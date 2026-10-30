@@ -103,7 +103,7 @@ public class MeetingSourceService {
         try {
             return Optional.of(mailbox.accessToken(agentId));
         } catch (MailboxException.Revoked | MailboxException.NotConnected e) {
-            throw new MeetingSourceException.NotConnected("Reconnect Gmail to share your Google Calendar");
+            throw new MeetingSourceException.NotConnected("Your Google access has expired. Reconnect Gmail");
         } catch (MailboxException e) {
             throw new MeetingSourceException.Unavailable("Google could not be reached", e);
         }

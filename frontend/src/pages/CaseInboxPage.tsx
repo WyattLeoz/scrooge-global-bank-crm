@@ -70,6 +70,7 @@ export function CaseInboxPage() {
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [counts, setCounts] = useState({ open: 0, escalated: 0, flagged: 0, completed: 0 });
+  const [sourcesVersion, setSourcesVersion] = useState(0);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -119,10 +120,11 @@ export function CaseInboxPage() {
       </p>
 
       <div className="mt-4">
-        <GmailIntakePanel landing={params.get('gmail')} onFetched={load} />
+        <GmailIntakePanel landing={params.get('gmail')} onFetched={load} onDisconnected={() => setSourcesVersion((v) => v + 1)} />
       </div>
       <div className="mt-4">
-        <MeetingSourcesPanel />
+        {/* Calendar rides on the Gmail connection, so a new key reloads its status after Gmail changes. */}
+        <MeetingSourcesPanel key={sourcesVersion} />
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">

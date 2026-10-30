@@ -20,12 +20,22 @@ function summary(result: FetchResult) {
     parts.push(`${result.updatedCases.length} client ${result.updatedCases.length === 1 ? 'reply' : 'replies'} added`);
   if (result.alreadyImported) parts.push(`${result.alreadyImported} already imported`);
   if (result.skippedNotClient) parts.push(`${result.skippedNotClient} not from your clients`);
+  if (result.skippedCalendar)
+    parts.push(`${result.skippedCalendar} calendar ${result.skippedCalendar === 1 ? 'invitation' : 'invitations'} skipped`);
   if (result.failed) parts.push(`${result.failed} could not be read`);
   return `${parts.join(' · ')} (${result.scanned} emails checked)`;
 }
 
 /** Connect the agent's own Gmail, fetch client emails into cases, and set what is fetched. */
-export function GmailIntakePanel({ landing, onFetched }: { landing: string | null; onFetched: () => void }) {
+export function GmailIntakePanel({
+  landing,
+  onFetched,
+  onDisconnected,
+}: {
+  landing: string | null;
+  onFetched: () => void;
+  onDisconnected?: () => void;
+}) {
   const api = useMailboxApi();
   const [status, setStatus] = useState<MailboxStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,6 +83,7 @@ export function GmailIntakePanel({ landing, onFetched }: { landing: string | nul
     run(async () => {
       setStatus(await api.disconnect());
       setResult(null);
+      onDisconnected?.();
     });
 
   const state = status?.state;
