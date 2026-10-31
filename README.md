@@ -70,10 +70,6 @@ Each AI feature is tested against the real model over a fixed set of cases ([AI 
 
 The safety checks for Draft reply, classification and document reading run in CI on every pull request that changes them.
 
-### Previews and not built yet
-
-- **Specialist review** remains a workflow preview. Engagement & Outreach is implemented; see its [setup and acceptance guidance](docs/services/engagement-outreach/README.md) for configuration and the distinction between local and live-environment verification.
-
 ## Documentation
 
 Start at the [documentation hub](docs/README.md) for architecture, component guides, setup, operations and [conventions](docs/conventions/README.md).

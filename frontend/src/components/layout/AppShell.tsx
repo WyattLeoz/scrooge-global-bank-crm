@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +7,8 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plug,
   RefreshCw,
   Settings,
@@ -81,10 +83,23 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
   return { core, admin, personal };
 }
 
-function NavGroup({ title, items, onNavigate }: { title: string; items: NavItem[]; onNavigate: () => void }) {
+/** Classes that apply only on wide screens with the sidebar collapsed to icons; a phone's drawer always shows labels. */
+const railOnly = (collapsed: boolean, classes: string) => (collapsed ? classes : '');
+
+function NavGroup({
+  title,
+  items,
+  collapsed,
+  onNavigate,
+}: {
+  title: string;
+  items: NavItem[];
+  collapsed: boolean;
+  onNavigate: () => void;
+}) {
   return (
     <div>
-      <p className="eyebrow mb-1.5 px-2.5">{title}</p>
+      <p className={`eyebrow mb-1.5 px-2.5 ${railOnly(collapsed, 'lg:sr-only')}`}>{title}</p>
       <ul className="space-y-px">
         {items.map((item) => (
           <li key={item.to}>
@@ -92,16 +107,23 @@ function NavGroup({ title, items, onNavigate }: { title: string; items: NavItem[
               to={item.to}
               end={item.end}
               onClick={onNavigate}
+              title={collapsed ? item.label : undefined}
+              aria-label={collapsed ? item.label : undefined}
               className={({ isActive }) =>
-                `flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition-colors ${
-                  isActive ? 'bg-slate-200/70 text-ink' : 'text-ink-secondary hover:bg-slate-100 hover:text-ink'
-                }`
+                `flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition-colors ${railOnly(
+                  collapsed,
+                  'lg:justify-center lg:px-0',
+                )} ${isActive ? 'bg-slate-200/70 text-ink' : 'text-ink-secondary hover:bg-slate-100 hover:text-ink'}`
               }
             >
               <item.icon className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
-              <span className="flex-1 truncate">{item.label}</span>
-              {item.preview && <span className="text-[10px] font-normal text-ink-muted">Preview</span>}
-              {item.count !== undefined && <span className="text-xs text-ink-muted tnum">{item.count}</span>}
+              <span className={`flex-1 truncate ${railOnly(collapsed, 'lg:hidden')}`}>{item.label}</span>
+              {item.preview && (
+                <span className={`text-[10px] font-normal text-ink-muted ${railOnly(collapsed, 'lg:hidden')}`}>Preview</span>
+              )}
+              {item.count !== undefined && (
+                <span className={`text-xs text-ink-muted tnum ${railOnly(collapsed, 'lg:hidden')}`}>{item.count}</span>
+              )}
             </NavLink>
           </li>
         ))}
@@ -110,7 +132,7 @@ function NavGroup({ title, items, onNavigate }: { title: string; items: NavItem[
   );
 }
 
-function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
+function Sidebar({ open, collapsed, onClose, onToggle }: { open: boolean; collapsed: boolean; onClose: () => void; onToggle: () => void }) {
   const user = useCurrentUser();
   const { signOut } = useSession();
   const { core, admin, personal } = useNavigation();
@@ -132,32 +154,47 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
 
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-subtle transition-transform lg:translate-x-0 ${
-        open ? 'translate-x-0' : '-translate-x-full'
-      }`}
+      className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-subtle transition-[transform,width] lg:translate-x-0 ${railOnly(
+        collapsed,
+        'lg:w-16',
+      )} ${open ? 'translate-x-0' : '-translate-x-full'}`}
       aria-label="Primary"
     >
-      <div className="flex h-14 items-center border-b border-line px-4">
-        <Link to="/app" className="flex flex-1 items-center gap-2.5 text-sm font-semibold tracking-tight" aria-label="Scrooge CRM home">
+      <div className={`flex h-14 items-center gap-2 border-b border-line px-4 ${railOnly(collapsed, 'lg:justify-center lg:px-0')}`}>
+        <Link
+          to="/app"
+          className={`flex flex-1 items-center gap-2.5 text-sm font-semibold tracking-tight ${railOnly(collapsed, 'lg:hidden')}`}
+          aria-label="Scrooge CRM home"
+        >
           <BrandIcon size="size-6" />
           <span>
             Scrooge <span className="font-normal text-ink-secondary">CRM</span>
           </span>
         </Link>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-expanded={!collapsed}
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          className="hidden size-8 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink lg:inline-flex"
+        >
+          {collapsed ? <PanelLeftOpen className="size-4" aria-hidden /> : <PanelLeftClose className="size-4" aria-hidden />}
+        </button>
         <button type="button" className="lg:hidden" onClick={onClose} aria-label="Close navigation">
           <X className="size-4 text-ink-secondary" />
         </button>
       </div>
 
-      <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4">
-        <NavGroup title="Workspace" items={core} onNavigate={onClose} />
-        {admin.length > 0 && <NavGroup title="Admin" items={admin} onNavigate={onClose} />}
-        <NavGroup title="Personal" items={personal} onNavigate={onClose} />
+      <nav className={`flex-1 space-y-5 overflow-y-auto px-2.5 py-4 ${railOnly(collapsed, 'lg:px-2')}`}>
+        <NavGroup title="Workspace" items={core} collapsed={collapsed} onNavigate={onClose} />
+        {admin.length > 0 && <NavGroup title="Admin" items={admin} collapsed={collapsed} onNavigate={onClose} />}
+        <NavGroup title="Personal" items={personal} collapsed={collapsed} onNavigate={onClose} />
       </nav>
 
-      <div className="flex items-center gap-3 border-t border-line px-4 py-4">
+      <div className={`flex items-center gap-3 border-t border-line px-4 py-4 ${railOnly(collapsed, 'lg:flex-col lg:gap-2 lg:px-0')}`}>
         <Monogram text={initials(user.firstName, user.lastName)} tone="dark" />
-        <div className="min-w-0 flex-1">
+        <div className={`min-w-0 flex-1 ${railOnly(collapsed, 'lg:hidden')}`}>
           <p className="truncate text-[13px] font-semibold text-ink">
             {user.firstName} {user.lastName}
           </p>
@@ -203,21 +240,38 @@ export function CasePageFrame({ breadcrumb, children }: { breadcrumb: ReactNode;
   );
 }
 
+const COLLAPSED_KEY = 'scrooge.sidebar.collapsed';
+
+/** Whether the wide-screen sidebar is collapsed to icons, remembered in this browser when storage allows. */
+function useCollapsedSidebar(): [boolean, () => void] {
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(COLLAPSED_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(COLLAPSED_KEY, String(collapsed));
+    } catch {
+      // Private browsing or blocked storage: the choice lasts for this visit.
+    }
+  }, [collapsed]);
+  return [collapsed, () => setCollapsed((c) => !c)];
+}
+
 export function AppShell() {
   const [navOpen, setNavOpen] = useState(false);
+  const [collapsed, toggleCollapsed] = useCollapsedSidebar();
   const [crumbs, setCrumbs] = useState<HTMLElement | null>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const queryClient = useQueryClient();
   const fetching = useIsFetching();
   const location = useLocation();
   const readOnlyAdmin = useCurrentUser().role !== 'AGENT';
-  const isCaseWorkspace =
-    location.pathname.startsWith('/app/cases/inbox') ||
-    location.pathname.startsWith('/app/cases/CASE-') ||
-    location.pathname.startsWith('/app/specialist');
   // A client's own page offers Add to memory for that client instead.
   const onClientPage = /^\/app\/clients\/[0-9a-f-]{36}(\/|$)/i.test(location.pathname);
-  const isSpecialist = location.pathname.startsWith('/app/specialist') || new URLSearchParams(location.search).get('view') === 'specialist';
 
   return (
     <TopBarTargets.Provider value={{ crumbs, actions }}>
@@ -228,10 +282,10 @@ export function AppShell() {
         >
           Skip to content
         </a>
-        <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
+        <Sidebar open={navOpen} collapsed={collapsed} onClose={() => setNavOpen(false)} onToggle={toggleCollapsed} />
         {navOpen && <div className="fixed inset-0 z-30 bg-slate-900/30 lg:hidden" onClick={() => setNavOpen(false)} aria-hidden />}
 
-        <div className="flex min-h-screen flex-col lg:pl-64">
+        <div className={`flex min-h-screen flex-col transition-[padding] ${collapsed ? 'lg:pl-16' : 'lg:pl-64'}`}>
           <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-white px-4 lg:px-8">
             <button
               type="button"
@@ -242,24 +296,6 @@ export function AppShell() {
               <Menu className="size-4" />
             </button>
             <div ref={setCrumbs} className="flex min-w-0 flex-1 items-center gap-3" />
-            {isCaseWorkspace && !readOnlyAdmin && (
-              <fieldset aria-label="Workspace view" className="m-0 flex min-w-0 shrink-0 rounded-lg border border-line bg-slate-50 p-0.5">
-                <Link
-                  to="/app/cases/inbox"
-                  aria-current={!isSpecialist ? 'page' : undefined}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${!isSpecialist ? 'bg-white text-ink shadow-sm' : 'text-ink-secondary hover:text-ink'}`}
-                >
-                  Agent
-                </Link>
-                <Link
-                  to="/app/specialist"
-                  aria-current={isSpecialist ? 'page' : undefined}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${isSpecialist ? 'bg-white text-ink shadow-sm' : 'text-ink-secondary hover:text-ink'}`}
-                >
-                  Specialist
-                </Link>
-              </fieldset>
-            )}
             <div className="hidden items-center gap-3 md:flex">
               <button
                 type="button"
@@ -284,11 +320,6 @@ export function AppShell() {
               >
                 <span>Demo workspace · Sample data</span>
                 <span>Features configured for live services can still send requests.</span>
-              </div>
-            )}
-            {(location.pathname.startsWith('/app/specialist') || (location.pathname.startsWith('/app/cases/') && isSpecialist)) && (
-              <div role="note" className="mb-6 border-l-2 border-line pl-3 text-sm text-ink-secondary">
-                Workflow preview. Specialist handover actions use sample data; no messages are sent or real accounts changed.
               </div>
             )}
             {readOnlyAdmin &&

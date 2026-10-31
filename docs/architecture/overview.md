@@ -12,7 +12,7 @@ The document reader is an asynchronous Lambda: S3 document events/read requests 
 
 The Python lake exporter produces a de-identified data lake every 15 minutes. Administrators use Ask the lake for read-only questions with visible SQL and checked numeric answers. See its [guide](../services/lake-exporter/README.md) for data minimisation and limitations.
 
-Engagement & Outreach synchronizes client/account facts from Client Management for contact history, callbacks and deterministic campaign targeting. Its application is implemented; live deployment acceptance is tracked separately from local verification. Specialist review remains a preview.
+Engagement & Outreach synchronizes client/account facts from Client Management for contact history, callbacks and deterministic campaign targeting. Its application is implemented; live deployment acceptance is tracked separately from local verification.
 
 ## Access and ownership
 
