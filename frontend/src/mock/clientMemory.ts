@@ -7,8 +7,8 @@ import type { MemoryMoment, MemoryPromise, MemorySource } from '@/api/clientRequ
  * be tried and tested offline. It is not what the real reading finds.
  */
 
-const LINE = /^(?:\[?\(?(\d{1,2}:\d{2}(?::\d{2})?)\)?\]?\s*[-–]?\s*)?([^:[\]()]{1,60}?)\s*(?:\[?\(?(\d{1,2}:\d{2}(?::\d{2})?)\)?\]?)?\s*:\s+(.+)$/;
-  /^(?:\[?\(?\d{1,2}:\d{2}(?::\d{2})?\)?\]?\s*[-–]?\s*)?([^:[\]()]{1,60}?)\s*(?:\[?\(?(\d{1,2}:\d{2}(?::\d{2})?)\)?\]?)?\s*:\s+(.+)$/;
+const LINE =
+  /^(?:\[?\(?(\d{1,2}:\d{2}(?::\d{2})?)\)?\]?\s*[-–]?\s*)?([^:[\]()]{1,60}?)\s*(?:\[?\(?(\d{1,2}:\d{2}(?::\d{2})?)\)?\]?)?\s*:\s+(.+)$/;
 const RULES: Array<[ClientNoteKind, RegExp]> = [
   ['FAMILY', /\b(daughter|son|wife|husband|mum|mother|dad|father|grand\w*|baby|wedding|married|birthday|anniversary)\b/i],
   ['FOLLOW_UP', /\b(matur\w*|deposit|FD|retir\w*|house|flat|BTO|car|school fees|loan|insurance)\b/i],
