@@ -196,8 +196,13 @@ public final class MeetingFactChecks {
         return truncate(mask(firstThree), MAX_SUMMARY_CHARS);
     }
 
+    /** True for wording that tries to instruct the system; such text is never read or kept. */
+    public static boolean looksLikeInstruction(String value) {
+        return value != null && INSTRUCTION.matcher(value).find();
+    }
+
     /** Masks identity numbers and long digit runs, the way a draft reply does. */
-    static String mask(String value) {
+    public static String mask(String value) {
         Matcher number = LONG_NUMBER.matcher(value);
         StringBuilder masked = new StringBuilder();
         while (number.find()) {

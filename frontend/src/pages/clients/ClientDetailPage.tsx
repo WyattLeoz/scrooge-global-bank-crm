@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tan
 import {
   ArrowRight,
   Ban,
+  Brain,
   Building2,
   ExternalLink,
   FileText,
@@ -48,6 +49,7 @@ import { formatAmount, formatDate, formatDateTime, shortId } from '@/lib/format'
 import { isNricFormat, normalizeNric } from '@/lib/nric';
 import { TransactionPanel } from '@/pages/transactions/TransactionPanel';
 import { NotesPanel, PinnedFacts, useClientNotes } from './ClientNotes';
+import { ClientMemoryDialog } from '@/components/memory/ClientMemoryDialog';
 import { genderLabel } from './shared';
 
 type Tab = 'accounts' | 'notes' | 'profile' | 'documents' | 'transactions' | 'activity';
@@ -78,6 +80,7 @@ export function ClientDetailPage() {
   const canWrite = canWriteClients(useCurrentUser().role);
   const [tab, setTab] = useState<Tab>('accounts');
   const [verifyOpen, setVerifyOpen] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
 
@@ -149,6 +152,9 @@ export function ClientDetailPage() {
         actions={
           canWrite && (
             <>
+              <Button icon={<Brain className="size-3.5" />} onClick={() => setMemoryOpen(true)}>
+                Add to memory
+              </Button>
               <ButtonLink to={`/app/outreach/clients/${c.clientId}`}>Outreach history</ButtonLink>
               <ButtonLink
                 to={`/app/clients/${c.clientId}/edit`}
@@ -367,6 +373,9 @@ export function ClientDetailPage() {
       {canWrite && <GovernanceCard client={c} accountCount={accountCount} />}
 
       {canWrite && <VerifyDialog client={c} open={verifyOpen} onClose={() => setVerifyOpen(false)} />}
+      {canWrite && (
+        <ClientMemoryDialog open={memoryOpen} onClose={() => setMemoryOpen(false)} clientId={c.clientId} firstName={c.firstName} />
+      )}
     </>
   );
 }

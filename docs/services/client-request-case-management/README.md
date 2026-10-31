@@ -48,6 +48,10 @@ Each agent orders their own open cases with their own rules (`priority_rule_set`
 
 An Agent can add facts from a meeting with the case's client. **Find meetings** looks in the Agent's own Google Calendar and Fireflies and stores nothing. **Add to case** reads one transcript once, has the model pick out what matters to the case, and checks every fact in code against the transcript. Only the checked facts are stored, never the transcript. See [api](api.md#meeting-notes) for the rules and [setup](setup.md#meeting-notes) for what each Agent and the team must set up.
 
+## Client memory
+
+An Agent can give a meeting transcript or a few typed lines about one of their clients, outside any case. The model suggests the moments and promises worth coming back to, and code keeps only quotes found in the text and works out each date. Nothing is stored here: the Agent keeps what they choose as Client Management notes with remind-me dates. It uses the same model setting as classification. See [api](api.md) for the rules.
+
 ## Component details
 
 Spring Boot service that owns agent case requests and their lifecycle. Cases come from an agent's own Gmail (each email from one of the agent's registered clients becomes a classified case) or are created manually.

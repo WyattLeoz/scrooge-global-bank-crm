@@ -100,6 +100,13 @@ outreach queue; it never contacts a client.
 - **Drafted email:** a birthday, milestone, anniversary or note reminder opens a drafted email. It is a fixed starting point shown beside the client's pinned facts.
 - **Sending:** the Agent edits the draft and sends it from their own Gmail. Nothing is sent on its own.
 
+**Client memory** keeps what a client shares, so it comes back at the right time:
+
+- **Add to memory:** on a client's page, the Agent types a few lines about a conversation, or pastes or uploads a meeting transcript (WebVTT, SRT or text, as Zoom, Teams, Google Meet and Fireflies export).
+- **Suggestions:** AI picks out moments in the client's life (a wedding in March, a deposit maturing on 12 December) and what the Agent promised. Each shows the words it came from, and code keeps only quotes found in the text.
+- **Keeping:** the Agent ticks what to keep and can change each remind-me day. Each kept item becomes a client note, so it comes back in Reminders and on the Calendar. The text itself is never stored.
+- **Not yet:** recording or dictating in the app.
+
 ## Components
 
 - [User Management](services/user-management) — CRM users, sessions, authorization checks and the shared audit store.

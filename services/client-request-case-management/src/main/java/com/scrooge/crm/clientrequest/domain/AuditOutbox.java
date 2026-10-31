@@ -79,6 +79,19 @@ public class AuditOutbox {
         return event;
     }
 
+    /** An agent had a conversation with one of their clients read for client memory. Never records any of the text. */
+    public static AuditOutbox clientMemoryRead(String clientId, String actorId, Instant occurredAt) {
+        AuditOutbox event = new AuditOutbox();
+        event.eventId = UUID.randomUUID();
+        event.idempotencyKey = "client-memory:" + event.eventId;
+        event.clientId = clientId;
+        event.action = "CASE_CLIENT_MEMORY_READ";
+        event.actorId = actorId;
+        event.occurredAt = occurredAt;
+        event.availableAt = occurredAt;
+        return event;
+    }
+
     public UUID eventId() {
         return eventId;
     }

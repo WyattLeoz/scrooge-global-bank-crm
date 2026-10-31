@@ -15,6 +15,8 @@ import type {
 } from '@/api/types';
 import { isNricFormat, maskNric, nricMismatch } from '@/lib/nric';
 import { clientRecord, updateRecord } from './auditRecords';
+import { mockMemoryReading } from './clientMemory';
+import { sgDate } from '@/lib/clientCalendar';
 import { createSeed, LEGAL_ENTITY, type MockAccount, type MockDb } from './seed';
 
 // In-browser stand-in for the three services. It applies the documented role,
@@ -1128,6 +1130,51 @@ route('POST', '/api/v1/mailbox/messages', (req) => {
     throw new Problem(400, 'validation-error', 'Request validation failed', 'Add a subject and write the email first.');
   }
   return ok({ messageId: `mock-${crypto.randomUUID()}`, to: client.email, sentAt: now() }, 201);
+});
+
+// ---------- Client memory: a transcript or typed notes read for what to remember ----------
+
+route('POST', '/api/v1/mailbox/client-memory/readings', (req) => {
+  const actor = authenticate(req);
+  requireAgent(actor);
+  const body = req.body as {
+    clientId?: string;
+    source?: 'TRANSCRIPT' | 'DEBRIEF';
+    text?: string;
+    agentSpeaker?: string | null;
+    meetingDate?: string | null;
+  };
+  const client = accessibleClient(actor, body.clientId ?? '');
+  const source = body.source === 'TRANSCRIPT' ? 'TRANSCRIPT' : 'DEBRIEF';
+  const text = body.text?.trim() ?? '';
+  if (text.length < 10) {
+    throw new Problem(400, 'validation-error', 'Request validation failed', undefined, [
+      { field: 'text', message: source === 'DEBRIEF' ? 'Write a few lines first' : 'Paste or upload a transcript first' },
+    ]);
+  }
+  const today = sgDate(new Date());
+  const meetingDate = body.meetingDate || today;
+  if (meetingDate > today) {
+    throw new Problem(400, 'validation-error', 'Request validation failed', undefined, [
+      { field: 'meetingDate', message: "The meeting can't be in the future" },
+    ]);
+  }
+  const reading = mockMemoryReading(text, source, body.agentSpeaker ?? null, meetingDate, today);
+  if (reading.speakers.length > 0 && !reading.speakers.some((s) => s.toLowerCase() === (body.agentSpeaker ?? '').trim().toLowerCase())) {
+    throw new Problem(400, 'validation-error', 'Request validation failed', undefined, [
+      { field: 'agentSpeaker', message: 'Choose which speaker is you' },
+    ]);
+  }
+  return ok({
+    clientId: client.clientId,
+    meetingDate,
+    speakers: reading.speakers,
+    agentSpeaker: reading.agent,
+    shortened: false,
+    moments: reading.moments,
+    promises: reading.promises,
+    modelId: 'mock-keywords',
+  });
 });
 
 route('GET', '/api/v1/clients/:id/documents', (req, [id]) => {

@@ -24,7 +24,7 @@ Working directory for component commands and source paths: `services/client-requ
 | GET | `/{caseNumber}/client-context` | The client's profile, accounts, last 90 days of transactions with rule-based findings, and their other cases |
 | POST | `/{caseNumber}/reply-draft` | A suggested reply for the agent to edit; nothing is sent or stored |
 
-Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Google's redirect), `POST /disconnect`, `GET`/`PUT /preferences`, `POST /fetch`, `POST /messages`.
+Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Google's redirect), `POST /disconnect`, `GET`/`PUT /preferences`, `POST /fetch`, `POST /messages`, `POST /client-memory/readings`.
 
 **Emailing a client outside a case** (`POST /api/v1/mailbox/messages`, `{clientId, subject, body}`, `201` with `{messageId, to, sentAt}`). Reminders use it for a birthday or check-in email.
 
@@ -34,6 +34,23 @@ Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Goo
 - **Errors:** without Gmail connected the answer is `409 gmail-not-connected`.
 - **Audit:** `CASE_CLIENT_EMAIL_SENT` with the client and the Agent, and no case, subject or body. Its outbox row has no case, so `audit_outbox.case_id` is optional from V15.
 - **Not logged in Outreach:** the send doesn't record an outreach contact attempt.
+
+**Client memory from a conversation** (`POST /api/v1/mailbox/client-memory/readings`). The Agent gives a meeting transcript or a few typed lines about one of their clients, and gets back what is worth coming back to. It sits under `/mailbox`, next to meeting sources, because the edge sends only `/cases` and `/mailbox` to this service.
+
+- **Request:** `{clientId, source, text, agentSpeaker?, meetingDate?}`. `source` is `TRANSCRIPT` or `DEBRIEF` (the Agent's own notes). `text` is 10 to 200,000 characters. `meetingDate` is a day in the past year, today when absent.
+- **Transcripts:** WebVTT (Zoom, Teams, Google Meet), SRT, and plain text with `Name: words` lines, with or without a time, or a `Name 00:12` line above the words. When the transcript names speakers, `agentSpeaker` must be one of them, or the answer is `400` on `agentSpeaker`. Text with no names is read as the Agent's own notes.
+- **Answer:** `200` with `{clientId, meetingDate, speakers, agentSpeaker, shortened, moments, promises, modelId}`.
+  - A **moment** is `{kind, about, quote, atSeconds, happensOn, precision, remindOn}`. `kind` is a client note kind: `FAMILY`, `PERSONAL`, `PREFERENCE` or `FOLLOW_UP`.
+  - A **promise** is `{what, quote, atSeconds, dueOn, remindOn}`: something the Agent said they would do.
+- **Checks in code:** the model reads; code decides what is kept.
+  - A quote must be found word for word in one line. A promise must come from a line the Agent spoke.
+  - Dates are worked out in code from what the model says was said ("in March", "by Friday", "in two weeks"), counted from the meeting day in Singapore. A date is kept only when its line talks about time.
+  - A moment known to the day is brought up a week before, and one known to the month two weeks before the month starts, never before today. A promise is brought up on the day it is due, or two days after the meeting when no day was said.
+  - Identity numbers are masked, and lines that try to instruct the model are not read. A transcript over 60,000 characters is read without part of its middle, and `shortened` says so.
+- **Nothing is stored:** the text is dropped once read. The Agent ticks what to keep, and the frontend saves each as a Client Management note with its remind-me date, so it comes back in Reminders and on the Calendar.
+- **Who:** Agents only, for their own clients, checked against Client Management with the Agent's credentials (`403 client-access-denied` otherwise).
+- **Errors:** `409 client-memory-needs-model` when the AI model is off, `503` when it can't be reached, and `422 client-memory-unreadable` after two unusable answers.
+- **Audit:** `CASE_CLIENT_MEMORY_READ` with the client and the Agent, and none of the text.
 
 Errors use RFC 9457 problem details.
 

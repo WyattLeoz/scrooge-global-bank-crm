@@ -8,6 +8,7 @@ import com.scrooge.crm.clientrequest.domain.context.ProfileUpdateException;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingNoteException;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceException;
+import com.scrooge.crm.clientrequest.domain.memory.ClientMemoryException;
 import com.scrooge.crm.clientrequest.domain.CaseValidationException;
 import com.scrooge.crm.clientrequest.domain.IllegalCaseTransitionException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -126,6 +127,17 @@ public class GlobalExceptionHandler {
             return respond(HttpStatus.CONFLICT, "meeting-notes-need-model", "Meeting notes need the model", exception.getMessage(), request);
         }
         return respond(HttpStatus.UNPROCESSABLE_ENTITY, "meeting-note-unprocessable", "Meeting note not added", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(ClientMemoryException.class)
+    ResponseEntity<ProblemDetail> handleClientMemory(ClientMemoryException exception, HttpServletRequest request) {
+        if (exception instanceof ClientMemoryException.ModelOff) {
+            return respond(HttpStatus.CONFLICT, "client-memory-needs-model", "Client memory needs the model", exception.getMessage(), request);
+        }
+        if (exception instanceof ClientMemoryException.Unavailable) {
+            return respond(HttpStatus.SERVICE_UNAVAILABLE, "client-memory-model-unavailable", "Model unavailable", exception.getMessage(), request);
+        }
+        return respond(HttpStatus.UNPROCESSABLE_ENTITY, "client-memory-unreadable", "Could not read", exception.getMessage(), request);
     }
 
     @ExceptionHandler(MeetingSourceException.class)

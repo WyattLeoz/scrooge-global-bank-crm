@@ -1,5 +1,6 @@
 import { apiUrl } from '@/runtime-config';
 import { API_MODE, ApiError, getAccessToken, request, type FieldError } from './http';
+import type { ClientNoteKind } from './schema';
 
 export const CASE_STATUSES = ['NEW', 'IN_REVIEW', 'NEEDS_INFORMATION', 'ESCALATED', 'APPROVED', 'REJECTED', 'COMPLETED'] as const;
 export type CaseStatus = (typeof CASE_STATUSES)[number];
@@ -467,6 +468,11 @@ export function createMailboxApi(agentId: string) {
       API_MODE === 'mock'
         ? request<SentClientEmail>('/api/v1/mailbox/messages', { method: 'POST', body, userInitiated: true })
         : call<SentClientEmail>(agentId, '/mailbox/messages', { method: 'POST', body }),
+    /** Reads a transcript or typed notes about one client for client memory. Stores nothing; the mock workspace answers it locally. */
+    readMemory: (body: ReadMemoryRequest) =>
+      API_MODE === 'mock'
+        ? request<MemoryReading>('/api/v1/mailbox/client-memory/readings', { method: 'POST', body, userInitiated: true })
+        : call<MemoryReading>(agentId, '/mailbox/client-memory/readings', { method: 'POST', body }),
     /** Gmail status for the reminders draft; the mock workspace answers it locally. */
     sendingStatus: () => (API_MODE === 'mock' ? request<MailboxStatus>('/api/v1/mailbox') : call<MailboxStatus>(agentId, '/mailbox')),
   };
@@ -555,4 +561,46 @@ export function createMeetingSourcesApi(agentId: string) {
       call<MeetingSources['fireflies']>(agentId, '/mailbox/meeting-sources/fireflies', { method: 'PUT', body: { apiKey } }),
     disconnectFireflies: () => call<void>(agentId, '/mailbox/meeting-sources/fireflies', { method: 'DELETE' }),
   };
+}
+
+/** A meeting transcript with speakers, or the Agent's own typed notes. */
+export type MemorySource = 'TRANSCRIPT' | 'DEBRIEF';
+
+export interface MemoryMoment {
+  kind: ClientNoteKind;
+  about: string;
+  /** The words it came from, found word for word in the text. */
+  quote: string;
+  atSeconds: number | null;
+  happensOn: string | null;
+  precision: 'DAY' | 'MONTH' | null;
+  remindOn: string | null;
+}
+
+export interface MemoryPromise {
+  what: string;
+  quote: string;
+  atSeconds: number | null;
+  dueOn: string | null;
+  remindOn: string;
+}
+
+/** What the case service found worth remembering. Nothing is stored until the Agent saves it as notes. */
+export interface MemoryReading {
+  clientId: string;
+  meetingDate: string;
+  speakers: string[];
+  agentSpeaker: string | null;
+  shortened: boolean;
+  moments: MemoryMoment[];
+  promises: MemoryPromise[];
+  modelId: string;
+}
+
+export interface ReadMemoryRequest {
+  clientId: string;
+  source: MemorySource;
+  text: string;
+  agentSpeaker?: string | null;
+  meetingDate?: string | null;
 }
