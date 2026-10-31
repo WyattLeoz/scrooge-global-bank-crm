@@ -21,6 +21,7 @@ Everything below runs on the shared dev environment unless it is marked as a pre
 ### Clients, accounts and transactions ([Client Management](docs/services/client-management/README.md))
 
 - **Clients:** Agents create and edit their own clients, record a manual identity review, and soft-delete. Admins see all clients in their legal entity, read-only.
+- **Client notes:** Agents keep notes about each client and pin up to 8 short facts, such as "Best reached after 6pm", that stay in view on the client page. Admins read them. Every change is audited.
 - **Bank accounts** for each client, with their lifecycle.
 - **Transactions** imported every hour from the core banking system, read-only.
 - Every change goes to the audit log, and each legal entity's data is kept apart.

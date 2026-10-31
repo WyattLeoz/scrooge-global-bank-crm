@@ -4,6 +4,54 @@
  */
 
 export interface paths {
+    "/api/v1/clients/{clientId}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a client's notes
+         * @description Returns the client's pinned facts first, then its newest notes, at most 200, for the owning Agent or a read-only administrator within the legal entity.
+         */
+        get: operations["listClientNotes"];
+        put?: never;
+        /**
+         * Add a note or pinned fact
+         * @description Adds a note for the owning Agent. A pinned fact is at most 160 characters and a client has at most 8. Records audit intent with the note text encrypted.
+         */
+        post: operations["addClientNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clients/{clientId}/notes/{noteId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a note
+         * @description Soft-deletes a note for the owning Agent and records audit intent with the removed text encrypted.
+         */
+        delete: operations["deleteClientNote"];
+        options?: never;
+        head?: never;
+        /**
+         * Edit, pin or unpin a note
+         * @description Changes a note's text, kind or pin for the owning Agent, with optimistic concurrency on recordVersion. Records audit intent with the before and after text encrypted.
+         */
+        patch: operations["updateClientNote"];
+        trace?: never;
+    };
     "/api/v1/client-reassignments": {
         parameters: {
             query?: never;
@@ -491,6 +539,89 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description A new note, or a pinned fact when pinned is true */
+        AddClientNoteRequest: {
+            /**
+             * @description Note text; at most 160 characters when pinned
+             * @example Daughter starts university in August
+             */
+            body: string;
+            /**
+             * @description What the note is about
+             * @enum {string|null}
+             */
+            kind?: "PERSONAL" | "FAMILY" | "PREFERENCE" | "FOLLOW_UP" | null;
+            /**
+             * @description Pin it as a short fact kept in view
+             * @default false
+             */
+            pinned: boolean;
+        };
+        /** @description A client's notes: pinned facts first, then the newest notes (at most 200) */
+        ClientNoteListResponse: {
+            items: components["schemas"]["ClientNoteResponse"][];
+        };
+        /** @description A note about a client, or a pinned fact */
+        ClientNoteResponse: {
+            /**
+             * Format: uuid
+             * @description Unique note identifier
+             */
+            noteId: string;
+            /**
+             * Format: uuid
+             * @description Client identifier
+             */
+            clientId: string;
+            /** @description User identifier of the Agent who wrote the note */
+            authorId: string;
+            /**
+             * @description Note text; at most 160 characters when pinned
+             * @example Prefers calls after 6pm
+             */
+            body: string;
+            /**
+             * @description What the note is about, when given
+             * @enum {string|null}
+             */
+            kind?: "PERSONAL" | "FAMILY" | "PREFERENCE" | "FOLLOW_UP" | null;
+            /** @description Whether the note is a pinned fact kept in view */
+            pinned: boolean;
+            /**
+             * Format: date-time
+             * @description When the note was written
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the note last changed
+             */
+            updatedAt: string;
+            /**
+             * Format: int64
+             * @description Version for optimistic concurrency on edits
+             * @example 0
+             */
+            recordVersion: number;
+        };
+        /** @description Changes to a note; an omitted field stays as it is */
+        UpdateClientNoteRequest: {
+            /** @description New note text */
+            body?: string | null;
+            /**
+             * @description New kind
+             * @enum {string|null}
+             */
+            kind?: "PERSONAL" | "FAMILY" | "PREFERENCE" | "FOLLOW_UP" | null;
+            /** @description Pin or unpin the note */
+            pinned?: boolean | null;
+            /**
+             * Format: int64
+             * @description The note's current recordVersion
+             * @example 0
+             */
+            recordVersion: number;
+        };
         /** @description RFC 9457 problem details with stable service extensions. */
         Problem: {
             /**
@@ -1326,6 +1457,306 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listClientNotes: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Caller correlation ID */
+                "X-Correlation-ID"?: string;
+            };
+            path: {
+                /** @description Unique client identifier */
+                clientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientNoteListResponse"];
+                };
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Operation forbidden for current role, account status, or entity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Client not found, belonging to another owner/entity, or soft-deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addClientNote: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Caller correlation ID */
+                "X-Correlation-ID"?: string;
+                /** @description User initiated request indicator */
+                "X-CRM-User-Initiated"?: boolean;
+            };
+            path: {
+                /** @description Unique client identifier */
+                clientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddClientNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Note added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientNoteResponse"];
+                };
+            };
+            /** @description Validation error or malformed request payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Only the owning Agent writes notes */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Client not found, belonging to another owner/entity, or soft-deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The client already has 8 pinned facts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteClientNote: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Caller correlation ID */
+                "X-Correlation-ID"?: string;
+                /** @description User initiated request indicator */
+                "X-CRM-User-Initiated"?: boolean;
+            };
+            path: {
+                /** @description Unique client identifier */
+                clientId: string;
+                /** @description Unique note identifier */
+                noteId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Note deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Only the owning Agent writes notes */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Client or note not found or inaccessible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateClientNote: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Caller correlation ID */
+                "X-Correlation-ID"?: string;
+                /** @description User initiated request indicator */
+                "X-CRM-User-Initiated"?: boolean;
+            };
+            path: {
+                /** @description Unique client identifier */
+                clientId: string;
+                /** @description Unique note identifier */
+                noteId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateClientNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Note changed, or unchanged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientNoteResponse"];
+                };
+            };
+            /** @description Validation error or malformed request payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Only the owning Agent writes notes */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Client or note not found or inaccessible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stale recordVersion, or the client already has 8 pinned facts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     reassignClients: {
         parameters: {
             query?: never;

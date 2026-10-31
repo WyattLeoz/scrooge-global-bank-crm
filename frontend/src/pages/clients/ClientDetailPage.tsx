@@ -47,9 +47,10 @@ import { fieldErrorMap, isCode } from '@/lib/errors';
 import { formatAmount, formatDate, formatDateTime, shortId } from '@/lib/format';
 import { isNricFormat, normalizeNric } from '@/lib/nric';
 import { TransactionPanel } from '@/pages/transactions/TransactionPanel';
+import { NotesPanel, PinnedFacts, useClientNotes } from './ClientNotes';
 import { genderLabel } from './shared';
 
-type Tab = 'accounts' | 'profile' | 'documents' | 'transactions' | 'activity';
+type Tab = 'accounts' | 'notes' | 'profile' | 'documents' | 'transactions' | 'activity';
 
 const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
   UNVERIFIED: 'Unverified',
@@ -107,6 +108,7 @@ export function ClientDetailPage() {
     queryFn: () => clientManagement.getDocuments(clientId),
     enabled: client.isSuccess,
   });
+  const notes = useClientNotes(clientId);
 
   if (client.isPending) return <PageSkeleton />;
   if (client.isError) {
@@ -336,12 +338,15 @@ export function ClientDetailPage() {
         </MetricCard>
       </div>
 
+      <PinnedFacts clientId={c.clientId} firstName={c.firstName} canWrite={canWrite} />
+
       <Tabs
         label="Client sections"
         value={tab}
         onChange={setTab}
         options={[
           { value: 'accounts', label: 'Accounts', count: accountCount },
+          { value: 'notes', label: 'Notes', count: notes.data?.items.length },
           { value: 'profile', label: 'Profile' },
           { value: 'documents', label: 'Documents', count: documentsCount },
           { value: 'transactions', label: 'Transactions' },
@@ -350,6 +355,7 @@ export function ClientDetailPage() {
       />
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="mt-4">
         {tab === 'accounts' && <AccountsPanel client={c} accounts={accounts} eligible={eligibleForAccounts} canWrite={canWrite} />}
+        {tab === 'notes' && <NotesPanel clientId={c.clientId} canWrite={canWrite} />}
         {tab === 'profile' && <ProfilePanel client={c} canWrite={canWrite} />}
         {tab === 'documents' && (
           <DocumentsPanel client={c} documentsQuery={documentsQuery} canWrite={canWrite} onOpenVerify={() => setVerifyOpen(true)} />

@@ -1,4 +1,4 @@
-import type { TransactionResponse } from '@/api/schema';
+import type { ClientNoteResponse, TransactionResponse } from '@/api/schema';
 import { outreachMock } from './outreachRoutes';
 import type { TransportRequest, TransportResponse } from '@/api/http';
 import type {
@@ -50,6 +50,7 @@ function load(): MockDb {
         if (stored.transactions.some((transaction) => transaction.accountId === account.accountId)) account.hasTransactionReferences = true;
       }
       stored.clientDocuments ??= {};
+      stored.clientNotes ??= seed.clientNotes;
       stored.verificationTokens ??= {};
       for (const _dummy of [1]) {
       }
@@ -933,6 +934,102 @@ route('POST', '/api/v1/clients/:id/verification-link', (req, [id]) => {
   return ok(response);
 });
 
+// ---------- Client notes ----------
+
+const NOTE_KINDS = ['PERSONAL', 'FAMILY', 'PREFERENCE', 'FOLLOW_UP'];
+
+function clientNotes(clientId: string): ClientNoteResponse[] {
+  db.clientNotes ??= {};
+  db.clientNotes[clientId] ??= [];
+  return db.clientNotes[clientId];
+}
+
+function validNote(body: unknown, kind: unknown, pinned: boolean): string {
+  const text = typeof body === 'string' ? body.trim() : '';
+  const errors: Array<{ field: string; message: string }> = [];
+  if (!text) errors.push({ field: 'body', message: 'Write something before saving' });
+  else if (text.length > 2000) errors.push({ field: 'body', message: 'A note can be at most 2000 characters' });
+  else if (pinned && text.length > 160) errors.push({ field: 'body', message: 'A pinned fact can be at most 160 characters' });
+  if (kind != null && !NOTE_KINDS.includes(kind as string)) errors.push({ field: 'kind', message: 'Unknown note type' });
+  if (errors.length) throw new Problem(400, 'validation-error', 'Request validation failed', 'Some fields need attention.', errors);
+  return text;
+}
+
+function requirePinRoom(notes: ClientNoteResponse[]) {
+  if (notes.filter((n) => n.pinned).length >= 8) {
+    throw new Problem(409, 'resource-conflict', 'Conflict', 'A client can have at most 8 pinned facts');
+  }
+}
+
+const sortedNotes = (notes: ClientNoteResponse[]) =>
+  [...notes].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt));
+
+route('GET', '/api/v1/clients/:id/notes', (req, [id]) => {
+  const actor = authenticate(req);
+  requireClientReader(actor);
+  accessibleClient(actor, id);
+  return ok({ items: sortedNotes(clientNotes(id)) });
+});
+
+route('POST', '/api/v1/clients/:id/notes', (req, [id]) => {
+  const actor = authenticate(req);
+  requireAgent(actor);
+  accessibleClient(actor, id);
+  const body = req.body as { body?: unknown; kind?: unknown; pinned?: boolean };
+  const notes = clientNotes(id);
+  const text = validNote(body.body, body.kind, Boolean(body.pinned));
+  if (body.pinned) requirePinRoom(notes);
+  const at = now();
+  const note: ClientNoteResponse = {
+    noteId: crypto.randomUUID(),
+    clientId: id,
+    authorId: actor.id,
+    body: text,
+    kind: (body.kind as ClientNoteResponse['kind']) ?? null,
+    pinned: Boolean(body.pinned),
+    createdAt: at,
+    updatedAt: at,
+    recordVersion: 0,
+  };
+  notes.push(note);
+  audit('CLIENT_MANAGEMENT', actor, 'CLIENT_NOTE_ADDED', 'SUCCEEDED', { clientId: id }, req.headers['X-Correlation-ID']);
+  return ok(note, 201);
+});
+
+route('PATCH', '/api/v1/clients/:id/notes/:id', (req, [id, noteId]) => {
+  const actor = authenticate(req);
+  requireAgent(actor);
+  accessibleClient(actor, id);
+  const notes = clientNotes(id);
+  const note = notes.find((n) => n.noteId === noteId);
+  if (!note) throw new Problem(404, 'resource-not-found', 'Not found', 'Note is unavailable');
+  const body = req.body as { body?: string; kind?: unknown; pinned?: boolean; recordVersion?: number };
+  if (body.recordVersion !== note.recordVersion) {
+    throw new Problem(409, 'stale-version', 'Note changed', 'Another request changed this note after you loaded it. Reload and try again.');
+  }
+  const pinned = body.pinned ?? note.pinned;
+  const text = validNote(body.body ?? note.body, body.kind ?? note.kind, pinned);
+  if (pinned && !note.pinned) requirePinRoom(notes);
+  const kind = (body.kind as ClientNoteResponse['kind']) ?? note.kind;
+  if (text !== note.body || kind !== note.kind || pinned !== note.pinned) {
+    Object.assign(note, { body: text, kind, pinned, updatedAt: now(), recordVersion: note.recordVersion + 1 });
+    audit('CLIENT_MANAGEMENT', actor, 'CLIENT_NOTE_UPDATED', 'SUCCEEDED', { clientId: id }, req.headers['X-Correlation-ID']);
+  }
+  return ok(note);
+});
+
+route('DELETE', '/api/v1/clients/:id/notes/:id', (req, [id, noteId]) => {
+  const actor = authenticate(req);
+  requireAgent(actor);
+  accessibleClient(actor, id);
+  const notes = clientNotes(id);
+  const index = notes.findIndex((n) => n.noteId === noteId);
+  if (index < 0) throw new Problem(404, 'resource-not-found', 'Not found', 'Note is unavailable');
+  notes.splice(index, 1);
+  audit('CLIENT_MANAGEMENT', actor, 'CLIENT_NOTE_DELETED', 'SUCCEEDED', { clientId: id }, req.headers['X-Correlation-ID']);
+  return noContent();
+});
+
 route('GET', '/api/v1/clients/:id/documents', (req, [id]) => {
   const actor = authenticate(req);
   requireClientReader(actor);
@@ -1145,6 +1242,9 @@ const activityAction: Record<string, string> = {
   CLIENT_VERIFIED: 'VERIFY',
   CLIENT_DELETED: 'DELETE',
   CLIENT_READ: 'READ',
+  CLIENT_NOTE_ADDED: 'NOTE_ADDED',
+  CLIENT_NOTE_UPDATED: 'NOTE_UPDATED',
+  CLIENT_NOTE_DELETED: 'NOTE_DELETED',
 };
 const activityDescription: Record<string, string> = {
   CREATE: 'Created client profile',
@@ -1152,6 +1252,9 @@ const activityDescription: Record<string, string> = {
   VERIFY: 'Verified client onboarding',
   DELETE: 'Deleted client profile',
   READ: 'Viewed client profile',
+  NOTE_ADDED: 'Added a client note',
+  NOTE_UPDATED: 'Edited a client note',
+  NOTE_DELETED: 'Deleted a client note',
 };
 
 route('GET', '/api/v1/clients/:id/activity', (req, [id], q) => {

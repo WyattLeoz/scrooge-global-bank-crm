@@ -46,7 +46,10 @@ public class UserManagementAuditAdapter implements AuditStorePort, AuditAccessPo
         AuditAction.READ, "CLIENT_READ",
         AuditAction.UPDATE, "CLIENT_UPDATED",
         AuditAction.DELETE, "CLIENT_DELETED",
-        AuditAction.VERIFY, "CLIENT_VERIFIED"
+        AuditAction.VERIFY, "CLIENT_VERIFIED",
+        AuditAction.NOTE_ADDED, "CLIENT_NOTE_ADDED",
+        AuditAction.NOTE_UPDATED, "CLIENT_NOTE_UPDATED",
+        AuditAction.NOTE_DELETED, "CLIENT_NOTE_DELETED"
     );
     private static final Map<String, AuditAction> SUPPORTED_ACTIVITY_ACTIONS = Map.ofEntries(
         Map.entry("CLIENT_CREATED", AuditAction.CREATE),
@@ -54,6 +57,9 @@ public class UserManagementAuditAdapter implements AuditStorePort, AuditAccessPo
         Map.entry("CLIENT_UPDATED", AuditAction.UPDATE),
         Map.entry("CLIENT_DELETED", AuditAction.DELETE),
         Map.entry("CLIENT_VERIFIED", AuditAction.VERIFY),
+        Map.entry("CLIENT_NOTE_ADDED", AuditAction.NOTE_ADDED),
+        Map.entry("CLIENT_NOTE_UPDATED", AuditAction.NOTE_UPDATED),
+        Map.entry("CLIENT_NOTE_DELETED", AuditAction.NOTE_DELETED),
         Map.entry("ACCOUNT_CREATED", AuditAction.CREATE),
         Map.entry("ACCOUNT_READ", AuditAction.READ),
         Map.entry("ACCOUNTS_LISTED", AuditAction.READ),

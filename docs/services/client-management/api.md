@@ -23,6 +23,25 @@ Existing Client and Account routes stay under `/api/v1`: `POST|GET /api/v1/clien
 `GET /api/v1/accounts/{accountId}`, `DELETE /api/v1/accounts/{accountId}`, and
 `GET /api/v1/clients/{clientId}/accounts`.
 
+### Client notes
+
+```http
+GET    /api/v1/clients/{clientId}/notes
+POST   /api/v1/clients/{clientId}/notes
+PATCH  /api/v1/clients/{clientId}/notes/{noteId}
+DELETE /api/v1/clients/{clientId}/notes/{noteId}
+```
+
+An Agent's notes about their client, and the short facts they pin to keep in view.
+
+- **Who:** the owning Agent writes, edits, pins and deletes notes. An Admin or Root Admin in the legal entity reads them. Another Agent gets `404`.
+- **Pinned facts:** a pinned note is at most 160 characters, and a client has at most 8 (`409` for a ninth). Other notes are at most 2000 characters, with an optional type: `PERSONAL`, `FAMILY`, `PREFERENCE` or `FOLLOW_UP`.
+- **Listing:** pinned facts first, then the newest notes, at most 200.
+- **Edits:** `PATCH` changes only the fields it sends and needs the note's `recordVersion` (`409 stale-version` otherwise). Deletion is soft.
+- **Ownership:** notes belong to the client, not to the Agent who wrote them, so they move with the client when it is reassigned.
+- **Audit:** every change is audited as `CLIENT_NOTE_ADDED`, `CLIENT_NOTE_UPDATED` or `CLIENT_NOTE_DELETED`, with the before and after text in the encrypted payload, like a profile change. Reading notes is not audited separately. Opening the client already records `CLIENT_READ`.
+- **Not exported:** notes are free text about a person. The lake exporter does not copy them.
+
 ## Transaction import
 
 The external core-banking source is a separately runnable simulator under

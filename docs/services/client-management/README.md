@@ -10,7 +10,8 @@ The Spring Boot application keeps API, domain and infrastructure code together a
   ownership; bank-account records and lifecycle; read-only transaction history
   imported from the external core-banking source; transaction-import runs,
   checkpoints, and rejected-record evidence; client, account, and transaction
-  access decisions; audit and notification outboxes.
+  access decisions; Agents' notes and pinned facts about each client; audit and
+  notification outboxes.
 - Other services — and the frontend gateway — read Client, Account, and
   Transaction data only through Client Management APIs. Normal business consumers use these APIs; the lake exporter is a separate read-only, de-identified export integration.
 - Transaction import is part of the Client Management bounded context: the

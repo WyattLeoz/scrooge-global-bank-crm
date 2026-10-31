@@ -98,6 +98,54 @@ test("an agent cannot open another agent's client", async ({ page }) => {
   await expect(page.getByRole('link', { name: /Benjamin Chua/ })).toHaveCount(0);
 });
 
+test('an agent keeps notes and pinned facts on a client, and an admin reads them', async ({ page }) => {
+  await openClient(page, 'Amelia Tan');
+  const facts = page.getByRole('region', { name: 'Remember about Amelia' });
+  await expect(facts.getByText('Best reached after 6pm')).toBeVisible();
+  await expect(facts.getByText('2/8 pinned')).toBeVisible();
+
+  await facts.getByLabel('New fact to remember').fill('Daughter starts university in August');
+  await facts.getByRole('button', { name: 'Pin', exact: true }).click();
+  await expect(facts.getByText('Daughter starts university in August')).toBeVisible();
+  await expect(facts.getByText('3/8 pinned')).toBeVisible();
+
+  await page.getByRole('tab', { name: /Notes/ }).click();
+  await page.getByLabel('New note').fill('Asked about the home loan repricing.\nSend a comparison by Friday.');
+  await page.getByRole('radio', { name: 'Follow-up' }).click();
+  await page.getByRole('button', { name: 'Save note' }).click();
+  const notes = page.getByRole('list', { name: 'Notes' });
+  const followUp = notes.getByRole('listitem').filter({ hasText: 'home loan repricing' });
+  await expect(followUp.getByText('Follow-up')).toBeVisible();
+  await expect(followUp.getByRole('button', { name: 'Pin', exact: true })).toBeEnabled();
+
+  const japan = notes.getByRole('listitem').filter({ hasText: 'Japan' });
+  await expect(japan.getByRole('button', { name: 'Pin', exact: true })).toBeEnabled();
+  await japan.getByRole('button', { name: 'Pin', exact: true }).click();
+  await expect(facts.getByText(/Planning a family trip to Japan/)).toBeVisible();
+  await facts.getByRole('button', { name: /^Unpin: Planning a family trip/ }).click();
+  await expect(facts.getByText(/Planning a family trip to Japan/)).toHaveCount(0);
+  await expect(japan.getByText('Pinned')).toHaveCount(0);
+
+  await followUp.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete note' }).click();
+  await expect(notes.getByText('home loan repricing')).toHaveCount(0);
+
+  await page.getByRole('tab', { name: /Activity/ }).click();
+  await expect(page.getByRole('cell', { name: 'Added a client note' }).first()).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Deleted a client note' })).toBeVisible();
+
+  // The mock database lives in localStorage and survives; the session in sessionStorage does not.
+  await page.evaluate(() => sessionStorage.clear());
+  await signIn(page, users.admin);
+  await openClient(page, 'Amelia Tan');
+  await expect(facts.getByText('Daughter starts university in August')).toBeVisible();
+  await expect(facts.getByLabel('New fact to remember')).toHaveCount(0);
+  await page.getByRole('tab', { name: /Notes/ }).click();
+  await expect(page.getByLabel('New note')).toHaveCount(0);
+  await expect(notes.getByText(/Planning a family trip to Japan/)).toBeVisible();
+  await expect(notes.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+});
+
 async function fillNewClient(page: import('@playwright/test').Page, email: string, phone: string) {
   await page.getByLabel('First name').fill('Nora');
   await page.getByLabel('Last name').fill('Tester');

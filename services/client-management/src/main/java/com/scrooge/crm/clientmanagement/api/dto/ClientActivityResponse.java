@@ -40,6 +40,9 @@ public record ClientActivityResponse(
             case UPDATE -> "Updated client profile";
             case VERIFY -> "Verified client onboarding";
             case DELETE -> "Soft-deleted client profile";
+            case NOTE_ADDED -> "Added a client note";
+            case NOTE_UPDATED -> "Edited a client note";
+            case NOTE_DELETED -> "Deleted a client note";
         };
         return new ClientActivityResponse(
             summary.eventId(),

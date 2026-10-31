@@ -30,8 +30,419 @@
   }, {
     "name" : "Clients",
     "description" : "Agent client-profile lifecycle management"
+  }, {
+    "name" : "Client notes",
+    "description" : "Agents' notes and pinned facts about a client"
   } ],
   "paths" : {
+    "/api/v1/clients/{clientId}/notes" : {
+      "get" : {
+        "tags" : [ "Client notes" ],
+        "summary" : "List a client's notes",
+        "description" : "Returns the client's pinned facts first, then its newest notes, at most 200, for the owning Agent or a read-only administrator within the legal entity.",
+        "operationId" : "listClientNotes",
+        "parameters" : [ {
+          "name" : "clientId",
+          "in" : "path",
+          "description" : "Unique client identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Correlation-ID",
+          "in" : "header",
+          "description" : "Caller correlation ID",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Notes",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ClientNoteListResponse"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Operation forbidden for current role, account status, or entity",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Client not found, belonging to another owner/entity, or soft-deleted",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.read" ]
+        } ]
+      },
+      "post" : {
+        "tags" : [ "Client notes" ],
+        "summary" : "Add a note or pinned fact",
+        "description" : "Adds a note for the owning Agent. A pinned fact is at most 160 characters and a client has at most 8. Records audit intent with the note text encrypted.",
+        "operationId" : "addClientNote",
+        "parameters" : [ {
+          "name" : "clientId",
+          "in" : "path",
+          "description" : "Unique client identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Correlation-ID",
+          "in" : "header",
+          "description" : "Caller correlation ID",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-CRM-User-Initiated",
+          "in" : "header",
+          "description" : "User initiated request indicator",
+          "schema" : {
+            "type" : "boolean"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddClientNoteRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Note added",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ClientNoteResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation error or malformed request payload",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Only the owning Agent writes notes",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Client not found, belonging to another owner/entity, or soft-deleted",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "The client already has 8 pinned facts",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.write" ]
+        } ]
+      }
+    },
+    "/api/v1/clients/{clientId}/notes/{noteId}" : {
+      "delete" : {
+        "tags" : [ "Client notes" ],
+        "summary" : "Delete a note",
+        "description" : "Soft-deletes a note for the owning Agent and records audit intent with the removed text encrypted.",
+        "operationId" : "deleteClientNote",
+        "parameters" : [ {
+          "name" : "clientId",
+          "in" : "path",
+          "description" : "Unique client identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "noteId",
+          "in" : "path",
+          "description" : "Unique note identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Correlation-ID",
+          "in" : "header",
+          "description" : "Caller correlation ID",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-CRM-User-Initiated",
+          "in" : "header",
+          "description" : "User initiated request indicator",
+          "schema" : {
+            "type" : "boolean"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Note deleted"
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Only the owning Agent writes notes",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Client or note not found or inaccessible",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.write" ]
+        } ]
+      },
+      "patch" : {
+        "tags" : [ "Client notes" ],
+        "summary" : "Edit, pin or unpin a note",
+        "description" : "Changes a note's text, kind or pin for the owning Agent, with optimistic concurrency on recordVersion. Records audit intent with the before and after text encrypted.",
+        "operationId" : "updateClientNote",
+        "parameters" : [ {
+          "name" : "clientId",
+          "in" : "path",
+          "description" : "Unique client identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "noteId",
+          "in" : "path",
+          "description" : "Unique note identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Correlation-ID",
+          "in" : "header",
+          "description" : "Caller correlation ID",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-CRM-User-Initiated",
+          "in" : "header",
+          "description" : "User initiated request indicator",
+          "schema" : {
+            "type" : "boolean"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UpdateClientNoteRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Note changed, or unchanged",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ClientNoteResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation error or malformed request payload",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Only the owning Agent writes notes",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Client or note not found or inaccessible",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Stale recordVersion, or the client already has 8 pinned facts",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.write" ]
+        } ]
+      }
+    },
 "/api/v1/client-reassignments": {
     "post": {
       "operationId": "reassignClients",
@@ -3103,6 +3514,122 @@
   },
   "components" : {
     "schemas" : {
+      "AddClientNoteRequest" : {
+        "type" : "object",
+        "description" : "A new note, or a pinned fact when pinned is true",
+        "properties" : {
+          "body" : {
+            "type" : "string",
+            "description" : "Note text; at most 160 characters when pinned",
+            "example" : "Daughter starts university in August",
+            "maxLength" : 2000,
+            "minLength" : 0
+          },
+          "kind" : {
+            "type" : [ "string", "null" ],
+            "description" : "What the note is about",
+            "enum" : [ "PERSONAL", "FAMILY", "PREFERENCE", "FOLLOW_UP" ]
+          },
+          "pinned" : {
+            "type" : "boolean",
+            "default" : false,
+            "description" : "Pin it as a short fact kept in view"
+          }
+        },
+        "required" : [ "body" ]
+      },
+      "ClientNoteListResponse" : {
+        "type" : "object",
+        "description" : "A client's notes: pinned facts first, then the newest notes (at most 200)",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ClientNoteResponse"
+            }
+          }
+        },
+        "required" : [ "items" ]
+      },
+      "ClientNoteResponse" : {
+        "type" : "object",
+        "description" : "A note about a client, or a pinned fact",
+        "properties" : {
+          "noteId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "Unique note identifier"
+          },
+          "clientId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "Client identifier"
+          },
+          "authorId" : {
+            "type" : "string",
+            "description" : "User identifier of the Agent who wrote the note"
+          },
+          "body" : {
+            "type" : "string",
+            "description" : "Note text; at most 160 characters when pinned",
+            "example" : "Prefers calls after 6pm"
+          },
+          "kind" : {
+            "type" : [ "string", "null" ],
+            "description" : "What the note is about, when given",
+            "enum" : [ "PERSONAL", "FAMILY", "PREFERENCE", "FOLLOW_UP" ]
+          },
+          "pinned" : {
+            "type" : "boolean",
+            "description" : "Whether the note is a pinned fact kept in view"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the note was written"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the note last changed"
+          },
+          "recordVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "Version for optimistic concurrency on edits",
+            "example" : 0
+          }
+        },
+        "required" : [ "authorId", "body", "clientId", "createdAt", "noteId", "pinned", "recordVersion", "updatedAt" ]
+      },
+      "UpdateClientNoteRequest" : {
+        "type" : "object",
+        "description" : "Changes to a note; an omitted field stays as it is",
+        "properties" : {
+          "body" : {
+            "type" : [ "string", "null" ],
+            "description" : "New note text",
+            "maxLength" : 2000,
+            "minLength" : 0
+          },
+          "kind" : {
+            "type" : [ "string", "null" ],
+            "description" : "New kind",
+            "enum" : [ "PERSONAL", "FAMILY", "PREFERENCE", "FOLLOW_UP" ]
+          },
+          "pinned" : {
+            "type" : [ "boolean", "null" ],
+            "description" : "Pin or unpin the note"
+          },
+          "recordVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The note's current recordVersion",
+            "example" : 0
+          }
+        },
+        "required" : [ "recordVersion" ]
+      },
       "Problem" : {
         "type" : "object",
         "description" : "RFC 9457 problem details with stable service extensions.",

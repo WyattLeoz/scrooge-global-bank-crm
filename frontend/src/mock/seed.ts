@@ -1,4 +1,4 @@
-import type { TransactionResponse } from '@/api/schema';
+import type { ClientNoteResponse, TransactionResponse } from '@/api/schema';
 import type { Account, AuditEvent, Client, ClientAuditRecord, ClientDocumentResponse, CrmUser } from '@/api/types';
 import { clientRecord, updateRecord } from './auditRecords';
 
@@ -19,6 +19,7 @@ export interface MockDb {
   promotions: Record<string, { userId: string; status: string }>;
   emailChanges: Record<string, { userId: string; email: string; code: string; expiresAt: string; status: string }>;
   clientDocuments?: Record<string, ClientDocumentResponse[]>;
+  clientNotes?: Record<string, ClientNoteResponse[]>;
   verificationTokens?: Record<string, { clientId: string; expiresAt: string; usedAt?: string }>;
 }
 
@@ -409,6 +410,31 @@ export function createSeed(): MockDb {
     promotions: {},
     emailChanges: {},
     clientDocuments: {},
+    clientNotes: seedNotes(),
     verificationTokens: {},
+  };
+}
+
+/** Amelia Tan, Maya's first client, has a few notes so the client page shows them. */
+function seedNotes(): Record<string, ClientNoteResponse[]> {
+  const clientId = clients[0].clientId;
+  const note = (n: number, body: string, kind: ClientNoteResponse['kind'], pinned: boolean, daysAgo: number): ClientNoteResponse => ({
+    noteId: uuid(900 + n),
+    clientId,
+    authorId: ids.maya,
+    body,
+    kind,
+    pinned,
+    createdAt: iso(daysAgo, 11, n),
+    updatedAt: iso(daysAgo, 11, n),
+    recordVersion: 0,
+  });
+  return {
+    [clientId]: [
+      note(1, 'Prefers short, friendly messages', 'PREFERENCE', true, 120),
+      note(2, 'Best reached after 6pm', 'PREFERENCE', true, 60),
+      note(3, 'Planning a family trip to Japan in December. Asked about the travel card’s overseas fee waiver.', 'PERSONAL', false, 47),
+      note(4, 'Not keen on investment products. Prefers fixed deposits.', 'PREFERENCE', false, 150),
+    ],
   };
 }

@@ -53,6 +53,11 @@ public class DomainException extends RuntimeException {
         return new DomainException(Kind.CLIENT_NOT_FOUND, "Client was not found");
     }
 
+    /** An absent, deleted or inaccessible note on a client the caller can see. */
+    public static DomainException noteNotFound() {
+        return new DomainException(Kind.RESOURCE_NOT_FOUND, "Note is unavailable");
+    }
+
     public static DomainException accountNotFound() {
         return new DomainException(Kind.RESOURCE_NOT_FOUND, "Account is unavailable");
     }

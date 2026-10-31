@@ -34,6 +34,14 @@ export interface ClientActivityPageResponse {
   page: PageMetadata;
 }
 
+export type ClientNoteResponse = Schemas['ClientNoteResponse'];
+export type ClientNoteKind = NonNullable<ClientNoteResponse['kind']>;
+export interface ClientNoteListResponse {
+  items: ClientNoteResponse[];
+}
+export type AddClientNoteRequest = Schemas['AddClientNoteRequest'];
+export type UpdateClientNoteRequest = Schemas['UpdateClientNoteRequest'];
+
 export type AccountResponse = Required<Schemas['AccountResponse']>;
 export type CreateAccountRequest = Schemas['CreateAccountRequest'];
 export interface AccountPageResponse {

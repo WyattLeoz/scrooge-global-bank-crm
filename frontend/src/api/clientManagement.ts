@@ -1,4 +1,5 @@
 import { API_MODE, request } from './http';
+import type { AddClientNoteRequest, ClientNoteListResponse, ClientNoteResponse, UpdateClientNoteRequest } from './schema';
 import type {
   Client,
   ClientActivityPage,
@@ -71,4 +72,11 @@ export const clientManagement = {
   resendVerificationLink: (clientId: string) =>
     request<CreateVerificationLinkResponse>(`/api/v1/clients/${clientId}/verification-link`, { method: 'POST', userInitiated: true }),
   getDocuments: (clientId: string) => request<ClientDocumentResponse[]>(`/api/v1/clients/${clientId}/documents`),
+  notes: (clientId: string) => request<ClientNoteListResponse>(`/api/v1/clients/${clientId}/notes`),
+  addNote: (clientId: string, body: AddClientNoteRequest) =>
+    request<ClientNoteResponse>(`/api/v1/clients/${clientId}/notes`, { method: 'POST', body, userInitiated: true }),
+  updateNote: (clientId: string, noteId: string, body: UpdateClientNoteRequest) =>
+    request<ClientNoteResponse>(`/api/v1/clients/${clientId}/notes/${noteId}`, { method: 'PATCH', body, userInitiated: true }),
+  removeNote: (clientId: string, noteId: string) =>
+    request<void>(`/api/v1/clients/${clientId}/notes/${noteId}`, { method: 'DELETE', userInitiated: true }),
 };

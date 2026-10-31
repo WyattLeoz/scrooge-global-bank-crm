@@ -5,5 +5,8 @@ public enum AuditAction {
     READ,
     UPDATE,
     DELETE,
-    VERIFY
+    VERIFY,
+    NOTE_ADDED,
+    NOTE_UPDATED,
+    NOTE_DELETED
 }
