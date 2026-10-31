@@ -30,18 +30,10 @@ import { useCurrentUser, useSession } from '@/auth/session';
 import { initials, roleLabel } from '@/lib/format';
 import { Monogram } from '@/components/ui/misc';
 import { TopBarTargets } from './TopBarSlot';
+import { type NavItem, railOnly, SidebarNav } from './SidebarNav';
 import { DebriefButton } from '@/components/memory/DebriefButton';
 import { BrandIcon } from './BrandIcon';
 import { ComplianceFooter } from './ComplianceFooter';
-
-interface NavItem {
-  to: string;
-  label: string;
-  icon: typeof LayoutGrid;
-  count?: number;
-  end?: boolean;
-  preview?: boolean;
-}
 
 function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem[] } {
   const user = useCurrentUser();
@@ -81,55 +73,6 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
   ];
   if (isAgent) personal.push({ to: '/app/profile/connected-apps', label: 'Connected apps', icon: Plug });
   return { core, admin, personal };
-}
-
-/** Classes that apply only on wide screens with the sidebar collapsed to icons; a phone's drawer always shows labels. */
-const railOnly = (collapsed: boolean, classes: string) => (collapsed ? classes : '');
-
-function NavGroup({
-  title,
-  items,
-  collapsed,
-  onNavigate,
-}: {
-  title: string;
-  items: NavItem[];
-  collapsed: boolean;
-  onNavigate: () => void;
-}) {
-  return (
-    <div>
-      <p className={`eyebrow mb-1.5 px-2.5 ${railOnly(collapsed, 'lg:sr-only')}`}>{title}</p>
-      <ul className="space-y-px">
-        {items.map((item) => (
-          <li key={item.to}>
-            <NavLink
-              to={item.to}
-              end={item.end}
-              onClick={onNavigate}
-              title={collapsed ? item.label : undefined}
-              aria-label={collapsed ? item.label : undefined}
-              className={({ isActive }) =>
-                `flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition-colors ${railOnly(
-                  collapsed,
-                  'lg:justify-center lg:px-0',
-                )} ${isActive ? 'bg-slate-200/70 text-ink' : 'text-ink-secondary hover:bg-slate-100 hover:text-ink'}`
-              }
-            >
-              <item.icon className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
-              <span className={`flex-1 truncate ${railOnly(collapsed, 'lg:hidden')}`}>{item.label}</span>
-              {item.preview && (
-                <span className={`text-[10px] font-normal text-ink-muted ${railOnly(collapsed, 'lg:hidden')}`}>Preview</span>
-              )}
-              {item.count !== undefined && (
-                <span className={`text-xs text-ink-muted tnum ${railOnly(collapsed, 'lg:hidden')}`}>{item.count}</span>
-              )}
-            </NavLink>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
 }
 
 function Sidebar({ open, collapsed, onClose, onToggle }: { open: boolean; collapsed: boolean; onClose: () => void; onToggle: () => void }) {
@@ -187,9 +130,15 @@ function Sidebar({ open, collapsed, onClose, onToggle }: { open: boolean; collap
       </div>
 
       <nav className={`flex-1 space-y-5 overflow-y-auto px-2.5 py-4 ${railOnly(collapsed, 'lg:px-2')}`}>
-        <NavGroup title="Workspace" items={core} collapsed={collapsed} onNavigate={onClose} />
-        {admin.length > 0 && <NavGroup title="Admin" items={admin} collapsed={collapsed} onNavigate={onClose} />}
-        <NavGroup title="Personal" items={personal} collapsed={collapsed} onNavigate={onClose} />
+        <SidebarNav
+          groups={[
+            { title: 'Workspace', items: core },
+            ...(admin.length > 0 ? [{ title: 'Admin', items: admin }] : []),
+            { title: 'Personal', items: personal },
+          ]}
+          collapsed={collapsed}
+          onNavigate={onClose}
+        />
       </nav>
 
       <div className={`flex items-center gap-3 border-t border-line px-4 py-4 ${railOnly(collapsed, 'lg:flex-col lg:gap-2 lg:px-0')}`}>
