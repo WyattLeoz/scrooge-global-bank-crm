@@ -323,6 +323,15 @@ const route = (method: string, pattern: string, handler: Handler) =>
 // ---------- User Management ----------
 
 route('GET', '/api/v1/me', (req) => ok(authenticate(req)));
+route('GET', '/api/v1/me/email-change-request', (req) => {
+  const actor = authenticate(req);
+  const pending = Object.entries(db.emailChanges).find(([, c]) => c.userId === actor.id && c.status === 'PENDING');
+  return ok({
+    request: pending
+      ? { requestId: pending[0], proposedEmail: pending[1].email, status: 'PENDING', expiresAt: pending[1].expiresAt }
+      : null,
+  });
+});
 
 route('PATCH', '/api/v1/me', (req) => {
   const user = authenticate(req);

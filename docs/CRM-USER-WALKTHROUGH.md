@@ -16,13 +16,13 @@ clients or record a conversation.
 | --- | --- | --- | --- |
 | 1 | Sign in as an Agent and open Clients | You can find the clients available to your role | Gives you a starting point for your daily work |
 | 2 | Open a sample client, such as Amelia Tan in demo mode | Read the profile and available account/transaction history | Brings the relationship context together before contact |
-| 3 | Explore Client requests if its backend is available | Open a request and understand its current state and next action | Helps keep a client's request from being lost between staff |
-| 4 | Open Follow-ups and pick a client | See every reason to get back to them, and their pinned facts | Helps you choose a useful next action instead of repeating contact |
-| 5 | Record how you reached them and how it went | The client leaves the board, or stays with no answer, and the contact shows in their history | Gives the next Agent an accurate record of the conversation |
+| 3 | Explore Smart Case Desk if its backend is available | Open a request and understand its current state and next action | Helps keep a client's request from being lost between staff |
+| 4 | Open Client Memory and pick a client | See every reason to get back to them, and their pinned facts | Helps you choose a useful next action instead of repeating contact |
+| 5 | Record how you reached them and how it went | The client leaves the board, or stays with no answer, and the contact shows in the Contact history tab on their client page | Gives the next Agent an accurate record of the conversation |
 | 6 | Use **Debrief** after a conversation | Say or type what the client shared, then keep the suggestions you want | Brings birthdays, plans and promises back at the right time |
 
 Use synthetic records when learning. The sample-data frontend does not make every feature offline:
-Client requests still needs its service, and the real workflow runner needs its backend. An unavailable
+Smart Case Desk still needs its service, and the real workflow runner needs its backend. An unavailable
 page is not evidence that you used the product incorrectly.
 
 Admins and Root have a different job: staff administration and audit, with read-only access to client
@@ -32,7 +32,7 @@ services and approved test accounts are available.
 ## Campaigns and check-in workflows
 
 The Engagement & Outreach service still supports campaigns and AI-assisted check-in workflows, but
-the app no longer offers them: Agents work from Follow-ups. Their service-level guides remain under
+the app no longer offers them: Agents work from Client Memory's follow-ups. Their service-level guides remain under
 [Engagement & Outreach](services/engagement-outreach/README.md).
 
 ## Choose the right testing setup

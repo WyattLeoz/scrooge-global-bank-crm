@@ -123,9 +123,7 @@ test('expired requests require a new code instead of accepting an unusable one',
   await expect(page.getByRole('button', { name: 'Verify new email', exact: true })).toHaveCount(0);
 });
 
-// FIXME (app bug): My profile no longer links to /email-change (nothing does); it asks the Agent to type the
-// Request ID instead, which the pending-request page (GET /me/email-change-request) exists to avoid.
-test.fixme('My profile links the Agent to their own email confirmation', async ({ page }) => {
+test('My profile links the Agent to their own email confirmation', async ({ page }) => {
   await prepare(page);
   await signIn(page, '/app/profile');
   await page.getByRole('link', { name: 'Confirm new email', exact: true }).click();

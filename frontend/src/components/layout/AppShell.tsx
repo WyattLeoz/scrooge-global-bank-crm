@@ -271,13 +271,11 @@ export function AppShell() {
                 <span>Features configured for live services can still send requests.</span>
               </div>
             )}
-            {readOnlyAdmin &&
-              (location.pathname.startsWith('/app/cases') ||
-                (location.pathname.startsWith('/app/outreach') && !location.pathname.startsWith('/app/outreach/admin/'))) && (
-                <div role="note" className="mb-6 rounded-lg border border-line bg-slate-50 p-3 text-sm text-ink-secondary">
-                  Read-only administrator access. Actions are restricted to Agents.
-                </div>
-              )}
+            {readOnlyAdmin && location.pathname.startsWith('/app/cases') && (
+              <div role="note" className="mb-6 rounded-lg border border-line bg-slate-50 p-3 text-sm text-ink-secondary">
+                Read-only administrator access. Actions are restricted to Agents.
+              </div>
+            )}
             <Outlet />
           </main>
           <ComplianceFooter />

@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { API_MODE } from '@/api/http';
+import { Link } from 'react-router-dom';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { userManagement } from '@/api/userManagement';
+import { userManagement as userApi } from '@/api/user-management';
 import { useCurrentUser, useSession } from '@/auth/session';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { Chip, UserStatusPill } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
 import { Card, DataRow, PageHeader } from '@/components/ui/Card';
 import { TextField } from '@/components/ui/Field';
-import { CopyId, ErrorPanel } from '@/components/ui/misc';
+import { ErrorPanel } from '@/components/ui/misc';
 import { useToast } from '@/components/ui/Toast';
 import { fieldErrorMap } from '@/lib/errors';
 import { formatDateTime, roleLabel } from '@/lib/format';
@@ -37,23 +38,13 @@ export function ProfilePage() {
   const errors = fieldErrorMap(save.error);
   const dirty = firstName.trim() !== me.firstName || lastName.trim() !== me.lastName;
 
-  const [requestId, setRequestId] = useState('');
-  const [code, setCode] = useState('');
-  const verify = useMutation({
-    mutationFn: () => userManagement.verifyEmailChange(me.id, requestId.trim(), code),
-    onSuccess: () => {
-      setRequestId('');
-      setCode('');
-      void userManagement.me().then(setUser, () => undefined);
-      toast('Email change accepted. Your new login email applies once the change completes.');
-    },
+  // An email change an administrator started is confirmed on its own page, which already knows the request.
+  const emailChange = useQuery({
+    queryKey: ['me', 'email-change-request', me.id],
+    queryFn: () => userApi.me.emailChangeRequest(),
+    retry: false,
   });
-  const canVerify = /^[0-9a-f-]{36}$/i.test(requestId.trim()) && /^\d{8}$/.test(code);
-
-  function onVerify(e: FormEvent) {
-    e.preventDefault();
-    verify.mutate();
-  }
+  const pendingEmail = emailChange.data?.request?.status === 'PENDING' ? emailChange.data.request : null;
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -71,11 +62,7 @@ export function ProfilePage() {
             <Chip>{roleLabel[me.role]}</Chip>
           </>
         }
-        description={
-          <span className="flex items-center gap-1">
-            UUID: <CopyId id={me.id} chip={false} />
-          </span>
-        }
+        description="Your name, sign-in email and role."
       />
       <div className="grid max-w-4xl gap-4 md:grid-cols-2">
         <Card className="p-5">
@@ -119,44 +106,30 @@ export function ProfilePage() {
             </DataRow>
           </dl>
           <p className="mt-4 text-[11px] text-ink-legal">
-            Your role and email are managed by an administrator
-            {me.role === 'ROOT_ADMIN' ? '; as root you can change your email from your Team Directory record' : ''}.
-          </p>
-        </Card>
-        <Card className="p-5 md:col-span-2">
-          <h2 className="eyebrow mb-1">Confirm email change</h2>
-          <p className="mb-4 text-[12px] text-ink-secondary">
-            When an administrator changes your login email, enter the request ID they give you and the eight-digit code sent to your new
-            address.
-          </p>
-          <form onSubmit={onVerify} noValidate className="grid gap-4 md:grid-cols-[2fr_1fr_auto] md:items-end">
-            {verify.error != null && (
-              <div className="md:col-span-3">
-                <ErrorPanel error={verify.error} />
-              </div>
+            {me.role === 'ROOT_ADMIN' ? (
+              <>
+                Change your email from{' '}
+                <Link to={`/app/team/${me.id}`} className="underline underline-offset-2 hover:text-ink">
+                  your Team record
+                </Link>
+                .
+              </>
+            ) : (
+              'Your role and email are managed by an administrator.'
             )}
-            <TextField
-              label="Request ID"
-              value={requestId}
-              onChange={(e) => setRequestId(e.target.value)}
-              mono
-              autoComplete="off"
-              maxLength={36}
-            />
-            <TextField
-              label="Verification code"
-              inputMode="numeric"
-              mono
-              maxLength={8}
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-              hint={API_MODE === 'mock' ? 'Mock mode code: 24681357' : undefined}
-            />
-            <Button type="submit" variant="primary" disabled={!canVerify} loading={verify.isPending}>
-              Confirm
-            </Button>
-          </form>
+          </p>
         </Card>
+        {pendingEmail && (
+          <Card className="flex flex-wrap items-center justify-between gap-4 p-5 md:col-span-2">
+            <div>
+              <h2 className="text-sm font-semibold text-ink">Your email is changing to {pendingEmail.proposedEmail}</h2>
+              <p className="mt-1 text-[13px] text-ink-secondary">Enter the code sent to that address to finish.</p>
+            </div>
+            <ButtonLink to="/email-change" variant="primary">
+              Confirm new email
+            </ButtonLink>
+          </Card>
+        )}
       </div>
     </>
   );

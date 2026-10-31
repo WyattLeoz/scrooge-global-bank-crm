@@ -89,7 +89,7 @@ test('open callbacks show on their Singapore due day; other queue items do not',
   ]);
   assert.deepEqual(
     moments.map((m) => [m.date, m.title, m.href]),
-    [['2026-11-05', 'Callback · Savings outreach', '/app/outreach/clients/c1']],
+    [['2026-11-05', 'Callback · Savings outreach', '/app/clients/c1?tab=contacts']],
   );
 });
 

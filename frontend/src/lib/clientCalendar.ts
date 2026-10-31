@@ -100,7 +100,7 @@ export function callbackMoments(items: QueueItem[]): Moment[] {
         clientId: item.client.clientId,
         clientName: item.client.displayName,
         title: item.campaign ? `Callback · ${item.campaign.name}` : 'Callback',
-        href: `/app/outreach/clients/${item.client.clientId}`,
+        href: `/app/clients/${item.client.clientId}?tab=contacts`,
       })),
   );
 }

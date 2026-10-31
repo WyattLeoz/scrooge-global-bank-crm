@@ -37,9 +37,6 @@ const CaseWorkPage = lazy(() => import('@/pages/CaseWorkPage').then((module) => 
 const NewCasePage = lazy(() => import('@/pages/NewCasePage').then((module) => ({ default: module.NewCasePage })));
 const PriorityRulesPage = lazy(() => import('@/pages/PriorityRulesPage').then((module) => ({ default: module.PriorityRulesPage })));
 const FollowUpsPage = lazy(() => import('@/pages/FollowUpsPage').then((module) => ({ default: module.FollowUpsPage })));
-const ClientOutreachPage = lazy(() =>
-  import('@/pages/outreach/ClientOutreachPage').then((module) => ({ default: module.ClientOutreachPage })),
-);
 const ClosuresPage = lazy(() => import('@/pages/outreach/admin/ToolsPages').then((module) => ({ default: module.ClosuresPage })));
 
 // Additional provider-backed flows; main's login and workspace components stay available.
@@ -397,31 +394,6 @@ export function App() {
               element={
                 <RequireRole roles={agent}>
                   <FollowUpsPage />
-                </RequireRole>
-              }
-            />
-            {/* Outreach Today became Follow-ups. */}
-            <Route
-              path="outreach"
-              element={
-                <RequireRole roles={agent}>
-                  <Navigate to="/app/follow-ups" replace />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="outreach/clients"
-              element={
-                <RequireRole roles={agent}>
-                  <Navigate to="/app/follow-ups" replace />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="outreach/clients/:clientId"
-              element={
-                <RequireRole roles={agent}>
-                  <ClientOutreachPage />
                 </RequireRole>
               }
             />

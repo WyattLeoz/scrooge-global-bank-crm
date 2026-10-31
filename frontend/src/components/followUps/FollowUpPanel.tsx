@@ -54,7 +54,7 @@ export function FollowUpPanel({ followUp, today, onClose }: { followUp: ClientFo
             <Link to={`/app/clients/${followUp.clientId}`} className="hover:text-ink hover:underline">
               Open client
             </Link>
-            <Link to={`/app/outreach/clients/${followUp.clientId}`} className="hover:text-ink hover:underline">
+            <Link to={`/app/clients/${followUp.clientId}?tab=contacts`} className="hover:text-ink hover:underline">
               Contact history
             </Link>
           </span>

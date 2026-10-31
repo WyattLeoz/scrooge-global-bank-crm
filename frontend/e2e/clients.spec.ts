@@ -79,7 +79,7 @@ test('editing a client saves the new address', async ({ page }) => {
 
 test('a client with no accounts can be deleted', async ({ page }) => {
   await openClient(page, 'Grace Lim');
-  await page.getByRole('button', { name: 'Delete Client Record' }).click();
+  await page.getByRole('button', { name: 'Delete client' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete client' }).click();
   await expect(page.getByText('Grace Lim was deleted.')).toBeVisible();
   await expect(page).toHaveURL(/\/app\/clients$/);
@@ -88,7 +88,7 @@ test('a client with no accounts can be deleted', async ({ page }) => {
 
 test('a client with accounts cannot be deleted', async ({ page }) => {
   await openClient(page, 'Charlotte Lee');
-  await page.getByRole('button', { name: 'Delete Client Record' }).click();
+  await page.getByRole('button', { name: 'Delete client' }).click();
   await expect(page.getByText(/still has 2 account records/)).toBeVisible();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Delete client' })).toBeDisabled();
 });

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import {
   ArrowRight,
@@ -8,7 +8,6 @@ import {
   Building2,
   ExternalLink,
   FileText,
-  Gavel,
   IdCard,
   PencilLine,
   PiggyBank,
@@ -51,8 +50,10 @@ import { TransactionPanel } from '@/pages/transactions/TransactionPanel';
 import { NotesPanel, PinnedFacts, useClientNotes } from './ClientNotes';
 import { ClientMemoryDialog } from '@/components/memory/ClientMemoryDialog';
 import { genderLabel } from './shared';
+import { ContactHistory } from './ContactHistory';
 
-type Tab = 'accounts' | 'notes' | 'profile' | 'documents' | 'transactions' | 'activity';
+const TABS = ['accounts', 'notes', 'contacts', 'profile', 'documents', 'transactions', 'activity'] as const;
+type Tab = (typeof TABS)[number];
 
 const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
   UNVERIFIED: 'Unverified',
@@ -78,7 +79,10 @@ function age(dob: string) {
 export function ClientDetailPage() {
   const { clientId = '' } = useParams();
   const canWrite = canWriteClients(useCurrentUser().role);
-  const [tab, setTab] = useState<Tab>('accounts');
+  // ?tab=contacts and the like open a section directly, as Client Memory's "Contact history" link does.
+  const [params] = useSearchParams();
+  const linked = TABS.find((t) => t === params.get('tab') && (t !== 'contacts' || canWrite));
+  const [tab, setTab] = useState<Tab>(linked ?? 'accounts');
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const queryClient = useQueryClient();
@@ -155,7 +159,6 @@ export function ClientDetailPage() {
               <Button icon={<Brain className="size-3.5" />} onClick={() => setMemoryOpen(true)}>
                 Add to memory
               </Button>
-              <ButtonLink to={`/app/outreach/clients/${c.clientId}`}>Outreach history</ButtonLink>
               <ButtonLink
                 to={`/app/clients/${c.clientId}/edit`}
                 icon={<PencilLine className="size-3.5" />}
@@ -353,6 +356,7 @@ export function ClientDetailPage() {
         options={[
           { value: 'accounts', label: 'Accounts', count: accountCount },
           { value: 'notes', label: 'Notes', count: notes.data?.items.length },
+          ...(canWrite ? [{ value: 'contacts' as const, label: 'Contact history' }] : []),
           { value: 'profile', label: 'Profile' },
           { value: 'documents', label: 'Documents', count: documentsCount },
           { value: 'transactions', label: 'Transactions' },
@@ -362,6 +366,7 @@ export function ClientDetailPage() {
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="mt-4">
         {tab === 'accounts' && <AccountsPanel client={c} accounts={accounts} eligible={eligibleForAccounts} canWrite={canWrite} />}
         {tab === 'notes' && <NotesPanel clientId={c.clientId} canWrite={canWrite} />}
+        {tab === 'contacts' && <ContactHistory clientId={c.clientId} />}
         {tab === 'profile' && <ProfilePanel client={c} canWrite={canWrite} />}
         {tab === 'documents' && (
           <DocumentsPanel client={c} documentsQuery={documentsQuery} canWrite={canWrite} onOpenVerify={() => setVerifyOpen(true)} />
@@ -1012,22 +1017,11 @@ function GovernanceCard({ client, accountCount }: { client: Client; accountCount
 
   return (
     <Card className="mt-8 p-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="max-w-2xl">
-          <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
-            <Gavel className="size-4 text-rose-600" aria-hidden />
-            Client Record Governance
-            <Pill tone="amber" dot={false} mono>
-              Soft delete only
-            </Pill>
-          </h2>
-          <p className="mt-1.5 text-[13px] text-ink-secondary">
-            Deleting is a soft delete: the record and its history stay in the database, but the client is removed from every view and cannot
-            be edited again. It is allowed only for active clients with no account records, and is refused while an account opening is in
-            flight.
-          </p>
-          <p className="mt-2 font-mono text-[11px] text-ink-legal">
-            Client UUID: <span className="text-ink">{shortId(client.clientId, 'cli_')}</span> • Version v{client.recordVersion}
+          <h2 className="text-sm font-semibold text-ink">Delete client</h2>
+          <p className="mt-1 text-[13px] text-ink-secondary">
+            Removes {name} from every view. Their history stays on record for audit. Only active clients with no accounts can be deleted.
           </p>
         </div>
         <Button
@@ -1037,7 +1031,7 @@ function GovernanceCard({ client, accountCount }: { client: Client; accountCount
           disabled={blockedByLifecycle}
           title={blockedByLifecycle ? 'Only active clients can be deleted' : undefined}
         >
-          Delete Client Record
+          Delete client
         </Button>
       </div>
 

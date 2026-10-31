@@ -48,8 +48,7 @@ test('an agent follows up from Overview: emails one client, records another as r
 
 test('Follow-ups shows each client once with their reasons, and books a callback through Outreach', async ({ page }) => {
   await signIn(page, users.agent);
-  await page.goto('/app/outreach');
-  await expect(page).toHaveURL(/\/app\/follow-ups$/);
+  await page.goto('/app/follow-ups');
   await expect(page.getByRole('heading', { name: 'Client Memory', exact: true })).toBeVisible();
   const board = page.locator('[data-follow-up-board]');
   for (const column of ['Overdue', 'Today', 'This week']) await expect(board.getByRole('region', { name: column })).toBeVisible();

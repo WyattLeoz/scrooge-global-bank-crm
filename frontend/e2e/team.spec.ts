@@ -65,19 +65,16 @@ test.describe('as an admin', () => {
     await expect(page.getByText('must confirm the code from My Profile')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Enter code' })).toHaveCount(0);
 
-    const requestId = await page.evaluate(() => {
-      const key = Object.keys(localStorage).find((k) => k.startsWith('precision-ledger-email-change:'))!;
-      return (JSON.parse(localStorage.getItem(key)!) as { requestId: string }).requestId;
-    });
     await page.evaluate(() => sessionStorage.clear());
     await signIn(page, users.otherAgent);
 
+    // Profile links to the confirmation page, which already knows the request: no IDs to copy.
     await page.goto('/app/profile');
-    await page.getByLabel('Request ID').fill(requestId);
-    await page.getByLabel('Verification code').fill('24681357');
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
-    await expect(page.getByText('Email change accepted')).toBeVisible();
-    await expect(page.getByText('weijie.koh+new@precisionledger.sg')).toBeVisible();
+    await expect(page.getByText('Your email is changing to weijie.koh+new@precisionledger.sg')).toBeVisible();
+    await page.getByRole('link', { name: 'Confirm new email', exact: true }).click();
+    await page.getByLabel('Verification code', { exact: true }).fill('24681357');
+    await page.getByRole('button', { name: 'Verify new email', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Email change submitted', exact: true })).toBeVisible();
   });
 
   test('the audit log records the disable and opens an event', async ({ page }) => {
