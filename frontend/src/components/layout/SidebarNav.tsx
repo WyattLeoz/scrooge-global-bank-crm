@@ -1,17 +1,16 @@
-import { type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   closestCenter,
   DndContext,
   type DragEndEvent,
-  KeyboardSensor,
   type Modifier,
   MouseSensor,
   TouchSensor,
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
-import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { LayoutGrid } from 'lucide-react';
 import {
@@ -162,11 +161,18 @@ function SortableGroup({
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     // On touch, a short hold, so the drawer still scrolls.
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] },
-    }),
   );
+  // Keyboard moves are one explicit shortcut, ⌥⇧↑ or ⌥⇧↓, rather than a Space-to-pick-up mode: Space on a focused
+  // link is how people scroll, and a mode started by accident would leave the tab picked up.
+  const [said, setSaid] = useState('');
+  const move = (path: string, step: -1 | 1) => {
+    const at = paths.indexOf(path);
+    const to = at + step;
+    if (at < 0 || to < 0 || to >= paths.length) return;
+    const next = movePath(paths, path, paths[to]);
+    onReorder(next);
+    setSaid(`${label(path)} moved to ${to + 1} of ${paths.length} in ${group.title}.`);
+  };
   // A drag ends with the pointer still over a tab, and the browser follows the drop with a click. dnd-kit stops that
   // click from reaching React, but a link would still be followed, so it is cancelled here first, while dragging and
   // for a moment after.
@@ -204,7 +210,7 @@ function SortableGroup({
         onDragCancel={settle}
         accessibility={{
           screenReaderInstructions: {
-            draggable: 'To move this tab, press Space, use the up and down arrow keys, then press Space again. Escape cancels.',
+            draggable: 'To move this tab, press Alt, Shift and the up or down arrow.',
           },
           announcements: {
             onDragStart: ({ active }) => `Picked up ${label(active.id)}.`,
@@ -223,6 +229,7 @@ function SortableGroup({
                 collapsed={collapsed}
                 hint={hint}
                 slot={slots.get(item.to)}
+                onMove={(step) => move(item.to, step)}
                 onClick={(e) => {
                   if (dragging.current || performance.now() < quietUntil.current) {
                     e.preventDefault();
@@ -235,6 +242,9 @@ function SortableGroup({
           </ul>
         </SortableContext>
       </DndContext>
+      <p aria-live="polite" className="sr-only">
+        {said}
+      </p>
     </div>
   );
 }
@@ -244,12 +254,14 @@ function SortableTab({
   collapsed,
   hint,
   slot,
+  onMove,
   onClick,
 }: {
   item: NavItem;
   collapsed: boolean;
   hint: boolean;
   slot: number | undefined;
+  onMove: (step: -1 | 1) => void;
   onClick: (e: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const { setNodeRef, listeners, attributes, transform, transition, isDragging } = useSortable({
@@ -257,7 +269,13 @@ function SortableTab({
     transition: reducedMotion() ? null : SLIDE,
   });
   const style = { transform: CSS.Translate.toString(transform), transition };
-  const shortcut = slot ? `Alt+${slot}` : undefined;
+  const shortcut = `${slot ? `Alt+${slot} ` : ''}Alt+Shift+ArrowUp Alt+Shift+ArrowDown`;
+  const keys = (e: ReactKeyboardEvent<HTMLAnchorElement>) => {
+    if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      onMove(e.key === 'ArrowUp' ? -1 : 1);
+    }
+  };
 
   return (
     <li
@@ -277,6 +295,7 @@ function SortableTab({
         // Browsers drag links on their own and open them where they're dropped; this list does its own dragging.
         draggable={false}
         {...listeners}
+        onKeyDown={keys}
         className={({ isActive }) =>
           `flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition-colors ${railOnly(
             collapsed,

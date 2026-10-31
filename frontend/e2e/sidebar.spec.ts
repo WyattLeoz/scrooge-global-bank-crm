@@ -38,7 +38,7 @@ test('holding Option shows a number on each tab, and Option+number opens it', as
   await signIn(page, users.agent);
   const sidebar = page.getByRole('complementary', { name: 'Primary' });
   const caseDesk = sidebar.getByRole('link', { name: 'Smart Case Desk' });
-  await expect(caseDesk).toHaveAttribute('aria-keyshortcuts', 'Alt+3');
+  await expect(caseDesk).toHaveAttribute('aria-keyshortcuts', /^Alt\+3 /);
   await page.keyboard.down('Alt');
   await expect(sidebar.locator('kbd').filter({ hasText: /^3$/ })).toHaveCSS('opacity', '1');
   await page.keyboard.press('Digit3');
@@ -70,7 +70,7 @@ test('dragging a tab reorders it without opening it, the numbers follow, and the
 
   await expect(page).toHaveURL(/\/app$/);
   await expect(workspace.getByRole('link')).toHaveText(['Overview', 'Client Memory', 'Calendar', 'Smart Case Desk', 'Clients20']);
-  await expect(sidebar.getByRole('link', { name: 'Client Memory' })).toHaveAttribute('aria-keyshortcuts', 'Alt+2');
+  await expect(sidebar.getByRole('link', { name: 'Client Memory' })).toHaveAttribute('aria-keyshortcuts', /^Alt\+2 /);
 
   await page.reload();
   await expect(workspace.getByRole('link').nth(1)).toHaveText('Client Memory');
@@ -79,19 +79,23 @@ test('dragging a tab reorders it without opening it, the numbers follow, and the
   await expect(sidebar.getByRole('button', { name: 'Reset tab order' })).toHaveCount(0);
 });
 
-test('a tab can be moved with the keyboard', async ({ page }) => {
+test('a tab moves with Option+Shift+arrow, and Space on a focused tab no longer picks it up', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 800 });
   await signIn(page, users.agent);
   const sidebar = page.getByRole('complementary', { name: 'Primary' });
-  // dnd-kit announces each step for screen readers; waiting on it keeps the keys in step with the list.
-  const announcer = page.locator('[id^="DndLiveRegion"]').first();
+  const workspace = sidebar.getByRole('list').first();
   await sidebar.getByRole('link', { name: 'Clients' }).focus();
-  await page.keyboard.press('Space');
-  await expect(announcer).toContainText(/Picked up Clients|Clients is now 4 of 5/);
-  await page.keyboard.press('ArrowUp');
-  await expect(announcer).toContainText('Clients is now 3 of 5 in Workspace');
-  await page.keyboard.press('Space');
-  await expect(announcer).toContainText('Clients dropped, 3 of 5 in Workspace');
-  await expect(sidebar.getByRole('list').first().getByRole('link').nth(2)).toHaveText(/^Clients/);
+  await page.keyboard.press('Alt+Shift+ArrowUp');
+  await expect(workspace.getByRole('link').nth(2)).toHaveText(/^Clients/);
+  await expect(sidebar.getByText('Clients moved to 3 of 5 in Workspace.')).toBeAttached();
+  await expect(sidebar.getByRole('link', { name: 'Clients' })).toBeFocused();
   await expect(page).toHaveURL(/\/app$/);
+
+  // Space is for scrolling: it must not start a hidden move that then swallows every click on the page.
+  await sidebar.getByRole('link', { name: 'Smart Case Desk' }).click();
+  await expect(page).toHaveURL(/\/app\/cases\/inbox$/);
+  await page.keyboard.press('Space');
+  await page.getByRole('link', { name: 'Priority rules' }).click();
+  await expect(page).toHaveURL(/\/app\/cases\/priority-rules$/);
+  await expect(workspace.getByRole('link').nth(2)).toHaveText(/^Clients/);
 });
