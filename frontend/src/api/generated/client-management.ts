@@ -24,7 +24,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/reminders": {
+    "/api/v1/clients/reminders": {
         parameters: {
             query?: never;
             header?: never;

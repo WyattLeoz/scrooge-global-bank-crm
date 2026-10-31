@@ -46,7 +46,7 @@ An Agent's notes about their client, and the short facts they pin to keep in vie
 ### Reminders
 
 ```http
-GET /api/v1/reminders?from=2026-11-01&to=2026-11-30
+GET /api/v1/clients/reminders?from=2026-11-01&to=2026-11-30
 PUT /api/v1/clients/{clientId}/reminders/{key}
 ```
 

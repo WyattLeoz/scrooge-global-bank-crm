@@ -45,7 +45,8 @@ public class ClientReminderController {
         this.reminders = reminders;
     }
 
-    @GetMapping(path = "/api/v1/reminders", produces = MediaType.APPLICATION_JSON_VALUE)
+    // Under /clients so the edge routes it here with the rest of Client Management.
+    @GetMapping(path = "/api/v1/clients/reminders", produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(
         operationId = "listReminders",
         summary = "List the Agent's note reminders and reminder states",

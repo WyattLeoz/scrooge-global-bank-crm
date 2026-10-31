@@ -9,13 +9,16 @@ import { reminderWindow } from '@/lib/reminders';
  * The Agent's follow-ups, for the Follow-ups page and the card on Overview. The Outreach queue sits under ['outreach'],
  * so recording a contact (which refreshes ['outreach'] and ['reminders']) updates the board.
  */
+/** The most Engagement & Outreach returns from its queue in one request. */
+const QUEUE_LIMIT = 100;
+
 export function useFollowUps() {
   const today = sgDate(new Date());
   const { from, to } = reminderWindow(today);
   const clients = useQuery({ queryKey: ['calendar', 'clients'], queryFn: allMyClients });
   const queue = useQuery({
     queryKey: ['outreach', 'queue', 'follow-ups'],
-    queryFn: () => outreach.today({ kind: 'CALLBACK', limit: 200 }),
+    queryFn: () => outreach.today({ kind: 'CALLBACK', limit: QUEUE_LIMIT }),
   });
   const stored = useQuery({ queryKey: ['reminders', from, to], queryFn: () => clientManagement.reminders(from, to) });
   const error = clients.error ?? stored.error ?? queue.error;

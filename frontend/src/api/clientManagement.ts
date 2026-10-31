@@ -98,7 +98,7 @@ export const clientManagement = {
     request<ClientNoteResponse>(`/api/v1/clients/${clientId}/notes/${noteId}`, { method: 'PATCH', body, userInitiated: true }),
   removeNote: (clientId: string, noteId: string) =>
     request<void>(`/api/v1/clients/${clientId}/notes/${noteId}`, { method: 'DELETE', userInitiated: true }),
-  reminders: (from: string, to: string) => request<ReminderListResponse>('/api/v1/reminders', { query: { from, to } }),
+  reminders: (from: string, to: string) => request<ReminderListResponse>('/api/v1/clients/reminders', { query: { from, to } }),
   setReminder: (clientId: string, key: string, body: SetReminderStateRequest) =>
     request<ReminderStateResponse | undefined>(`/api/v1/clients/${clientId}/reminders/${encodeURIComponent(key)}`, {
       method: 'PUT',

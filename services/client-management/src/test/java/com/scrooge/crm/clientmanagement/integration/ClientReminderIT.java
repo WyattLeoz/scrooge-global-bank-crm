@@ -181,7 +181,7 @@ class ClientReminderIT {
     }
 
     private MvcTestResult list(LocalDate from, LocalDate to) {
-        return mvc.get().uri("/api/v1/reminders?from=" + from + "&to=" + to).with(token(READ)).exchange();
+        return mvc.get().uri("/api/v1/clients/reminders?from=" + from + "&to=" + to).with(token(READ)).exchange();
     }
 
     private void signInAs(UUID userId, UserRole role) {

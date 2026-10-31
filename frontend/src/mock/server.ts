@@ -802,6 +802,29 @@ route('POST', '/api/v1/clients', (req) => {
   return ok(client, 201);
 });
 
+// Before /clients/:id, which would otherwise take "reminders" for a client ID.
+route('GET', '/api/v1/clients/reminders', (req, _p, q) => {
+  const actor = authenticate(req);
+  requireReminderAgent(actor);
+  const from = q.get('from') ?? '';
+  const to = q.get('to') ?? '';
+  if (!from || !to || to < from)
+    throw new Problem(400, 'validation-error', 'Request validation failed', 'The range must end on or after its start.');
+  const mine = new Map(db.clients.filter((c) => c.owningAgentId === actor.id && c.lifecycle !== 'DELETED').map((c) => [c.clientId, c]));
+  const notes = Object.values(db.clientNotes ?? {})
+    .flat()
+    .filter((n) => n.remindOn && n.remindOn >= from && n.remindOn <= to && mine.has(n.clientId))
+    .sort((a, b) => (a.remindOn ?? '').localeCompare(b.remindOn ?? ''))
+    .map((n) => {
+      const c = mine.get(n.clientId) as Client;
+      return { noteId: n.noteId, clientId: n.clientId, clientName: `${c.firstName} ${c.lastName}`, body: n.body, remindOn: n.remindOn };
+    });
+  const states = Object.values(db.reminderStates ?? {})
+    .filter((st) => st.agentId === actor.id && mine.has(st.clientId))
+    .map(({ agentId: _agent, ...st }) => st);
+  return ok({ notes, states });
+});
+
 route('GET', '/api/v1/clients/:id', (req, [id]) => {
   const actor = authenticate(req);
   requireClientReader(actor);
@@ -1048,28 +1071,6 @@ route('DELETE', '/api/v1/clients/:id/notes/:id', (req, [id, noteId]) => {
 function requireReminderAgent(actor: CrmUser) {
   if (actor.role !== 'AGENT') throw new Problem(403, 'operation-forbidden', 'Not permitted', 'Reminders belong to Agents.');
 }
-
-route('GET', '/api/v1/reminders', (req, _p, q) => {
-  const actor = authenticate(req);
-  requireReminderAgent(actor);
-  const from = q.get('from') ?? '';
-  const to = q.get('to') ?? '';
-  if (!from || !to || to < from)
-    throw new Problem(400, 'validation-error', 'Request validation failed', 'The range must end on or after its start.');
-  const mine = new Map(db.clients.filter((c) => c.owningAgentId === actor.id && c.lifecycle !== 'DELETED').map((c) => [c.clientId, c]));
-  const notes = Object.values(db.clientNotes ?? {})
-    .flat()
-    .filter((n) => n.remindOn && n.remindOn >= from && n.remindOn <= to && mine.has(n.clientId))
-    .sort((a, b) => (a.remindOn ?? '').localeCompare(b.remindOn ?? ''))
-    .map((n) => {
-      const c = mine.get(n.clientId) as Client;
-      return { noteId: n.noteId, clientId: n.clientId, clientName: `${c.firstName} ${c.lastName}`, body: n.body, remindOn: n.remindOn };
-    });
-  const states = Object.values(db.reminderStates ?? {})
-    .filter((st) => st.agentId === actor.id && mine.has(st.clientId))
-    .map(({ agentId: _agent, ...st }) => st);
-  return ok({ notes, states });
-});
 
 route('PUT', '/api/v1/clients/:id/reminders/:id', (req, [id, key]) => {
   const actor = authenticate(req);

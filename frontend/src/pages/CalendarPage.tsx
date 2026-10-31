@@ -64,7 +64,7 @@ export function CalendarPage() {
   const [selected, setSelected] = useState(today);
   const [view, setView] = useState<'month' | 'list'>('month');
   const clients = useQuery({ queryKey: ['calendar', 'clients'], queryFn: allMyClients });
-  const queue = useQuery({ queryKey: ['calendar', 'outreach-queue'], queryFn: () => outreach.today({ limit: 200 }) });
+  const queue = useQuery({ queryKey: ['calendar', 'outreach-queue'], queryFn: () => outreach.today({ limit: 100 }) });
 
   const weeks = monthGrid(month);
   const from = weeks[0][0].date;

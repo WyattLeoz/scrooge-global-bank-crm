@@ -140,7 +140,7 @@
         } ]
       }
     },
-    "/api/v1/reminders" : {
+    "/api/v1/clients/reminders" : {
       "get" : {
         "tags" : [ "Reminders" ],
         "summary" : "List the Agent's note reminders and reminder states",
