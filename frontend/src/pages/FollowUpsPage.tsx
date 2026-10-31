@@ -23,9 +23,9 @@ export function FollowUpsPage() {
 
   return (
     <>
-      <TopBar crumbs={[{ label: 'Follow-ups' }]} />
+      <TopBar crumbs={[{ label: 'Client Memory' }]} />
       <PageHeader
-        title="Follow-ups"
+        title="Client Memory"
         description="The clients to get back to, and why: what they shared with you, what you promised, and callbacks they asked for."
       />
       {error ? (

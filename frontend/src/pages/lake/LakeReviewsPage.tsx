@@ -148,7 +148,7 @@ export function LakeReviewsPage() {
 
   return (
     <>
-      <TopBar crumbs={[{ label: 'Ask the lake', to: '/app/lake' }, { label: 'Answer reviews' }]} />
+      <TopBar crumbs={[{ label: 'Ask the Lake', to: '/app/lake' }, { label: 'Answer reviews' }]} />
       <PageHeader
         title="Answer reviews"
         description={root ? 'Every answer Admins were given in the last 30 days.' : 'The answers you were given in the last 30 days.'}

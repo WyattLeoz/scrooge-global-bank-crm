@@ -80,7 +80,7 @@ export function outreachScenarios() {
     await page.keyboard.press('Escape');
     await page
       .getByRole('navigation', { name: 'Breadcrumb' })
-      .getByRole('link', { name: 'Follow-ups', exact: true, includeHidden: true })
+      .getByRole('link', { name: 'Client Memory', exact: true, includeHidden: true })
       .evaluate((link: HTMLAnchorElement) => link.click());
     await page.evaluate(async () => {
       const apiPath = '/src/api/outreach.ts',
@@ -122,10 +122,10 @@ export function outreachScenarios() {
     await expect(trigger).toBeFocused();
     const outreachCrumb = page
       .getByRole('navigation', { name: 'Breadcrumb' })
-      .getByRole('link', { name: 'Follow-ups', exact: true, includeHidden: true });
+      .getByRole('link', { name: 'Client Memory', exact: true, includeHidden: true });
     await expect(outreachCrumb).toHaveAttribute('href', '/app/follow-ups');
     await page.goto('/app/outreach');
-    await expect(page.getByRole('heading', { name: 'Follow-ups', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Client Memory', exact: true })).toBeVisible();
     await expect(page.locator('[data-follow-up-board]')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });

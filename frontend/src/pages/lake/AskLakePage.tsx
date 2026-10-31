@@ -98,14 +98,14 @@ export function AskLakePage() {
   return (
     <>
       <TopBar
-        crumbs={[{ label: 'Ask the lake' }]}
+        crumbs={[{ label: 'Ask the Lake' }]}
         actions={
           <ButtonLink to="/app/lake/reviews" size="sm" icon={<ClipboardCheck className="size-3.5" />}>
             Answer reviews
           </ButtonLink>
         }
       />
-      <h1 className="sr-only">Ask the lake</h1>
+      <h1 className="sr-only">Ask the Lake</h1>
       <div className="mb-3">
         <Notice>
           Answers come from de-identified CRM data, refreshed every 15 minutes

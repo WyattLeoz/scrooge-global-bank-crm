@@ -35,7 +35,7 @@ export function AdminCaseInboxPage() {
   });
   return (
     <>
-      <TopBar crumbs={[{ label: 'Client requests' }]} />
+      <TopBar crumbs={[{ label: 'Smart Case Desk' }]} />
       <PageHeader title="Request inbox" description="Read-only oversight of requests for clients in your legal entity." />
       <div className="mb-4 max-w-xs">
         <SelectField
@@ -52,7 +52,7 @@ export function AdminCaseInboxPage() {
         <ErrorPanel error={list.error} onRetry={() => void list.refetch()} />
       ) : (
         <DataTable
-          caption="Client requests"
+          caption="Smart Case Desk requests"
           rows={list.data?.items ?? []}
           rowKey={(c) => c.caseNumber}
           cardTitle={(c) => (
@@ -107,7 +107,7 @@ export function AdminCaseDetailPage() {
   const { requestCase: c, requirements, messages, timeline, attachments } = result.data;
   return (
     <>
-      <TopBar crumbs={[{ label: 'Client requests', to: '/app/cases/inbox' }, { label: c.caseNumber }]} />
+      <TopBar crumbs={[{ label: 'Smart Case Desk', to: '/app/cases/inbox' }, { label: c.caseNumber }]} />
       <PageHeader
         title={c.subject || c.caseNumber}
         description={c.clientName}

@@ -83,7 +83,7 @@ export function Frame({
   const home = admin ? '/app/outreach/admin/closures' : '/app/follow-ups';
   return (
     <div className="outreach min-w-0 space-y-6">
-      <TopBar crumbs={[{ label: admin ? 'Outreach' : 'Follow-ups', to: home }, { label: title }]} />
+      <TopBar crumbs={[{ label: admin ? 'Outreach' : 'Client Memory', to: home }, { label: title }]} />
       <PageHeader
         title={title}
         description={description}

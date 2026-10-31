@@ -62,18 +62,18 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
 
   const core: NavItem[] = [{ to: '/app', label: 'Overview', icon: LayoutGrid, end: true }];
   if (isAgent) core.push({ to: '/app/calendar', label: 'Calendar', icon: CalendarDays });
-  if (isAgent || isAdmin) core.push({ to: '/app/cases/inbox', label: 'Client requests', icon: Inbox });
+  if (isAgent || isAdmin) core.push({ to: '/app/cases/inbox', label: 'Smart Case Desk', icon: Inbox });
   if (isAgent || isAdmin) core.push({ to: '/app/clients', label: 'Clients', icon: Users, count: clients.data });
   if (isAgent) {
-    // Follow-ups took over from Outreach Today: client memory and callbacks. Campaigns and check-in workflows are not in the app.
-    core.push({ to: '/app/follow-ups', label: 'Follow-ups', icon: ListChecks, end: true });
+    // Client Memory (the follow-ups board) took over from Outreach Today: memory items and callbacks. Campaigns and check-in workflows are not in the app.
+    core.push({ to: '/app/follow-ups', label: 'Client Memory', icon: ListChecks, end: true });
   }
   const admin: NavItem[] = [];
   if (isAdmin) {
     admin.push({ to: '/app/outreach/admin/closures', label: 'Outreach Closures', icon: ShieldOff });
     admin.push({ to: '/app/team', label: 'Team', icon: UsersRound, count: team.data });
     admin.push({ to: '/app/audit', label: 'Audit log', icon: FileLock2 });
-    admin.push({ to: '/app/lake', label: 'Ask the lake', icon: DatabaseZap });
+    admin.push({ to: '/app/lake', label: 'Ask the Lake', icon: DatabaseZap });
   }
   const personal: NavItem[] = [
     { to: '/app/profile', label: 'Profile', icon: UserRound, end: true },

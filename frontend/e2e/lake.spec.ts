@@ -4,8 +4,8 @@ test.setTimeout(60_000);
 
 test('an Admin asks the lake, sees how the answer was found, and follows up', async ({ page }) => {
   await signIn(page, users.admin);
-  await page.getByRole('link', { name: 'Ask the lake' }).click();
-  await expect(page.getByRole('heading', { name: 'Ask the lake' })).toBeAttached();
+  await page.getByRole('link', { name: 'Ask the Lake' }).click();
+  await expect(page.getByRole('heading', { name: 'Ask the Lake' })).toBeAttached();
 
   const box = page.getByRole('combobox', { name: 'Question for the lake' });
   await box.fill('which cli');
@@ -32,7 +32,7 @@ test('an Admin asks the lake, sees how the answer was found, and follows up', as
 
 test('an Agent cannot open the lake', async ({ page }) => {
   await signIn(page, users.agent);
-  await expect(page.getByRole('link', { name: 'Ask the lake' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Ask the Lake' })).toHaveCount(0);
   await page.goto('/app/lake');
   await expect(page.getByText(/Access restricted/i)).toBeVisible();
 });

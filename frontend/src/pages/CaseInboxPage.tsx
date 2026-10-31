@@ -172,7 +172,7 @@ function CaseInbox() {
     };
 
   return (
-    <CasePageFrame breadcrumb="Client requests / Inbox">
+    <CasePageFrame breadcrumb="Smart Case Desk / Inbox">
       <PageHeader
         title="Request inbox"
         description="Cases assigned to you, from your clients' emails or entered by hand. Flags are private to you."

@@ -81,7 +81,7 @@ export function FollowUpsCard() {
         {rows.length > shown.length && (
           <div className="mt-auto border-t border-line-subtle px-4 py-2.5">
             <ButtonLink to="/app/follow-ups" size="sm" variant="ghost">
-              {rows.length - shown.length} more on Follow-ups
+              {rows.length - shown.length} more in Client Memory
             </ButtonLink>
           </div>
         )}

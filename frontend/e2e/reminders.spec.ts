@@ -35,7 +35,7 @@ test('an agent follows up from Overview: emails one client, records another as r
   await expect(page.getByText('Followed up with Marcus Tan.')).toBeVisible();
   await expect(today.getByRole('button', { name: /Marcus Tan/ })).toHaveCount(0);
 
-  await page.getByRole('complementary', { name: 'Primary' }).getByRole('link', { name: 'Follow-ups' }).click();
+  await page.getByRole('complementary', { name: 'Primary' }).getByRole('link', { name: 'Client Memory' }).click();
   await expect(page).toHaveURL(/\/app\/follow-ups$/);
   const week = page.locator('[data-follow-up-board]').getByRole('region', { name: 'This week' });
   await week.getByRole('button', { name: /Charlotte Lee/ }).click();
@@ -50,7 +50,7 @@ test('Follow-ups shows each client once with their reasons, and books a callback
   await signIn(page, users.agent);
   await page.goto('/app/outreach');
   await expect(page).toHaveURL(/\/app\/follow-ups$/);
-  await expect(page.getByRole('heading', { name: 'Follow-ups', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Client Memory', exact: true })).toBeVisible();
   const board = page.locator('[data-follow-up-board]');
   for (const column of ['Overdue', 'Today', 'This week']) await expect(board.getByRole('region', { name: column })).toBeVisible();
   await expect(board.getByRole('region', { name: 'Anytime' })).toHaveCount(0);

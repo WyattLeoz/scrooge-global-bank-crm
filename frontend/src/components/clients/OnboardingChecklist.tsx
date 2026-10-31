@@ -113,7 +113,7 @@ export function OnboardingChecklist({
       </Card>
       <aside className="rounded-lg border border-line bg-subtle p-5">
         <Sparkles className="mb-4 size-5 text-ink-muted" />
-        <p className="text-[10px] font-semibold uppercase tracking-widest text-ink-muted">Client requests · Onboarding</p>
+        <p className="text-[10px] font-semibold uppercase tracking-widest text-ink-muted">Smart Case Desk · Onboarding</p>
         <h2 className="mt-2 text-base font-semibold">Start with the full picture</h2>
         <p className="mt-2 text-[13px] leading-6 text-ink-secondary">
           Capture onboarding manually or from a sample Gmail application. The prepared case shows its checks, missing information and draft

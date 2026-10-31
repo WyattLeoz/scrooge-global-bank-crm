@@ -11,7 +11,7 @@ export function NewCasePage() {
   const toast = useToast();
 
   return (
-    <CasePageFrame breadcrumb="Client requests / Inbox / New case">
+    <CasePageFrame breadcrumb="Smart Case Desk / Inbox / New case">
       <h1 className="text-2xl font-semibold tracking-[-0.035em] text-ink">New case</h1>
       <p className="mt-1 mb-6 text-sm text-slate-500">The case is created as New and assigned to you.</p>
       <Card className="max-w-xl p-6">

@@ -13,12 +13,12 @@ export interface NavSection {
 const CLIENTS: NavSection = { to: '/app/clients', label: 'Clients' };
 const TEAM: NavSection = { to: '/app/team', label: 'Team' };
 const AUDIT: NavSection = { to: '/app/audit', label: 'Audit log' };
-const LAKE: NavSection = { to: '/app/lake', label: 'Ask the lake' };
+const LAKE: NavSection = { to: '/app/lake', label: 'Ask the Lake' };
 const PROFILE: NavSection = { to: '/app/profile', label: 'My profile' };
 const SECURITY: NavSection = { to: '/app/security', label: 'Security' };
 
 const WORKSPACES: NavSection[] = [
-  { to: '/app/cases/inbox', label: 'Client requests' },
+  { to: '/app/cases/inbox', label: 'Smart Case Desk' },
   CLIENTS,
   { to: '/app/outreach', label: 'Outreach queue' },
   { to: '/app/outreach/clients', label: 'Outreach clients' },

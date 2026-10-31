@@ -293,7 +293,7 @@ export function PriorityRulesPage() {
     });
 
   return (
-    <CasePageFrame breadcrumb="Client requests / Inbox / Priority rules">
+    <CasePageFrame breadcrumb="Smart Case Desk / Inbox / Priority rules">
       <h1 className="text-2xl font-semibold tracking-[-0.035em] text-ink">Priority rules</h1>
       <p className="mt-1 max-w-3xl text-sm text-slate-500">
         Your open cases are checked against these rules from the top. A case gets the number of the first rule it matches, and cases that

@@ -154,14 +154,14 @@ export function CaseWorkPage() {
 
   if (error) {
     return (
-      <CasePageFrame breadcrumb={`Client requests / ${caseId}`}>
+      <CasePageFrame breadcrumb={`Smart Case Desk / ${caseId}`}>
         <ErrorPanel error={error} onRetry={load} />
       </CasePageFrame>
     );
   }
   if (!detail) {
     return (
-      <CasePageFrame breadcrumb={`Client requests / ${caseId}`}>
+      <CasePageFrame breadcrumb={`Smart Case Desk / ${caseId}`}>
         <p className="text-sm text-slate-400">Loading case…</p>
       </CasePageFrame>
     );
@@ -171,7 +171,7 @@ export function CaseWorkPage() {
   const closed = c.nextStatuses.length === 0;
 
   return (
-    <CasePageFrame breadcrumb={`Client requests / Inbox / ${c.caseNumber}`}>
+    <CasePageFrame breadcrumb={`Smart Case Desk / Inbox / ${c.caseNumber}`}>
       <PageHeader
         title={c.caseNumber}
         description={`${CATEGORY_LABEL[c.category]} · ${c.clientName}`}
