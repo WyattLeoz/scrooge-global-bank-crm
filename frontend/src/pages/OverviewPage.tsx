@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, FileLock2, Plus, ShieldAlert, UserPlus, Users, UsersRound } from 'lucide-react';
 import { clientManagement } from '@/api/clientManagement';
 import { userManagement } from '@/api/userManagement';
-import { RemindersCard } from '@/components/reminders/RemindersCard';
+import { FollowUpsCard } from '@/components/followUps/FollowUpsCard';
 import { useCurrentUser } from '@/auth/session';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { OutcomePill, UserStatusPill, VerificationPill } from '@/components/ui/Badge';
@@ -83,7 +83,7 @@ function AgentOverview() {
         />
       </div>
 
-      <RemindersCard />
+      <FollowUpsCard />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>

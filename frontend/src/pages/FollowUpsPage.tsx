@@ -1,0 +1,83 @@
+import { useState } from 'react';
+import { FollowUpPanel } from '@/components/followUps/FollowUpPanel';
+import { FollowUpRow } from '@/components/followUps/FollowUpRow';
+import { useFollowUps } from '@/components/followUps/useFollowUps';
+import { TopBar } from '@/components/layout/TopBarSlot';
+import { PageHeader } from '@/components/ui/Card';
+import { ErrorPanel } from '@/components/ui/misc';
+import { COLUMN_LABEL, COLUMNS, type FollowUpColumn } from '@/lib/followUps';
+
+/** On a phone the columns stack, so each shows this many before "Show more"; wider screens scroll each column instead. */
+const STACKED_SHOWN = 5;
+
+/**
+ * The clients to get back to, in columns by when: overdue, today and this week. Each client shows once with every
+ * reason; opening one gives the follow-up panel. On wider screens the board fills the window and each column scrolls on
+ * its own, so the page never grows long.
+ */
+export function FollowUpsPage() {
+  const { today, items, error, loading } = useFollowUps();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<FollowUpColumn[]>([]);
+  const open = items.find((f) => f.clientId === openId) ?? null;
+
+  return (
+    <>
+      <TopBar crumbs={[{ label: 'Follow-ups' }]} />
+      <PageHeader
+        title="Follow-ups"
+        description="The clients to get back to, and why: what they shared with you, what you promised, and callbacks they asked for."
+      />
+      {error ? (
+        <ErrorPanel error={error} />
+      ) : loading ? (
+        <p className="text-[13px] text-ink-muted">Loading follow-ups…</p>
+      ) : (
+        <div data-follow-up-board className="grid items-start gap-4 md:grid-cols-3">
+          {COLUMNS.map((column) => {
+            const rows = items.filter((f) => f.column === column);
+            const all = expanded.includes(column);
+            return (
+              <section
+                key={column}
+                aria-labelledby={`follow-ups-${column}`}
+                className="flex min-w-0 flex-col rounded-xl border border-line-subtle bg-slate-50 md:max-h-[calc(100dvh-13rem)]"
+              >
+                <h2
+                  id={`follow-ups-${column}`}
+                  className={`flex shrink-0 items-baseline gap-2 px-3 pt-3 pb-2 text-sm font-semibold ${column === 'OVERDUE' && rows.length ? 'text-rose-600' : 'text-ink'}`}
+                >
+                  {COLUMN_LABEL[column]}
+                  <span className="font-mono text-xs font-normal text-ink-muted tnum">{rows.length}</span>
+                </h2>
+                {rows.length === 0 ? (
+                  <p className="mx-3 mb-3 rounded-lg border border-dashed border-line px-3 py-4 text-center text-xs text-ink-muted">
+                    Nothing here
+                  </p>
+                ) : (
+                  <ul className="grid min-h-0 gap-2 px-3 pb-3 md:overflow-y-auto">
+                    {rows.map((followUp, i) => (
+                      <li key={followUp.clientId} className={!all && i >= STACKED_SHOWN ? 'max-md:hidden' : undefined}>
+                        <FollowUpRow followUp={followUp} today={today} onOpen={() => setOpenId(followUp.clientId)} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {!all && rows.length > STACKED_SHOWN && (
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((e) => [...e, column])}
+                    className="mx-3 mb-3 rounded-lg py-1.5 text-xs font-medium text-ink-secondary hover:bg-slate-100 md:hidden"
+                  >
+                    Show {rows.length - STACKED_SHOWN} more
+                  </button>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
+      <FollowUpPanel followUp={open} today={today} onClose={() => setOpenId(null)} />
+    </>
+  );
+}

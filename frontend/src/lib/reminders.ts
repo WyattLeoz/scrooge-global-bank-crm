@@ -95,16 +95,19 @@ function fromNote(n: NoteReminderResponse): Omit<Reminder, 'section'> {
 }
 
 /**
- * Everything due for the Agent today: overdue items, today's, and upcoming ones within their lead time.
- * Done reminders are left out, and snoozed ones until their day comes.
+ * Everything due for the Agent today: overdue items, today's, and upcoming ones within their lead time, or within
+ * {@code aheadDays} for every kind when it is given. Done reminders are left out, and snoozed ones until their day comes.
  */
-export function buildReminders(input: {
-  today: string;
-  clients: Client[];
-  queue: QueueItem[];
-  notes: NoteReminderResponse[];
-  states: ReminderStateResponse[];
-}): Reminder[] {
+export function buildReminders(
+  input: {
+    today: string;
+    clients: Client[];
+    queue: QueueItem[];
+    notes: NoteReminderResponse[];
+    states: ReminderStateResponse[];
+  },
+  aheadDays?: number,
+): Reminder[] {
   const { today } = input;
   const { from, to } = reminderWindow(today);
   const state = new Map(input.states.map((s) => [`${s.clientId}|${s.key}`, s]));
@@ -120,7 +123,7 @@ export function buildReminders(input: {
     const s = state.get(`${r.clientId}|${r.key}`);
     if (s?.status === 'DONE') continue;
     if (s?.status === 'SNOOZED' && s.snoozedUntil && s.snoozedUntil > today) continue;
-    if (r.date > addDays(today, LEAD_DAYS[r.kind])) continue;
+    if (r.date > addDays(today, aheadDays ?? LEAD_DAYS[r.kind])) continue;
     const isEvent = r.kind === 'BIRTHDAY' || r.kind === 'MILESTONE' || r.kind === 'ANNIVERSARY';
     if (r.date < today && isEvent && r.date < addDays(today, -OVERDUE_DAYS)) continue;
     const section: ReminderSection = r.date < today ? 'OVERDUE' : r.date === today ? 'TODAY' : 'UPCOMING';

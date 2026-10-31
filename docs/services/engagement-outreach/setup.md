@@ -242,7 +242,7 @@ through the normal reviewed release process and return only the controlled stage
 timestamps. Check source reachability, the `client-management/outreach-facts.read` scope and the
 registered Outreach machine identity **if the failure points to them**. Do not grant permissions
 or change source configuration speculatively. A successful new publication must precede checking
-Campaigns, Outreach Today and the workflow audience/selector with the signed-in Agent's clients.
+Follow-ups (callbacks) and client contact history with the signed-in Agent's clients.
 
 After data is healthy, arrange a separately authorized sequential model acceptance pass. One
 Generate click can use two calls, including the single correction; failed calls count, output

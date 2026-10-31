@@ -1,0 +1,126 @@
+import type { QueueItem } from '@/api/outreachTypes';
+import type { NoteReminderResponse, ReminderStateResponse } from '@/api/schema';
+import type { Client } from '@/api/types';
+import { sgDate } from './clientCalendar';
+import { addDays, buildReminders, type Reminder, type ReminderKind } from './reminders';
+
+/**
+ * Follow-ups: the clients the Agent should get back to, and why. Reasons come from client memory (birthdays, milestone
+ * ages, years with the bank, and notes or promises with a remind-me day) and from Engagement & Outreach (callbacks the
+ * client asked for). Each client shows once, in the column of their most pressing reason. Pure.
+ */
+
+export type FollowUpColumn = 'OVERDUE' | 'TODAY' | 'WEEK';
+export type ReasonKind = ReminderKind | 'PROMISE';
+
+export interface FollowUpReason {
+  id: string;
+  kind: ReasonKind;
+  column: FollowUpColumn;
+  /** The Singapore day it is due or about. */
+  date: string;
+  title: string;
+  why: string;
+  /** Set for client memory reasons: done and snoozed in Client Management. */
+  reminder?: Reminder;
+  /** Set for callbacks: resolved by recording a contact with Engagement & Outreach. */
+  queueItem?: QueueItem;
+}
+
+export interface ClientFollowUp {
+  clientId: string;
+  clientName: string;
+  column: FollowUpColumn;
+  /** The most pressing reason's day. */
+  date: string;
+  /** Most pressing first. */
+  reasons: FollowUpReason[];
+}
+
+/** "This week" is the next seven days after today. */
+export const WEEK_DAYS = 7;
+export const COLUMNS: FollowUpColumn[] = ['OVERDUE', 'TODAY', 'WEEK'];
+export const COLUMN_LABEL: Record<FollowUpColumn, string> = { OVERDUE: 'Overdue', TODAY: 'Today', WEEK: 'This week' };
+export const KIND_LABEL: Record<ReasonKind, string> = {
+  BIRTHDAY: 'Birthday',
+  MILESTONE: 'Milestone age',
+  ANNIVERSARY: 'Years with us',
+  NOTE: 'Your note',
+  PROMISE: 'Promise',
+  CALLBACK: 'Callback',
+};
+
+/** Notes saved from client memory start this way when they record what the Agent promised. */
+const PROMISE = /^I promised:/;
+const ORDER: Record<FollowUpColumn, number> = { OVERDUE: 0, TODAY: 1, WEEK: 2 };
+
+function fromReminder(r: Reminder): FollowUpReason {
+  return {
+    id: `memory:${r.key}`,
+    kind: r.kind === 'NOTE' && PROMISE.test(r.title) ? 'PROMISE' : r.kind,
+    column: r.section === 'OVERDUE' ? 'OVERDUE' : r.section === 'TODAY' ? 'TODAY' : 'WEEK',
+    date: r.date,
+    title: r.title,
+    why: r.why,
+    reminder: r,
+  };
+}
+
+/** A callback within the week; anything else in Outreach's queue is campaign work and not a follow-up. */
+function fromCallback(item: QueueItem, today: string): FollowUpReason | null {
+  if (item.kind !== 'CALLBACK' || !item.dueAt) return null;
+  const date = sgDate(item.dueAt);
+  if (date > addDays(today, WEEK_DAYS)) return null;
+  return {
+    id: `callback:${item.itemId}`,
+    kind: 'CALLBACK',
+    column: item.overdue || date < today ? 'OVERDUE' : date === today ? 'TODAY' : 'WEEK',
+    date,
+    title: 'Asked you to call back',
+    why: item.whyInQueue,
+    queueItem: item,
+  };
+}
+
+const pressing = (a: FollowUpReason, b: FollowUpReason) => ORDER[a.column] - ORDER[b.column] || a.date.localeCompare(b.date);
+
+/**
+ * Every client to follow up with this week, most pressing first. Client memory reasons show up to a week ahead; done
+ * ones are left out, and snoozed ones until their day.
+ */
+export function buildFollowUps(input: {
+  today: string;
+  clients: Client[];
+  queue: QueueItem[];
+  notes: NoteReminderResponse[];
+  states: ReminderStateResponse[];
+}): ClientFollowUp[] {
+  const memory = buildReminders({ ...input, queue: [] }, WEEK_DAYS);
+  const names = new Map<string, string>();
+  const reasons = new Map<string, FollowUpReason[]>();
+  const add = (clientId: string, name: string, reason: FollowUpReason) => {
+    names.set(clientId, names.get(clientId) ?? name);
+    reasons.set(clientId, [...(reasons.get(clientId) ?? []), reason]);
+  };
+  for (const r of memory) add(r.clientId, r.clientName, fromReminder(r));
+  for (const item of input.queue) {
+    const reason = fromCallback(item, input.today);
+    if (reason) add(item.client.clientId, item.client.displayName, reason);
+  }
+  return [...reasons.entries()]
+    .map(([clientId, list]) => {
+      const sorted = [...list].sort(pressing);
+      return { clientId, clientName: names.get(clientId) ?? '', column: sorted[0].column, date: sorted[0].date, reasons: sorted };
+    })
+    .sort((a, b) => ORDER[a.column] - ORDER[b.column] || a.date.localeCompare(b.date) || a.clientName.localeCompare(b.clientName));
+}
+
+const SHORT_DAY = new Intl.DateTimeFormat('en-SG', { weekday: 'short', timeZone: 'Asia/Singapore' });
+
+/** "2d late", "today" or "Mon": when a reason is, from today. */
+export function whenLabel(reason: Pick<FollowUpReason, 'date'>, today: string): string {
+  if (reason.date === today) return 'today';
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${reason.date}T00:00:00Z`)) / 86_400_000);
+  if (days > 0) return `${days}d late`;
+  return days === -1 ? 'tomorrow' : SHORT_DAY.format(new Date(`${reason.date}T00:00:00+08:00`));
+}

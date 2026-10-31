@@ -84,28 +84,30 @@ Start, sign in to, test on and stop the shared AWS dev environment: **[Dev envir
 
 ## Feature 6: Engagement & Outreach
 
-Agents can prioritize outreach, review client contact and transaction history, log outcomes and
-schedule callbacks. Administrators manage campaigns, statistics and outreach closures. Client and
-account facts synchronize from Client Management; transactions are read directly from its API.
+Agents review client contact and transaction history, record contacts and their outcomes, and
+book callbacks; contact rules (do-not-contact, cooling-off) are applied by the service.
+Administrators manage outreach closures. Client and account facts synchronize from Client
+Management; transactions are read directly from its API. The service still supports campaigns
+and check-in workflows, but the app no longer offers them: Agents work from **Follow-ups**.
 See the [Outreach guide](services/engagement-outreach/README.md) for setup and verification.
 
 Agents also have a **Calendar** of their clients' birthdays, milestone ages (55 and 65), round years
 with the bank, open callbacks and their own note reminders. It reads Client Management and the
 outreach queue; it never contacts a client.
 
-**Reminders** on Overview show each Agent what is overdue, due today and coming up:
+**Follow-ups** are the clients each Agent should get back to, and why:
 
-- **What appears:** birthdays (3 days ahead), ages 55 and 65 (14 days ahead), years with the bank (7 days ahead), callbacks, and notes they asked to be reminded about.
-- **Done or snooze:** each reminder can be marked done or snoozed to tomorrow or next week.
-- **Drafted email:** a birthday, milestone, anniversary or note reminder opens a drafted email. It is a fixed starting point shown beside the client's pinned facts.
-- **Sending:** the Agent edits the draft and sends it from their own Gmail. Nothing is sent on its own.
+- **Reasons:** birthdays, ages 55 and 65, years with the bank, notes and promises with a remind-me day, and callbacks booked in Outreach. Campaign calls are not follow-ups.
+- **Board:** a page with Overdue, Today and This week columns. Each client shows once, as a short row with every reason, in the column of the most pressing one. On wider screens each column scrolls on its own; on a phone the columns stack and show five, then "Show more". Overview shows the most pressing five that are overdue or due today.
+- **Following up:** a client's row opens a side panel with why now and their pinned facts. The Agent records how they reached them (call, email, SMS or in person) and how it went (reached, no answer, call back later, or don't contact again).
+- **Saving:** the contact goes to Outreach's contact history and contact rules (with any callback booked), and the client memory reasons are marked done; with no answer they stay. An email is drafted from the reason and sent from the Agent's own Gmail. Reasons can also be snoozed to tomorrow or next week.
 
 **Client memory** keeps what a client shares, so it comes back at the right time:
 
 - **Add to memory:** on a client's page, or with **Debrief** in the top bar from any other page, the Agent speaks or types a few lines about a conversation, or pastes or uploads a meeting transcript (WebVTT, SRT or text, as Zoom, Teams, Google Meet and Fireflies export).
 - **Speaking:** the words show as they are heard and can be corrected before reading. The browser streams the microphone to Amazon Transcribe in Singapore; no audio is recorded or kept.
 - **Suggestions:** AI picks out moments in the client's life (a wedding in March, a deposit maturing on 12 December) and what the Agent promised. Each shows the words it came from, and code keeps only quotes found in the text.
-- **Keeping:** the Agent ticks what to keep and can change each remind-me day. Each kept item becomes a client note, so it comes back in Reminders and on the Calendar. The text itself is never stored.
+- **Keeping:** the Agent ticks what to keep and can change each remind-me day. Each kept item becomes a client note, so it comes back in Follow-ups and on the Calendar. The text itself is never stored.
 - **Not yet:** recording a whole meeting, and a prompt after calendar meetings.
 
 ## Components

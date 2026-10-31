@@ -1,6 +1,16 @@
+import type { Page } from '@playwright/test';
 import { test, expect, signIn, users } from './fixtures';
 const tan = '5e1e0000-0000-4000-8000-000000000001';
+const rajesh = '5e1e0000-0000-4000-8000-000000000002';
+const siti = '5e1e0000-0000-4000-8000-000000000004';
 const fd = 'ca000000-0000-4000-8000-000000000001';
+/** Moves within the app without loading the page again, so modules a test has patched stay patched. */
+async function go(page: Page, path: string) {
+  await page.evaluate((to) => {
+    history.pushState({}, '', to);
+    dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
+}
 export function outreachScenarios() {
   test('transaction context is scoped, filterable and independent of outreach logging', async ({ page }) => {
     await signIn(page, users.agent);
@@ -28,11 +38,7 @@ export function outreachScenarios() {
         return { items, page: { page: 0, size: 50, totalElements: items.length, totalPages: 1 } };
       };
     });
-    await page
-      .locator('a[href="/app/outreach"]')
-      .first()
-      .evaluate((link: HTMLAnchorElement) => link.click());
-    await page.getByRole('link', { name: 'Tan Wei Ling', exact: true }).click();
+    await go(page, `/app/outreach/clients/${tan}`);
     const context = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Transactions', exact: true }) });
     await expect(context.getByText('89.90', { exact: false }).filter({ visible: true }).first()).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('transaction-context.png'), fullPage: true });
@@ -48,11 +54,7 @@ export function outreachScenarios() {
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Escape');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page
-      .locator('a[href="/app/outreach"]')
-      .first()
-      .evaluate((link: HTMLAnchorElement) => link.click());
-    await page.getByRole('link', { name: 'Siti Aminah', exact: true }).click();
+    await go(page, `/app/outreach/clients/${siti}`);
     await expect(context.getByLabel('Type', { exact: true })).toHaveValue('');
     await expect(context.getByLabel('Status', { exact: true })).toHaveValue('');
     await expect(context.getByText('42.10', { exact: false }).filter({ visible: true }).first()).toBeVisible();
@@ -71,18 +73,14 @@ export function outreachScenarios() {
         throw new ApiError({ status: 503, code: 'dependency-unavailable', correlationId: 'transaction-test' });
       };
     });
-    await page
-      .locator('a[href="/app/outreach"]')
-      .first()
-      .evaluate((link: HTMLAnchorElement) => link.click());
-    await page.getByRole('link', { name: 'Tan Wei Ling', exact: true }).click();
+    await go(page, `/app/outreach/clients/${tan}`);
     await expect(page.getByRole('heading', { name: 'Transactions', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Log attempt', exact: true }).first().click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Escape');
     await page
       .getByRole('navigation', { name: 'Breadcrumb' })
-      .getByRole('link', { name: 'Outreach', exact: true, includeHidden: true })
+      .getByRole('link', { name: 'Follow-ups', exact: true, includeHidden: true })
       .evaluate((link: HTMLAnchorElement) => link.click());
     await page.evaluate(async () => {
       const apiPath = '/src/api/outreach.ts',
@@ -95,22 +93,13 @@ export function outreachScenarios() {
       (window as unknown as { transactionCalls: number }).transactionCalls = 0;
     });
     // An uncached client: no previous successful profile can make the transaction panel mount.
-    await page.getByRole('link', { name: 'Rajesh Kumar', exact: true }).click();
+    await go(page, `/app/outreach/clients/${rajesh}`);
     await expect(page.getByRole('heading', { name: 'Transactions', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Log attempt', exact: true }).first()).toBeDisabled();
     expect(await page.evaluate(() => (window as unknown as { transactionCalls: number }).transactionCalls)).toBe(0);
   });
   test('outreach navigation, statuses and dialog remain usable at this viewport', async ({ page }) => {
     await signIn(page, users.agent);
-    await page.goto(`/app/outreach/campaigns/${fd}`);
-    const results = page.getByRole('tab', { name: 'My results', exact: true });
-    await results.focus();
-    await page.keyboard.press('Enter');
-    await expect(results).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-stats');
-    await expect(page.getByRole('heading', { name: 'Conversion by priority tier', exact: true })).toBeVisible();
-    await page.getByRole('tab', { name: 'Ranked list' }).click();
-    await expect(page.getByLabel('Membership status', { exact: true })).toBeVisible();
     await page.goto(`/app/outreach/clients/${tan}`);
     await expect(page.getByText('Client lifecycle', { exact: false })).toBeVisible();
     await expect(page.getByText(/^Verification\s+Approved$/)).toBeVisible();
@@ -133,31 +122,20 @@ export function outreachScenarios() {
     await expect(trigger).toBeFocused();
     const outreachCrumb = page
       .getByRole('navigation', { name: 'Breadcrumb' })
-      .getByRole('link', { name: 'Outreach', exact: true, includeHidden: true });
-    await expect(outreachCrumb).toHaveAttribute('href', '/app/outreach');
+      .getByRole('link', { name: 'Follow-ups', exact: true, includeHidden: true });
+    await expect(outreachCrumb).toHaveAttribute('href', '/app/follow-ups');
     await page.goto('/app/outreach');
-    await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    const priority = page.locator('.outreach-table tbody tr').filter({ hasText: 'Tan Wei Ling' }).locator('summary');
-    await priority.click();
-    await expect(priority.locator('..')).toContainText('85');
+    await expect(page.getByRole('heading', { name: 'Follow-ups', exact: true })).toBeVisible();
+    await expect(page.locator('[data-follow-up-board]')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
-  test('Today queue and conversion use captured backend responses', async ({ page }) => {
+  test('Follow-ups shows callbacks from Outreach, and a conversion is logged from the client page', async ({ page }) => {
     await signIn(page, users.agent);
-    await page.goto('/app/outreach');
-    const rows = page.locator('.outreach-table tbody tr');
-    await expect(rows.first()).toContainText('Siti Aminah');
-    await expect(rows.nth(1)).toContainText('Marcus Lim');
-    const row = rows.filter({ hasText: 'Tan Wei Ling' });
-    await expect(row).toContainText('85');
-    await row.locator('summary').click();
-    await expect(row).toContainText('12-month Fixed Deposit Promo');
-    await row.getByRole('button', { name: 'Log attempt' }).click();
-    await page.getByLabel('Outcome', { exact: true }).selectOption('INTERESTED');
-    await page.getByRole('button', { name: 'Record attempt', exact: true }).click();
-    await expect(page.getByRole('dialog')).not.toBeVisible();
-    await page.getByRole('link', { name: 'Tan Wei Ling', exact: true }).click();
+    await page.goto('/app/follow-ups');
+    const board = page.locator('[data-follow-up-board]');
+    await expect(board.getByRole('region', { name: 'Overdue' }).getByRole('button', { name: /Siti Aminah/ })).toBeVisible();
+    await expect(board.getByRole('region', { name: 'Today' }).getByRole('button', { name: /Marcus Lim/ })).toBeVisible();
+    await page.goto(`/app/outreach/clients/${tan}`);
     // Wait for the client page: the outgoing queue also has a Log attempt button.
     await expect(page.getByRole('heading', { name: 'Tan Wei Ling', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Log attempt', exact: true }).first().click();
@@ -174,51 +152,45 @@ export function outreachScenarios() {
   test('soft rules require acknowledgment and role routes are guarded', async ({ page }) => {
     await signIn(page, users.agent);
     await page.goto('/app/outreach');
-    await page.locator('.outreach-table tbody tr').filter({ hasText: 'Siti Aminah' }).getByRole('button', { name: 'Log attempt' }).click();
-    await page.getByRole('button', { name: 'Record attempt', exact: true }).click();
-    await expect(page.getByText('Acknowledge contact rules')).toBeVisible();
-    await page.getByRole('button', { name: 'Log anyway' }).click();
-    await expect(page.getByRole('dialog')).not.toBeVisible();
-    await page.goto('/app/outreach/admin/campaigns');
+    await page
+      .locator('[data-follow-up-board]')
+      .getByRole('button', { name: /Siti Aminah/ })
+      .click();
+    const panel = page.getByRole('dialog', { name: 'Follow up with Siti Aminah' });
+    await panel.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(panel.getByText('Contact rules')).toBeVisible();
+    await panel.getByRole('button', { name: 'Save anyway' }).click();
+    await expect(panel).not.toBeVisible();
+    await page.goto('/app/outreach/admin/closures');
     await expect(page.getByRole('heading', { name: 'This area is not available to your role' })).toBeVisible();
   });
-  test('admin can preview, create, activate and inspect campaign statistics', async ({ page }) => {
+  test('campaigns and check-in workflows are not in the app, and agent outreach pages stay guarded', async ({ page }) => {
     await signIn(page, users.admin);
-    await page.goto('/app/outreach/admin/campaigns/new');
-    await page.getByLabel('Name', { exact: true }).fill('Outreach acceptance campaign');
-    await page.getByLabel('End date', { exact: true }).fill('2099-12-31');
-    await expect(page.getByText(/of \d+ clients match/)).toBeVisible();
-    await page.getByRole('button', { name: 'Create draft' }).click();
-    await expect(page.getByRole('heading', { name: 'Edit campaign', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Activate', exact: true }).click();
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
-    await page.goto(`/app/outreach/admin/campaigns/${fd}/stats`);
-    await expect(page.getByRole('heading', { name: 'Conversion by priority tier', exact: true })).toBeVisible();
-    await expect(page.getByText(/0 — compliant/)).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Outreach Closures' })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Campaign Admin|Check-in workflows|Campaigns/ })).toHaveCount(0);
+    for (const gone of ['/app/outreach/admin/campaigns', '/app/outreach/admin/workflows', `/app/outreach/campaigns/${fd}`]) {
+      await page.goto(gone);
+      await expect(page).toHaveURL(/\/app$/);
+    }
     await page.goto(`/app/outreach/clients/${tan}`);
     await expect(page.getByRole('heading', { name: 'This area is not available to your role' })).toBeVisible();
   });
-  test('Rajesh leaves the queue and Ahmad becomes closed', async ({ page }) => {
+  test('Rajesh becomes unreachable and Ahmad becomes closed', async ({ page }) => {
     await signIn(page, users.agent);
-    await page.goto('/app/outreach');
-    const rajesh = page.locator('.outreach-table tbody tr').filter({ hasText: 'Rajesh Kumar' });
-    await rajesh.getByRole('button', { name: 'Log attempt' }).click();
+    await page.goto(`/app/outreach/clients/${rajesh}`);
+    await page.getByRole('button', { name: 'Log attempt', exact: true }).first().click();
     await page.getByLabel('Purpose', { exact: true }).selectOption('RELATIONSHIP');
     await page.getByLabel('Campaign', { exact: true }).selectOption('ca000000-0000-4000-8000-000000000003');
     await page.getByLabel('Outcome', { exact: true }).selectOption('NO_ANSWER');
     await page.getByRole('button', { name: 'Record attempt', exact: true }).click();
     await expect(page.getByText('Rajesh Kumar moved Dormant → Unreachable and was removed from all queues', { exact: true })).toBeVisible();
-    await expect(page.locator('.outreach-table')).not.toContainText('Rajesh Kumar');
-    const ahmad = page.locator('.outreach-table tbody tr').filter({ hasText: 'Ahmad' });
-    await ahmad.getByRole('button', { name: 'Log attempt' }).click();
+    await page.goto('/app/outreach/clients/5e1e0000-0000-4000-8000-000000000003');
+    await page.getByRole('button', { name: 'Log attempt', exact: true }).first().click();
     await page.getByLabel('Purpose', { exact: true }).selectOption('RELATIONSHIP');
     await page.getByLabel('Campaign', { exact: true }).selectOption('');
     await page.getByLabel('Outcome', { exact: true }).selectOption('DO_NOT_CONTACT');
     await page.getByRole('button', { name: 'Record attempt', exact: true }).click();
     await expect(page.getByRole('dialog')).not.toBeVisible();
-    await expect(page.locator('.outreach-table')).not.toContainText('Ahmad');
-    await page.goto('/app/outreach/clients/5e1e0000-0000-4000-8000-000000000003');
     await expect(page.getByRole('button', { name: 'Log attempt', exact: true })).toBeDisabled();
     await expect(page.getByText(/Closed: Do not contact/)).toBeVisible();
   });
@@ -311,7 +283,7 @@ export function outreachScenarios() {
     await page.getByRole('button', { name: 'Cancel callback', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Cancel callback', exact: true })).toHaveCount(0);
     await page.goto('/app/outreach');
-    await expect(page.locator('.outreach-table')).not.toContainText('Siti Aminah');
+    await expect(page.locator('[data-follow-up-board]')).not.toContainText('Siti Aminah');
   });
   test('admin closure tools work and demo controls are unavailable', async ({ page }) => {
     await signIn(page, users.admin);
@@ -330,64 +302,5 @@ export function outreachScenarios() {
     await expect(page).toHaveURL(/\/app$/);
     await expect(page.getByRole('button', { name: 'Reset demo data', exact: true })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Demo Controls', exact: true })).toHaveCount(0);
-  });
-  test('stale campaign edits require an explicit reload', async ({ page }) => {
-    await signIn(page, users.admin);
-    await page.goto('/app/outreach/admin/campaigns/new');
-    await page.getByLabel('Name', { exact: true }).fill('Version acceptance campaign');
-    await page.getByLabel('End date', { exact: true }).fill('2099-12-31');
-    await page.getByRole('button', { name: 'Create draft', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Edit campaign', exact: true })).toBeVisible();
-    await page.evaluate(async () => {
-      const apiPath = '/src/api/outreach.ts';
-      const { outreach } = await import(apiPath);
-      const id = location.pathname.split('/').at(-1),
-        c = await outreach.adminCampaign(id);
-      await outreach.updateCampaign(id, {
-        name: 'Changed by another administrator',
-        description: c.description,
-        kind: c.kind,
-        product: c.product,
-        startDate: c.startDate,
-        endDate: c.endDate,
-        attemptCap: c.attemptCap,
-        criteria: c.criteria,
-        productFit: c.productFit,
-        controlShare: null,
-        recordVersion: c.recordVersion,
-      });
-    });
-    await page.getByLabel('Name', { exact: true }).fill('My unsaved name');
-    await page.getByRole('button', { name: 'Save campaign', exact: true }).click();
-    await expect(page.getByText('Someone else changed this campaign. Reload before saving.', { exact: true })).toBeVisible();
-    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('My unsaved name');
-    await page.getByRole('button', { name: 'Reload', exact: true }).click();
-    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Changed by another administrator');
-  });
-  test('criteria error pointers identify the affected control', async ({ page }) => {
-    await signIn(page, users.admin);
-    await page.goto('/app/outreach/admin/campaigns/new');
-    await page.getByLabel('Name', { exact: true }).waitFor({ state: 'visible' });
-    await expect(page.getByText(/of \d+ clients match/)).toBeVisible();
-    await page.evaluate(async () => {
-      const apiPath = '/src/api/outreach.ts',
-        httpPath = '/src/api/http.ts';
-      const { outreach } = await import(apiPath),
-        { ApiError } = await import(httpPath);
-      const original = outreach.preview;
-      outreach.preview = async () => {
-        outreach.preview = original;
-        throw new ApiError({
-          status: 400,
-          code: 'invalid-criteria',
-          pointer: '/all/0/op',
-          detail: 'Operator unavailable for this field',
-          correlationId: 'criteria-ref',
-        });
-      };
-    });
-    await page.getByLabel('Condition 1 value', { exact: true }).fill('21');
-    await expect(page.getByLabel('Condition 1 operator', { exact: true })).toHaveAttribute('aria-invalid', 'true');
-    await expect(page.getByText('Ref: criteria-ref', { exact: true })).toBeVisible();
   });
 }

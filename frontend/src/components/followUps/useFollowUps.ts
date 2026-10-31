@@ -1,0 +1,28 @@
+import { useQuery } from '@tanstack/react-query';
+import { allMyClients, clientManagement } from '@/api/clientManagement';
+import { outreach } from '@/api/outreach';
+import { sgDate } from '@/lib/clientCalendar';
+import { buildFollowUps } from '@/lib/followUps';
+import { reminderWindow } from '@/lib/reminders';
+
+/**
+ * The Agent's follow-ups, for the Follow-ups page and the card on Overview. The Outreach queue sits under ['outreach'],
+ * so recording a contact (which refreshes ['outreach'] and ['reminders']) updates the board.
+ */
+export function useFollowUps() {
+  const today = sgDate(new Date());
+  const { from, to } = reminderWindow(today);
+  const clients = useQuery({ queryKey: ['calendar', 'clients'], queryFn: allMyClients });
+  const queue = useQuery({
+    queryKey: ['outreach', 'queue', 'follow-ups'],
+    queryFn: () => outreach.today({ kind: 'CALLBACK', limit: 200 }),
+  });
+  const stored = useQuery({ queryKey: ['reminders', from, to], queryFn: () => clientManagement.reminders(from, to) });
+  const error = clients.error ?? stored.error ?? queue.error;
+  const loading = clients.isPending || stored.isPending || queue.isPending;
+  const items =
+    clients.data && stored.data && queue.data
+      ? buildFollowUps({ today, clients: clients.data, queue: queue.data.items, notes: stored.data.notes, states: stored.data.states })
+      : [];
+  return { today, items, error, loading };
+}

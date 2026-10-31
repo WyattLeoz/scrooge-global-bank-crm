@@ -1,4 +1,3 @@
-import { outreach } from '@/api/outreach';
 import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
@@ -19,7 +18,6 @@ import {
   FileLock2,
   Inbox,
   ListChecks,
-  Megaphone,
   ShieldOff,
   DatabaseZap,
 } from 'lucide-react';
@@ -47,13 +45,6 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
   const user = useCurrentUser();
   const isAgent = user.role === 'AGENT';
   const isAdmin = user.role === 'ADMIN' || user.role === 'ROOT_ADMIN';
-  const outreachVisible = useLocation().pathname.startsWith('/app/outreach');
-
-  const outreachQueue = useQuery({
-    queryKey: ['outreach', 'queue', ''],
-    queryFn: () => outreach.today({ limit: 50 }),
-    enabled: isAgent && outreachVisible,
-  });
   const clients = useQuery({
     queryKey: ['clients', 'count'],
     queryFn: () => clientManagement.list({ page: 0, size: 1 }),
@@ -72,14 +63,11 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
   if (isAgent || isAdmin) core.push({ to: '/app/cases/inbox', label: 'Client requests', icon: Inbox });
   if (isAgent || isAdmin) core.push({ to: '/app/clients', label: 'Clients', icon: Users, count: clients.data });
   if (isAgent) {
-    core.push({ to: '/app/outreach', label: 'Outreach Today', icon: ListChecks, end: true, count: outreachQueue.data?.items.length });
-    // Campaigns are worked from Outreach Today, which lists each running campaign; there is no separate menu item.
-    core.push({ to: '/app/outreach/workflows', label: 'Check-in workflows', icon: ListChecks });
+    // Follow-ups took over from Outreach Today: client memory and callbacks. Campaigns and check-in workflows are not in the app.
+    core.push({ to: '/app/follow-ups', label: 'Follow-ups', icon: ListChecks, end: true });
   }
   const admin: NavItem[] = [];
   if (isAdmin) {
-    admin.push({ to: '/app/outreach/admin/campaigns', label: 'Campaign Admin', icon: Megaphone });
-    admin.push({ to: '/app/outreach/admin/workflows', label: 'Check-in workflows', icon: ListChecks });
     admin.push({ to: '/app/outreach/admin/closures', label: 'Outreach Closures', icon: ShieldOff });
     admin.push({ to: '/app/team', label: 'Team', icon: UsersRound, count: team.data });
     admin.push({ to: '/app/audit', label: 'Audit log', icon: FileLock2 });

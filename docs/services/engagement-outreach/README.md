@@ -5,6 +5,10 @@ contact restrictions and priority are deterministic. Client/account facts come f
 User Management supplies current authorisation and the shared audit pipeline receives change metadata.
 Recording contact does not send a message or create a bank transaction.
 
+The app works with this service through **Follow-ups** (callbacks and recording contacts) and each
+client's contact history. It no longer offers campaigns or check-in workflows; the service still
+supports them, and the guides below describe them.
+
 The AI-assisted Check-in workflow is a local captured-email milestone: describe a strategy, inspect an
 AI proposal, edit, preview, save, publish and execute a fixed sequence. Four selected personal Bedrock
 scenarios passed once on 30 October 2026. Real SES delivery and deployed workflow acceptance remain pending.

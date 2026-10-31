@@ -40,23 +40,9 @@ const CaseDetailPage = lazy(() => import('@/pages/CaseDetailPage').then((module)
 const SpecialistReviewPage = lazy(() =>
   import('@/pages/SpecialistReviewPage').then((module) => ({ default: module.SpecialistReviewPage })),
 );
-const WorkflowPage = lazy(() => import('@/pages/outreach/WorkflowPage').then((module) => ({ default: module.WorkflowPage })));
-const TodayPage = lazy(() => import('@/pages/outreach/AgentPages').then((module) => ({ default: module.TodayPage })));
-const CampaignsPage = lazy(() => import('@/pages/outreach/AgentPages').then((module) => ({ default: module.CampaignsPage })));
-const CampaignDashboardPage = lazy(() =>
-  import('@/pages/outreach/AgentPages').then((module) => ({ default: module.CampaignDashboardPage })),
-);
+const FollowUpsPage = lazy(() => import('@/pages/FollowUpsPage').then((module) => ({ default: module.FollowUpsPage })));
 const ClientOutreachPage = lazy(() =>
   import('@/pages/outreach/ClientOutreachPage').then((module) => ({ default: module.ClientOutreachPage })),
-);
-const CampaignAdminListPage = lazy(() =>
-  import('@/pages/outreach/admin/CampaignPages').then((module) => ({ default: module.CampaignAdminListPage })),
-);
-const CampaignEditorPage = lazy(() =>
-  import('@/pages/outreach/admin/CampaignPages').then((module) => ({ default: module.CampaignEditorPage })),
-);
-const CampaignStatsPage = lazy(() =>
-  import('@/pages/outreach/admin/CampaignPages').then((module) => ({ default: module.CampaignStatsPage })),
 );
 const ClosuresPage = lazy(() => import('@/pages/outreach/admin/ToolsPages').then((module) => ({ default: module.ClosuresPage })));
 
@@ -426,26 +412,19 @@ export function App() {
                 }
               />
               <Route
-                path="outreach/workflows"
+                path="follow-ups"
                 element={
                   <RequireRole roles={agent}>
-                    <WorkflowPage />
+                    <FollowUpsPage />
                   </RequireRole>
                 }
               />
-              <Route
-                path="outreach/admin/workflows"
-                element={
-                  <RequireRole roles={admin}>
-                    <WorkflowPage admin />
-                  </RequireRole>
-                }
-              />
+              {/* Outreach Today became Follow-ups. */}
               <Route
                 path="outreach"
                 element={
                   <RequireRole roles={agent}>
-                    <TodayPage />
+                    <Navigate to="/app/follow-ups" replace />
                   </RequireRole>
                 }
               />
@@ -453,7 +432,7 @@ export function App() {
                 path="outreach/clients"
                 element={
                   <RequireRole roles={agent}>
-                    <Navigate to="/app/outreach" replace />
+                    <Navigate to="/app/follow-ups" replace />
                   </RequireRole>
                 }
               />
@@ -462,54 +441,6 @@ export function App() {
                 element={
                   <RequireRole roles={agent}>
                     <ClientOutreachPage />
-                  </RequireRole>
-                }
-              />
-              <Route
-                path="outreach/campaigns"
-                element={
-                  <RequireRole roles={agent}>
-                    <CampaignsPage />
-                  </RequireRole>
-                }
-              />
-              <Route
-                path="outreach/campaigns/:campaignId"
-                element={
-                  <RequireRole roles={agent}>
-                    <CampaignDashboardPage />
-                  </RequireRole>
-                }
-              />
-              <Route
-                path="outreach/admin/campaigns"
-                element={
-                  <RequireRole roles={admin}>
-                    <CampaignAdminListPage />
-                  </RequireRole>
-                }
-              />
-              <Route
-                path="outreach/admin/campaigns/new"
-                element={
-                  <RequireRole roles={admin}>
-                    <CampaignEditorPage />
-                  </RequireRole>
-                }
-              />
-              <Route
-                path="outreach/admin/campaigns/:campaignId"
-                element={
-                  <RequireRole roles={admin}>
-                    <CampaignEditorPage />
-                  </RequireRole>
-                }
-              />
-              <Route
-                path="outreach/admin/campaigns/:campaignId/stats"
-                element={
-                  <RequireRole roles={admin}>
-                    <CampaignStatsPage />
                   </RequireRole>
                 }
               />

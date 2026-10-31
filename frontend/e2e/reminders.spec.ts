@@ -2,34 +2,72 @@ import { expect, openClient, signIn, test, users } from './fixtures';
 
 const sgToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Singapore' }).format(new Date());
 
-test('an agent sends a drafted email from a reminder, snoozes one and marks one done', async ({ page }) => {
+test('an agent follows up from Overview: emails one client, records another as reached, then snoozes one on the board', async ({
+  page,
+}) => {
   await signIn(page, users.agent);
   const overdue = page.getByRole('region', { name: 'Overdue' });
   const today = page.getByRole('region', { name: 'Today' });
-  const comingUp = page.getByRole('region', { name: 'Coming up' });
-  await expect(overdue.getByText('Promised to send the home loan repricing comparison.')).toBeVisible();
-  await expect(comingUp.getByRole('link', { name: 'Charlotte Lee' })).toBeVisible();
-  await expect(comingUp.getByText(/Turns 55 · CPF Retirement Account is set up/)).toBeVisible();
+  // Overview keeps to what is overdue and due today; the rest of the week is on the Follow-ups page.
+  await expect(page.getByRole('region', { name: 'Coming up' })).toHaveCount(0);
 
-  const amelia = overdue.getByRole('listitem').filter({ hasText: 'Amelia Tan' });
-  await amelia.getByRole('button', { name: 'Draft email' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Email Amelia Tan' });
-  await expect(dialog.getByText('amelia.tan@example.sg')).toBeVisible();
-  await expect(dialog.getByLabel('Subject')).toHaveValue('Following up');
-  await expect(dialog.getByRole('complementary', { name: 'Remember about Amelia' })).toContainText('Best reached after 6pm');
-  await dialog.getByLabel('Subject').fill('Your home loan repricing comparison');
-  await dialog.getByRole('button', { name: 'Send from Gmail' }).click();
-  await expect(page.getByText('Sent to amelia.tan@example.sg from your Gmail. Reminder marked done.')).toBeVisible();
-  await expect(page.getByText('Promised to send the home loan repricing comparison.')).toHaveCount(0);
+  await overdue.getByRole('button', { name: /Amelia Tan/ }).click();
+  const amelia = page.getByRole('dialog', { name: 'Follow up with Amelia Tan' });
+  await expect(amelia.getByText('Promised to send the home loan repricing comparison.')).toBeVisible();
+  await expect(amelia.getByRole('region', { name: 'Remember about Amelia' })).toContainText('Best reached after 6pm');
+  await amelia.getByRole('radio', { name: 'Email' }).click();
+  await expect(amelia.getByText('amelia.tan@example.sg')).toBeVisible();
+  await expect(amelia.getByLabel('Subject')).toHaveValue('Following up');
+  await amelia.getByLabel('Subject').fill('Your home loan repricing comparison');
+  await amelia.getByRole('button', { name: 'Send and save' }).click();
+  await expect(page.getByText('Sent to amelia.tan@example.sg from your Gmail. Followed up with Amelia Tan.')).toBeVisible();
+  await expect(amelia).toBeHidden();
+  await expect(overdue.getByRole('button', { name: /Amelia Tan/ })).toHaveCount(0);
 
-  const charlotte = comingUp.getByRole('listitem').filter({ hasText: 'Charlotte Lee' });
+  await today.getByRole('button', { name: /Marcus Tan/ }).click();
+  const marcus = page.getByRole('dialog', { name: 'Follow up with Marcus Tan' });
+  await expect(marcus.getByText('Check the new card terminal is working for his shop.')).toBeVisible();
+  await expect(marcus.getByRole('radio', { name: 'Reached them' })).toBeChecked();
+  await marcus.getByLabel('Note (optional)').fill('Terminal fine now.');
+  await marcus.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Followed up with Marcus Tan.')).toBeVisible();
+  await expect(today.getByRole('button', { name: /Marcus Tan/ })).toHaveCount(0);
+
+  await page.getByRole('link', { name: /Open follow-ups/ }).click();
+  await expect(page).toHaveURL(/\/app\/follow-ups$/);
+  const week = page.locator('[data-follow-up-board]').getByRole('region', { name: 'This week' });
+  await week.getByRole('button', { name: /Charlotte Lee/ }).click();
+  const charlotte = page.getByRole('dialog', { name: 'Follow up with Charlotte Lee' });
   await charlotte.getByRole('button', { name: 'Snooze' }).click();
   await charlotte.getByRole('button', { name: 'Next week' }).click();
-  await expect(comingUp.getByRole('link', { name: 'Charlotte Lee' })).toHaveCount(0);
+  await expect(page.getByText('Snoozed until next week.')).toBeVisible();
+  await expect(week.getByRole('button', { name: /Charlotte Lee/ })).toHaveCount(0);
+});
 
-  const marcus = today.getByRole('listitem').filter({ hasText: 'Check the new card terminal' });
-  await marcus.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByText('Check the new card terminal is working for his shop.')).toHaveCount(0);
+test('Follow-ups shows each client once with their reasons, and books a callback through Outreach', async ({ page }) => {
+  await signIn(page, users.agent);
+  await page.goto('/app/outreach');
+  await expect(page).toHaveURL(/\/app\/follow-ups$/);
+  await expect(page.getByRole('heading', { name: 'Follow-ups', exact: true })).toBeVisible();
+  const board = page.locator('[data-follow-up-board]');
+  for (const column of ['Overdue', 'Today', 'This week']) await expect(board.getByRole('region', { name: column })).toBeVisible();
+  await expect(board.getByRole('region', { name: 'Anytime' })).toHaveCount(0);
+  // Campaign calls are not follow-ups.
+  await expect(board.getByRole('button', { name: /Tan Wei Ling/ })).toHaveCount(0);
+  // Amelia has an overdue note and more this week, but shows once.
+  await expect(board.getByRole('button', { name: /Amelia Tan/ })).toHaveCount(1);
+
+  await board
+    .getByRole('region', { name: 'Today' })
+    .getByRole('button', { name: /Marcus Lim/ })
+    .click();
+  const panel = page.getByRole('dialog', { name: 'Follow up with Marcus Lim' });
+  await expect(panel.getByText(/Callback · today/)).toBeVisible();
+  await panel.getByRole('radio', { name: 'Call back later' }).click();
+  await expect(panel.getByLabel('Call back on')).not.toHaveValue('');
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/^Callback with Marcus Lim booked for /)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test('a note with a remind-me date for today shows on Overview and the calendar', async ({ page }) => {
@@ -47,16 +85,22 @@ test('a note with a remind-me date for today shows on Overview and the calendar'
   ).toBeVisible();
 
   await page.getByRole('navigation').getByRole('link', { name: 'Overview' }).click();
-  await expect(page.getByRole('region', { name: 'Today' }).getByText('Ask about the Japan trip photos.')).toBeVisible();
+  await page
+    .getByRole('button', { name: /Amelia Tan/ })
+    .first()
+    .click();
+  await expect(page.getByRole('dialog', { name: 'Follow up with Amelia Tan' }).getByText('Ask about the Japan trip photos.')).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByRole('navigation').getByRole('link', { name: 'Calendar' }).click();
   await expect(page.getByRole('region', { name: 'Selected day' }).getByText('Ask about the Japan trip photos.')).toBeVisible();
 });
 
-test('without Gmail connected the draft cannot be sent and points to Connected apps', async ({ page }) => {
+test('without Gmail connected an email cannot be sent and points to Connected apps', async ({ page }) => {
   await signIn(page, users.otherAgent);
-  await page.getByRole('region', { name: 'Today' }).getByRole('button', { name: 'Draft email' }).first().click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText('Gmail is not connected')).toBeVisible();
-  await expect(dialog.getByRole('link', { name: 'Open Connected apps' })).toHaveAttribute('href', '/app/profile/connected-apps');
-  await expect(dialog.getByRole('button', { name: 'Send from Gmail' })).toBeDisabled();
+  await page.getByRole('region', { name: 'Today' }).getByRole('button').first().click();
+  const panel = page.getByRole('dialog');
+  await panel.getByRole('radio', { name: 'Email' }).click();
+  await expect(panel.getByText('Gmail is not connected')).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'Open Connected apps' })).toHaveAttribute('href', '/app/profile/connected-apps');
+  await expect(panel.getByRole('button', { name: 'Send and save' })).toBeDisabled();
 });

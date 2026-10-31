@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { TransactionPanel } from '@/pages/transactions/TransactionPanel';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { outreach } from '@/api/outreach';
 import { clientManagement } from '@/api/clientManagement';
 import type { AttemptQuery, LogAttemptResponse, TimelineType } from '@/api/outreachTypes';
-import { Frame, OutreachError, Pager, PriorityCell, QueryView, Section, Status } from '@/components/outreach/shared';
+import { Frame, OutreachError, Pager, QueryView, Section, Status } from '@/components/outreach/shared';
 import { LogAttemptDialog, type LogTarget } from '@/components/outreach/LogAttemptDialog';
 import { Button } from '@/components/ui/Button';
 import { Notice, CopyId, EmptyState } from '@/components/ui/misc';
@@ -112,28 +112,6 @@ export function ClientOutreachPage() {
                     <Button onClick={() => setTarget({ clientId, ...p.nextBestAction })}>Log attempt</Button>
                   </Section>
                 )}
-                <Section title="Campaign memberships">
-                  {p.campaigns.map((c) => (
-                    <div key={c.campaignId} className="space-y-2 border-b border-line-subtle pb-4">
-                      <div className="flex flex-wrap justify-between gap-2">
-                        <Link className="font-semibold hover:underline" to={`/app/outreach/campaigns/${c.campaignId}`}>
-                          {c.name}
-                        </Link>
-                        <span className="flex items-center gap-2 text-xs text-ink-secondary">
-                          Membership <Status value={c.status} />
-                        </span>
-                      </div>
-                      <p className="text-xs text-ink-secondary">
-                        {label(c.kind)} · {c.statusReason}
-                      </p>
-                      {c.availableFrom && <p className="font-mono text-xs">Available from {formatDateTime(c.availableFrom)}</p>}
-                      <p className="font-mono text-xs">
-                        Attempts {c.attemptsUsed}/{c.attemptCap}
-                      </p>
-                      <PriorityCell priority={c.priority} />
-                    </div>
-                  ))}
-                </Section>
               </div>
               <aside className="space-y-5">
                 <Section title="Contact details">
@@ -192,12 +170,6 @@ export function ClientOutreachPage() {
             </Section>
             <Section title="Attempt history">
               <div className="grid gap-3 sm:grid-cols-3">
-                <SelectField
-                  label="Campaign filter"
-                  value={filters.campaignId ?? ''}
-                  options={[{ value: '', label: 'All campaigns' }, ...p.campaigns.map((c) => ({ value: c.campaignId, label: c.name }))]}
-                  onChange={(e) => filter({ campaignId: e.target.value || undefined })}
-                />
                 <SelectField
                   label="Outcome filter"
                   value={filters.outcome ?? ''}
