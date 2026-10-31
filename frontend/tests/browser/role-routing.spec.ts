@@ -285,6 +285,28 @@ test('Agent inbox lists cases most urgent first, shows which rule each matched a
   await expect.poll(() => table()?.searchParams.get('priority')).toBe('0');
 });
 
+test('Agent inbox tabs and filters work above the cases, and a click anywhere on a row opens its case', async ({ page }) => {
+  await signedIn(page, 'AGENT');
+  const listed = await inboxStubs(page);
+  await page.goto('/app/cases/inbox');
+  const row = page.getByRole('row').filter({ hasText: 'CASE-2026-1001' });
+  await expect(row).toBeVisible();
+  // No link may stretch an overlay over its row: older Safari lets it escape the row and cover the tabs above.
+  const overlays = await page
+    .locator('tbody a')
+    .evaluateAll((links) => links.filter((link) => getComputedStyle(link, '::after').position === 'absolute').length);
+  expect(overlays).toBe(0);
+
+  await page.getByRole('tab', { name: /Flagged by me/ }).click();
+  await expect(page.getByRole('tab', { name: /Flagged by me/ })).toHaveAttribute('aria-selected', 'true');
+  await page.getByLabel('Priority').selectOption({ label: 'P1 · Card lost or stolen' });
+  await expect.poll(() => listed.at(-1)?.searchParams.get('priority')).toBe('1');
+  await expect(page).toHaveURL(/\/app\/cases\/inbox/);
+
+  await row.getByText('Outstanding').click();
+  await expect(page).toHaveURL(/\/app\/cases\/CASE-2026-1001$/);
+});
+
 test('Agent sees client birthdays and callbacks on the calendar, and opens the client from a day', async ({ page }) => {
   await signedIn(page, 'AGENT');
   const now = new Date();

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { type MouseEvent, useCallback, useEffect, useState } from 'react';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Flag, Mail, Plus } from 'lucide-react';
 import { CasePageFrame } from '../components/layout/AppShell';
 import { CaseStatusBadge } from '../components/ui/CaseStatusBadge';
@@ -51,7 +51,7 @@ function PriorityCell({ c }: { c: CaseSummary }) {
   if (!c.priority) return <span className="text-ink-muted">{c.nextStatuses.length === 0 ? 'Closed' : 'No rule'}</span>;
   const because = c.priority.because.join('; ');
   return (
-    <div className="relative z-[1] flex min-w-0 items-center gap-2" title={because}>
+    <div className="flex min-w-0 items-center gap-2" title={because}>
       <Pill tone={priorityTone(c.priority.rank)}>
         <span className="tnum">P{c.priority.rank}</span>
       </Pill>
@@ -95,8 +95,26 @@ export function CaseInboxPage() {
   return returnTarget ? <Navigate to={returnTarget} replace /> : <CaseInbox />;
 }
 
+/**
+ * A click anywhere on a row opens its case. The row handles it rather than a link stretched over it with
+ * `::after { position: absolute; inset: 0 }`: older Safari ignores `position: relative` on a table row, so that overlay
+ * grew to cover the page and caught clicks meant for the tabs and filters above.
+ */
+function useOpenFromRow() {
+  const navigate = useNavigate();
+  return (event: MouseEvent<HTMLTableRowElement>, caseNumber: string) => {
+    // The case link and any control in the row do their own thing, and selecting text is not a click to open.
+    if ((event.target as Element).closest('a, button, input, select, textarea, label, summary')) return;
+    if (window.getSelection()?.toString()) return;
+    const path = `/app/cases/${caseNumber}`;
+    if (event.metaKey || event.ctrlKey) window.open(path, '_blank', 'noopener');
+    else navigate(path);
+  };
+}
+
 function CaseInbox() {
   const api = useCasesApi();
+  const openFromRow = useOpenFromRow();
   const mailboxApi = useMailboxApi();
   const sourcesApi = useMeetingSourcesApi();
   const [view, setView] = useState<View>('ALL');
@@ -275,15 +293,19 @@ function CaseInbox() {
               </THead>
               <tbody>
                 {items.map((c) => (
-                  <Tr key={c.caseNumber} className="relative h-12 [&>td]:whitespace-nowrap">
+                  <Tr
+                    key={c.caseNumber}
+                    className="h-12 cursor-pointer [&>td]:whitespace-nowrap"
+                    onClick={(e) => openFromRow(e, c.caseNumber)}
+                  >
                     <Td>
                       <PriorityCell c={c} />
                     </Td>
                     <Td className="max-w-0">
-                      {/* The request link stretches over the whole row, so any cell opens the case. */}
+                      {/* The row opens the case on click; this link is the keyboard and screen-reader way in. */}
                       <Link
                         to={`/app/cases/${c.caseNumber}`}
-                        className="flex min-w-0 items-center gap-1.5 font-medium text-ink after:absolute after:inset-0 hover:underline focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-slate-900"
+                        className="flex min-w-0 items-center gap-1.5 rounded-sm font-medium text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
                       >
                         {c.source === 'GMAIL' && <Mail className="size-3.5 shrink-0 text-ink-muted" aria-label="From email" />}
                         <span className="truncate">{c.subject || c.details}</span>
@@ -314,10 +336,7 @@ function CaseInbox() {
                       )}
                     </Td>
                     <Td className="text-right text-ink-secondary tnum">
-                      {/* Above the row link, so the full date shows on hover. */}
-                      <span className="relative z-[1]" title={formatCaseDate(c.receivedAt ?? c.createdAt)}>
-                        {formatRelative(c.receivedAt ?? c.createdAt)}
-                      </span>
+                      <span title={formatCaseDate(c.receivedAt ?? c.createdAt)}>{formatRelative(c.receivedAt ?? c.createdAt)}</span>
                     </Td>
                   </Tr>
                 ))}
