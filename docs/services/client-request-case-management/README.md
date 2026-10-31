@@ -50,7 +50,7 @@ An Agent can add facts from a meeting with the case's client. **Find meetings** 
 
 ## Client memory
 
-An Agent can give a meeting transcript or a few typed lines about one of their clients, outside any case. The model suggests the moments and promises worth coming back to, and code keeps only quotes found in the text and works out each date. Nothing is stored here: the Agent keeps what they choose as Client Management notes with remind-me dates. It uses the same model setting as classification. See [api](api.md) for the rules.
+An Agent can give a meeting transcript or a few typed lines about one of their clients, outside any case. The model suggests the moments and promises worth coming back to, and code keeps only quotes found in the text and works out each date. Nothing is stored here: the Agent keeps what they choose as Client Management notes with remind-me dates. It uses the same model setting as classification. The Agent can also speak their notes: the case service signs a short-lived Amazon Transcribe streaming address and the browser streams the microphone there itself, so no audio reaches or stays in this service. See [api](api.md) for the rules.
 
 ## Component details
 

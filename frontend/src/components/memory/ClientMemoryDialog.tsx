@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Brain, FileUp, Handshake, Sparkles } from 'lucide-react';
-import { clientManagement } from '@/api/clientManagement';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Brain, FileUp, Handshake, Mic, Sparkles, Square } from 'lucide-react';
+import { allMyClients, clientManagement } from '@/api/clientManagement';
 import type { MemoryReading, MemorySource } from '@/api/clientRequests';
 import type { AddClientNoteRequest } from '@/api/schema';
 import { useMailboxApi } from '@/api/useCasesApi';
@@ -24,10 +24,14 @@ import {
   whenLabel,
 } from '@/lib/clientMemory';
 import { NOTE_KIND_LABEL } from '@/lib/clientNotes';
+import { type Dictation, MAX_TAKE_SECONDS, startDictation } from '@/lib/dictation';
 import { describeError, fieldErrorMap } from '@/lib/errors';
 import { notesKey } from '@/pages/clients/ClientNotes';
 
-const SOURCES: Array<{ value: MemorySource; label: string }> = [
+/** How the Agent gives the conversation. Speaking and typing are both the Agent's own notes. */
+type Mode = 'SPEAK' | MemorySource;
+const SPEAK: { value: Mode; label: string } = { value: 'SPEAK', label: 'Speak' };
+const WRITE: Array<{ value: Mode; label: string }> = [
   { value: 'DEBRIEF', label: 'Type notes' },
   { value: 'TRANSCRIPT', label: 'Meeting transcript' },
 ];
@@ -41,20 +45,19 @@ interface Choice {
 }
 
 /**
- * Client memory from a conversation: the Agent types a few lines or gives a meeting transcript, AI suggests the moments
- * and promises worth coming back to, and the Agent ticks what to keep. Each kept item becomes a client note with a
- * remind-me day, so it comes back on Overview and the calendar. Nothing is kept until the Agent saves.
+ * Client memory from a conversation: the Agent speaks or types a few lines, or gives a meeting transcript, AI suggests
+ * the moments and promises worth coming back to, and the Agent ticks what to keep. Each kept item becomes a client note
+ * with a remind-me day, so it comes back on Overview and the calendar. Nothing is kept until the Agent saves. Opened
+ * without a client (from the top bar), it asks which client first.
  */
 export function ClientMemoryDialog({
   open,
   onClose,
-  clientId,
-  firstName,
+  client,
 }: {
   open: boolean;
   onClose: () => void;
-  clientId: string;
-  firstName: string;
+  client?: { clientId: string; firstName: string };
 }) {
   const me = useCurrentUser();
   const mailbox = useMailboxApi();
@@ -63,7 +66,19 @@ export function ClientMemoryDialog({
   const today = sgDate(new Date());
   const file = useRef<HTMLInputElement>(null);
 
-  const [source, setSource] = useState<MemorySource>('DEBRIEF');
+  const options = useQuery({ queryKey: ['client-memory', 'options'], queryFn: mailbox.memoryOptions, enabled: open, staleTime: 300_000 });
+  const clients = useQuery({ queryKey: ['calendar', 'clients'], queryFn: allMyClients, enabled: open && !client });
+  const [pickedClient, setPickedClient] = useState('');
+  const picked = clients.data?.find((c) => c.clientId === pickedClient);
+  const target = client ?? (picked ? { clientId: picked.clientId, firstName: picked.firstName } : null);
+  const clientId = target?.clientId ?? '';
+  const firstName = target?.firstName ?? 'the client';
+
+  const speaking = options.data?.speaking ?? false;
+  const [chosenMode, setChosenMode] = useState<Mode | null>(null);
+  const mode: Mode = chosenMode === 'SPEAK' && !speaking ? 'DEBRIEF' : (chosenMode ?? (speaking ? 'SPEAK' : 'DEBRIEF'));
+  const source: MemorySource = mode === 'TRANSCRIPT' ? 'TRANSCRIPT' : 'DEBRIEF';
+  const setSource = (value: Mode) => setChosenMode(value);
   const [text, setText] = useState('');
   const [chosenSpeaker, setChosenSpeaker] = useState<string | null>(null);
   const [meetingDate, setMeetingDate] = useState(today);
@@ -129,7 +144,8 @@ export function ClientMemoryDialog({
   });
 
   function close() {
-    setSource('DEBRIEF');
+    setChosenMode(null);
+    setPickedClient('');
     setText('');
     setChosenSpeaker(null);
     setMeetingDate(today);
@@ -164,11 +180,11 @@ export function ClientMemoryDialog({
     <Dialog
       open={open}
       onClose={close}
-      title={`Add to ${firstName}'s memory`}
+      title={target ? `Add to ${firstName}'s memory` : 'Add to client memory'}
       description={
         reading
           ? 'AI suggestions from what you gave. Tick what to keep; each becomes a note, and dated ones come back as reminders.'
-          : 'Type a few lines about your conversation, or give the meeting transcript. AI picks out what to remember; you choose what to keep.'
+          : 'Say or type a few lines about your conversation, or give the meeting transcript. AI picks out what to remember; you choose what to keep.'
       }
       size="wide"
       scrollable
@@ -189,7 +205,7 @@ export function ClientMemoryDialog({
             <Button
               variant="primary"
               icon={<Sparkles className="size-3.5" />}
-              disabled={text.trim().length < 10 || (speakers.length > 0 && !agentSpeaker)}
+              disabled={!target || text.trim().length < 10 || (speakers.length > 0 && !agentSpeaker)}
               loading={read.isPending}
               onClick={() => read.mutate()}
             >
@@ -201,7 +217,25 @@ export function ClientMemoryDialog({
     >
       {!reading ? (
         <div className="grid gap-4">
-          <Segmented label="What you have" value={source} onChange={setSource} options={SOURCES} />
+          {!client && (
+            <SelectField
+              label="Which client?"
+              value={pickedClient}
+              placeholder={clients.isPending ? 'Loading your clients…' : 'Choose a client'}
+              options={[...(clients.data ?? [])]
+                .sort((a, b) => `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`))
+                .map((c) => ({ value: c.clientId, label: `${c.firstName} ${c.lastName}` }))}
+              onChange={(e) => setPickedClient(e.target.value)}
+              className="max-w-sm"
+            />
+          )}
+          <Segmented label="What you have" value={mode} onChange={setSource} options={speaking ? [SPEAK, ...WRITE] : WRITE} />
+          {mode === 'SPEAK' && (
+            <SpeakPanel
+              clientId={target ? clientId : null}
+              onHeard={(words) => setText((before) => (before.trim() ? `${before.trim()} ${words}` : words))}
+            />
+          )}
           {source === 'TRANSCRIPT' && (
             <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-secondary">
               <Button icon={<FileUp className="size-3.5" />} onClick={() => file.current?.click()}>
@@ -212,19 +246,27 @@ export function ClientMemoryDialog({
             </div>
           )}
           {fileNote && <p className="text-[13px] text-ink-secondary">{fileNote}</p>}
-          <TextAreaField
-            label={source === 'DEBRIEF' ? 'What did you talk about?' : 'Transcript'}
-            value={text}
-            maxLength={MAX_MEMORY_TEXT}
-            mono={source === 'TRANSCRIPT'}
-            onChange={(e) => setText(e.target.value)}
-            error={errors.text}
-            placeholder={
-              source === 'DEBRIEF'
-                ? `e.g. ${firstName}'s daughter is getting married in March. Her FD matures on 12 Dec. I said I'd send new rates by Friday.`
-                : 'Maya Lim: How was the holiday?\nAmelia Tan: Lovely. My daughter is getting married in March!'
-            }
-          />
+          {(mode !== 'SPEAK' || text) && (
+            <TextAreaField
+              label={
+                mode === 'SPEAK'
+                  ? 'What you said (fix any word it misheard)'
+                  : source === 'DEBRIEF'
+                    ? 'What did you talk about?'
+                    : 'Transcript'
+              }
+              value={text}
+              maxLength={MAX_MEMORY_TEXT}
+              mono={source === 'TRANSCRIPT'}
+              onChange={(e) => setText(e.target.value)}
+              error={errors.text}
+              placeholder={
+                source === 'DEBRIEF'
+                  ? `e.g. ${firstName}'s daughter is getting married in March. Her FD matures on 12 Dec. I said I'd send new rates by Friday.`
+                  : 'Maya Lim: How was the holiday?\nAmelia Tan: Lovely. My daughter is getting married in March!'
+              }
+            />
+          )}
           <div className="flex flex-wrap items-end gap-3">
             {source === 'TRANSCRIPT' && speakers.length > 0 && (
               <SelectField
@@ -379,5 +421,102 @@ function SuggestionRow({
         className="w-44"
       />
     </li>
+  );
+}
+
+/**
+ * Press, talk, press again. The words show as they are heard and, once the Agent stops, join the editable notes. The
+ * microphone streams to Amazon Transcribe through an address the case service signs; nothing is recorded or kept.
+ */
+function SpeakPanel({ clientId, onHeard }: { clientId: string | null; onHeard: (words: string) => void }) {
+  const mailbox = useMailboxApi();
+  const [state, setState] = useState<'idle' | 'starting' | 'listening' | 'finishing'>('idle');
+  const [live, setLive] = useState({ settled: '', speaking: '' });
+  const [error, setError] = useState<string | null>(null);
+  const [seconds, setSeconds] = useState(0);
+  const take = useRef<Dictation | null>(null);
+
+  async function begin() {
+    if (!clientId) return;
+    setError(null);
+    setLive({ settled: '', speaking: '' });
+    setSeconds(0);
+    setState('starting');
+    try {
+      const session = await mailbox.startSpeech(clientId);
+      take.current = await startDictation(session, {
+        onWords: (settled, speaking) => setLive({ settled, speaking }),
+        onError: (message) => setError(message),
+      });
+      setState('listening');
+    } catch (e) {
+      setError(describeError(e).message);
+      setState('idle');
+    }
+  }
+
+  async function finish() {
+    const current = take.current;
+    take.current = null;
+    if (!current) return;
+    setState('finishing');
+    const words = (await current.stop()).trim();
+    setLive({ settled: '', speaking: '' });
+    setState('idle');
+    if (words) onHeard(words);
+  }
+
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+  useEffect(() => {
+    if (state !== 'listening') return;
+    const started = Date.now();
+    const timer = setInterval(() => {
+      const elapsed = Math.floor((Date.now() - started) / 1000);
+      setSeconds(elapsed);
+      if (elapsed >= MAX_TAKE_SECONDS) void finishRef.current();
+    }, 500);
+    return () => clearInterval(timer);
+  }, [state]);
+  // Closing the dialog mid-take stops the microphone.
+  useEffect(() => () => void take.current?.stop(), []);
+
+  const listening = state === 'listening';
+  const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const status = !clientId
+    ? 'Choose the client first.'
+    : state === 'starting'
+      ? 'Connecting…'
+      : listening
+        ? `Listening · ${clock} · press to stop`
+        : state === 'finishing'
+          ? 'Finishing…'
+          : 'Press and talk: what they shared, and what you promised.';
+
+  return (
+    <div className="grid justify-items-center gap-3 rounded-lg border border-line bg-slate-50 px-4 py-6 text-center">
+      <button
+        type="button"
+        aria-label={listening ? 'Stop speaking' : 'Start speaking'}
+        aria-pressed={listening}
+        disabled={!clientId || state === 'starting' || state === 'finishing'}
+        onClick={() => void (listening ? finish() : begin())}
+        className={`grid size-16 place-items-center rounded-full text-white transition-colors disabled:opacity-50 ${
+          listening ? 'animate-pulse bg-rose-600 hover:bg-rose-700' : 'bg-slate-900 hover:bg-slate-700'
+        }`}
+      >
+        {listening ? <Square className="size-5" aria-hidden /> : <Mic className="size-6" aria-hidden />}
+      </button>
+      <p className="text-[13px] text-ink-secondary tnum">{status}</p>
+      {(live.settled || live.speaking) && (
+        <p aria-live="polite" className="max-w-xl text-[15px] leading-relaxed text-ink">
+          {live.settled} <span className="text-ink-muted">{live.speaking}</span>
+        </p>
+      )}
+      {error && <Notice tone="rose">{error}</Notice>}
+      <p className="max-w-md text-xs text-ink-muted">
+        Your voice goes to Amazon Transcribe in Singapore to become text. It isn't recorded or kept.
+      </p>
+    </div>
   );
 }

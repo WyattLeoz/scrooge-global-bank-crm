@@ -30,6 +30,7 @@ import { useCurrentUser, useSession } from '@/auth/session';
 import { initials, roleLabel } from '@/lib/format';
 import { Monogram } from '@/components/ui/misc';
 import { TopBarTargets } from './TopBarSlot';
+import { DebriefButton } from '@/components/memory/DebriefButton';
 import { BrandIcon } from './BrandIcon';
 import { ComplianceFooter } from './ComplianceFooter';
 
@@ -228,6 +229,8 @@ export function AppShell() {
     location.pathname.startsWith('/app/cases/inbox') ||
     location.pathname.startsWith('/app/cases/CASE-') ||
     location.pathname.startsWith('/app/specialist');
+  // A client's own page offers Add to memory for that client instead.
+  const onClientPage = /^\/app\/clients\/[0-9a-f-]{36}(\/|$)/i.test(location.pathname);
   const isSpecialist = location.pathname.startsWith('/app/specialist') || new URLSearchParams(location.search).get('view') === 'specialist';
 
   return (
@@ -283,6 +286,7 @@ export function AppShell() {
               </button>
               <span className="h-5 w-px bg-line" aria-hidden />
             </div>
+            {!readOnlyAdmin && !onClientPage && <DebriefButton />}
             <div ref={setActions} className="flex items-center gap-2" />
           </header>
 

@@ -60,6 +60,12 @@ crm:
       timeout-seconds: ${CRM_CLASSIFICATION_TIMEOUT_SECONDS:20}
       # Below this a model's answer is still used but marked for the agent to confirm.
       min-confidence: ${CRM_CLASSIFICATION_MIN_CONFIDENCE:0.6}
+    transcription:
+      # off: no Speak option; transcribe: Amazon Transcribe streaming, opened by the browser with a short-lived signed
+      # address from this service (the task role needs transcribe:StartStreamTranscriptionWebSocket).
+      provider: ${CRM_TRANSCRIPTION_PROVIDER:off}
+      language-code: ${CRM_TRANSCRIPTION_LANGUAGE_CODE:en-GB}
+      region: ${CRM_TRANSCRIPTION_REGION:${AWS_REGION:}}
     meetings:
       # fireflies: each agent saves their own Fireflies key and connects Google Calendar through Gmail;
       # seed: bundled synthetic meetings, no network, for local runs and demos.

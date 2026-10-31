@@ -85,4 +85,27 @@ class ClientMemoryControllerTest {
         assertThat(mvc.post().uri(URI).header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON).content(BODY))
             .hasStatus(HttpStatus.CONFLICT).bodyJson().extractingPath("$.detail").asString().contains("needs the AI model");
     }
+
+    @Test
+    void saysWhatIsSwitchedOnAndHandsOutASpeechAddress() {
+        when(memory.options()).thenReturn(new ClientMemoryService.Options(true, true));
+        when(memory.listen("agent-1", "c-1")).thenReturn(new com.scrooge.crm.clientrequest.domain.memory.SpeechToTextPort.LiveSession(
+            "wss://transcribestreaming.example:8443/x", "en-GB", 16_000, java.time.Instant.parse("2026-10-31T09:35:00Z")));
+
+        assertThat(mvc.get().uri("/api/v1/mailbox/client-memory").header("X-Agent-Id", "agent-1"))
+            .hasStatus(HttpStatus.OK).bodyJson().extractingPath("$.speaking").isEqualTo(true);
+        var started = mvc.post().uri("/api/v1/mailbox/client-memory/speech-sessions").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"clientId\":\" c-1 \"}");
+        assertThat(started).hasStatus(HttpStatus.CREATED).bodyJson().extractingPath("$.sampleRate").isEqualTo(16_000);
+        assertThat(started).bodyJson().extractingPath("$.url").isEqualTo("wss://transcribestreaming.example:8443/x");
+    }
+
+    @Test
+    void speakingSwitchedOffIs409() {
+        when(memory.listen(any(), any())).thenThrow(new ClientMemoryException.SpeechOff());
+
+        assertThat(mvc.post().uri("/api/v1/mailbox/client-memory/speech-sessions").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"clientId\":\"c-1\"}"))
+            .hasStatus(HttpStatus.CONFLICT).bodyJson().extractingPath("$.type").asString().endsWith("client-memory-speech-off");
+    }
 }

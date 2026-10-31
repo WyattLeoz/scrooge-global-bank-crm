@@ -47,8 +47,9 @@ class ClientMemoryServiceTest {
 
     private final ClientDirectoryPort directory = mock(ClientDirectoryPort.class);
     private final LanguageModelPort model = mock(LanguageModelPort.class);
+    private final SpeechToTextPort speech = mock(SpeechToTextPort.class);
     private final AuditOutboxRepository audits = mock(AuditOutboxRepository.class);
-    private final ClientMemoryService service = new ClientMemoryService(directory, model, audits, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final ClientMemoryService service = new ClientMemoryService(directory, model, speech, audits, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void setUp() {
@@ -141,5 +142,28 @@ class ClientMemoryServiceTest {
         assertThatThrownBy(() -> service.read("agent-1", AMELIA.clientId(), Source.TRANSCRIPT, TRANSCRIPT, "Maya Lim", null))
             .isInstanceOf(ClientMemoryException.Unavailable.class);
         verify(audits, times(1)).save(any());
+    }
+
+    @Test
+    void speakingNeedsTheModelAndSpeechAndOnlyForTheAgentsOwnClient() {
+        SpeechToTextPort.LiveSession session = new SpeechToTextPort.LiveSession("wss://example", "en-GB", 16_000, NOW.plusSeconds(300));
+        when(speech.isEnabled()).thenReturn(true);
+        when(speech.open()).thenReturn(session);
+
+        assertThat(service.listen("agent-1", AMELIA.clientId())).isEqualTo(session);
+        assertThat(service.options()).isEqualTo(new ClientMemoryService.Options(true, true));
+
+        when(directory.myClient("someone-else")).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.listen("agent-1", "someone-else")).isInstanceOf(CaseAccessDeniedException.class);
+
+        when(speech.isEnabled()).thenReturn(false);
+        assertThatThrownBy(() -> service.listen("agent-1", AMELIA.clientId())).isInstanceOf(ClientMemoryException.SpeechOff.class);
+        assertThat(service.options()).isEqualTo(new ClientMemoryService.Options(true, false));
+
+        when(model.isEnabled()).thenReturn(false);
+        when(speech.isEnabled()).thenReturn(true);
+        assertThatThrownBy(() -> service.listen("agent-1", AMELIA.clientId())).isInstanceOf(ClientMemoryException.ModelOff.class);
+        assertThat(service.options()).isEqualTo(new ClientMemoryService.Options(false, false));
+        verify(speech, times(1)).open();
     }
 }

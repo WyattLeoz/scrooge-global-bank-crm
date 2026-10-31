@@ -17,6 +17,7 @@ test('an agent keeps what matters from typed notes as dated client notes', async
   await openClient(page, 'Amelia Tan');
   await page.getByRole('button', { name: 'Add to memory' }).click();
   const dialog = page.getByRole('dialog', { name: "Add to Amelia's memory" });
+  await dialog.getByRole('radio', { name: 'Type notes' }).click();
   await dialog
     .getByLabel('What did you talk about?')
     .fill('Coffee at Tiong Bahru. Her fixed deposit matures on 12 December. She prefers WhatsApp to calls.');
@@ -73,4 +74,41 @@ test('nothing is read until there is enough to read, and a transcript needs the 
   await expect(read).toBeDisabled();
   await dialog.getByLabel('Which speaker are you?').selectOption('Ben Ong');
   await expect(read).toBeEnabled();
+});
+
+test('from anywhere, Debrief asks for the client, then the agent speaks their notes', async ({ page }) => {
+  await signIn(page, users.agent);
+  await page.getByRole('button', { name: 'Debrief' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add to client memory' });
+  await expect(dialog.getByRole('radio', { name: 'Speak' })).toHaveAttribute('aria-checked', 'true');
+  await expect(dialog.getByRole('button', { name: 'Start speaking' })).toBeDisabled();
+  await dialog.getByLabel('Which client?').selectOption({ label: 'Amelia Tan' });
+  // Once the client is chosen the dialog is theirs.
+  const memory = page.getByRole('dialog', { name: "Add to Amelia's memory" });
+  await expect(memory).toBeVisible();
+
+  // The mock workspace has no speech service; it plays scripted words instead of using the microphone.
+  await memory.getByRole('button', { name: 'Start speaking' }).click();
+  await expect(memory.getByText(/Listening · 0:0\d · press to stop/)).toBeVisible();
+  await expect(memory.getByText(/by Friday/)).toBeVisible();
+  await memory.getByRole('button', { name: 'Stop speaking' }).click();
+  const said = memory.getByLabel('What you said (fix any word it misheard)');
+  await expect(said).toHaveValue(/Her daughter Rachel is getting married in March\./);
+  await said.fill(`${await said.inputValue()} She prefers WhatsApp to calls.`);
+
+  await memory.getByRole('button', { name: 'Find what to remember' }).click();
+  await expect(memory.getByRole('region', { name: "Moments in Amelia's life" }).getByRole('listitem')).toHaveCount(3);
+  await expect(memory.getByRole('region', { name: 'What you promised' }).getByRole('listitem')).toHaveCount(1);
+  await memory.getByRole('button', { name: 'Save 4 to memory' }).click();
+  await expect(page.getByText("Saved 4 to Amelia's memory.")).toBeVisible();
+});
+
+test("on a client's own page, Add to memory opens on Speak and the top-bar Debrief is not shown", async ({ page }) => {
+  await signIn(page, users.agent);
+  await openClient(page, 'Amelia Tan');
+  await expect(page.getByRole('button', { name: 'Debrief' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add to memory' }).click();
+  const dialog = page.getByRole('dialog', { name: "Add to Amelia's memory" });
+  await expect(dialog.getByRole('radio', { name: 'Speak' })).toHaveAttribute('aria-checked', 'true');
+  await expect(dialog.getByLabel('Which client?')).toHaveCount(0);
 });

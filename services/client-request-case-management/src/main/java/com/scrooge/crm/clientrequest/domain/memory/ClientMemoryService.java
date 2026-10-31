@@ -33,14 +33,40 @@ public class ClientMemoryService {
 
     private final ClientDirectoryPort directory;
     private final LanguageModelPort model;
+    private final SpeechToTextPort speech;
     private final AuditOutboxRepository audits;
     private final Clock clock;
 
-    public ClientMemoryService(ClientDirectoryPort directory, LanguageModelPort model, AuditOutboxRepository audits, Clock clock) {
+    public ClientMemoryService(ClientDirectoryPort directory, LanguageModelPort model, SpeechToTextPort speech,
+                               AuditOutboxRepository audits, Clock clock) {
         this.directory = directory;
         this.model = model;
+        this.speech = speech;
         this.audits = audits;
         this.clock = clock;
+    }
+
+    /** What this deployment can do: read text needs the model, and speaking also needs speech to text. */
+    public record Options(boolean reading, boolean speaking) {
+    }
+
+    public Options options() {
+        return new Options(model.isEnabled(), model.isEnabled() && speech.isEnabled());
+    }
+
+    /**
+     * A short-lived address for the browser to stream the agent's own spoken notes about one of their clients to the
+     * speech service and read the words back. The words come back to the agent, who reads them with {@link #read}.
+     */
+    public SpeechToTextPort.LiveSession listen(String agentId, String clientId) {
+        if (!model.isEnabled()) {
+            throw new ClientMemoryException.ModelOff();
+        }
+        if (!speech.isEnabled()) {
+            throw new ClientMemoryException.SpeechOff();
+        }
+        directory.myClient(clientId).orElseThrow(() -> new CaseAccessDeniedException(agentId, clientId));
+        return speech.open();
     }
 
     /** A meeting transcript with speakers, or the agent's own typed notes. */

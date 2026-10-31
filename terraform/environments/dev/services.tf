@@ -126,6 +126,11 @@ locals {
         Effect = "Allow", Action = ["bedrock:InvokeModel"], Resource = ["arn:aws:bedrock:*::foundation-model/*", "arn:aws:bedrock:${var.aws_region}:${data.aws_caller_identity.current.account_id}:inference-profile/*"]
       },
       {
+        # Client memory: signs short-lived Amazon Transcribe streaming addresses that the Agent's browser opens itself.
+        # Transcribe streaming has no resource-level permissions, so the resource is "*".
+        Effect = "Allow", Action = ["transcribe:StartStreamTranscriptionWebSocket"], Resource = ["*"]
+      },
+      {
         # Attachments it stores and agents download; documents are encrypted with the main key (granted below).
         Effect = "Allow", Action = ["s3:PutObject", "s3:GetObject"], Resource = ["${aws_s3_bucket.documents.arn}/${local.document_read_prefix}*"]
       },
@@ -259,6 +264,9 @@ locals {
       CRM_CLASSIFICATION_PROVIDER = var.case_classification_model_id == "" ? "keywords" : "bedrock"
       CRM_CLASSIFICATION_MODEL_ID = var.case_classification_model_id
       CRM_CLASSIFICATION_REGION   = var.aws_region
+      # Client memory's Speak option: Amazon Transcribe streaming in this region, opened by the browser.
+      CRM_TRANSCRIPTION_PROVIDER = "transcribe"
+      CRM_TRANSCRIPTION_REGION   = var.aws_region
       # Attachments are stored in the documents bucket and read by the document reader Lambda.
       CRM_DOCUMENTS_PROVIDER           = "reader"
       CRM_DOCUMENTS_REGION             = var.aws_region

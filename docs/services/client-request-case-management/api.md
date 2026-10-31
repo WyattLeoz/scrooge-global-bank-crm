@@ -24,7 +24,7 @@ Working directory for component commands and source paths: `services/client-requ
 | GET | `/{caseNumber}/client-context` | The client's profile, accounts, last 90 days of transactions with rule-based findings, and their other cases |
 | POST | `/{caseNumber}/reply-draft` | A suggested reply for the agent to edit; nothing is sent or stored |
 
-Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Google's redirect), `POST /disconnect`, `GET`/`PUT /preferences`, `POST /fetch`, `POST /messages`, `POST /client-memory/readings`.
+Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Google's redirect), `POST /disconnect`, `GET`/`PUT /preferences`, `POST /fetch`, `POST /messages`, `GET /client-memory`, `POST /client-memory/speech-sessions`, `POST /client-memory/readings`.
 
 **Emailing a client outside a case** (`POST /api/v1/mailbox/messages`, `{clientId, subject, body}`, `201` with `{messageId, to, sentAt}`). Reminders use it for a birthday or check-in email.
 
@@ -51,6 +51,15 @@ Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Goo
 - **Who:** Agents only, for their own clients, checked against Client Management with the Agent's credentials (`403 client-access-denied` otherwise).
 - **Errors:** `409 client-memory-needs-model` when the AI model is off, `503` when it can't be reached, and `422 client-memory-unreadable` after two unusable answers.
 - **Audit:** `CASE_CLIENT_MEMORY_READ` with the client and the Agent, and none of the text.
+
+**Speaking client memory** (Speak, in the same dialog). The Agent's spoken notes become text in the browser, and then go through the readings endpoint above as a `DEBRIEF`.
+
+- **`GET /api/v1/mailbox/client-memory`:** `{reading, speaking}`, so the app offers only what this deployment has switched on. Speaking needs the AI model and `CRM_TRANSCRIPTION_PROVIDER=transcribe`.
+- **`POST /api/v1/mailbox/client-memory/speech-sessions`** with `{clientId}`: `201` with `{url, languageCode, sampleRate, expiresAt}`. The `url` is an Amazon Transcribe streaming WebSocket address, signed with the task role (Signature Version 4, query-signed) and good to open for 5 minutes.
+- **Audio path:** the browser streams the microphone straight to Transcribe in the deployment's region as 16 kHz 16-bit mono PCM, and reads the words back as they are heard. No audio passes through or is stored by this service.
+- **Who:** Agents only, for their own clients (`403 client-access-denied` otherwise). `409 client-memory-speech-off` when speaking is switched off, and `409 client-memory-needs-model` when the model is.
+- **Language:** `CRM_TRANSCRIPTION_LANGUAGE_CODE`, British English (`en-GB`) by default. Transcribe has no Singapore English.
+- **Permission:** the task role needs `transcribe:StartStreamTranscriptionWebSocket`.
 
 Errors use RFC 9457 problem details.
 

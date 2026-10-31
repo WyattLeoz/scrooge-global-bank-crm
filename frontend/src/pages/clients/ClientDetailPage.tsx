@@ -374,7 +374,11 @@ export function ClientDetailPage() {
 
       {canWrite && <VerifyDialog client={c} open={verifyOpen} onClose={() => setVerifyOpen(false)} />}
       {canWrite && (
-        <ClientMemoryDialog open={memoryOpen} onClose={() => setMemoryOpen(false)} clientId={c.clientId} firstName={c.firstName} />
+        <ClientMemoryDialog
+          open={memoryOpen}
+          onClose={() => setMemoryOpen(false)}
+          client={{ clientId: c.clientId, firstName: c.firstName }}
+        />
       )}
     </>
   );

@@ -473,6 +473,20 @@ export function createMailboxApi(agentId: string) {
       API_MODE === 'mock'
         ? request<MemoryReading>('/api/v1/mailbox/client-memory/readings', { method: 'POST', body, userInitiated: true })
         : call<MemoryReading>(agentId, '/mailbox/client-memory/readings', { method: 'POST', body }),
+    /** Whether reading and speaking client memory are switched on; the mock workspace answers it locally. */
+    memoryOptions: () =>
+      API_MODE === 'mock'
+        ? request<ClientMemoryOptions>('/api/v1/mailbox/client-memory')
+        : call<ClientMemoryOptions>(agentId, '/mailbox/client-memory'),
+    /** A short-lived address for the browser to stream the Agent's spoken notes to Amazon Transcribe. */
+    startSpeech: (clientId: string) =>
+      API_MODE === 'mock'
+        ? request<SpeechSession>('/api/v1/mailbox/client-memory/speech-sessions', {
+            method: 'POST',
+            body: { clientId },
+            userInitiated: true,
+          })
+        : call<SpeechSession>(agentId, '/mailbox/client-memory/speech-sessions', { method: 'POST', body: { clientId } }),
     /** Gmail status for the reminders draft; the mock workspace answers it locally. */
     sendingStatus: () => (API_MODE === 'mock' ? request<MailboxStatus>('/api/v1/mailbox') : call<MailboxStatus>(agentId, '/mailbox')),
   };
@@ -603,4 +617,17 @@ export interface ReadMemoryRequest {
   text: string;
   agentSpeaker?: string | null;
   meetingDate?: string | null;
+}
+
+export interface ClientMemoryOptions {
+  reading: boolean;
+  speaking: boolean;
+}
+
+/** Where the browser streams 16-bit mono PCM at {@code sampleRate}; it must be opened before {@code expiresAt}. */
+export interface SpeechSession {
+  url: string;
+  languageCode: string;
+  sampleRate: number;
+  expiresAt: string;
 }

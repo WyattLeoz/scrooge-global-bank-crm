@@ -134,6 +134,9 @@ public class GlobalExceptionHandler {
         if (exception instanceof ClientMemoryException.ModelOff) {
             return respond(HttpStatus.CONFLICT, "client-memory-needs-model", "Client memory needs the model", exception.getMessage(), request);
         }
+        if (exception instanceof ClientMemoryException.SpeechOff) {
+            return respond(HttpStatus.CONFLICT, "client-memory-speech-off", "Speaking is switched off", exception.getMessage(), request);
+        }
         if (exception instanceof ClientMemoryException.Unavailable) {
             return respond(HttpStatus.SERVICE_UNAVAILABLE, "client-memory-model-unavailable", "Model unavailable", exception.getMessage(), request);
         }

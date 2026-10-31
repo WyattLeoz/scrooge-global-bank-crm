@@ -1134,6 +1134,19 @@ route('POST', '/api/v1/mailbox/messages', (req) => {
 
 // ---------- Client memory: a transcript or typed notes read for what to remember ----------
 
+route('GET', '/api/v1/mailbox/client-memory', (req) => {
+  requireAgent(authenticate(req));
+  return ok({ reading: true, speaking: true });
+});
+
+// No speech service here: a "mock:" address makes the app play scripted words instead of using the microphone.
+route('POST', '/api/v1/mailbox/client-memory/speech-sessions', (req) => {
+  const actor = authenticate(req);
+  requireAgent(actor);
+  accessibleClient(actor, (req.body as { clientId?: string }).clientId ?? '');
+  return ok({ url: 'mock:speech', languageCode: 'en-GB', sampleRate: 16000, expiresAt: new Date(Date.now() + 300_000).toISOString() }, 201);
+});
+
 route('POST', '/api/v1/mailbox/client-memory/readings', (req) => {
   const actor = authenticate(req);
   requireAgent(actor);

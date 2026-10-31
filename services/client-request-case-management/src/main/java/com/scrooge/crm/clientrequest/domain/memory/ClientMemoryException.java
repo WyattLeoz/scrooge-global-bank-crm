@@ -14,6 +14,13 @@ public abstract class ClientMemoryException extends RuntimeException {
         }
     }
 
+    /** Speaking needs speech to text and this deployment has it switched off. */
+    public static final class SpeechOff extends ClientMemoryException {
+        public SpeechOff() {
+            super("Speaking your notes isn't switched on here. Type them instead.");
+        }
+    }
+
     /** Two answers in a row could not be used. */
     public static final class Unreadable extends ClientMemoryException {
         public Unreadable() {

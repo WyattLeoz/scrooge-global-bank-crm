@@ -102,10 +102,11 @@ outreach queue; it never contacts a client.
 
 **Client memory** keeps what a client shares, so it comes back at the right time:
 
-- **Add to memory:** on a client's page, the Agent types a few lines about a conversation, or pastes or uploads a meeting transcript (WebVTT, SRT or text, as Zoom, Teams, Google Meet and Fireflies export).
+- **Add to memory:** on a client's page, or with **Debrief** in the top bar from any other page, the Agent speaks or types a few lines about a conversation, or pastes or uploads a meeting transcript (WebVTT, SRT or text, as Zoom, Teams, Google Meet and Fireflies export).
+- **Speaking:** the words show as they are heard and can be corrected before reading. The browser streams the microphone to Amazon Transcribe in Singapore; no audio is recorded or kept.
 - **Suggestions:** AI picks out moments in the client's life (a wedding in March, a deposit maturing on 12 December) and what the Agent promised. Each shows the words it came from, and code keeps only quotes found in the text.
 - **Keeping:** the Agent ticks what to keep and can change each remind-me day. Each kept item becomes a client note, so it comes back in Reminders and on the Calendar. The text itself is never stored.
-- **Not yet:** recording or dictating in the app.
+- **Not yet:** recording a whole meeting, and a prompt after calendar meetings.
 
 ## Components
 
