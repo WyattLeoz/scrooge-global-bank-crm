@@ -8,6 +8,8 @@ export interface ConnectorRow {
   id: ConnectorId;
   name: string;
   description: string;
+  /** The parts of the CRM that read this connector. */
+  usedBy: string;
   pill: ConnectorPill;
   /** The account the agent connected, when the service knows it. */
   account: string | null;
@@ -21,6 +23,9 @@ export interface ConnectorRow {
 
 export const FIREFLIES_KEY_HELP = 'Find your API key in Fireflies under Integrations, then Fireflies API.';
 
+/** Where an agent manages their connectors. */
+export const CONNECTED_APPS_PATH = '/app/profile/connected-apps';
+
 const DESCRIPTION: Record<ConnectorId, string> = {
   gmail: 'Client emails become cases.',
   calendar: 'Meetings with your clients.',
@@ -29,11 +34,18 @@ const DESCRIPTION: Record<ConnectorId, string> = {
 
 const NAME: Record<ConnectorId, string> = { gmail: 'Gmail', calendar: 'Google Calendar', fireflies: 'Fireflies' };
 
-function row(id: ConnectorId, rest: Partial<Omit<ConnectorRow, 'id' | 'name' | 'description'>>): ConnectorRow {
+const USED_BY: Record<ConnectorId, string> = {
+  gmail: 'Request inbox and replies to clients',
+  calendar: 'Meeting notes on cases',
+  fireflies: 'Meeting notes on cases',
+};
+
+function row(id: ConnectorId, rest: Partial<Omit<ConnectorRow, 'id' | 'name' | 'description' | 'usedBy'>>): ConnectorRow {
   return {
     id,
     name: NAME[id],
     description: DESCRIPTION[id],
+    usedBy: USED_BY[id],
     pill: 'NOT CONNECTED',
     account: null,
     syncedAt: null,
@@ -114,7 +126,21 @@ export interface LandingNotice {
 }
 
 /**
- * What to tell the agent after Google sends them back to the inbox with ?gmail= or ?calendar=.
+ * Google's consent screen sends the agent back to the inbox with ?gmail= or ?calendar=, because the case
+ * service names the inbox as its landing page. The inbox passes that on to Connected apps; null otherwise.
+ */
+export function googleReturnTarget(search: URLSearchParams): string | null {
+  const kept = new URLSearchParams();
+  for (const key of ['gmail', 'calendar']) {
+    const value = search.get(key);
+    if (value !== null) kept.set(key, value);
+  }
+  const query = kept.toString();
+  return query ? `${CONNECTED_APPS_PATH}?${query}` : null;
+}
+
+/**
+ * What to tell the agent after Google sends them back with ?gmail= or ?calendar=.
  * The Gmail "connected" message only applies while Gmail really shows as connected.
  */
 export function landingNotices(gmail: string | null, calendar: string | null, gmailConnected: boolean): LandingNotice[] {
@@ -129,5 +155,5 @@ export function landingNotices(gmail: string | null, calendar: string | null, gm
 
 export function connectorsHint(rows: ConnectorRow[]): { connected: number; needsAttention: boolean; label: string } {
   const connected = rows.filter((r) => r.pill === 'CONNECTED').length;
-  return { connected, needsAttention: rows.some((r) => r.pill === 'RECONNECT'), label: `Connectors · ${connected} connected` };
+  return { connected, needsAttention: rows.some((r) => r.pill === 'RECONNECT'), label: `Connected apps · ${connected} connected` };
 }

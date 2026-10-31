@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { connectedLine, connectorRows, connectorsHint, landingNotices } from '../src/components/cases/connectors.ts';
+import { connectedLine, connectorRows, connectorsHint, googleReturnTarget, landingNotices } from '../src/components/cases/connectors.ts';
 
 const gmailOn = {
   state: 'CONNECTED',
@@ -16,17 +16,23 @@ const sources = (calendar = {}, fireflies = {}, builtIn = false) => ({
 });
 const byId = (rows, id) => rows.find((r) => r.id === id);
 
-test('the panel lists Gmail, Google Calendar and Fireflies with their one-line descriptions', () => {
+test('the panel lists Gmail, Google Calendar and Fireflies with their one-line descriptions and what uses them', () => {
   const rows = connectorRows(gmailOff, sources());
 
   assert.deepEqual(
-    rows.map((r) => [r.id, r.name, r.description]),
+    rows.map((r) => [r.id, r.name, r.description, r.usedBy]),
     [
-      ['gmail', 'Gmail', 'Client emails become cases.'],
-      ['calendar', 'Google Calendar', 'Meetings with your clients.'],
-      ['fireflies', 'Fireflies', 'Call transcripts; only checked facts are kept.'],
+      ['gmail', 'Gmail', 'Client emails become cases.', 'Request inbox and replies to clients'],
+      ['calendar', 'Google Calendar', 'Meetings with your clients.', 'Meeting notes on cases'],
+      ['fireflies', 'Fireflies', 'Call transcripts; only checked facts are kept.', 'Meeting notes on cases'],
     ],
   );
+});
+
+test('a return from Google to the inbox is passed on to Connected apps with only its own result', () => {
+  assert.equal(googleReturnTarget(new URLSearchParams('gmail=connected')), '/app/profile/connected-apps?gmail=connected');
+  assert.equal(googleReturnTarget(new URLSearchParams('calendar=failed&page=2')), '/app/profile/connected-apps?calendar=failed');
+  assert.equal(googleReturnTarget(new URLSearchParams('status=NEW')), null);
 });
 
 test('nothing connected: grey pills and a Connect button on every row', () => {
@@ -140,16 +146,16 @@ test('the button hint counts connected sources and flags any that need attention
   assert.deepEqual(connectorsHint(connectorRows(gmailOff, sources())), {
     connected: 0,
     needsAttention: false,
-    label: 'Connectors · 0 connected',
+    label: 'Connected apps · 0 connected',
   });
 
   const three = connectorsHint(connectorRows(gmailOn, sources({ state: 'CONNECTED' }, { state: 'CONNECTED' })));
-  assert.deepEqual(three, { connected: 3, needsAttention: false, label: 'Connectors · 3 connected' });
+  assert.deepEqual(three, { connected: 3, needsAttention: false, label: 'Connected apps · 3 connected' });
 
   const reconnect = connectorsHint(
     connectorRows({ ...gmailOn, state: 'NEEDS_REAUTH' }, sources({ state: 'CONNECTED' }, { state: 'CONNECTED' })),
   );
-  assert.deepEqual(reconnect, { connected: 2, needsAttention: true, label: 'Connectors · 2 connected' });
+  assert.deepEqual(reconnect, { connected: 2, needsAttention: true, label: 'Connected apps · 2 connected' });
 });
 
 test('coming back from Google says what happened for the source that was connected', () => {

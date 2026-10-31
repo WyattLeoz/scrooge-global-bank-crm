@@ -24,7 +24,7 @@ mvn spring-boot:run "-Dspring-boot.run.profiles=local"
 
 **Team, once.** In the Google Cloud project used for Gmail intake, enable the **Google Calendar API**, add the scope `https://www.googleapis.com/auth/calendar.events.readonly` to the OAuth consent screen, and add `<redirect base URL>/api/v1/mailbox/meeting-sources/calendar/callback` to the OAuth client's authorised redirect URIs (Calendar is connected with its own consent, beside the existing Gmail callback). No new secret is needed: the Fireflies key is sealed with `CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY`, and the model is the same one as classification (`CRM_CLASSIFICATION_PROVIDER=bedrock`, `CRM_CLASSIFICATION_MODEL_ID`). Outbound HTTPS to `api.fireflies.ai` and `www.googleapis.com` goes through the existing NAT.
 
-**Each Agent.** On the Request inbox, **Connectors**: connect Google Calendar (its own consent, and it may be a different Google account from Gmail), and paste their own Fireflies API key (Fireflies, Integrations, Fireflies API). An older Gmail connection that already holds the Calendar permission keeps working until Calendar is connected here.
+**Each Agent.** Under **My Account → Connected apps** (also linked from the Request inbox): connect Google Calendar (its own consent, and it may be a different Google account from Gmail), and paste their own Fireflies API key (Fireflies, Integrations, Fireflies API). An older Gmail connection that already holds the Calendar permission keeps working until Calendar is connected here.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |

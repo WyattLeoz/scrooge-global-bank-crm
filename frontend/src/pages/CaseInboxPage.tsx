@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { Flag } from 'lucide-react';
 import { CasePageFrame } from '../components/layout/AppShell';
@@ -13,9 +13,8 @@ import { ErrorPanel, Notice } from '../components/ui/misc';
 import { Pagination } from '../components/ui/Pagination';
 import { Badge } from '../components/ui/Badge';
 import { SelectField } from '../components/ui/Field';
-import { ConnectorsDialog } from '../components/cases/ConnectorsDialog';
 import { GmailFetchActions, fetchSummary } from '../components/cases/GmailFetchActions';
-import { connectorRows, connectorsHint, landingNotices } from '../components/cases/connectors';
+import { CONNECTED_APPS_PATH, connectorRows, connectorsHint, googleReturnTarget } from '../components/cases/connectors';
 import {
   CASE_STATUSES,
   CATEGORY_LABEL,
@@ -61,10 +60,15 @@ function PriorityCell({ c }: { c: CaseSummary }) {
 }
 
 export function CaseInboxPage() {
+  const [params] = useSearchParams();
+  const returnTarget = googleReturnTarget(params);
+  return returnTarget ? <Navigate to={returnTarget} replace /> : <CaseInbox />;
+}
+
+function CaseInbox() {
   const api = useCasesApi();
   const mailboxApi = useMailboxApi();
   const sourcesApi = useMeetingSourcesApi();
-  const [params] = useSearchParams();
   const [status, setStatus] = useState<CaseStatus | undefined>();
   const [category, setCategory] = useState<RequestCategory | undefined>();
   const [flaggedOnly, setFlaggedOnly] = useState(false);
@@ -80,8 +84,6 @@ export function CaseInboxPage() {
   const [sources, setSources] = useState<MeetingSources | null>(null);
   const [fetchResult, setFetchResult] = useState<FetchResult | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
-  // Coming back from Google's consent screen, show the connectors so the new state is in front of the agent.
-  const [connectorsOpen, setConnectorsOpen] = useState(() => params.has('gmail') || params.has('calendar'));
 
   const load = useCallback(() => {
     setLoading(true);
@@ -95,7 +97,7 @@ export function CaseInboxPage() {
 
   useEffect(load, [load]);
 
-  // One place loads both connector statuses, so the button hint and the dialog never disagree.
+  // Both connector statuses feed the Connected apps button's hint.
   const reloadConnectors = useCallback(() => {
     mailboxApi
       .status()
@@ -110,7 +112,6 @@ export function CaseInboxPage() {
   useEffect(reloadConnectors, [reloadConnectors]);
 
   const hint = connectorsHint(connectorRows(mailbox, sources));
-  const landing = landingNotices(params.get('gmail'), params.get('calendar'), mailbox?.state === 'CONNECTED');
 
   // The agent's rules name the priority filter's options.
   useEffect(() => {
@@ -154,30 +155,19 @@ export function CaseInboxPage() {
         <ButtonLink to="/app/cases/priority-rules" variant="secondary">
           Priority rules
         </ButtonLink>
-        <Button variant="secondary" onClick={() => setConnectorsOpen(true)}>
-          {hint.needsAttention && <span className="size-2 rounded-full bg-amber-500" role="img" aria-label="A connector needs attention" />}
+        <ButtonLink to={CONNECTED_APPS_PATH} variant="secondary">
+          {hint.needsAttention && (
+            <span className="size-2 rounded-full bg-amber-500" role="img" aria-label="A connected app needs attention" />
+          )}
           {hint.label}
-        </Button>
+        </ButtonLink>
         {mailbox?.state === 'CONNECTED' && <GmailFetchActions onResult={setFetchResult} onError={setFetchError} onFetched={load} />}
       </div>
 
       <div className="mt-3 space-y-2 empty:hidden">
-        {landing.map((notice) => (
-          <Notice key={notice.text} tone={notice.tone}>
-            {notice.text}
-          </Notice>
-        ))}
         {fetchError && <Notice tone="rose">{fetchError}</Notice>}
         {fetchResult && <Notice tone={fetchResult.failed ? 'amber' : 'emerald'}>{fetchSummary(fetchResult)}</Notice>}
       </div>
-
-      <ConnectorsDialog
-        open={connectorsOpen}
-        onClose={() => setConnectorsOpen(false)}
-        mailbox={mailbox}
-        sources={sources}
-        onChanged={reloadConnectors}
-      />
 
       <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard label="Open cases" value={String(counts.open)} />

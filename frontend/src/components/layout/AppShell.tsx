@@ -7,6 +7,7 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
+  Plug,
   RefreshCw,
   Settings,
   ShieldCheck,
@@ -85,6 +86,7 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
     { to: '/app/profile', label: 'Profile', icon: UserRound, end: true },
     { to: '/app/profile/security', label: 'Security', icon: ShieldCheck },
   ];
+  if (isAgent) personal.push({ to: '/app/profile/connected-apps', label: 'Connected apps', icon: Plug });
   return { core, admin, personal };
 }
 

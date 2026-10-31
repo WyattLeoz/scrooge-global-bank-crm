@@ -29,6 +29,7 @@ const AuditLogPage = lazy(() => import('@/pages/audit/AuditLogPage').then((modul
 const AuditEventPage = lazy(() => import('@/pages/audit/AuditEventPage').then((module) => ({ default: module.AuditEventPage })));
 const ProfilePage = lazy(() => import('@/pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })));
 const SecurityPage = lazy(() => import('@/pages/profile/SecurityPage').then((module) => ({ default: module.SecurityPage })));
+const ConnectedAppsPage = lazy(() => import('@/pages/profile/ConnectedAppsPage').then((module) => ({ default: module.ConnectedAppsPage })));
 import { StoreProvider, ToastProvider as CaseToastProvider } from './api';
 const CaseInboxPage = lazy(() => import('@/pages/CaseInboxPage').then((module) => ({ default: module.CaseInboxPage })));
 const CaseWorkPage = lazy(() => import('@/pages/CaseWorkPage').then((module) => ({ default: module.CaseWorkPage })));
@@ -513,6 +514,14 @@ export function App() {
               />
               <Route path="security" element={<AuthFlowRoute provider={<ProviderSecurityPage />} legacy={<SecurityPage />} />} />
               <Route path="profile" element={<ProfilePage />} />
+              <Route
+                path="profile/connected-apps"
+                element={
+                  <RequireRole roles={agent}>
+                    <ConnectedAppsPage />
+                  </RequireRole>
+                }
+              />
               <Route path="profile/security" element={<AuthFlowRoute provider={<ProviderSecurityPage />} legacy={<SecurityPage />} />} />
             </Route>
             <Route path="*" element={<Navigate to="/app" replace />} />

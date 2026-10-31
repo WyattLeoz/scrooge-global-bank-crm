@@ -283,6 +283,22 @@ test('Agent inbox lists cases most urgent first, shows which rule each matched a
   await expect.poll(() => table()?.searchParams.get('priority')).toBe('0');
 });
 
+test('Agent manages connected apps in settings, and a return from Google lands there', async ({ page }) => {
+  await signedIn(page, 'AGENT');
+  await inboxStubs(page);
+  await page.goto('/app/cases/inbox');
+  await page.getByRole('link', { name: 'Connected apps · 0 connected' }).click();
+  await expect(page).toHaveURL(/\/app\/profile\/connected-apps$/);
+  await expect(page.getByRole('heading', { name: 'Connected apps', level: 1 })).toBeVisible();
+  for (const name of ['Gmail', 'Google Calendar', 'Fireflies']) await expect(page.getByRole('heading', { name, level: 3 })).toBeVisible();
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'Connected apps' })).toBeVisible();
+
+  // Google's consent screen sends the agent back to the inbox, which passes them on.
+  await page.goto('/app/cases/inbox?calendar=connected');
+  await expect(page).toHaveURL(/\/app\/profile\/connected-apps\?calendar=connected$/);
+  await expect(page.getByText('Google Calendar connected.')).toBeVisible();
+});
+
 test('Agent asks AI for rules, sees them as an unsaved draft in plain words, and only saving applies them', async ({ page }) => {
   await signedIn(page, 'AGENT');
   await inboxStubs(page);

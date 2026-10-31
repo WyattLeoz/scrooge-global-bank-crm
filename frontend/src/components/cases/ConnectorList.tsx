@@ -8,7 +8,6 @@ import { useMailboxApi, useMeetingSourcesApi } from '../../api/useCasesApi';
 import { formatRelative } from '../../lib/format';
 import { Pill } from '../ui/Badge';
 import { Button } from '../ui/Button';
-import { Dialog } from '../ui/Dialog';
 import { Notice } from '../ui/misc';
 import { type ConnectorId, type ConnectorPill, type ConnectorRow, FIREFLIES_KEY_HELP, connectedLine, connectorRows } from './connectors';
 import { BUILT_IN_MEETINGS_TEXT } from './meetingNotes';
@@ -36,15 +35,11 @@ function ConnectorIcon({ id }: { id: ConnectorId }) {
  * The agent's connectors: Gmail, Google Calendar and Fireflies. Status comes from the page, so every
  * connect or disconnect ends in onChanged() and the rows never show a stale state.
  */
-export function ConnectorsDialog({
-  open,
-  onClose,
+export function ConnectorList({
   mailbox,
   sources,
   onChanged,
 }: {
-  open: boolean;
-  onClose: () => void;
   mailbox: MailboxStatus | null;
   sources: MeetingSources | null;
   onChanged: () => void;
@@ -82,7 +77,7 @@ export function ConnectorsDialog({
       });
       return;
     }
-    // Google asks for consent on its own page and sends the agent back to the inbox.
+    // Google asks for consent on its own page and sends the agent back to the inbox, which passes them on to Connected apps.
     void run(row.id, async () => {
       const { authorizationUrl } = row.id === 'gmail' ? await mailboxApi.connect() : await sourcesApi.connectCalendar();
       window.location.assign(authorizationUrl);
@@ -101,13 +96,7 @@ export function ConnectorsDialog({
   const rows = connectorRows(mailbox, sources);
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      size="wide"
-      title="Connectors"
-      description="Sources used for client requests. Only relevant client context is gathered."
-    >
+    <>
       {sources?.builtIn && (
         <div className="mb-3">
           <Notice tone="sky">{BUILT_IN_MEETINGS_TEXT}</Notice>
@@ -126,6 +115,7 @@ export function ConnectorsDialog({
                     <Pill tone={PILL_TONE[row.pill]}>{row.pill}</Pill>
                   </div>
                   <p className="mt-1 text-[13px] text-ink-secondary">{row.description}</p>
+                  <p className="mt-1 text-xs text-ink-muted">Used by: {row.usedBy}</p>
                   {line && <p className="mt-1 text-xs text-ink-muted">{line}</p>}
                   {row.note && <p className="mt-1 text-xs text-ink-muted">{row.note}</p>}
                 </div>
@@ -185,6 +175,6 @@ export function ConnectorsDialog({
           <Notice tone="rose">{error}</Notice>
         </div>
       )}
-    </Dialog>
+    </>
   );
 }
