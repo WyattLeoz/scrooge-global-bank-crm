@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, KeyRound, Mail, MailPlus, PencilLine, Power, ShieldQuestion, Trash2, UserCheck } from 'lucide-react';
+import { Ban, KeyRound, Mail, MailPlus, PencilLine, Power, ShieldMinus, ShieldQuestion, Trash2, UserCheck } from 'lucide-react';
 import { API_MODE } from '@/api/http';
 import type { CrmUser, EmailChangeRequest } from '@/api/types';
 import { userManagement } from '@/api/userManagement';
@@ -105,7 +105,15 @@ function UserDetail({ user }: { user: CrmUser }) {
       {self && (
         <div className="mb-6">
           <Notice>
-            This is your own account. Administrative lifecycle actions cannot target yourself; use My Profile and Security instead.
+            This is your own account, so its access can't be changed from here. Use{' '}
+            <Link to="/app/profile" className="underline underline-offset-2">
+              Profile
+            </Link>{' '}
+            and{' '}
+            <Link to="/app/profile/security" className="underline underline-offset-2">
+              Security
+            </Link>{' '}
+            instead.
           </Notice>
         </div>
       )}
@@ -187,9 +195,12 @@ function UserDetail({ user }: { user: CrmUser }) {
                     self ? (
                       `Awaiting verification code, expires ${formatDateTime(emailChange.expiresAt)}.`
                     ) : (
-                      <span className="flex flex-wrap items-center gap-1">
-                        {user.firstName} must confirm the code from My Profile before {formatDateTime(emailChange.expiresAt)}. Request ID:
-                        <CopyId id={emailChange.requestId} chip={false} />
+                      <span>
+                        {user.firstName} confirms it from their Profile, or at{' '}
+                        <Link to="/email-change" className="underline underline-offset-2">
+                          {globalThis.location.origin}/email-change
+                        </Link>
+                        , before {formatDateTime(emailChange.expiresAt)}.
                       </span>
                     )
                   ) : (
@@ -246,9 +257,18 @@ function UserDetail({ user }: { user: CrmUser }) {
           {canPromote && <PromotionHandover user={user} />}
 
           {isRoot && !self && user.role === 'ADMIN' && user.status === 'ACTIVE' && (
-            <Card className="p-5 lg:col-span-2">
-              <h2 className="eyebrow mb-3">Admin-to-Agent demotion · Root only</h2>
-              <Button onClick={() => setAction('demote')}>Demote to Agent</Button>
+            <Card className="lg:col-span-2">
+              <h2 className="eyebrow px-5 pt-5 pb-1">Role · Root only</h2>
+              <ActionRow
+                icon={<ShieldMinus className="size-4" />}
+                title="Demote to Agent"
+                text={`${user.firstName} loses Admin access at once and starts again as an Agent with no clients.`}
+                action={
+                  <Button size="sm" onClick={() => setAction('demote')}>
+                    Demote to Agent
+                  </Button>
+                }
+              />
             </Card>
           )}
 

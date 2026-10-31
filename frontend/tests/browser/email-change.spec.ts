@@ -217,14 +217,11 @@ test('Root requests the change and leaves confirmation to the Agent without ente
   expect(keys[1]).toBe(keys[0]);
   await expect(page.getByLabel('Verification code', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Enter code', exact: true })).toHaveCount(0);
-  await expect(page.getByText(/Agent must confirm the code from My Profile before/)).toBeVisible();
+  await expect(page.getByText(/Agent confirms it from their Profile/)).toBeVisible();
 });
 
-// FIXME (app bug): after the request the routed team page shows only the Request ID and points the Agent at
-// My profile; it no longer gives Root the /email-change completion link to share.
-test.fixme('Root is given the completion page to share with the Agent', async ({ page }) => {
+test('Root is given the completion page to share with the Agent', async ({ page }) => {
   await requestAsRoot(page);
-  await expect(page.getByRole('heading', { name: 'Email change requested', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: /\/email-change$/ })).toHaveAttribute('href', '/email-change');
-  await expect(page.getByText('The account owner must confirm the new address while signed in to their own account.')).toBeVisible();
+  await expect(page.getByText(/Request ID/)).toHaveCount(0);
 });

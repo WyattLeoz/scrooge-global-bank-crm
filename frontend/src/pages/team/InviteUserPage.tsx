@@ -145,7 +145,7 @@ export function InviteUserPage() {
                             ? 'Owns clients and their account records.'
                             : disabled
                               ? 'Only the root administrator can invite administrators.'
-                              : 'Manages Agents and reads the audit directory.'}
+                              : 'Manages Agents and reads the audit log.'}
                         </span>
                       </span>
                     </label>

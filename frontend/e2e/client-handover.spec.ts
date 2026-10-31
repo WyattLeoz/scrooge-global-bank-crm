@@ -18,7 +18,7 @@ test('Root completes a saved promotion handover and demotes the Admin', async ({
   await page.goto('/app/team/8f12a7d3-5c4b-4a2e-9f10-6d7e8a9b049e');
   await page.getByRole('button', { name: 'Start handover' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'BLOCKED' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Handover in progress' })).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: 'Transfer remaining clients' }).click();
   await page.getByLabel('Receiving Agent').selectOption({ label: 'Wei Jie Koh' });

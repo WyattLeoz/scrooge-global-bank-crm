@@ -1,13 +1,33 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ShieldPlus } from 'lucide-react';
 import { userManagement } from '@/api/userManagement';
-import type { CrmUser } from '@/api/types';
+import type { CrmUser, PromotionStatus } from '@/api/types';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { SelectField } from '@/components/ui/Field';
 import { ErrorPanel } from '@/components/ui/misc';
 import { CommandDialog } from './CommandDialog';
 import { useAgentDirectory } from './useAgentDirectory';
+
+/** Where an open handover stands, in words. */
+function progress(status: PromotionStatus, remaining: number | null | undefined) {
+  const left = remaining == null ? 'Some clients' : `${remaining} client${remaining === 1 ? '' : 's'}`;
+  if (status === 'BLOCKED') return `Handover in progress · ${left} still to hand over`;
+  if (status === 'READY') return 'Every client is handed over · ready to complete';
+  if (status === 'TRANSFERRING') return 'Moving clients…';
+  if (status === 'COMPLETING') return 'Completing the promotion…';
+  if (status === 'CANCELLING') return 'Cancelling the handover…';
+  return 'Starting the handover…';
+}
+
+const DIALOG_TITLE = {
+  start: 'Start the handover?',
+  refresh: 'Check handover progress',
+  transfer: 'Transfer remaining clients',
+  complete: 'Complete the promotion?',
+  cancel: 'Cancel the handover?',
+} as const;
 
 export function PromotionHandover({ user }: { user: CrmUser }) {
   const cache = useQueryClient();
@@ -26,44 +46,63 @@ export function PromotionHandover({ user }: { user: CrmUser }) {
   };
   const busy = transition && ['TRANSFERRING', 'COMPLETING', 'CANCELLING'].includes(transition.status);
   return (
-    <Card className="space-y-4 p-5 lg:col-span-2">
-      <h2 className="eyebrow">Agent-to-Admin promotion · Root only</h2>
-      <p className="text-sm">
-        Start handover, transfer remaining clients, then complete promotion. New assignments are blocked during handover.
-      </p>
-      {saved.isError && <ErrorPanel error={saved.error} onRetry={() => void saved.refetch()} />}
-      {transition && (
-        <p role="status">
-          {transition.status} · {transition.remainingAssignmentCount ?? 'Unknown'} clients remaining
-        </p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        {!transition ? (
-          <Button disabled={!saved.isSuccess} onClick={() => setAction('start')}>
-            Start handover
-          </Button>
-        ) : (
-          <>
-            <Button onClick={() => setAction('refresh')}>Refresh / retry saved progress</Button>
-            <Button
-              disabled={!!busy || !transition.blockActive || !transition.remainingAssignmentCount}
-              onClick={() => setAction('transfer')}
-            >
-              Transfer remaining clients
+    <Card className="lg:col-span-2">
+      <h2 className="eyebrow px-5 pt-5 pb-1">Role · Root only</h2>
+      <div className="flex flex-wrap items-center gap-4 px-5 py-4">
+        <span className="text-ink-muted" aria-hidden>
+          <ShieldPlus className="size-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-semibold text-ink">Promote to Admin</p>
+          <div className="mt-0.5 text-[12px] text-ink-secondary">
+            {transition ? (
+              <span role="status">{progress(transition.status, transition.remainingAssignmentCount)}</span>
+            ) : (
+              `${user.firstName}'s clients go to other Agents first, and no new clients are assigned to them meanwhile.`
+            )}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {!transition ? (
+            <Button size="sm" disabled={!saved.isSuccess} onClick={() => setAction('start')}>
+              Start handover
             </Button>
-            <Button disabled={transition.status !== 'READY' && transition.status !== 'COMPLETING'} onClick={() => setAction('complete')}>
-              Complete promotion
-            </Button>
-            <Button disabled={!!busy && transition.status !== 'CANCELLING'} onClick={() => setAction('cancel')}>
-              Cancel handover
-            </Button>
-          </>
-        )}
+          ) : (
+            <>
+              <Button size="sm" onClick={() => setAction('refresh')}>
+                Check progress
+              </Button>
+              <Button
+                size="sm"
+                disabled={!!busy || !transition.blockActive || !transition.remainingAssignmentCount}
+                onClick={() => setAction('transfer')}
+              >
+                Transfer remaining clients
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={transition.status !== 'READY' && transition.status !== 'COMPLETING'}
+                onClick={() => setAction('complete')}
+              >
+                Complete promotion
+              </Button>
+              <Button size="sm" disabled={!!busy && transition.status !== 'CANCELLING'} onClick={() => setAction('cancel')}>
+                Cancel handover
+              </Button>
+            </>
+          )}
+        </div>
       </div>
+      {saved.isError && (
+        <div className="px-5 pb-5">
+          <ErrorPanel error={saved.error} onRetry={() => void saved.refetch()} />
+        </div>
+      )}
       <CommandDialog
         open={action !== null}
         onClose={close}
-        title={action === 'transfer' ? 'Transfer remaining clients' : `${action ?? ''} promotion handover`}
+        title={action ? DIALOG_TITLE[action] : ''}
         description={
           action === 'transfer'
             ? `Transfer all ${transition?.remainingAssignmentCount ?? ''} remaining clients of ${user.firstName} to the selected Agent.`

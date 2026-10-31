@@ -62,7 +62,7 @@ test.describe('as an admin', () => {
     await page.getByRole('button', { name: 'Start' }).first().click();
     await page.getByRole('dialog').getByLabel('New email').fill('weijie.koh+new@precisionledger.sg');
     await page.getByRole('dialog').getByRole('button', { name: 'Send verification code' }).click();
-    await expect(page.getByText('must confirm the code from My Profile')).toBeVisible();
+    await expect(page.getByText(/confirms it from their Profile/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Enter code' })).toHaveCount(0);
 
     await page.evaluate(() => sessionStorage.clear());
@@ -110,7 +110,7 @@ test.describe('as the root admin', () => {
       .click();
     await page.getByRole('button', { name: 'Start handover', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
-    await expect(page.getByRole('status').filter({ hasText: /BLOCKED.*\d+ clients remaining/ })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /Handover in progress · \d+ clients? still to hand over/ })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Complete promotion', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Transfer remaining clients', exact: true })).toBeEnabled();
   });
