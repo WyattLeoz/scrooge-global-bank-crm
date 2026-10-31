@@ -62,18 +62,46 @@ class AgentDatasetTest(unittest.TestCase):
             self.assertLessEqual(transaction["occurred_at"], transaction["imported_at"])
             if transaction["source_updated_at"] is not None:
                 self.assertGreaterEqual(transaction["source_updated_at"], transaction["occurred_at"])
-            self.assertTrue(re.fullmatch(r"DEMO-[0-9a-f]{8}-[0-4]-[0-9]{4}", transaction["bank_transaction_id"]))
+            self.assertTrue(re.fullmatch(r"DEMO-[0-9a-f]{8}-[0-9]{1,2}-[0-9]{4}", transaction["bank_transaction_id"]))
 
     def test_each_agent_gets_the_planted_problems(self):
         clients, _, transactions = seed_demo.agent_dataset(AGENTS[0], 0, NOW)
         by_client = {c["client_id"]: [t for t in transactions if t["client_id"] == c["client_id"]] for c in clients}
-        duplicate, unrecognised, failed, pending, new = (by_client[c["client_id"]] for c in clients)
+        duplicate, unrecognised, failed, pending, new = (by_client[c["client_id"]] for c in clients[:5])
         self.assertEqual(Counter(str(t["amount"]) for t in duplicate)["89.90"], 2)
         self.assertTrue(any(str(t["amount"]) == "2450.00" for t in unrecognised))
         self.assertEqual({t["status"] for t in failed if str(t["amount"]) == "156.40"}, {"FAILED", "COMPLETED"})
         self.assertTrue(any(t["status"] == "PENDING" and str(t["amount"]) == "320.00" for t in pending))
         self.assertEqual(new, [])
-        self.assertTrue(all(len(by_client[c["client_id"]]) > 30 for c in clients[:4]))
+        self.assertTrue(all(len(by_client[c["client_id"]]) > 250 for c in clients[:4]))
+
+    def test_each_agent_has_25_clients_with_distinct_names_and_six_months_of_banking(self):
+        for index, agent in enumerate(AGENTS):
+            clients, _, transactions = seed_demo.agent_dataset(agent, index, NOW)
+            self.assertEqual(len(clients), 25)
+            self.assertEqual(len({(c["first_name"], c["last_name"]) for c in clients}), 25)
+            self.assertGreater(len(transactions), 24 * 250)
+            oldest = min(t["occurred_at"] for t in transactions)
+            self.assertGreater((NOW - oldest).days, 170)
+
+    def test_the_calendar_has_birthdays_milestones_and_anniversaries_coming_up(self):
+        clients, _, _ = seed_demo.agent_dataset(AGENTS[2], 2, NOW)
+        today = NOW.astimezone(seed_demo.SGT).date()
+
+        def next_on(day):
+            this_year = seed_demo.month_day(day, today.year)
+            return this_year if this_year >= today else seed_demo.month_day(day, today.year + 1)
+
+        soon = [c for c in clients if (next_on(c["date_of_birth"]) - today).days <= 21]
+        self.assertGreaterEqual(len(soon), 5)
+        ages = {next_on(c["date_of_birth"]).year - c["date_of_birth"].year for c in soon}
+        self.assertTrue({55, 65} <= ages)
+        joined_soon = [c for c in clients if c["lifecycle"] == "ACTIVE"
+                       and 0 < (next_on(c["created_at"].astimezone(seed_demo.SGT).date()) - today).days <= 7]
+        self.assertGreaterEqual(len(joined_soon), 2)
+        self.assertTrue(all(c["created_at"] <= NOW for c in clients))
+        # Spread through the year, so birthdays keep coming once these dates have passed.
+        self.assertGreaterEqual(len({c["date_of_birth"].month for c in clients}), 10)
 
     def test_the_same_agent_and_time_give_the_same_rows(self):
         self.assertEqual(seed_demo.agent_dataset(AGENTS[1], 1, NOW), seed_demo.agent_dataset(AGENTS[1], 1, NOW))
@@ -82,6 +110,48 @@ class AgentDatasetTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AgentNotesTest(unittest.TestCase):
+    """Mirrors V25 and V26: pinned notes are short, kinds are known, and a note belongs to a client."""
+
+    def test_notes_satisfy_the_note_table_and_service_rules(self):
+        for index, agent in enumerate(AGENTS):
+            clients, _, _ = seed_demo.agent_dataset(agent, index, NOW)
+            ids = {c["client_id"] for c in clients}
+            notes = seed_demo.agent_notes(agent, index, NOW)
+            for note in notes:
+                self.assertIn(note["client_id"], ids)
+                self.assertIn(note["kind"], {"PERSONAL", "FAMILY", "PREFERENCE", "FOLLOW_UP"})
+                self.assertTrue(note["body"].strip() and len(note["body"]) <= 2000)
+                self.assertEqual(note["author_id"], agent.lower())
+                self.assertEqual(note["created_at"], note["updated_at"])
+                if note["pinned"]:
+                    self.assertLessEqual(len(note["body"]), 160)
+                    self.assertIsNone(note["remind_on"])
+            pinned = Counter(n["client_id"] for n in notes if n["pinned"])
+            self.assertLessEqual(max(pinned.values()), 3)
+            self.assertGreaterEqual(len(pinned), 12)
+
+    def test_note_ids_are_unique_and_stable(self):
+        notes = [n for index, agent in enumerate(AGENTS) for n in seed_demo.agent_notes(agent, index, NOW)]
+        self.assertEqual(len({n["note_id"] for n in notes}), len(notes))
+        self.assertEqual(seed_demo.agent_notes(AGENTS[0], 0, NOW), seed_demo.agent_notes(AGENTS[0], 0, NOW))
+
+    def test_client_memory_has_something_overdue_today_and_this_week(self):
+        today = NOW.astimezone(seed_demo.SGT).date()
+        for index, agent in enumerate(AGENTS):
+            days = [(n["remind_on"] - today).days for n in seed_demo.agent_notes(agent, index, NOW) if n["remind_on"]]
+            self.assertEqual(len(days), len(seed_demo.DATED_NOTES))
+            self.assertTrue(any(d < 0 for d in days) and any(d == 0 for d in days) and any(0 < d <= 7 for d in days))
+            promises = [n for n in seed_demo.agent_notes(agent, index, NOW) if n["body"].startswith("I promised:")]
+            self.assertGreaterEqual(len(promises), 3)
+
+    def test_untouched_demo_notes_are_re_dated_and_changed_ones_kept(self):
+        sql = seed_demo.UPSERT_NOTE
+        self.assertIn("ON CONFLICT (note_id) DO UPDATE SET remind_on = EXCLUDED.remind_on", sql)
+        for guard in ("updated_at = client_note.created_at", "deleted_at IS NULL", "record_version = 0", "remind_on IS NOT NULL"):
+            self.assertIn(guard, sql)
 
 
 class DemoCasesTest(unittest.TestCase):

@@ -26,7 +26,7 @@ Everything below runs on the shared dev environment unless it is marked as a pre
 - **Transactions** imported every hour from the core banking system, read-only.
 - Every change goes to the audit log, and each legal entity's data is kept apart.
 
-### Smart Case Desk: client requests ([case service](services/client-request-case-management))
+### Smart Case Desk ([case service](services/client-request-case-management))
 
 - **Requests come in two ways:**
   - **from Gmail:** each Agent connects their own Gmail, and an email from one of their clients becomes a case, with its attachments;
@@ -46,7 +46,24 @@ Everything below runs on the shared dev environment unless it is marked as a pre
 - **Workflow:** seven statuses with fixed allowed moves, reasons required where they matter, private flags, and a full timeline of every change.
 - **Who sees what:** Agents see only their own cases. Admins see all cases for clients in their legal entity, read-only.
 
-### Data lake and Ask the Lake ([lake exporter](services/lake-exporter))
+### Client Memory (Agents)
+
+Client Memory keeps what clients share and brings it back at the right time.
+
+- **Add to memory:** on a client's page, or with **Debrief** in the top bar from anywhere, the Agent speaks for a few seconds, types a few lines, or pastes or uploads a meeting transcript (WebVTT, SRT or text, as Zoom, Teams, Google Meet and Fireflies export).
+  - **Speaking:** the browser streams the microphone to Amazon Transcribe in Singapore; the words show as they are heard and can be corrected. No audio is recorded or kept.
+  - **Suggestions:** AI picks out moments in the client's life (a wedding in March, a deposit maturing on 12 December) and what the Agent promised, each with the words it came from. Code keeps only quotes found in the text and works out the dates.
+  - **Keeping:** the Agent ticks what to keep and can change each remind-me day. Each kept item becomes a client note; the text itself is never stored.
+- **Follow-ups board:** the clients to get back to, in Overdue, Today and This week columns. Reasons are birthdays, ages 55 and 65, years with the bank, notes and promises with a remind-me day, and callbacks. Each client shows once with every reason; Overview shows the most pressing five.
+- **Following up:** a client's row opens a side panel with why now and their pinned facts. The Agent records how they reached them (call, email from their own Gmail, SMS or in person) and how it went. Saving adds it to the client's contact history, books any callback, and marks the reasons done; with no answer they stay. Reasons can also be snoozed.
+- **Calendar:** the same birthdays, milestones, anniversaries, callbacks and note reminders by day.
+
+### Getting around
+
+- The sidebar collapses to icons, and its tabs can be dragged into any order (or moved with ⌥⇧↑ / ⌥⇧↓); the order is kept in the browser.
+- Hold ⌥ (Alt) to see a number beside each tab, and press ⌥1–⌥9 to open it.
+
+### Ask the Lake ([lake exporter](services/lake-exporter))
 
 - **The lake** is a de-identified copy of the CRM's data, refreshed every 15 minutes:
   - names, contact details and message text are never copied;
@@ -78,43 +95,17 @@ Start at the [documentation hub](docs/README.md) for architecture, component gui
 
 Start, sign in to, test on and stop the shared AWS dev environment: **[Dev environment guide](docs/cloud/operations.md#environment-controls)**.
 
-## Feature 6: Engagement & Outreach
-
-Agents review client contact and transaction history, record contacts and their outcomes, and
-book callbacks; contact rules (do-not-contact, cooling-off) are applied by the service.
-Administrators manage outreach closures. Client and account facts synchronize from Client
-Management; transactions are read directly from its API. The service still supports campaigns
-and check-in workflows, but the app no longer offers them: Agents work from **Client Memory** (its follow-ups board).
-See the [Outreach guide](services/engagement-outreach/README.md) for setup and verification.
-
-Agents also have a **Calendar** of their clients' birthdays, milestone ages (55 and 65), round years
-with the bank, open callbacks and their own note reminders. It reads Client Management and the
-outreach queue; it never contacts a client.
-
-**Follow-ups**, on the **Client Memory** page, are the clients each Agent should get back to, and why:
-
-- **Reasons:** birthdays, ages 55 and 65, years with the bank, notes and promises with a remind-me day, and callbacks booked in Outreach. Campaign calls are not follow-ups.
-- **Board:** a page with Overdue, Today and This week columns. Each client shows once, as a short row with every reason, in the column of the most pressing one. On wider screens each column scrolls on its own; on a phone the columns stack and show five, then "Show more". Overview shows the most pressing five that are overdue or due today.
-- **Following up:** a client's row opens a side panel with why now and their pinned facts. The Agent records how they reached them (call, email, SMS or in person) and how it went (reached, no answer, call back later, or don't contact again).
-- **Saving:** the contact goes to Outreach's contact history and contact rules (with any callback booked), and the client memory reasons are marked done; with no answer they stay. An email is drafted from the reason and sent from the Agent's own Gmail. Reasons can also be snoozed to tomorrow or next week.
-
-**Client memory** keeps what a client shares, so it comes back at the right time:
-
-- **Add to memory:** on a client's page, or with **Debrief** in the top bar from any other page, the Agent speaks or types a few lines about a conversation, or pastes or uploads a meeting transcript (WebVTT, SRT or text, as Zoom, Teams, Google Meet and Fireflies export).
-- **Speaking:** the words show as they are heard and can be corrected before reading. The browser streams the microphone to Amazon Transcribe in Singapore; no audio is recorded or kept.
-- **Suggestions:** AI picks out moments in the client's life (a wedding in March, a deposit maturing on 12 December) and what the Agent promised. Each shows the words it came from, and code keeps only quotes found in the text.
-- **Keeping:** the Agent ticks what to keep and can change each remind-me day. Each kept item becomes a client note, so it comes back in Follow-ups and on the Calendar. The text itself is never stored.
-- **Not yet:** recording a whole meeting, and a prompt after calendar meetings.
+Every dev Start, Resume and Deploy tops up demo data for each Agent: 25 clients with six months of transactions, birthdays and bank anniversaries spread through the year, pinned facts, notes with remind-me dates for Client Memory, and a few dispute cases ([seed](scripts/db/seed_demo.py)). Demo rows use `example.com` emails and the `DEMO` transaction source.
 
 ## Components
 
 - [User Management](services/user-management) — CRM users, sessions, authorization checks and the shared audit store.
 - [Client Management](docs/services/client-management/README.md) — clients, their bank accounts, and transactions imported from core banking.
-- [Client Request & Case Management](services/client-request-case-management) — client requests as cases: Gmail intake, classification, checklists, client context, Draft reply, priority rules.
+- [Client Request & Case Management](services/client-request-case-management) — Smart Case Desk, and Client Memory's reading and speech: Gmail intake, classification, checklists, client context, Draft reply, priority rules.
 - [Lake exporter](services/lake-exporter) — the de-identified data lake and the Ask the Lake agent (Python).
 - [Document reader](lambdas/document-reader) — a Lambda that reads documents clients send into set fields with Bedrock (Python).
 - [Audit ingestion](lambdas/audit-ingestion) — a Lambda that appends queued audit metadata to DynamoDB (Python).
-- [Engagement & Outreach](services/engagement-outreach) — contact history, callbacks and deterministic campaign targeting.
+- [Engagement & Outreach](services/engagement-outreach) — contact history, callbacks and contact rules behind Client Memory's follow-ups.
 - [Frontend](frontend) — the React CRM for Agents and Admins.
 
 Infrastructure is Terraform under [terraform/](terraform); delivery scripts are under [scripts/](scripts).

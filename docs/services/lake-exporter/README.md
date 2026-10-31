@@ -16,7 +16,7 @@ Python exporter for the de-identified CRM lake and the administrator Ask the lak
 2. **Identifiers become keyed tokens** (`client_7f3a…`, HMAC-SHA256 with `LAKE_TOKEN_KEY`).
    - The same token appears in every table and run, so a case's client and a transaction's client still join although they come from different databases. Agents get one token across the case service and Client Management: cases carry the CRM user id, and a case event or reply draft names the agent by Cognito subject, which is mapped to the same id.
    - The key is private; tokens permit joins without publishing source identifiers. They are pseudonymous identifiers, so access to the lake still requires controls.
-3. **Rare traits are withheld (k-anonymity).** A date of birth becomes an age band and a postal code its two-digit sector. A client's postal sector, then age band, then gender is blanked wherever fewer than 5 clients share the combination, and `verify` checks the smallest group. With 20 demo clients this blanks every age band and sector; with thousands of clients most survive.
+3. **Rare traits are withheld (k-anonymity).** A date of birth becomes an age band and a postal code its two-digit sector. A client's postal sector, then age band, then gender is blanked wherever fewer than 5 clients share the combination, and `verify` checks the smallest group. With the few dozen demo clients each Agent has, this blanks most age bands and sectors; with thousands of clients most survive.
 
 **Format:**
 
