@@ -125,32 +125,58 @@ async function signIn(page: Page) {
   await expect(page).toHaveURL(new RegExp(`/app/team/${AGENT}$`));
 }
 
-// FIXME (app bug): /app/team/:userId now renders UserDetailPage, whose promotion card is disabled outside
-// mock mode ("Client handover integration is pending. Promotion is available in the demo only.") and never
-// reads /promotion-transitions/current, refresh or client-transfers. The gateway-backed handover UI these
-// tests cover lives in src/pages/team/TeamMemberPage.tsx, which no route renders any more.
+const READY = 'Every client is handed over · ready to complete';
+const PENDING = 'Starting the handover…';
+const left = (n: number) => `Handover in progress · ${n} client${n === 1 ? '' : 's'} still to hand over`;
+
+/** The progress line on the Root promotion card. */
+function progress(page: Page, text: string) {
+  return page.getByRole('status').filter({ hasText: text });
+}
+
+function button(page: Page, name: string) {
+  return page.getByRole('button', { name, exact: true });
+}
+
+/** Opens the card action's confirmation dialog and confirms it. */
+async function confirm(page: Page, action: string, title: string, label = 'Confirm') {
+  await button(page, action).click();
+  const dialog = page.getByRole('dialog', { name: title });
+  await dialog.getByRole('button', { name: label, exact: true }).click();
+  return dialog;
+}
+
+const unavailable = {
+  status: 503,
+  json: {
+    code: 'CLIENT_TRANSITION_UNAVAILABLE',
+    title: 'Handover service unavailable',
+    detail: 'The handover service could not confirm the transition. Its saved progress is preserved; refresh or retry when available.',
+  },
+};
+
+// These drive the Root promotion card (PromotionHandover) that UserDetailPage renders for an active Agent. Each
+// command opens a confirmation dialog; its errors appear inside that dialog, and a success re-reads the transition.
 test.afterEach(async ({ page }) => expect(await page.pageErrors()).toEqual([]));
 
-test.fixme('reloading the page restores the saved transition reference and the refresh control', async ({ page }) => {
+test('reloading the page restores the saved transition and the progress check', async ({ page }) => {
   const state = await prepare(page, { status: 'BLOCKED', remaining: 2 });
   await signIn(page);
-  await expect(page.getByText('Transition BLOCKED', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: `Copy full identifier ${TRANSITION}` })).toBeVisible();
-  await expect(page.getByText(/Remaining client assignments:\s*2/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Refresh status', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Complete handover', exact: true })).toBeDisabled();
+  await expect(page.getByRole('heading', { name: 'Role · Root only' })).toBeVisible();
+  await expect(progress(page, left(2))).toBeVisible();
+  await expect(button(page, 'Check progress')).toBeVisible();
+  await expect(button(page, 'Complete promotion')).toBeDisabled();
 
   const readsBeforeReload = state.currentReads();
   await page.reload();
 
   await expect(page).toHaveURL(new RegExp(`/app/team/${AGENT}$`));
-  await expect(page.getByText('Transition BLOCKED', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: `Copy full identifier ${TRANSITION}` })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Refresh status', exact: true })).toBeVisible();
+  await expect(progress(page, left(2))).toBeVisible();
+  await expect(button(page, 'Check progress')).toBeVisible();
   expect(state.currentReads()).toBeGreaterThan(readsBeforeReload);
 });
 
-test.fixme('refresh moves a blocked transition to ready and completion promotes the account', async ({ page }) => {
+test('checking progress moves a blocked transition to ready and completion promotes the account', async ({ page }) => {
   const state = await prepare(page, { status: 'BLOCKED', remaining: 1 });
   await page.route(`**/api/v1/users/${AGENT}/promotion-transitions/${TRANSITION}/refresh`, (route) => {
     state.remember('READY', 0);
@@ -162,99 +188,94 @@ test.fixme('refresh moves a blocked transition to ready and completion promotes 
     return route.fulfill({ json: state.transition() });
   });
   await signIn(page);
-  await expect(page.getByRole('button', { name: 'Complete handover', exact: true })).toBeDisabled();
+  await expect(button(page, 'Complete promotion')).toBeDisabled();
 
-  await page.getByRole('button', { name: 'Refresh status', exact: true }).click();
+  await confirm(page, 'Check progress', 'Check handover progress');
 
-  await expect(page.getByText('Transition READY', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Complete handover', exact: true })).toBeEnabled();
+  await expect(progress(page, READY)).toBeVisible();
+  await expect(button(page, 'Complete promotion')).toBeEnabled();
 
-  await page.getByRole('button', { name: 'Complete handover', exact: true }).click();
+  await confirm(page, 'Complete promotion', 'Complete the promotion?');
 
-  await expect(page.getByRole('definition').filter({ hasText: /^Administrator$/ })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /Promote/ })).toHaveCount(0);
+  await expect(page.getByRole('definition').filter({ hasText: /^Admin$/ })).toBeVisible();
+  await expect(page.getByText('Promote to Admin', { exact: true })).toHaveCount(0);
+  await expect(button(page, 'Demote to Agent')).toBeVisible();
 });
 
-test.fixme('cancelling on a disposable Agent leaves the role Agent and releases the transition', async ({ page }) => {
+test('cancelling on a disposable Agent leaves the role Agent and releases the transition', async ({ page }) => {
   const state = await prepare(page, { status: 'BLOCKED', remaining: 2 });
   await page.route(`**/api/v1/users/${AGENT}/promotion-transitions/${TRANSITION}`, (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback();
     state.remember('CANCELLED', 0);
     return route.fulfill({ json: state.transition() });
   });
   await signIn(page);
 
-  await page.getByRole('button', { name: 'Cancel transition', exact: true }).click();
+  await button(page, 'Cancel handover').click();
+  const dialog = page.getByRole('dialog', { name: 'Cancel the handover?' });
+  await expect(dialog).toContainText('The user remains an Agent.');
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
 
-  await expect(page.getByText('Promotion cancelled. The person remains an Agent.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start promotion', exact: true })).toBeVisible();
+  await expect(button(page, 'Start handover')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Handover' })).toHaveCount(0);
   await expect(page.getByRole('definition').filter({ hasText: /^Agent$/ })).toBeVisible();
   expect(state.role()).toBe('AGENT');
 });
 
-test.fixme('an unavailable handover service leaves the saved PENDING transition recoverable', async ({ page }) => {
+test('an unavailable handover service leaves the saved PENDING transition recoverable', async ({ page }) => {
   const state = await prepare(page, { status: null, remaining: 0 });
   await page.route(`**/api/v1/users/${AGENT}/promotion-transitions`, (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     // The service saves the transition before calling the handover adapter, so a failed attempt
     // still leaves a server-side record that the next read must surface.
     state.remember('PENDING', 0);
-    return route.fulfill({
-      status: 503,
-      json: {
-        code: 'CLIENT_TRANSITION_UNAVAILABLE',
-        title: 'Handover service unavailable',
-        detail: 'The handover service could not confirm the transition. Its saved progress is preserved; refresh or retry when available.',
-      },
-    });
+    return route.fulfill(unavailable);
   });
   await signIn(page);
 
-  await page.getByRole('button', { name: 'Start promotion', exact: true }).click();
-  await page.getByRole('button', { name: 'Start transition', exact: true }).click();
+  const dialog = await confirm(page, 'Start handover', 'Start the handover?');
 
-  await expect(page.getByRole('alert')).toContainText('Dependent service unavailable');
-  await expect(page.getByText('Transition PENDING', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Refresh status', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Complete handover', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('alert')).toContainText('Dependent service unavailable');
+  await expect(dialog.getByRole('button', { name: 'Retry: Confirm', exact: true })).toBeVisible();
+
+  // The card re-reads the transition only after a command succeeds, so the saved record appears on the next load.
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.reload();
+
+  await expect(progress(page, PENDING)).toBeVisible();
+  await expect(button(page, 'Check progress')).toBeVisible();
+  await expect(button(page, 'Complete promotion')).toBeDisabled();
 });
 
-test.fixme('a refresh during an outage keeps the saved transition and reports the dependency', async ({ page }) => {
+test('a progress check during an outage keeps the saved transition and reports the dependency', async ({ page }) => {
   await prepare(page, { status: 'PENDING', remaining: 0 });
-  await page.route(`**/api/v1/users/${AGENT}/promotion-transitions/${TRANSITION}/refresh`, (route) =>
-    route.fulfill({
-      status: 503,
-      json: {
-        code: 'CLIENT_TRANSITION_UNAVAILABLE',
-        title: 'Handover service unavailable',
-        detail: 'The handover service could not confirm the transition. Its saved progress is preserved; refresh or retry when available.',
-      },
-    }),
-  );
+  await page.route(`**/api/v1/users/${AGENT}/promotion-transitions/${TRANSITION}/refresh`, (route) => route.fulfill(unavailable));
   await signIn(page);
 
-  await page.getByRole('button', { name: 'Refresh status', exact: true }).click();
+  const dialog = await confirm(page, 'Check progress', 'Check handover progress');
 
-  await expect(page.getByRole('alert')).toContainText('Dependent service unavailable');
-  await expect(page.getByText('Transition PENDING', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Refresh status', exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('alert')).toContainText('Dependent service unavailable');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(progress(page, PENDING)).toBeVisible();
+  await expect(button(page, 'Check progress')).toBeEnabled();
 });
 
-test.fixme('the transfer control appears only once the handover is blocked', async ({ page }) => {
+test('the transfer control is enabled only once the handover is blocked', async ({ page }) => {
   const state = await prepare(page, { status: 'PENDING', remaining: 0 });
   await page.route(`**/api/v1/users/${AGENT}/promotion-transitions/${TRANSITION}/refresh`, (route) => {
     state.remember('BLOCKED', 1);
     return route.fulfill({ json: state.transition() });
   });
   await signIn(page);
-  await expect(page.getByRole('button', { name: 'Transfer remaining clients', exact: true })).toHaveCount(0);
+  await expect(button(page, 'Transfer remaining clients')).toBeDisabled();
 
-  await page.getByRole('button', { name: 'Refresh status', exact: true }).click();
+  await confirm(page, 'Check progress', 'Check handover progress');
 
-  await expect(page.getByText('Transition BLOCKED', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Transfer remaining clients', exact: true })).toBeVisible();
+  await expect(progress(page, left(1))).toBeVisible();
+  await expect(button(page, 'Transfer remaining clients')).toBeEnabled();
 });
 
-test.fixme('root transfers every remaining client to a chosen active Agent', async ({ page }) => {
+test('root transfers every remaining client to a chosen active Agent', async ({ page }) => {
   const state = await prepare(page, { status: 'BLOCKED', remaining: 2 });
   const RECEIVER = '4151cdea-7097-4a76-b527-6f67296e0146';
   await page.route(/\/api\/v1\/users\?page=/, (route) =>
@@ -280,23 +301,29 @@ test.fixme('root transfers every remaining client to a chosen active Agent', asy
   });
   await signIn(page);
 
-  await page.getByRole('button', { name: 'Transfer remaining clients', exact: true }).click();
+  await button(page, 'Transfer remaining clients').click();
 
-  const picker = page.getByLabel('Receiving Agent');
+  const dialog = page.getByRole('dialog', { name: 'Transfer remaining clients' });
+  await expect(dialog).toContainText('Transfer all 2 remaining clients of Agent to the selected Agent.');
+  const picker = dialog.getByLabel('Receiving Agent');
+  // The disabled placeholder plus the one active Agent who is not the account being promoted.
   await expect(picker.getByRole('option')).toHaveCount(2);
-  await expect(picker.getByRole('option', { name: /Grace Hopper/ })).toHaveText(/Grace Hopper · grace@example\.test/);
+  await expect(picker.getByRole('option', { name: /Grace Hopper/ })).toHaveText('Grace Hopper');
+  await expect(picker.getByRole('option', { name: /Agent One/ })).toHaveCount(0);
   await expect(picker.getByRole('option', { name: /Ada Admin/ })).toHaveCount(0);
   await expect(picker.getByRole('option', { name: /Sam Off/ })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Confirm transfer', exact: true })).toBeDisabled();
   await picker.selectOption(RECEIVER);
-  await page.getByRole('button', { name: 'Transfer clients', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Confirm transfer', exact: true }).click();
 
-  await expect(page.getByText('2 clients transferred to Grace Hopper.')).toBeVisible();
-  await expect(page.getByText('Transition READY', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Remaining client assignments:\s*0/)).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(progress(page, READY)).toBeVisible();
+  await expect(button(page, 'Transfer remaining clients')).toBeDisabled();
+  await expect(button(page, 'Complete promotion')).toBeEnabled();
   expect(transfers).toEqual([{ body: { targetAgentId: RECEIVER }, authorization: 'Bearer synthetic-root-token' }]);
 });
 
-test.fixme('an ineligible receiving Agent is reported without closing the transfer dialog', async ({ page }) => {
+test('an ineligible receiving Agent is reported without closing the transfer dialog', async ({ page }) => {
   await prepare(page, { status: 'BLOCKED', remaining: 1 });
   const RECEIVER = '4151cdea-7097-4a76-b527-6f67296e0146';
   await page.route(/\/api\/v1\/users\?page=/, (route) =>
@@ -321,16 +348,18 @@ test.fixme('an ineligible receiving Agent is reported without closing the transf
   );
   await signIn(page);
 
-  await page.getByRole('button', { name: 'Transfer remaining clients', exact: true }).click();
-  await page.getByLabel('Receiving Agent').selectOption(RECEIVER);
-  await page.getByRole('button', { name: 'Transfer clients', exact: true }).click();
+  await button(page, 'Transfer remaining clients').click();
+  const dialog = page.getByRole('dialog', { name: 'Transfer remaining clients' });
+  await dialog.getByLabel('Receiving Agent').selectOption(RECEIVER);
+  await dialog.getByRole('button', { name: 'Confirm transfer', exact: true }).click();
 
-  await expect(page.getByRole('alert')).toContainText('That Agent cannot receive clients');
-  await expect(page.getByLabel('Receiving Agent')).toBeVisible();
-  await expect(page.getByText('Transition BLOCKED', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('alert')).toContainText('That Agent cannot receive clients');
+  await expect(dialog.getByLabel('Receiving Agent')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(progress(page, left(1))).toBeVisible();
 });
 
-test.fixme('receiving Agents on later directory pages remain selectable', async ({ page }) => {
+test('receiving Agents on later directory pages remain selectable', async ({ page }) => {
   await prepare(page, { status: 'BLOCKED', remaining: 1 });
   const receiver = '4151cdea-7097-4a76-b527-6f67296e0146';
   await page.route(/\/api\/v1\/users\?page=/, (route) => {
@@ -355,15 +384,14 @@ test.fixme('receiving Agents on later directory pages remain selectable', async 
     });
   });
   await signIn(page);
-  await page.getByRole('button', { name: 'Transfer remaining clients', exact: true }).click();
-  await expect(page.getByLabel('Receiving Agent').getByRole('option', { name: /Later Agent/ })).toHaveText(
-    'Later Agent · later@example.test',
-  );
-  await page.getByLabel('Receiving Agent').selectOption(receiver);
-  await expect(page.getByRole('button', { name: 'Transfer clients', exact: true })).toBeEnabled();
+  await button(page, 'Transfer remaining clients').click();
+  const dialog = page.getByRole('dialog', { name: 'Transfer remaining clients' });
+  await expect(dialog.getByLabel('Receiving Agent').getByRole('option', { name: /Later Agent/ })).toHaveText('Later Agent');
+  await dialog.getByLabel('Receiving Agent').selectOption(receiver);
+  await expect(dialog.getByRole('button', { name: 'Confirm transfer', exact: true })).toBeEnabled();
 });
 
-test.fixme('reload restores an uncertain transfer and retry confirms the committed result', async ({ page }) => {
+test('reload restores an uncertain transfer and a progress check confirms the committed result', async ({ page }) => {
   const state = await prepare(page, { status: 'TRANSFERRING', remaining: 2 });
   await page.route(`**/api/v1/users/${AGENT}/promotion-transitions/${TRANSITION}/refresh`, (route) => {
     state.remember('READY', 0);
@@ -371,15 +399,18 @@ test.fixme('reload restores an uncertain transfer and retry confirms the committ
   });
   await signIn(page);
   await page.reload();
-  await expect(page.getByText('Transition TRANSFERRING', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Cancel transition', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Complete handover', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Retry transfer', exact: true }).click();
-  await expect(page.getByText('Transition READY', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Complete handover', exact: true })).toBeEnabled();
+  await expect(progress(page, 'Moving clients…')).toBeVisible();
+  await expect(button(page, 'Transfer remaining clients')).toBeDisabled();
+  await expect(button(page, 'Cancel handover')).toBeDisabled();
+  await expect(button(page, 'Complete promotion')).toBeDisabled();
+
+  await confirm(page, 'Check progress', 'Check handover progress');
+
+  await expect(progress(page, READY)).toBeVisible();
+  await expect(button(page, 'Complete promotion')).toBeEnabled();
 });
 
-test.fixme('retrying an uncertain transfer clears its earlier dependency error', async ({ page }) => {
+test('checking progress after an uncertain transfer clears its earlier dependency error', async ({ page }) => {
   const state = await prepare(page, { status: 'BLOCKED', remaining: 1 });
   const receiver = '4151cdea-7097-4a76-b527-6f67296e0146';
   await page.route(/\/api\/v1\/users\?page=/, (route) =>
@@ -401,12 +432,16 @@ test.fixme('retrying an uncertain transfer clears its earlier dependency error',
     return route.fulfill({ json: state.transition() });
   });
   await signIn(page);
-  await page.getByRole('button', { name: 'Transfer remaining clients', exact: true }).click();
-  await page.getByLabel('Receiving Agent').selectOption(receiver);
-  await page.getByRole('button', { name: 'Transfer clients', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Dependent service unavailable');
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('button', { name: 'Retry transfer', exact: true }).click();
-  await expect(page.getByText('Transition READY', { exact: true })).toBeVisible();
+  await button(page, 'Transfer remaining clients').click();
+  const transfer = page.getByRole('dialog', { name: 'Transfer remaining clients' });
+  await transfer.getByLabel('Receiving Agent').selectOption(receiver);
+  await transfer.getByRole('button', { name: 'Confirm transfer', exact: true }).click();
+  await expect(transfer.getByRole('alert')).toContainText('Dependent service unavailable');
+  await expect(transfer.getByRole('button', { name: 'Retry: Confirm transfer', exact: true })).toBeVisible();
+  await transfer.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  await confirm(page, 'Check progress', 'Check handover progress');
+
+  await expect(progress(page, READY)).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
