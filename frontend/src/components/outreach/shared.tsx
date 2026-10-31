@@ -82,7 +82,8 @@ export function Frame({
   const admin = pathname.includes('/admin/');
   const home = admin ? '/app/outreach/admin/campaigns' : '/app/outreach';
   const campaignList = admin ? '/app/outreach/admin/campaigns' : '/app/outreach/campaigns';
-  const nestedCampaign = pathname.includes('/campaigns/') && pathname !== campaignList;
+  // Agents reach a campaign from Outreach Today, so only admins have a campaign list to go back to.
+  const nestedCampaign = admin && pathname.includes('/campaigns/') && pathname !== campaignList;
   return (
     <div className="outreach min-w-0 space-y-6">
       <TopBar

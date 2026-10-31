@@ -73,7 +73,7 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
   if (isAgent || isAdmin) core.push({ to: '/app/clients', label: 'Clients', icon: Users, count: clients.data });
   if (isAgent) {
     core.push({ to: '/app/outreach', label: 'Outreach Today', icon: ListChecks, end: true, count: outreachQueue.data?.items.length });
-    core.push({ to: '/app/outreach/campaigns', label: 'Campaigns', icon: Megaphone });
+    // Campaigns are worked from Outreach Today, which lists each running campaign; there is no separate menu item.
     core.push({ to: '/app/outreach/workflows', label: 'Check-in workflows', icon: ListChecks });
   }
   const admin: NavItem[] = [];

@@ -11,8 +11,7 @@ for (const mobile of [false, true]) {
     await expect(page.getByText('Local workflow sandbox · try a Check-in')).toBeVisible();
     await expect(page.getByLabel('Existing lifecycle campaign')).not.toHaveValue('');
     const campaignId = await page.getByLabel('Existing lifecycle campaign').inputValue();
-    if (mobile) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
-    await page.locator('a[href="/app/outreach/campaigns"]').first().click();
+    await page.goto('/app/outreach/campaigns');
     await expect(page.getByRole('heading', { name: 'Campaigns', exact: true })).toBeVisible();
     await expect(page.getByText(/eligible · .* high · .* converted/).first()).toBeVisible();
     await expect(page.getByText('Synthetic Check-in', { exact: true })).toHaveCount(0);
