@@ -84,8 +84,8 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
 function NavGroup({ title, items, onNavigate }: { title: string; items: NavItem[]; onNavigate: () => void }) {
   return (
     <div>
-      <p className="eyebrow mb-2 px-3">{title}</p>
-      <ul className="space-y-0.5">
+      <p className="eyebrow mb-1.5 px-2.5">{title}</p>
+      <ul className="space-y-px">
         {items.map((item) => (
           <li key={item.to}>
             <NavLink
@@ -93,17 +93,15 @@ function NavGroup({ title, items, onNavigate }: { title: string; items: NavItem[
               end={item.end}
               onClick={onNavigate}
               className={({ isActive }) =>
-                `flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${
-                  isActive ? 'bg-white font-medium text-ink ring-1 ring-line' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                `flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition-colors ${
+                  isActive ? 'bg-slate-200/70 text-ink' : 'text-ink-secondary hover:bg-slate-100 hover:text-ink'
                 }`
               }
             >
-              <item.icon className="size-4 shrink-0" aria-hidden />
+              <item.icon className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
               <span className="flex-1 truncate">{item.label}</span>
               {item.preview && <span className="text-[10px] font-normal text-ink-muted">Preview</span>}
-              {item.count !== undefined && (
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600 tnum">{item.count}</span>
-              )}
+              {item.count !== undefined && <span className="text-xs text-ink-muted tnum">{item.count}</span>}
             </NavLink>
           </li>
         ))}
@@ -134,14 +132,14 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
 
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-[#fafaf9] transition-transform lg:translate-x-0 ${
+      className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-subtle transition-transform lg:translate-x-0 ${
         open ? 'translate-x-0' : '-translate-x-full'
       }`}
       aria-label="Primary"
     >
-      <div className="flex h-14 items-center border-b border-line px-5">
+      <div className="flex h-14 items-center border-b border-line px-4">
         <Link to="/app" className="flex flex-1 items-center gap-2.5 text-sm font-semibold tracking-tight" aria-label="Scrooge CRM home">
-          <BrandIcon size="size-7" />
+          <BrandIcon size="size-6" />
           <span>
             Scrooge <span className="font-normal text-ink-secondary">CRM</span>
           </span>
@@ -151,7 +149,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
         </button>
       </div>
 
-      <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
+      <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4">
         <NavGroup title="Workspace" items={core} onNavigate={onClose} />
         {admin.length > 0 && <NavGroup title="Admin" items={admin} onNavigate={onClose} />}
         <NavGroup title="Personal" items={personal} onNavigate={onClose} />

@@ -66,7 +66,7 @@ export function SignInPage() {
           <Button variant="primary" className="w-full" icon={<LogIn className="size-4" />} loading={busy} onClick={() => void start()}>
             Continue to sign in
           </Button>
-          <div className="rounded-xl border border-line bg-slate-50 p-3 text-[13px] text-ink-secondary">
+          <div className="rounded-lg border border-line bg-slate-50 p-3 text-[13px] text-ink-secondary">
             <p className="font-semibold text-ink">Received a password reset code?</p>
             <p className="mt-1">Set your new password here before signing in.</p>
             <Link className="mt-2 inline-block font-medium text-ink underline underline-offset-2" to="/reset-password">

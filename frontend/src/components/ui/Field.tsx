@@ -1,8 +1,9 @@
 import { forwardRef, useId, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 
+// 16px text on phones stops iOS Safari zooming into a focused field; the 13px UI size returns from sm up.
 const control =
-  'h-10 w-full rounded-md border bg-white px-3 text-[13px] text-ink placeholder:text-slate-400 transition-shadow ' +
+  'h-9 w-full rounded-md border bg-white px-3 text-base text-ink shadow-[0_1px_2px_rgb(0_0_0/0.04)] placeholder:text-slate-400 transition-shadow sm:text-[13px] ' +
   'focus:outline-none focus:ring-1 focus:ring-slate-900 disabled:bg-slate-50 disabled:text-ink-muted';
 
 interface FieldShellProps {

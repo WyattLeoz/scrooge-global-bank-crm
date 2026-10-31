@@ -121,7 +121,7 @@ export function TransactionPanel({ scope }: { scope: TransactionScope }) {
   const data = list.data;
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 rounded-xl border border-line bg-white p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      <div className="grid gap-3 rounded-lg border border-line bg-white p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <SelectField label="Status" value={status} onChange={(e) => reset(() => setStatus(e.target.value))} options={STATUS_OPTIONS} />
         <SelectField label="Type" value={type} onChange={(e) => reset(() => setType(e.target.value))} options={TYPE_OPTIONS} />
         <TextField label="From" type="date" value={from} mono onChange={(e) => reset(() => setFrom(e.target.value))} />
@@ -143,7 +143,7 @@ export function TransactionPanel({ scope }: { scope: TransactionScope }) {
           <button
             type="button"
             onClick={() => reset(() => setSortDesc((v) => !v))}
-            className="mb-0.5 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink hover:bg-slate-50"
+            className="mb-0.5 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-line bg-white px-3 text-xs font-medium text-ink shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-colors hover:bg-slate-50"
             title="Toggle occurred-at sort order"
           >
             <Search className="size-3.5" aria-hidden />

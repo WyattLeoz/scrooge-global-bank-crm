@@ -6,21 +6,24 @@ type Variant = 'primary' | 'secondary' | 'danger' | 'warning' | 'ghost';
 type Size = 'md' | 'sm' | 'icon';
 
 const base =
-  'shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-[13px] font-medium transition-colors ' +
+  'shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-[13px] font-medium ' +
+  'transition-[color,background-color,border-color,box-shadow,scale] duration-150 ease-out ' +
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:cursor-not-allowed disabled:opacity-50 ' +
-  'active:translate-y-px';
+  'active:scale-[0.97]';
+
+const raised = 'shadow-[0_1px_2px_rgb(0_0_0/0.05)]';
 
 const variants: Record<Variant, string> = {
   primary: 'bg-brand text-white hover:bg-brand-hover',
-  secondary: 'border border-line bg-white text-ink hover:bg-slate-50',
-  danger: 'border border-rose-200 bg-white text-rose-600 hover:bg-rose-50',
-  warning: 'border border-line bg-white text-ink hover:bg-slate-50',
+  secondary: `border border-line bg-white text-ink hover:bg-slate-50 ${raised}`,
+  danger: `border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 ${raised}`,
+  warning: `border border-line bg-white text-ink hover:bg-slate-50 ${raised}`,
   ghost: 'text-ink-secondary hover:bg-slate-100 hover:text-ink',
 };
 
 const sizes: Record<Size, string> = {
-  md: 'h-9 px-3.5',
-  sm: 'h-8 px-2.5 text-xs',
+  md: 'h-8 px-3',
+  sm: 'h-7 px-2 text-xs',
   icon: 'h-8 w-8',
 };
 

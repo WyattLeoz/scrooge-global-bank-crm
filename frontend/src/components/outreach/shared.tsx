@@ -43,7 +43,7 @@ export function PriorityCell({ priority }: { priority?: Priority | null }) {
 }
 export function OutreachError({ error, retry }: { error: unknown; retry?: () => void }) {
   return (
-    <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+    <div role="alert" className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
       <p>{outreachError(error)}</p>
       {error instanceof ApiError && (
         <>

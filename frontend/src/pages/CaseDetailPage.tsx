@@ -358,7 +358,7 @@ function DocumentCard({
         )}
 
         {!superseded && !reviewLocked && document.status === 'Failed' && (
-          <div className="mt-3 flex items-center gap-2 rounded-lg border border-[#FECDD3] bg-[#FFF1F2] px-3 py-2 text-xs text-[#E11D48]">
+          <div className="mt-3 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
             <FileWarning size={14} className="shrink-0" />
             Processing failure — manual handling required.
             <Button size="sm" variant="secondary" className="ml-auto" onClick={() => retryFailedDocument(caseId, document.id)}>
@@ -368,7 +368,7 @@ function DocumentCard({
         )}
 
         {!superseded && !reviewLocked && document.status === 'Needs replacement' && (
-          <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#B45309]">
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
             Awaiting replacement from the client.
             <Button size="sm" variant="secondary" onClick={() => simulateReplacementReceived(caseId, document.id)}>
               Simulate replacement received
@@ -640,9 +640,9 @@ export function CaseDetailPage() {
         {requestCase.category === 'Client onboarding' && !specialistView && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
             <div>
-              <div className="text-[11px] uppercase tracking-wider text-slate-400">Client profile</div>
+              <div className="eyebrow">Client profile</div>
               {linkedClient ? (
-                <Link to="/app/clients" className="mt-1 inline-flex items-center gap-2 text-sm font-medium text-indigo-700 hover:underline">
+                <Link to="/app/clients" className="mt-1 inline-flex items-center gap-2 text-sm font-medium text-ink hover:underline">
                   {linkedClient.firstName} {linkedClient.lastName} · {linkedClient.clientRef}
                   <Badge tone={linkedClient.verificationStatus === 'Approved' ? 'emerald' : 'amber'}>
                     {linkedClient.verificationStatus}
@@ -672,12 +672,12 @@ export function CaseDetailPage() {
               const notApplicable = conditional && item.applicability === 'Not applicable';
               const unresolved = conditional && item.applicability === 'To be determined';
               const tone = item.satisfied
-                ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                ? 'bg-emerald-50 text-emerald-700'
                 : notApplicable
-                  ? 'bg-slate-50 text-slate-600 border-slate-200'
+                  ? 'bg-slate-100 text-slate-700'
                   : unresolved
-                    ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
-                    : 'bg-[#FFF1F2] text-[#E11D48] border-[#FECDD3]';
+                    ? 'bg-amber-50 text-amber-800'
+                    : 'bg-rose-50 text-rose-700';
               const label = conditional
                 ? `${item.documentType} · ${item.applicability ?? 'To be determined'}${item.applicability === 'Applicable' ? (item.satisfied ? ' · provided' : ' · missing') : ''}`
                 : `${item.documentType} (${item.requirement})`;
@@ -685,7 +685,7 @@ export function CaseDetailPage() {
                 <span
                   key={item.documentType}
                   title={item.applicabilityReason ?? item.condition}
-                  className={clsx('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs', tone)}
+                  className={clsx('inline-flex h-[22px] items-center gap-1 rounded-md px-1.5 text-xs font-medium', tone)}
                 >
                   {item.satisfied ? (
                     <CheckCircle2 size={12} />
@@ -898,14 +898,14 @@ export function CaseDetailPage() {
       </Card>
 
       {requestCase.specialistReviewOutcome && (
-        <Card className="mt-4 border-indigo-100 bg-indigo-50/50 p-5">
+        <Card className="mt-4 bg-subtle p-5">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-semibold text-indigo-950">Specialist handoff for the owning agent</h2>
+            <h2 className="text-sm font-semibold text-ink">Specialist handoff for the owning agent</h2>
             <Badge tone="amber">{requestCase.specialistReviewDisposition ?? 'Reviewed'}</Badge>
-            {requestCase.specialistReviewBy && <span className="text-xs text-indigo-700">By {requestCase.specialistReviewBy}</span>}
+            {requestCase.specialistReviewBy && <span className="text-xs text-ink-muted">By {requestCase.specialistReviewBy}</span>}
           </div>
           <p className="mt-2 whitespace-pre-wrap text-sm leading-5 text-slate-700">{displayPiiText(requestCase.specialistReviewOutcome)}</p>
-          <p className="mt-2 text-xs text-indigo-700">
+          <p className="mt-2 text-xs text-ink-muted">
             This assessment is attached to the case timeline and internal notes so the assigned agent can continue the request.
           </p>
           {!specialistView && requestCase.specialistReviewStatus === 'Acknowledged' && (

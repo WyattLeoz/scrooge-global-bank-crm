@@ -4,12 +4,13 @@ import type { AuditOutcome, ClientLifecycle, UserStatus, VerificationStatus } fr
 export type Tone = 'emerald' | 'amber' | 'rose' | 'slate' | 'sky';
 export type BadgeTone = Tone | 'closed';
 
+// Attio-style tags: a soft tint with darker text of the same hue, square corners, no dot.
 const tones: Record<Tone, { pill: string; dot: string }> = {
-  emerald: { pill: 'bg-emerald-50/60 text-emerald-800', dot: 'bg-emerald-500' },
-  amber: { pill: 'bg-amber-50/60 text-amber-800', dot: 'bg-amber-500' },
-  rose: { pill: 'bg-rose-50 text-rose-600 border-rose-200', dot: 'bg-rose-500' },
-  slate: { pill: 'bg-slate-50 text-slate-600 border-slate-200', dot: 'bg-slate-400' },
-  sky: { pill: 'bg-sky-50 text-sky-700 border-sky-200', dot: 'bg-sky-500' },
+  emerald: { pill: 'bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
+  amber: { pill: 'bg-amber-50 text-amber-800', dot: 'bg-amber-500' },
+  rose: { pill: 'bg-rose-50 text-rose-700', dot: 'bg-rose-500' },
+  slate: { pill: 'bg-slate-100 text-slate-700', dot: 'bg-slate-400' },
+  sky: { pill: 'bg-sky-50 text-sky-700', dot: 'bg-sky-500' },
 };
 
 interface PillProps {
@@ -20,10 +21,10 @@ interface PillProps {
 }
 
 /** Status pill: tone is reinforced by text, never communicated by colour alone. */
-export function Pill({ tone, children, mono = false, dot = true }: PillProps) {
+export function Pill({ tone, children, mono = false, dot = false }: PillProps) {
   return (
     <span
-      className={`inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium ${
+      className={`inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-xs font-medium ${
         mono ? 'font-mono' : ''
       } ${tones[tone].pill}`}
     >
@@ -90,19 +91,19 @@ export function importRunStatusTone(status: string): Tone {
 }
 
 const badgeTones: Record<BadgeTone, string> = {
-  emerald: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-  amber: 'border-amber-200 bg-amber-50 text-amber-700',
-  rose: 'border-rose-200 bg-rose-50 text-rose-700',
-  slate: 'border-slate-200 bg-slate-50 text-slate-600',
-  sky: 'border-sky-200 bg-sky-50 text-sky-700',
-  closed: 'border-slate-200 bg-slate-100 text-slate-500',
+  emerald: 'bg-emerald-50 text-emerald-700',
+  amber: 'bg-amber-50 text-amber-800',
+  rose: 'bg-rose-50 text-rose-700',
+  slate: 'bg-slate-100 text-slate-700',
+  sky: 'bg-sky-50 text-sky-700',
+  closed: 'bg-slate-100 text-slate-500',
 };
 
 /** Compact case workflow badge retained alongside the CRM's status pills. */
-export function Badge({ tone, children, dot = true }: { tone: BadgeTone; children: ReactNode; dot?: boolean }) {
+export function Badge({ tone, children, dot = false }: { tone: BadgeTone; children: ReactNode; dot?: boolean }) {
   return (
     <span
-      className={`inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[11px] font-semibold ${badgeTones[tone]}`}
+      className={`inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-xs font-medium ${badgeTones[tone]}`}
     >
       {dot && <span className={`size-1.5 rounded-full ${tone === 'closed' ? 'bg-slate-400' : tones[tone].dot}`} aria-hidden />}
       {children}

@@ -12,7 +12,7 @@ export function Monogram({ text, tone = 'slate' }: { text: string; tone?: 'slate
   };
   return (
     <span
-      className={`inline-flex size-8 shrink-0 items-center justify-center rounded-full font-sans text-xs font-medium ${styles[tone]}`}
+      className={`inline-flex size-7 shrink-0 items-center justify-center rounded-md font-sans text-[11px] font-medium ${styles[tone]}`}
       aria-hidden
     >
       {text}

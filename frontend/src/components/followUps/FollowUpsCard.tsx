@@ -1,76 +1,120 @@
 import { useState } from 'react';
-import { ListChecks } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
+import { Pill, type Tone } from '@/components/ui/Badge';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { EmptyState, ErrorPanel } from '@/components/ui/misc';
-import { COLUMN_LABEL, type FollowUpColumn } from '@/lib/followUps';
+import { ErrorPanel, Monogram } from '@/components/ui/misc';
+import { Segmented } from '@/components/ui/Tabs';
+import { COLUMN_LABEL, COLUMNS, type ClientFollowUp, type FollowUpColumn, KIND_LABEL, whenLabel } from '@/lib/followUps';
 import { FollowUpPanel } from './FollowUpPanel';
-import { FollowUpRow } from './FollowUpRow';
 import { useFollowUps } from './useFollowUps';
 
-const SHOWN: FollowUpColumn[] = ['OVERDUE', 'TODAY'];
-/** Overview stays short: the most pressing few, and the rest on the Follow-ups page. */
+/** Overview stays short: the most pressing few per tab, and the rest on the Follow-ups page. */
 const MAX_ROWS = 5;
+const TONE: Record<FollowUpColumn, Tone> = { OVERDUE: 'rose', TODAY: 'amber', WEEK: 'slate' };
+const EMPTY: Record<FollowUpColumn, string> = {
+  OVERDUE: 'Nothing overdue',
+  TODAY: 'Nothing due today',
+  WEEK: 'Nothing else due this week',
+};
 
-/** The clients overdue or due today, on Overview. The whole week is on the Follow-ups page. */
+function initialsOf(name: string) {
+  const parts = name.split(/\s+/).filter(Boolean);
+  return `${parts[0]?.[0] ?? ''}${parts.length > 1 ? parts[parts.length - 1][0] : ''}`.toUpperCase();
+}
+
+/** The week's follow-ups on Overview, one tab per due column. Each row opens the follow-up panel. */
 export function FollowUpsCard() {
   const { today, items, error, loading } = useFollowUps();
+  const [chosen, setChosen] = useState<FollowUpColumn | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  const now = items.filter((f) => SHOWN.includes(f.column));
-  const shown = now.slice(0, MAX_ROWS);
-  const rest = items.length - shown.length;
+  const count = (column: FollowUpColumn) => items.filter((f) => f.column === column).length;
+  // Start on the most pressing column that has anything in it.
+  const column = chosen ?? COLUMNS.find((c) => count(c) > 0) ?? 'OVERDUE';
+  const rows = items.filter((f) => f.column === column);
+  const shown = rows.slice(0, MAX_ROWS);
   const open = items.find((f) => f.clientId === openId) ?? null;
 
   return (
-    <Card>
-      <div className="flex items-center justify-between border-b border-line px-5 py-4">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
-          <ListChecks className="size-4 text-ink-muted" aria-hidden />
-          Follow-ups
-          {now.length > 0 && <span className="font-mono text-xs font-normal text-ink-muted tnum">{now.length}</span>}
-        </h2>
-        <ButtonLink to="/app/follow-ups" size="sm">
-          {rest > 0 ? `Open follow-ups · ${rest} more` : 'Open follow-ups'}
-        </ButtonLink>
-      </div>
-      {error ? (
-        <ErrorPanel error={error} className="m-4" />
-      ) : loading ? (
-        <p className="px-5 py-4 text-[13px] text-ink-muted">Loading follow-ups…</p>
-      ) : now.length === 0 ? (
-        <EmptyState
-          title="Nothing overdue or due today"
-          message="Birthdays, milestones, your notes and promises, and callbacks show up here when they're due."
-        />
-      ) : (
-        <div className="grid gap-4 p-4 sm:grid-cols-2">
-          {SHOWN.map((column) => {
-            const rows = shown.filter((f) => f.column === column);
-            return (
-              <section key={column} aria-label={COLUMN_LABEL[column]}>
-                <h3
-                  className={`mb-2 text-xs font-semibold ${column === 'OVERDUE' && rows.length ? 'text-rose-600' : 'text-ink-secondary'}`}
-                >
-                  {COLUMN_LABEL[column]}{' '}
-                  <span className="font-mono font-normal text-ink-muted tnum">{now.filter((f) => f.column === column).length}</span>
-                </h3>
-                {rows.length === 0 ? (
-                  <p className="text-xs text-ink-muted">Nothing here</p>
-                ) : (
-                  <ul className="grid gap-2">
-                    {rows.map((followUp) => (
-                      <li key={followUp.clientId}>
-                        <FollowUpRow followUp={followUp} today={today} onOpen={() => setOpenId(followUp.clientId)} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            );
-          })}
+    <Card className="flex flex-col">
+      <div className="flex flex-wrap items-start justify-between gap-3 px-4 pt-4">
+        <div>
+          <h2 className="text-sm font-semibold text-ink">Follow-ups</h2>
+          <p className="text-[13px] text-ink-muted">Callbacks, promises and notes from client memory</p>
         </div>
-      )}
+        <Segmented
+          label="Follow-ups by due date"
+          value={column}
+          onChange={setChosen}
+          options={COLUMNS.map((c) => ({
+            value: c,
+            label: (
+              <>
+                {COLUMN_LABEL[c]} <span className="ml-1 text-ink-muted tnum">{loading ? '–' : count(c)}</span>
+              </>
+            ),
+          }))}
+        />
+      </div>
+
+      <div className="flex min-h-56 flex-1 flex-col pt-2">
+        {error ? (
+          <ErrorPanel error={error} className="m-4" />
+        ) : loading ? (
+          <p className="px-4 py-3 text-[13px] text-ink-muted">Loading follow-ups…</p>
+        ) : shown.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center px-6 py-8 text-center">
+            <p className="text-[13px] font-semibold text-ink">{EMPTY[column]}</p>
+            <p className="mt-1 max-w-sm text-[13px] text-ink-secondary">
+              Birthdays, milestones, your notes and promises, and callbacks show up here when they're due.
+            </p>
+          </div>
+        ) : (
+          <ul className="divide-y divide-line-subtle">
+            {shown.map((followUp) => (
+              <li key={followUp.clientId}>
+                <FollowUpItem followUp={followUp} today={today} onOpen={() => setOpenId(followUp.clientId)} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {rows.length > shown.length && (
+          <div className="mt-auto border-t border-line-subtle px-4 py-2.5">
+            <ButtonLink to="/app/follow-ups" size="sm" variant="ghost">
+              {rows.length - shown.length} more on Follow-ups
+            </ButtonLink>
+          </div>
+        )}
+      </div>
       <FollowUpPanel followUp={open} today={today} onClose={() => setOpenId(null)} />
     </Card>
+  );
+}
+
+function FollowUpItem({ followUp, today, onOpen }: { followUp: ClientFollowUp; today: string; onOpen: () => void }) {
+  const first = followUp.reasons[0];
+  const more = followUp.reasons.length - 1;
+  const when = whenLabel(first, today);
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-slate-900"
+    >
+      <Monogram text={initialsOf(followUp.clientName)} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-semibold text-ink" title={followUp.clientName}>
+          {followUp.clientName}
+        </span>
+        <span className="block truncate text-[13px] text-ink-muted" title={first.title}>
+          {KIND_LABEL[first.kind]} · {first.title}
+          {more > 0 && ` · +${more} more`}
+        </span>
+      </span>
+      <span className="hidden sm:inline-flex">
+        <Pill tone={TONE[followUp.column]}>{when.charAt(0).toUpperCase() + when.slice(1)}</Pill>
+      </span>
+      <ChevronRight className="size-4 shrink-0 text-ink-muted" aria-hidden />
+    </button>
   );
 }

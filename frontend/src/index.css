@@ -4,17 +4,33 @@
   --font-sans: 'Inter Variable', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --color-brand: #242724;
-  --color-brand-hover: #363b36;
-  --color-canvas: #ffffff;
-  --color-subtle: #fafaf9;
-  --color-container-low: #f5f5f3;
-  --color-line: #e5e7e3;
-  --color-line-subtle: #f1f2ef;
-  --color-ink: #242724;
-  --color-ink-secondary: #626861;
-  --color-ink-muted: #737a72;
-  --color-ink-legal: #6b726a;
+  /* Attio-style neutrals: white canvas, near-black ink and hairline greys, all on one cool hue (see docs/frontend/design-rule.md). */
+  --color-brand: oklch(0.21 0.012 265);
+  --color-brand-hover: oklch(0.33 0.012 265);
+  --color-canvas: oklch(1 0 0);
+  --color-subtle: oklch(0.985 0.002 265);
+  --color-container-low: oklch(0.967 0.003 265);
+  --color-line: oklch(0.93 0.004 265);
+  --color-line-subtle: oklch(0.955 0.003 265);
+  --color-ink: oklch(0.21 0.012 265);
+  --color-ink-secondary: oklch(0.44 0.012 265);
+  --color-ink-muted: oklch(0.54 0.012 265);
+  --color-ink-legal: oklch(0.5 0.012 265);
+  /* The one colour accent: trend lines and other data marks, never text or actions. */
+  --color-accent: oklch(0.56 0.2 262);
+
+  /* Pages use slate directly; keep its lightness steps but drop the blue cast so it matches the neutrals above. */
+  --color-slate-50: oklch(0.985 0.002 265);
+  --color-slate-100: oklch(0.967 0.003 265);
+  --color-slate-200: oklch(0.928 0.005 265);
+  --color-slate-300: oklch(0.87 0.008 265);
+  --color-slate-400: oklch(0.704 0.012 265);
+  --color-slate-500: oklch(0.554 0.014 265);
+  --color-slate-600: oklch(0.446 0.015 265);
+  --color-slate-700: oklch(0.372 0.016 265);
+  --color-slate-800: oklch(0.279 0.016 265);
+  --color-slate-900: oklch(0.21 0.014 265);
+  --color-slate-950: oklch(0.13 0.012 265);
 }
 
 @layer base {
@@ -50,7 +66,6 @@
 }
 
 @utility tnum {
-  font-feature-settings: 'tnum' 1;
   font-variant-numeric: tabular-nums;
 }
 
@@ -72,9 +87,10 @@
 .outreach-input:disabled { background: var(--color-subtle); color: var(--color-ink-muted); }
 .outreach-table { overflow-x: auto; border-block: 1px solid var(--color-line); background: white; }
 .outreach-table table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.8125rem; }
-.outreach-table th { padding: 0.75rem 1rem; border-bottom: 1px solid var(--color-line); font-size: 0.75rem; font-weight: 500; white-space: nowrap; color: var(--color-ink-secondary); }
-.outreach-table td { padding: 0.75rem 1rem; border-bottom: 1px solid var(--color-line-subtle); vertical-align: middle; color: var(--color-ink-secondary); }
-.outreach-table tbody tr { min-height: 4rem; transition: background-color 150ms; }
+.outreach-table th { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--color-line); background: var(--color-subtle); font-size: 0.75rem; font-weight: 500; white-space: nowrap; color: var(--color-ink-muted); }
+.outreach-table td { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--color-line-subtle); vertical-align: middle; color: var(--color-ink-secondary); }
+.outreach-table :is(th, td) + :is(th, td) { border-left: 1px solid var(--color-line-subtle); }
+.outreach-table tbody tr { min-height: 3rem; transition: background-color 150ms; }
 .outreach-table tbody tr:last-child td { border-bottom: 0; }
 .outreach-table tbody tr:hover { background: var(--color-subtle); }
 .outreach-log dialog { max-height: 90dvh; overflow: hidden; }
@@ -88,7 +104,7 @@
   .outreach-table thead { display: none; }
   .outreach-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1rem; padding: 1rem 0; border-bottom: 1px solid var(--color-line); }
   .outreach-table tr:last-child { border-bottom: 0; }
-  .outreach-table td { display: block; min-width: 0; border: 0; padding: 0; overflow-wrap: anywhere; }
+  .outreach-table td, .outreach-table :is(th, td) + :is(th, td) { display: block; min-width: 0; border: 0; padding: 0; overflow-wrap: anywhere; }
   .outreach-table td:first-child, .outreach-table td[data-label="Why"], .outreach-table td[data-label="Campaign"], .outreach-table td[data-label="Memberships"], .outreach-table td[data-label="My counts"], .outreach-table td[data-label="Priority"] { grid-column: 1 / -1; }
   .outreach-table td[data-label]::before { content: attr(data-label); display: block; font-size: 0.75rem; font-weight: 500; color: var(--color-ink-muted); margin-bottom: 0.25rem; }
   .outreach-table td:last-child:not([data-label]) { grid-column: 1 / -1; }

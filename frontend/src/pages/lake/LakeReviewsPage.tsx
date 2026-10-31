@@ -249,8 +249,8 @@ function Summary({ data, root }: { data: LakeReviews; root: boolean }) {
                     <XAxis dataKey="night" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
                     <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} tickLine={false} axisLine={false} unit="%" />
                     <Tooltip formatter={(value, _name, item) => [`${value}% of ${item.payload.sampled}`, 'Passed']} />
-                    <ReferenceLine y={70} stroke="#f59e0b" strokeDasharray="3 3" />
-                    <Bar dataKey="rate" fill="#0f172a" radius={[3, 3, 0, 0]} maxBarSize={28} />
+                    <ReferenceLine y={70} stroke="var(--color-amber-500)" strokeDasharray="3 3" />
+                    <Bar dataKey="rate" fill="var(--color-accent)" radius={[3, 3, 0, 0]} maxBarSize={28} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

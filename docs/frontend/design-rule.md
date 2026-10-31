@@ -1,152 +1,69 @@
-# Precision Ledger — Complete Styling & Theming Specification
+# Scrooge CRM — visual design rules
 
----
+The interface follows an Attio-style direction: a white canvas, near-black ink, hairline greys, compact 13px UI text, a black primary action and spreadsheet-like tables. It reads as a calm, dense work tool for Agents who spend the day in client lists.
 
-## 1. Global Color Tokens & Palette
+Tokens live in the `@theme` block of [`frontend/src/index.css`](../../frontend/src/index.css); shared components live in `frontend/src/components/ui/`. Use the tokens and components below instead of raw hex values.
 
-### Brand & Neutrals
+## Decision record
 
-- Primary / Brand Dark: `#0F172A` (Tailwind slate-900)
-  - Usage: Primary action buttons (`bg-[#0F172A]`), brand mark text, active navigation icons, page headlines.
-- Primary Hover: `#1E293B` (slate-800)
-- Surface Base (Main Canvas & Cards): `#FFFFFF`
-- Surface Subtle / Table Headers / Background: `#F8FAFC` (slate-50) / `#F8F9FF`
-- Surface Container Low: `#EFF4FF` / `#F1F5F9`
-- Border / Outline Variant: `#E2E8F0` (slate-200)
-  - Usage: 1px solid structural borders on headers, sidebar, tables, cards, and input fields.
-- Border Subtle / Inactive: `#F1F5F9` (slate-100)
+Chosen on 31 October 2026 from a throwaway prototype that showed one Agent overview in six directions.
 
-### Typography Colors
+- **Chosen: Attio-style.** White canvas, neutral-cool greys on one hue, black primary button, square tags, compact rows, gridded tables.
+- **Rejected: Ledger** (warm paper, forest green, serif titles). It felt like a traditional private bank, but it needs a serif webfont and reads as the least modern.
+- **Rejected: Mercury-style** (lavender white, periwinkle accent, pill buttons, quick-action row). Calm and premium, but airy layouts fit fewer rows, and the accent sits close to Mercury's own brand colour.
+- **Rejected: Dawn** (cream, terracotta, large radii). The warmest option, but it was the least bank-like, and its padding costs density in tables.
+- **Rejected: Harbour** (slate, saturated blue, dark sidebar). It came out generic SaaS.
+- **Rejected: Midnight** (dark navy, teal). Every other page would need dark styles, and the dark look was not wanted.
 
-- Text Primary: `#0F172A` (slate-900) — Main titles, client names, entity titles.
-- Text Secondary: `#475569` (slate-600) — Breadcrumbs, table body cells, secondary labels.
-- Text Muted / Helper: `#94A3B8` (slate-400) — Eyebrows, timestamps, footnote text, inactive icons.
+## Colour tokens
 
-### Regulatory & Status Accents
+All neutrals share hue 265 at low chroma, so greys never drift warm against cool.
 
-- Active / Compliant (Emerald):
-  - Background: `#ECFDF5` (emerald-50)
-  - Text: `#047857` (emerald-700)
-  - Border: `#A7F3D0` (emerald-200)
-  - Dot indicator: `#10B981` (emerald-500)
-  - Usage: `SGD / MAS Active`, `APPROVED`, `Identity Verified`.
-- Pending / Verification (Amber):
-  - Background: `#FFFBEB` (amber-50)
-  - Text: `#B45309` (amber-700)
-  - Border: `#FDE68A` (amber-200)
-  - Dot / Icon: `#F59E0B` (amber-500)
-  - Usage: `PENDING VERIFICATION`, `Verify / View` button.
-- Warning / Governance (Rose / Red):
-  - Background: `#FFF1F2` (rose-50)
-  - Text: `#E11D48` (rose-600)
-  - Border: `#FECDD3` (rose-200)
-  - Usage: `Suspend Account Operations`, critical dual-authorization notices.
+| Token | Value | Use |
+| --- | --- | --- |
+| `brand` | `oklch(0.21 0.012 265)` | Primary buttons, brand mark, active tab underline |
+| `brand-hover` | `oklch(0.33 0.012 265)` | Primary hover (lightens, as black cannot darken) |
+| `canvas` | `oklch(1 0 0)` | Page and card surface |
+| `subtle` | `oklch(0.985 0.002 265)` | Sidebar, table header band, quiet panels |
+| `container-low` | `oklch(0.967 0.003 265)` | Progress tracks, inset wells |
+| `line` | `oklch(0.93 0.004 265)` | Structural borders: cards, header, sidebar, inputs |
+| `line-subtle` | `oklch(0.955 0.003 265)` | Row dividers and column rules |
+| `ink` | `oklch(0.21 0.012 265)` | Titles, names, primary text |
+| `ink-secondary` | `oklch(0.44 0.012 265)` | Body and table cells |
+| `ink-muted` | `oklch(0.54 0.012 265)` | Labels, column headers, counts (passes 4.5:1 on white) |
+| `ink-legal` | `oklch(0.5 0.012 265)` | Hints and legal text |
+| `accent` | `oklch(0.56 0.2 262)` | Data marks only, such as trend lines; never text, links or actions |
 
----
+Tailwind's `slate` scale is redefined to the same neutral hue at the stock lightness steps, so existing `slate-*` utilities match the tokens. Prefer the tokens in new code.
 
-## 2. Typography Hierarchy
+Status colours stay on Tailwind's emerald, amber, rose and sky scales. Status is always written as text, never shown by colour alone.
 
-### Font Families
+## Typography
 
-- Primary Sans: `Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`
-- Tabular Monospace: `'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`
+- Inter Variable for UI; JetBrains Mono Variable for identifiers, dates, money and other tabular data.
+- UI text is 13px (`text-[13px]`); small labels and column headers are 12px (`text-xs`); body copy is 14px.
+- Form controls render at 16px below the `sm` breakpoint so iOS Safari does not zoom on focus, and at 13px from `sm` up.
+- Weight never changes on hover or selection; state is shown with colour or a fill.
+- Numbers that change or stack in columns use the `tnum` utility.
 
-### Scale & Rules
+## Components
 
-- Page Title / Headline:
-  - Font: `Inter`
-  - Size: `20px` (`text-xl`)
-  - Weight: `600` (SemiBold)
-  - Tracking: `-0.02em`
-  - Color: `#0F172A`
-- Category Eyebrows:
-  - Font: `Inter`
-  - Size: `11px` (`text-[11px]`)
-  - Weight: `700` (Bold)
-  - Tracking: `+0.08em` (`uppercase tracking-wider`)
-  - Color: `#94A3B8`
-- Table Column Headers:
-  - Font: `Inter`
-  - Size: `11px` (`text-[11px]`)
-  - Weight: `600` (SemiBold)
-  - Tracking: `+0.06em` (`uppercase tracking-wider`)
-  - Color: `#475569`
-- Body Text / Table Content:
-  - Font: `Inter`
-  - Size: `13px` / `14px` (`text-sm`)
-  - Weight: `500` (Medium)
-  - Color: `#0F172A` (primary) / `#475569` (secondary)
-- Financials, UUIDs, Hashes & Timestamps:
-  - Font: `'JetBrains Mono'`
-  - Size: `12px` (`text-xs`) or `13px` (`text-sm`)
-  - Weight: `500` (Medium) or `600` (SemiBold)
-  - Feature settings: `font-feature-settings: 'tnum' 1;` (`tabular-nums`)
-- Legal Disclaimer / Telemetry:
-  - Font: `Inter`
-  - Size: `11px` (`text-[11px]`)
-  - Weight: `400` (Regular)
-  - Color: `#64748B`
+- **Buttons** (`Button`, `ButtonLink`): `md` is 32px and `sm` is 28px, with `rounded-md`. Primary is `brand` on white text. Secondary, danger and warning are white with a `line` border and a 1px shadow. Ghost has no chrome. Press scales to 0.97. Transitions name their properties; never use `transition-all`.
+- **Inputs** (`Field`): 36px, `rounded-md`, `line` border, a 1px shadow and a 1px `slate-900` focus ring.
+- **Tags** (`Pill`, `Badge`): 22px, `rounded-md`, a soft tint with darker text of the same hue, no dot by default. `DotStatus` keeps its dot for quiet secondary status.
+- **Avatars** (`Monogram`): 28px rounded squares.
+- **Tables** (`DataTable`, `Table`, `.outreach-table`): a `subtle` header band with `ink-muted` 12px headers, 48px (`DataTable`) or 44px (`Table`) rows, `line-subtle` row dividers and column rules, and a `slate-50` row hover. Below `md`, `DataTable` stacks rows as record cards.
+- **Tabs**: underlined section tabs keep one weight and switch colour and a `brand` underline. `Segmented` sits in a `slate-100` track with a raised white selection.
+- **Cards**: white, `rounded-lg`, `line` border, no shadow.
 
----
+## Agent overview
 
-## 3. Geometry, Spacing & Border Radii
+- **Top row**: the Follow-ups card on the left (about 1.7 : 1), with Overdue, Today and This week as a `Segmented` control, up to five rows per tab, and a link to the Follow-ups page for the rest. Three stat cards stack on the right, and below `lg` they sit in a row under it.
+- **Stat cards**: a 13px label, a 26px semibold `tnum` figure, and one note line led by a tag. Draw a sparkline only when it comes from real history. Today that is the client count, built from each client's creation date, and it is drawn only when every client has loaded.
+- **Your clients**: a `DataTable` of the Agent's clients, with verification problems first and then the most recently updated. There is no bulk last-contact data yet, so the table does not sort or show by last contact.
 
-- Buttons & Action Items:
-  - Radius: `rounded-lg` (8px / `0.5rem`)
-  - Heights: `h-8` (`32px`) for primary actions, `h-7` (`28px`) for table row actions
-  - Constraints: `white-space: nowrap; flex-shrink: 0;` (strictly prevents line breaks)
-- Metric Cards & Section Containers:
-  - Radius: `rounded-2xl` (`16px`) or `rounded-xl` (`12px`)
-  - Border: `1px solid #E2E8F0`
-  - Elevation: `shadow-none` or subtle `shadow-[0_1px_2px_rgba(0,0,0,0.04)]`
-- Status Badges & Pills:
-  - Radius: `rounded-full` (`9999px`)
-  - Height: `h-6` (`24px`), `px-2.5`
-  - Structure: Flex container with inline `w-1.5 h-1.5 rounded-full` dot and `nowrap` text.
-- Avatars & Monogram Badges:
-  - Radius: `rounded-lg` (`8px`)
-  - Dimensions: `w-8 h-8` or `w-9 h-9`
-- Search Inputs & Form Fields:
-  - Radius: `rounded-xl` (`12px`)
-  - Border: `1px solid #E2E8F0` with focus ring `ring-1 ring-slate-900`
-  - Typography: `text-xs placeholder:text-slate-400`
+## Shell
 
----
-
-## 4. Layout Shell & Component Architecture
-
-### Sidebar (`w-64` / `256px`, fixed left)
-
-- Background: `#FFFFFF`
-- Right Border: `1px solid #E2E8F0`
-- Top Header: Bank logo glyph with `"PRECISION LEDGER"` wordmark and `"● MAS Regulated • SG"` sub-caption.
-- Navigation Items:
-  - Default: `text-slate-600 hover:bg-slate-50 hover:text-slate-900 rounded-lg px-3 py-2 text-sm`
-  - Active: `bg-slate-100 text-slate-900 font-semibold rounded-lg px-3 py-2 text-sm`
-  - Counter badge: Pill with `bg-slate-100 text-slate-600 text-xs px-2 py-0.5 rounded-full`
-- Bottom Profile:
-  - User avatar `AL`, name `Alex Lee`, role `Admin SG • Singpass`, and settings gear trigger.
-
-### Top Header Bar (`h-14` / `56px`)
-
-- Background: `#FFFFFF`
-- Bottom Border: `1px solid #E2E8F0`
-- Left: Breadcrumb trail (`Clients > Registry`, `Clients / Amelia Tan [CLI-SG-92841]`)
-- Right:
-  - Regulatory Status: `SGD / MAS Active` pill
-  - Utility icon triggers (sync ledger, notification bell with unread dot)
-  - Action buttons (`Export Directory`, `+ Create Client`)
-
-### Data Table Component
-
-- Container: `border border-slate-200 rounded-xl overflow-hidden bg-white`
-- Header Row: `bg-[#F8FAFC] border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider py-3 px-4`
-- Body Rows: `h-14 border-b border-slate-100 hover:bg-slate-50/70 transition-colors px-4 items-center`
-- Monospace Data Columns: UUID (`usr_9a41...82b`), branch (`SG-CBD-01`), account numbers (`•••• •••• 4819`).
-- Pagination Bar: Bottom anchored with previous/next buttons and page count indicator (`Page 1 of 29`).
-
-### Compliance Footer (`py-3 px-8`)
-
-- Border: `border-t border-slate-200 bg-white`
-- Left: Statutory text `"Regulated pursuant to Monetary Authority of Singapore (MAS) Notice 644/658 on Technology Risk Management."`
-- Right: Real-time telemetry `"Node: sg-south-mas-01 | Latency: 1.4ms"` in JetBrains Mono.
+- **Sidebar**: 256px, `subtle` background, `line` right border. The brand mark is a black rounded square. Nav items are 32px at 13px medium weight; the active item is a `slate-200` fill, and counts are plain muted numbers.
+- **Top bar**: 56px, white, `line` bottom border, breadcrumbs on the left and page actions on the right.
+- **Main**: centred, max 1440px wide.

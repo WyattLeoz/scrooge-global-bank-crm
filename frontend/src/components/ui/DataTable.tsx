@@ -12,6 +12,9 @@ export interface Column<T> {
   hideBelow?: 'xl' | '2xl';
 }
 
+// Spreadsheet-style grid: hairline rules between columns, none before the first.
+const cell = 'px-3 border-l border-line-subtle first:border-l-0';
+
 function visibility<T>(c: Column<T>) {
   if (c.hideBelow === 'xl') return 'hidden xl:table-cell';
   return c.hideBelow === '2xl' ? 'hidden 2xl:table-cell' : '';
@@ -37,12 +40,12 @@ export function DataTable<T>({ caption, columns, rows, rowKey, cardTitle, cardAc
         <table className="w-full border-collapse text-left">
           <caption className="sr-only">{caption}</caption>
           <thead>
-            <tr className="border-b border-line bg-white">
+            <tr className="border-b border-line bg-subtle">
               {columns.map((c) => (
                 <th
                   key={c.key}
                   scope="col"
-                  className={`px-4 py-3 text-xs font-medium whitespace-nowrap text-ink-secondary ${
+                  className={`${cell} py-2 text-xs font-medium whitespace-nowrap text-ink-muted ${
                     c.align === 'right' ? 'text-right' : ''
                   } ${visibility(c)}`}
                 >
@@ -54,20 +57,20 @@ export function DataTable<T>({ caption, columns, rows, rowKey, cardTitle, cardAc
           <tbody aria-busy={loading || undefined}>
             {loading
               ? Array.from({ length: 5 }, (_, i) => (
-                  <tr key={i} className="h-16 border-b border-line-subtle">
+                  <tr key={i} className="h-12 border-b border-line-subtle">
                     {columns.map((c) => (
-                      <td key={c.key} className={`px-4 ${visibility(c)}`}>
+                      <td key={c.key} className={`${cell} ${visibility(c)}`}>
                         <div className="h-3 w-3/4 animate-pulse rounded bg-slate-100" />
                       </td>
                     ))}
                   </tr>
                 ))
               : rows.map((row) => (
-                  <tr key={rowKey(row)} className="h-16 border-b border-line-subtle transition-colors last:border-b-0 hover:bg-slate-50/70">
+                  <tr key={rowKey(row)} className="h-12 border-b border-line-subtle transition-colors last:border-b-0 hover:bg-slate-50">
                     {columns.map((c) => (
                       <td
                         key={c.key}
-                        className={`px-4 py-3 text-[13px] text-ink-secondary ${c.align === 'right' ? 'text-right' : ''} ${visibility(c)} ${c.className ?? ''}`}
+                        className={`${cell} py-2 text-[13px] text-ink-secondary ${c.align === 'right' ? 'text-right' : ''} ${visibility(c)} ${c.className ?? ''}`}
                       >
                         {c.cell(row)}
                       </td>

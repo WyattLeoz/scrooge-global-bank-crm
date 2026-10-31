@@ -118,7 +118,7 @@ export function VerificationReviewPanel({ client }: { client: ClientResponse }) 
 
 function ReviewReceipt({ client, review }: { client: ClientResponse; review: VerificationReviewResponse }) {
   return (
-    <article className="rounded-xl border border-line-subtle bg-canvas p-4">
+    <article className="rounded-lg border border-line-subtle bg-canvas p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-[13px] font-semibold text-ink">{reasonLabel(review.reasonCode)}</h3>
         <div className="flex flex-wrap items-center gap-2">
@@ -233,7 +233,7 @@ function ReviewDialog({ client, onClose }: { client: ClientResponse; onClose: ()
       }
     >
       <form onSubmit={onSubmit} className="space-y-4">
-        <dl className="rounded-xl border border-line-subtle bg-canvas px-3 py-2">
+        <dl className="rounded-lg border border-line-subtle bg-canvas px-3 py-2">
           <DataRow label="Client">
             {snapshot.firstName} {snapshot.lastName}
           </DataRow>
@@ -260,7 +260,7 @@ function ReviewDialog({ client, onClose }: { client: ClientResponse; onClose: ()
             hint="Use the check or case reference. Do not enter an identification number, a document link or personal details."
             onChange={(event) => setForm({ ...form, evidenceReference: event.target.value })}
           />
-          <fieldset className="space-y-2.5 rounded-xl border border-line p-3">
+          <fieldset className="space-y-2.5 rounded-lg border border-line p-3">
             <legend className="px-1 text-xs font-semibold text-ink-secondary">Findings — check only what you confirmed</legend>
             {findings.map(({ key, label }) => (
               <label key={key} className="flex items-start gap-2 text-[13px] text-ink">

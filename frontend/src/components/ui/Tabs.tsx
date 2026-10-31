@@ -18,7 +18,7 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full overflow-x-auto gap-1 rounded-md bg-slate-50 p-1">
+    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full overflow-x-auto gap-0.5 rounded-md bg-slate-100 p-0.5">
       {options.map((o) => {
         const active = o.value === value;
         return (
@@ -29,8 +29,8 @@ export function Segmented<T extends string>({
             role="radio"
             aria-checked={active}
             onClick={() => onChange(o.value)}
-            className={`h-8 rounded px-3 text-xs font-medium whitespace-nowrap transition-colors ${
-              active ? 'bg-white text-ink ring-1 ring-line' : 'text-ink-secondary hover:text-ink'
+            className={`h-7 rounded px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
+              active ? 'bg-white text-ink shadow-[0_1px_2px_rgb(0_0_0/0.06)] ring-1 ring-line' : 'text-ink-secondary hover:text-ink'
             }`}
           >
             {o.label}
@@ -70,8 +70,8 @@ export function Tabs<T extends string>({
             id={`tab-${o.value}`}
             aria-controls={`panel-${o.value}`}
             onClick={() => onChange(o.value)}
-            className={`flex h-10 items-center gap-2 border-b-2 text-[13px] whitespace-nowrap transition-colors ${
-              active ? 'border-brand font-semibold text-ink' : 'border-transparent text-ink-secondary hover:text-ink'
+            className={`flex h-10 items-center gap-2 border-b-2 text-[13px] font-medium whitespace-nowrap transition-colors ${
+              active ? 'border-brand text-ink' : 'border-transparent text-ink-secondary hover:text-ink'
             }`}
           >
             {o.label}

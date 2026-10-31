@@ -41,7 +41,7 @@ export function FollowUpsPage() {
               <section
                 key={column}
                 aria-labelledby={`follow-ups-${column}`}
-                className="flex min-w-0 flex-col rounded-xl border border-line-subtle bg-slate-50 md:max-h-[calc(100dvh-13rem)]"
+                className="flex min-w-0 flex-col rounded-lg border border-line bg-subtle md:max-h-[calc(100dvh-13rem)]"
               >
                 <h2
                   id={`follow-ups-${column}`}
