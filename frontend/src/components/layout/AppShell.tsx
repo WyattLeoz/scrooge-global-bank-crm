@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  CalendarDays,
   LayoutGrid,
   LogOut,
   Menu,
@@ -66,6 +67,7 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
   });
 
   const core: NavItem[] = [{ to: '/app', label: 'Overview', icon: LayoutGrid, end: true }];
+  if (isAgent) core.push({ to: '/app/calendar', label: 'Calendar', icon: CalendarDays });
   if (isAgent || isAdmin) core.push({ to: '/app/cases/inbox', label: 'Client requests', icon: Inbox });
   if (isAgent || isAdmin) core.push({ to: '/app/clients', label: 'Clients', icon: Users, count: clients.data });
   if (isAgent) {

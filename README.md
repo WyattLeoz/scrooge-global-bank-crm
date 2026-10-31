@@ -88,6 +88,10 @@ schedule callbacks. Administrators manage campaigns, statistics and outreach clo
 account facts synchronize from Client Management; transactions are read directly from its API.
 See the [Outreach guide](services/engagement-outreach/README.md) for setup and verification.
 
+Agents also have a **Calendar** of their clients' birthdays, milestone ages (55 and 65), round years
+with the bank and open callbacks. It reads Client Management and the outreach queue; it never
+contacts a client.
+
 ## Components
 
 - [User Management](services/user-management) — CRM users, sessions, authorization checks and the shared audit store.

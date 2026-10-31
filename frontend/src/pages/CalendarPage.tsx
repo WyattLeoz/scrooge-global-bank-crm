@@ -1,0 +1,223 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import clsx from 'clsx';
+import { clientManagement } from '@/api/clientManagement';
+import { outreach } from '@/api/outreach';
+import type { Client } from '@/api/types';
+import { TopBar } from '@/components/layout/TopBarSlot';
+import { Pill, type Tone } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card, PageHeader } from '@/components/ui/Card';
+import { ErrorPanel } from '@/components/ui/misc';
+import { Segmented } from '@/components/ui/Tabs';
+import {
+  MOMENT_LABEL,
+  type Moment,
+  type MomentKind,
+  callbackMoments,
+  clientMoments,
+  monthGrid,
+  sgDate,
+  shiftMonth,
+  sortMoments,
+} from '@/lib/clientCalendar';
+
+const TONE: Record<MomentKind, Tone> = { BIRTHDAY: 'rose', MILESTONE: 'sky', ANNIVERSARY: 'emerald', CALLBACK: 'amber' };
+const DOT: Record<MomentKind, string> = {
+  BIRTHDAY: 'bg-rose-500',
+  MILESTONE: 'bg-sky-500',
+  ANNIVERSARY: 'bg-emerald-500',
+  CALLBACK: 'bg-amber-500',
+};
+const KINDS: MomentKind[] = ['BIRTHDAY', 'MILESTONE', 'ANNIVERSARY', 'CALLBACK'];
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+const dayLabel = (date: string) =>
+  new Intl.DateTimeFormat('en-SG', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Singapore' }).format(
+    new Date(`${date}T00:00:00+08:00`),
+  );
+const monthLabel = (month: string) =>
+  new Intl.DateTimeFormat('en-SG', { month: 'long', year: 'numeric', timeZone: 'Asia/Singapore' }).format(
+    new Date(`${month}-01T00:00:00+08:00`),
+  );
+
+/** The agent's own clients, every page of them. */
+async function allClients(): Promise<Client[]> {
+  const clients: Client[] = [];
+  for (let page = 0; page < 10; page++) {
+    const result = await clientManagement.list({ page, size: 100 });
+    clients.push(...result.items);
+    if (!result.page.hasNext) break;
+  }
+  return clients;
+}
+
+function MomentRow({ moment }: { moment: Moment }) {
+  return (
+    <li className="flex flex-wrap items-start gap-x-3 gap-y-1 border-t border-line-subtle py-3 first:border-0">
+      <Pill tone={TONE[moment.kind]}>{MOMENT_LABEL[moment.kind]}</Pill>
+      <div className="min-w-0 flex-1 basis-40">
+        <Link to={moment.href} className="text-sm font-medium text-ink hover:underline">
+          {moment.clientName}
+        </Link>
+        <p className="text-[13px] text-ink-secondary">{moment.title}</p>
+      </div>
+    </li>
+  );
+}
+
+/** Client moments by day: birthdays, milestone ages, years with the bank and callbacks. Nothing here contacts a client. */
+export function CalendarPage() {
+  const today = sgDate(new Date());
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [selected, setSelected] = useState(today);
+  const [view, setView] = useState<'month' | 'list'>('month');
+  const clients = useQuery({ queryKey: ['calendar', 'clients'], queryFn: allClients });
+  const queue = useQuery({ queryKey: ['calendar', 'outreach-queue'], queryFn: () => outreach.today({ limit: 200 }) });
+
+  const weeks = monthGrid(month);
+  const from = weeks[0][0].date;
+  const to = weeks[weeks.length - 1][6].date;
+  const byDate = useMemo(() => {
+    const moments = sortMoments([
+      ...clientMoments(clients.data ?? [], from, to),
+      ...callbackMoments(queue.data?.items ?? []).filter((m) => m.date >= from && m.date <= to),
+    ]);
+    const grouped = new Map<string, Moment[]>();
+    for (const m of moments) grouped.set(m.date, [...(grouped.get(m.date) ?? []), m]);
+    return grouped;
+  }, [clients.data, queue.data, from, to]);
+  const inMonth = [...byDate.entries()].filter(([date]) => date.startsWith(month));
+  const dayMoments = byDate.get(selected) ?? [];
+
+  const goTo = (target: string) => {
+    setMonth(target);
+    setSelected(target === today.slice(0, 7) ? today : `${target}-01`);
+  };
+
+  return (
+    <>
+      <TopBar crumbs={[{ label: 'Calendar' }]} />
+      <PageHeader
+        title="Calendar"
+        description="Birthdays, milestone ages, years with the bank and callbacks for your clients."
+        actions={
+          <Segmented
+            label="View"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'month', label: 'Month' },
+              { value: 'list', label: 'List' },
+            ]}
+          />
+        }
+      />
+      {clients.error ? <ErrorPanel error={clients.error} onRetry={() => clients.refetch()} className="mb-4" /> : null}
+      <div className="mb-3 flex flex-wrap gap-2">
+        {KINDS.map((kind) => (
+          <Pill key={kind} tone={TONE[kind]}>
+            {MOMENT_LABEL[kind]}
+          </Pill>
+        ))}
+      </div>
+
+      <Card className="overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle px-4 py-3">
+          <h2 className="text-base font-semibold text-ink">{monthLabel(month)}</h2>
+          <div className="flex gap-2">
+            <Button size="sm" variant="secondary" onClick={() => goTo(shiftMonth(month, -1))}>
+              Previous
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => goTo(today.slice(0, 7))} disabled={month === today.slice(0, 7)}>
+              This month
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => goTo(shiftMonth(month, 1))}>
+              Next
+            </Button>
+          </div>
+        </div>
+
+        {view === 'month' ? (
+          <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">
+            <div className="min-w-0">
+              <div className="grid grid-cols-7 border-b border-line-subtle">
+                {WEEKDAYS.map((d) => (
+                  <div key={d} className="px-2 py-2 text-center text-xs font-medium text-ink-muted">
+                    {d}
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-7">
+                {weeks.flat().map((cell) => {
+                  const moments = byDate.get(cell.date) ?? [];
+                  const isSelected = cell.date === selected;
+                  return (
+                    <button
+                      key={cell.date}
+                      type="button"
+                      onClick={() => setSelected(cell.date)}
+                      aria-pressed={isSelected}
+                      aria-label={`${dayLabel(cell.date)}${moments.length ? `, ${moments.length} ${moments.length === 1 ? 'moment' : 'moments'}` : ''}`}
+                      className={clsx(
+                        'flex min-h-24 min-w-0 flex-col gap-1 border-b border-r border-line-subtle p-1.5 text-left transition-colors [&:nth-child(7n)]:border-r-0',
+                        cell.inMonth ? 'bg-white' : 'bg-slate-50/60',
+                        isSelected ? 'ring-2 ring-inset ring-ink/60' : 'hover:bg-slate-50',
+                      )}
+                    >
+                      <span
+                        className={clsx(
+                          'inline-flex size-6 items-center justify-center rounded-full text-xs',
+                          cell.date === today ? 'bg-ink font-semibold text-white' : cell.inMonth ? 'text-ink' : 'text-ink-muted',
+                        )}
+                      >
+                        {cell.day}
+                      </span>
+                      {moments.slice(0, 2).map((m) => (
+                        <span key={m.id} className="flex min-w-0 items-center gap-1 text-[11px] text-ink-secondary">
+                          <span className={`size-1.5 shrink-0 rounded-full ${DOT[m.kind]}`} aria-hidden />
+                          <span className="truncate">{m.clientName}</span>
+                        </span>
+                      ))}
+                      {moments.length > 2 && <span className="text-[11px] text-ink-muted">+{moments.length - 2} more</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <section aria-label="Selected day" className="border-line-subtle p-4 lg:border-l">
+              <h3 className="text-sm font-semibold text-ink">{dayLabel(selected)}</h3>
+              {dayMoments.length ? (
+                <ul className="mt-2">
+                  {dayMoments.map((m) => (
+                    <MomentRow key={m.id} moment={m} />
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-[13px] text-ink-muted">Nothing on this day.</p>
+              )}
+            </section>
+          </div>
+        ) : (
+          <div className="px-4 pb-2">
+            {inMonth.length ? (
+              inMonth.map(([date, moments]) => (
+                <section key={date} className="pt-4">
+                  <h3 className="border-b border-line-subtle pb-2 text-sm font-semibold text-ink">{dayLabel(date)}</h3>
+                  <ul>
+                    {moments.map((m) => (
+                      <MomentRow key={m.id} moment={m} />
+                    ))}
+                  </ul>
+                </section>
+              ))
+            ) : (
+              <p className="py-6 text-[13px] text-ink-muted">Nothing this month.</p>
+            )}
+          </div>
+        )}
+      </Card>
+    </>
+  );
+}

@@ -283,6 +283,72 @@ test('Agent inbox lists cases most urgent first, shows which rule each matched a
   await expect.poll(() => table()?.searchParams.get('priority')).toBe('0');
 });
 
+test('Agent sees client birthdays and callbacks on the calendar, and opens the client from a day', async ({ page }) => {
+  await signedIn(page, 'AGENT');
+  const now = new Date();
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Singapore', year: 'numeric', month: '2-digit', day: '2-digit' }).format(
+    now,
+  );
+  const client = (clientId: string, firstName: string, dateOfBirth: string) => ({
+    clientId,
+    firstName,
+    lastName: 'Tan',
+    dateOfBirth,
+    createdAt: '2025-01-15T02:00:00Z',
+    lifecycle: 'ACTIVE',
+  });
+  await page.route('**/api/v1/clients?**', (route) =>
+    route.fulfill({
+      json: {
+        items: [client('c-birthday', 'Mei Ling', `1986${today.slice(4)}`), client('c-other', 'Wei Ming', '1970-01-20')],
+        page: { page: 0, size: 100, totalElements: 2, totalPages: 1, hasNext: false, hasPrevious: false },
+      },
+    }),
+  );
+  await page.route('**/api/v1/outreach/queue**', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            itemId: 'cb-1',
+            kind: 'CALLBACK',
+            client: {
+              clientId: 'c-callback',
+              displayName: 'Arjun Pillai',
+              ageBand: '40-44',
+              engagementState: 'ACTIVE',
+              depositBand: 'LOW',
+            },
+            campaign: { campaignId: 'k1', name: 'Savings outreach', kind: 'SALES' },
+            whyInQueue: 'Callback due',
+            attemptsUsed: 1,
+            attemptCap: 5,
+            dueAt: now.toISOString(),
+            overdue: false,
+            allowedChannels: ['PHONE'],
+            alsoEligibleFor: [],
+          },
+        ],
+      },
+    }),
+  );
+
+  await page.goto('/app');
+  await page.getByRole('navigation').getByRole('link', { name: 'Calendar' }).click();
+  await expect(page.getByRole('heading', { name: 'Calendar', level: 1 })).toBeVisible();
+  const turns = `Turns ${Number(today.slice(0, 4)) - 1986}`;
+  const day = page.getByRole('region', { name: 'Selected day' });
+  await expect(day.getByRole('link', { name: 'Mei Ling Tan' })).toBeVisible();
+  await expect(day).toContainText(turns);
+  await expect(day.getByRole('link', { name: 'Arjun Pillai' })).toBeVisible();
+  await expect(day).toContainText('Callback · Savings outreach');
+
+  await page.getByRole('radio', { name: 'List' }).click();
+  await expect(page.getByText(turns)).toBeVisible();
+  await page.getByRole('link', { name: 'Mei Ling Tan' }).click();
+  await expect(page).toHaveURL(/\/app\/clients\/c-birthday$/);
+});
+
 test('Agent manages connected apps in settings, and a return from Google lands there', async ({ page }) => {
   await signedIn(page, 'AGENT');
   await inboxStubs(page);

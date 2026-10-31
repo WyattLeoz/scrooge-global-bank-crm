@@ -12,6 +12,7 @@ import { roleLabel } from '@/lib/format';
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 import { ForgotPasswordPage, ResetPasswordPage } from '@/pages/auth/PasswordResetPages';
 const OverviewPage = lazy(() => import('@/pages/OverviewPage').then((module) => ({ default: module.OverviewPage })));
+const CalendarPage = lazy(() => import('@/pages/CalendarPage').then((module) => ({ default: module.CalendarPage })));
 const ClientTransferPage = lazy(() => import('@/pages/clients/ClientHandover').then((module) => ({ default: module.ClientTransferPage })));
 const ClientRegistryPage = lazy(() =>
   import('@/pages/clients/ClientRegistryPage').then((module) => ({ default: module.ClientRegistryPage })),
@@ -255,6 +256,14 @@ export function App() {
               }
             >
               <Route index element={<OverviewPage />} />
+              <Route
+                path="calendar"
+                element={
+                  <RequireRole roles={agent}>
+                    <CalendarPage />
+                  </RequireRole>
+                }
+              />
               <Route
                 path="cases/inbox"
                 element={
