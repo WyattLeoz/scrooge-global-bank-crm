@@ -1,4 +1,4 @@
-import type { ClientNoteResponse, TransactionResponse } from '@/api/schema';
+import type { ClientNoteResponse, ReminderStateResponse, TransactionResponse } from '@/api/schema';
 import { outreachMock } from './outreachRoutes';
 import type { TransportRequest, TransportResponse } from '@/api/http';
 import type {
@@ -51,6 +51,8 @@ function load(): MockDb {
       }
       stored.clientDocuments ??= {};
       stored.clientNotes ??= seed.clientNotes;
+      stored.reminderStates ??= {};
+      stored.gmail ??= seed.gmail;
       stored.verificationTokens ??= {};
       for (const _dummy of [1]) {
       }
@@ -975,7 +977,7 @@ route('POST', '/api/v1/clients/:id/notes', (req, [id]) => {
   const actor = authenticate(req);
   requireAgent(actor);
   accessibleClient(actor, id);
-  const body = req.body as { body?: unknown; kind?: unknown; pinned?: boolean };
+  const body = req.body as { body?: unknown; kind?: unknown; pinned?: boolean; remindOn?: string | null };
   const notes = clientNotes(id);
   const text = validNote(body.body, body.kind, Boolean(body.pinned));
   if (body.pinned) requirePinRoom(notes);
@@ -987,6 +989,7 @@ route('POST', '/api/v1/clients/:id/notes', (req, [id]) => {
     body: text,
     kind: (body.kind as ClientNoteResponse['kind']) ?? null,
     pinned: Boolean(body.pinned),
+    remindOn: body.remindOn ?? null,
     createdAt: at,
     updatedAt: at,
     recordVersion: 0,
@@ -1003,7 +1006,14 @@ route('PATCH', '/api/v1/clients/:id/notes/:id', (req, [id, noteId]) => {
   const notes = clientNotes(id);
   const note = notes.find((n) => n.noteId === noteId);
   if (!note) throw new Problem(404, 'resource-not-found', 'Not found', 'Note is unavailable');
-  const body = req.body as { body?: string; kind?: unknown; pinned?: boolean; recordVersion?: number };
+  const body = req.body as {
+    body?: string;
+    kind?: unknown;
+    pinned?: boolean;
+    remindOn?: string | null;
+    clearRemindOn?: boolean;
+    recordVersion?: number;
+  };
   if (body.recordVersion !== note.recordVersion) {
     throw new Problem(409, 'stale-version', 'Note changed', 'Another request changed this note after you loaded it. Reload and try again.');
   }
@@ -1011,8 +1021,9 @@ route('PATCH', '/api/v1/clients/:id/notes/:id', (req, [id, noteId]) => {
   const text = validNote(body.body ?? note.body, body.kind ?? note.kind, pinned);
   if (pinned && !note.pinned) requirePinRoom(notes);
   const kind = (body.kind as ClientNoteResponse['kind']) ?? note.kind;
-  if (text !== note.body || kind !== note.kind || pinned !== note.pinned) {
-    Object.assign(note, { body: text, kind, pinned, updatedAt: now(), recordVersion: note.recordVersion + 1 });
+  const remindOn = body.clearRemindOn ? null : (body.remindOn ?? note.remindOn ?? null);
+  if (text !== note.body || kind !== note.kind || pinned !== note.pinned || remindOn !== (note.remindOn ?? null)) {
+    Object.assign(note, { body: text, kind, pinned, remindOn, updatedAt: now(), recordVersion: note.recordVersion + 1 });
     audit('CLIENT_MANAGEMENT', actor, 'CLIENT_NOTE_UPDATED', 'SUCCEEDED', { clientId: id }, req.headers['X-Correlation-ID']);
   }
   return ok(note);
@@ -1028,6 +1039,95 @@ route('DELETE', '/api/v1/clients/:id/notes/:id', (req, [id, noteId]) => {
   notes.splice(index, 1);
   audit('CLIENT_MANAGEMENT', actor, 'CLIENT_NOTE_DELETED', 'SUCCEEDED', { clientId: id }, req.headers['X-Correlation-ID']);
   return noContent();
+});
+
+// ---------- Reminders ----------
+
+function requireReminderAgent(actor: CrmUser) {
+  if (actor.role !== 'AGENT') throw new Problem(403, 'operation-forbidden', 'Not permitted', 'Reminders belong to Agents.');
+}
+
+route('GET', '/api/v1/reminders', (req, _p, q) => {
+  const actor = authenticate(req);
+  requireReminderAgent(actor);
+  const from = q.get('from') ?? '';
+  const to = q.get('to') ?? '';
+  if (!from || !to || to < from)
+    throw new Problem(400, 'validation-error', 'Request validation failed', 'The range must end on or after its start.');
+  const mine = new Map(db.clients.filter((c) => c.owningAgentId === actor.id && c.lifecycle !== 'DELETED').map((c) => [c.clientId, c]));
+  const notes = Object.values(db.clientNotes ?? {})
+    .flat()
+    .filter((n) => n.remindOn && n.remindOn >= from && n.remindOn <= to && mine.has(n.clientId))
+    .sort((a, b) => (a.remindOn ?? '').localeCompare(b.remindOn ?? ''))
+    .map((n) => {
+      const c = mine.get(n.clientId) as Client;
+      return { noteId: n.noteId, clientId: n.clientId, clientName: `${c.firstName} ${c.lastName}`, body: n.body, remindOn: n.remindOn };
+    });
+  const states = Object.values(db.reminderStates ?? {})
+    .filter((st) => st.agentId === actor.id && mine.has(st.clientId))
+    .map(({ agentId: _agent, ...st }) => st);
+  return ok({ notes, states });
+});
+
+route('PUT', '/api/v1/clients/:id/reminders/:id', (req, [id, key]) => {
+  const actor = authenticate(req);
+  requireReminderAgent(actor);
+  accessibleClient(actor, id);
+  const reminderKey = decodeURIComponent(key);
+  if (!/^[A-Z_]{3,20}:[A-Za-z0-9-]{1,60}$/.test(reminderKey)) {
+    throw new Problem(400, 'validation-error', 'Request validation failed', 'Unknown reminder.', [
+      { field: 'key', message: 'Unknown reminder' },
+    ]);
+  }
+  const body = req.body as { status?: string; snoozedUntil?: string | null };
+  db.reminderStates ??= {};
+  const slot = `${id}|${reminderKey}`;
+  if (body.status === 'OPEN') {
+    delete db.reminderStates[slot];
+    return ok(undefined);
+  }
+  if (body.status !== 'DONE' && body.status !== 'SNOOZED') {
+    throw new Problem(400, 'validation-error', 'Request validation failed', 'Choose done, snoozed or open.');
+  }
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Singapore' }).format(new Date());
+  if (body.status === 'SNOOZED' && (!body.snoozedUntil || body.snoozedUntil <= today)) {
+    throw new Problem(400, 'validation-error', 'Request validation failed', 'Snooze to a day after today.', [
+      { field: 'snoozedUntil', message: 'Snooze to a day after today' },
+    ]);
+  }
+  const state: ReminderStateResponse & { agentId: string } = {
+    clientId: id,
+    key: reminderKey,
+    status: body.status,
+    snoozedUntil: body.status === 'SNOOZED' ? (body.snoozedUntil ?? null) : null,
+    updatedAt: now(),
+    agentId: actor.id,
+  };
+  db.reminderStates[slot] = state;
+  const { agentId: _agent, ...response } = state;
+  return ok(response);
+});
+
+// ---------- Gmail, as the reminders draft sees it ----------
+
+route('GET', '/api/v1/mailbox', (req) => {
+  const actor = authenticate(req);
+  const email = db.gmail?.[actor.id] ?? null;
+  return ok({ state: email ? 'CONNECTED' : 'NOT_CONNECTED', emailAddress: email, connectedAt: email ? now() : null, lastFetchedAt: null });
+});
+
+route('POST', '/api/v1/mailbox/messages', (req) => {
+  const actor = authenticate(req);
+  requireAgent(actor);
+  const body = req.body as { clientId?: string; subject?: string; body?: string };
+  if (!db.gmail?.[actor.id]) {
+    throw new Problem(409, 'gmail-not-connected', 'Gmail is not connected', 'Connect Gmail in Connected apps to send from it.');
+  }
+  const client = accessibleClient(actor, body.clientId ?? '');
+  if (!body.subject?.trim() || !body.body?.trim()) {
+    throw new Problem(400, 'validation-error', 'Request validation failed', 'Add a subject and write the email first.');
+  }
+  return ok({ messageId: `mock-${crypto.randomUUID()}`, to: client.email, sentAt: now() }, 201);
 });
 
 route('GET', '/api/v1/clients/:id/documents', (req, [id]) => {

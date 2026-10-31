@@ -1,5 +1,5 @@
 import { apiUrl } from '@/runtime-config';
-import { ApiError, getAccessToken, type FieldError } from './http';
+import { API_MODE, ApiError, getAccessToken, request, type FieldError } from './http';
 
 export const CASE_STATUSES = ['NEW', 'IN_REVIEW', 'NEEDS_INFORMATION', 'ESCALATED', 'APPROVED', 'REJECTED', 'COMPLETED'] as const;
 export type CaseStatus = (typeof CASE_STATUSES)[number];
@@ -462,7 +462,20 @@ export function createMailboxApi(agentId: string) {
     preferences: () => call<MailboxPreferences>(agentId, '/mailbox/preferences'),
     savePreferences: (body: MailboxPreferences) => call<MailboxPreferences>(agentId, '/mailbox/preferences', { method: 'PUT', body }),
     fetch: () => call<FetchResult>(agentId, '/mailbox/fetch', { method: 'POST' }),
+    /** A new email from the agent's Gmail to one of their clients. The mock workspace answers it locally. */
+    sendToClient: (body: { clientId: string; subject: string; body: string }) =>
+      API_MODE === 'mock'
+        ? request<SentClientEmail>('/api/v1/mailbox/messages', { method: 'POST', body, userInitiated: true })
+        : call<SentClientEmail>(agentId, '/mailbox/messages', { method: 'POST', body }),
+    /** Gmail status for the reminders draft; the mock workspace answers it locally. */
+    sendingStatus: () => (API_MODE === 'mock' ? request<MailboxStatus>('/api/v1/mailbox') : call<MailboxStatus>(agentId, '/mailbox')),
   };
+}
+
+export interface SentClientEmail {
+  messageId: string;
+  to: string;
+  sentAt: string;
 }
 
 export type MeetingStatementType = 'NEW_DETAILS' | 'DISPUTE_REASON' | 'CARD_STATUS' | 'TRANSACTION_DETAILS' | 'DOCUMENT_PROMISED' | 'OTHER';

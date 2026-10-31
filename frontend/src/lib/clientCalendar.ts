@@ -1,7 +1,8 @@
 import type { QueueItem } from '@/api/outreachTypes';
+import type { NoteReminderResponse } from '@/api/schema';
 import type { Client } from '@/api/types';
 
-export type MomentKind = 'BIRTHDAY' | 'MILESTONE' | 'ANNIVERSARY' | 'CALLBACK';
+export type MomentKind = 'BIRTHDAY' | 'MILESTONE' | 'ANNIVERSARY' | 'CALLBACK' | 'NOTE';
 
 /** Something about one client on one day. Dates are Singapore calendar days, YYYY-MM-DD. */
 export interface Moment {
@@ -19,6 +20,7 @@ export const MOMENT_LABEL: Record<MomentKind, string> = {
   MILESTONE: 'Milestone age',
   ANNIVERSARY: 'Years with the bank',
   CALLBACK: 'Callback',
+  NOTE: 'Note reminder',
 };
 
 /** Ages that change a client's money decisions in Singapore. */
@@ -100,6 +102,21 @@ export function callbackMoments(items: QueueItem[]): Moment[] {
         title: item.campaign ? `Callback · ${item.campaign.name}` : 'Callback',
         href: `/app/outreach/clients/${item.client.clientId}`,
       })),
+  );
+}
+
+/** Notes the agent asked to be reminded about, on their remind-me day. */
+export function noteMoments(notes: NoteReminderResponse[]): Moment[] {
+  return sortMoments(
+    notes.map((n) => ({
+      id: `note:${n.noteId}`,
+      date: n.remindOn,
+      kind: 'NOTE' as const,
+      clientId: n.clientId,
+      clientName: n.clientName,
+      title: n.body.length > 90 ? `${n.body.slice(0, 89)}…` : n.body,
+      href: `/app/clients/${n.clientId}`,
+    })),
   );
 }
 

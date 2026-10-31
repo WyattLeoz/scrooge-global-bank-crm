@@ -72,6 +72,7 @@ class ClientNoteIT {
 
     @BeforeEach
     void cleanAndSignInAsAgent() {
+        jdbc.update("DELETE FROM client_reminder_state");
         jdbc.update("DELETE FROM client_note");
         jdbc.update("DELETE FROM audit_outbox");
         jdbc.execute("ALTER TABLE audit_event DISABLE TRIGGER audit_event_append_only");

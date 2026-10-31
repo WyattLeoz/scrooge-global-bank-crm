@@ -1,5 +1,13 @@
 import { API_MODE, request } from './http';
-import type { AddClientNoteRequest, ClientNoteListResponse, ClientNoteResponse, UpdateClientNoteRequest } from './schema';
+import type {
+  AddClientNoteRequest,
+  ClientNoteListResponse,
+  ClientNoteResponse,
+  ReminderListResponse,
+  ReminderStateResponse,
+  SetReminderStateRequest,
+  UpdateClientNoteRequest,
+} from './schema';
 import type {
   Client,
   ClientActivityPage,
@@ -20,6 +28,17 @@ export interface ClientQuery {
   verificationStatus?: VerificationStatus;
   page: number;
   size: number;
+}
+
+/** The signed-in agent's own clients, every page of them (up to 1,000). */
+export async function allMyClients(): Promise<Client[]> {
+  const clients: Client[] = [];
+  for (let page = 0; page < 10; page++) {
+    const result = await request<ClientPage>('/api/v1/clients', { query: { page, size: 100 } });
+    clients.push(...result.items);
+    if (!result.page.hasNext) break;
+  }
+  return clients;
 }
 
 export const clientManagement = {
@@ -79,4 +98,11 @@ export const clientManagement = {
     request<ClientNoteResponse>(`/api/v1/clients/${clientId}/notes/${noteId}`, { method: 'PATCH', body, userInitiated: true }),
   removeNote: (clientId: string, noteId: string) =>
     request<void>(`/api/v1/clients/${clientId}/notes/${noteId}`, { method: 'DELETE', userInitiated: true }),
+  reminders: (from: string, to: string) => request<ReminderListResponse>('/api/v1/reminders', { query: { from, to } }),
+  setReminder: (clientId: string, key: string, body: SetReminderStateRequest) =>
+    request<ReminderStateResponse | undefined>(`/api/v1/clients/${clientId}/reminders/${encodeURIComponent(key)}`, {
+      method: 'PUT',
+      body,
+      userInitiated: true,
+    }),
 };

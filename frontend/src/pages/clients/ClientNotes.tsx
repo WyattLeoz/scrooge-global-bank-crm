@@ -1,19 +1,21 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pin, PinOff, X } from 'lucide-react';
+import { BellRing, Pin, PinOff, X } from 'lucide-react';
 import { clientManagement } from '@/api/clientManagement';
 import type { AddClientNoteRequest, ClientNoteKind, ClientNoteResponse, UpdateClientNoteRequest } from '@/api/schema';
 import { Pill } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Dialog } from '@/components/ui/Dialog';
-import { TextAreaField } from '@/components/ui/Field';
+import { TextAreaField, TextField } from '@/components/ui/Field';
 import { EmptyState, ErrorPanel } from '@/components/ui/misc';
 import { Segmented } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/Toast';
 import { MAX_NOTE_LENGTH, MAX_PINNED, MAX_PINNED_LENGTH, NOTE_KIND_LABEL, NOTE_KINDS, pinBlocker, splitNotes } from '@/lib/clientNotes';
 import { describeError } from '@/lib/errors';
+import { sgDate } from '@/lib/clientCalendar';
 import { formatDate } from '@/lib/format';
+import { dayLabel } from '@/lib/reminders';
 
 type KindChoice = ClientNoteKind | 'NONE';
 const KIND_OPTIONS: Array<{ value: KindChoice; label: string }> = [
@@ -23,14 +25,19 @@ const KIND_OPTIONS: Array<{ value: KindChoice; label: string }> = [
 
 export const notesKey = (clientId: string) => ['clients', clientId, 'notes'];
 
-export function useClientNotes(clientId: string) {
-  return useQuery({ queryKey: notesKey(clientId), queryFn: () => clientManagement.notes(clientId) });
+export function useClientNotes(clientId: string, enabled = true) {
+  return useQuery({ queryKey: notesKey(clientId), queryFn: () => clientManagement.notes(clientId), enabled });
 }
 
 function useNoteMutations(clientId: string) {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const refresh = () => queryClient.invalidateQueries({ queryKey: notesKey(clientId) });
+  // A note's remind-me date feeds the reminders on Overview and the calendar.
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: notesKey(clientId) }),
+      queryClient.invalidateQueries({ queryKey: ['reminders'] }),
+    ]);
   const onError = (error: unknown) => toast(describeError(error).message);
   return {
     add: useMutation({
@@ -129,6 +136,8 @@ export function NotesPanel({ clientId, canWrite }: { clientId: string; canWrite:
   const { add } = useNoteMutations(clientId);
   const [draft, setDraft] = useState('');
   const [kind, setKind] = useState<KindChoice>('NONE');
+  const [remindOn, setRemindOn] = useState('');
+  const today = sgDate(new Date());
 
   if (notes.isError) return <ErrorPanel error={notes.error} onRetry={() => void notes.refetch()} />;
   const { pinned, notes: all } = splitNotes(notes.data?.items ?? []);
@@ -136,11 +145,12 @@ export function NotesPanel({ clientId, canWrite }: { clientId: string; canWrite:
   const submit = (e: FormEvent) => {
     e.preventDefault();
     add.mutate(
-      { body: draft.trim(), kind: kind === 'NONE' ? null : kind, pinned: false },
+      { body: draft.trim(), kind: kind === 'NONE' ? null : kind, pinned: false, remindOn: remindOn || null },
       {
         onSuccess: () => {
           setDraft('');
           setKind('NONE');
+          setRemindOn('');
         },
       },
     );
@@ -159,8 +169,18 @@ export function NotesPanel({ clientId, canWrite }: { clientId: string; canWrite:
               placeholder="What did you learn? e.g. Daughter starts university in August"
               hint={`${draft.length}/${MAX_NOTE_LENGTH} characters`}
             />
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <Segmented label="Note type" value={kind} onChange={setKind} options={KIND_OPTIONS} />
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <Segmented label="Note type" value={kind} onChange={setKind} options={KIND_OPTIONS} />
+                <TextField
+                  label="Remind me on (optional)"
+                  type="date"
+                  min={today}
+                  value={remindOn}
+                  onChange={(e) => setRemindOn(e.target.value)}
+                  className="w-48"
+                />
+              </div>
               <Button type="submit" variant="primary" disabled={!draft.trim()} loading={add.isPending}>
                 Save note
               </Button>
@@ -205,6 +225,7 @@ function NoteRow({
 }) {
   const { update, remove } = useNoteMutations(clientId);
   const [editing, setEditing] = useState<string | null>(null);
+  const [editRemindOn, setEditRemindOn] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const blocker = pinBlocker(note, pinnedCount);
   const edited = note.updatedAt !== note.createdAt;
@@ -212,7 +233,15 @@ function NoteRow({
   const save = (e: FormEvent) => {
     e.preventDefault();
     if (editing === null) return;
-    update.mutate({ noteId: note.noteId, body: editing.trim(), recordVersion: note.recordVersion }, { onSuccess: () => setEditing(null) });
+    update.mutate(
+      {
+        noteId: note.noteId,
+        body: editing.trim(),
+        recordVersion: note.recordVersion,
+        ...(editRemindOn ? { remindOn: editRemindOn } : { clearRemindOn: Boolean(note.remindOn) }),
+      },
+      { onSuccess: () => setEditing(null) },
+    );
   };
 
   return (
@@ -227,6 +256,12 @@ function NoteRow({
           <Pill tone="sky" dot={false}>
             Pinned
           </Pill>
+        )}
+        {note.remindOn && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-amber-800">
+            <BellRing className="size-3" aria-hidden />
+            Remind me {dayLabel(note.remindOn)}
+          </span>
         )}
         <span className="tnum">
           {formatDate(note.createdAt)}
@@ -243,6 +278,13 @@ function NoteRow({
             maxLength={note.pinned ? MAX_PINNED_LENGTH : MAX_NOTE_LENGTH}
             onChange={(e) => setEditing(e.target.value)}
             hint={note.pinned ? `Pinned facts are at most ${MAX_PINNED_LENGTH} characters` : undefined}
+          />
+          <TextField
+            label="Remind me on (optional)"
+            type="date"
+            value={editRemindOn}
+            onChange={(e) => setEditRemindOn(e.target.value)}
+            className="w-48"
           />
           <div className="flex gap-2">
             <Button type="submit" size="sm" variant="primary" disabled={!editing.trim()} loading={update.isPending}>
@@ -266,7 +308,14 @@ function NoteRow({
           >
             {note.pinned ? 'Unpin' : 'Pin'}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setEditing(note.body)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setEditing(note.body);
+              setEditRemindOn(note.remindOn ?? '');
+            }}
+          >
             Edit
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(true)}>

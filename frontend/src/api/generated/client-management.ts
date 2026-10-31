@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+    "/api/v1/clients/{clientId}/reminders/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark a reminder done, snooze it or open it again
+         * @description For the owning Agent. The key names one reminder occurrence, such as BIRTHDAY:2026-11-05 or NOTE:<note id>. Snoozing needs a day after today. Not audited: it is workflow state, not client data.
+         */
+        put: operations["setReminderState"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the Agent's note reminders and reminder states
+         * @description Returns notes on the Agent's own clients with a reminder date in the range (at most 400 days), and the reminders the Agent marked done in the last 400 days or has snoozed. Agents only.
+         */
+        get: operations["listReminders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/clients/{clientId}/notes": {
         parameters: {
             query?: never;
@@ -539,6 +579,50 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Mark a reminder done, snooze it to a later day, or open it again */
+        SetReminderStateRequest: {
+            /** @enum {string} */
+            status: "DONE" | "SNOOZED" | "OPEN";
+            /**
+             * Format: date
+             * @description Required when snoozing: the day it comes back
+             * @example 2026-11-09
+             */
+            snoozedUntil?: string | null;
+        };
+        /** @description A reminder the Agent marked done or snoozed */
+        ReminderStateResponse: {
+            /** Format: uuid */
+            clientId: string;
+            /**
+             * @description Which reminder: its kind and occurrence
+             * @example BIRTHDAY:2026-11-05
+             */
+            key: string;
+            /** @enum {string} */
+            status: "DONE" | "SNOOZED";
+            /** Format: date */
+            snoozedUntil?: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description A note the Agent asked to be reminded about */
+        NoteReminderResponse: {
+            /** Format: uuid */
+            noteId: string;
+            /** Format: uuid */
+            clientId: string;
+            /** @example Amelia Tan */
+            clientName: string;
+            body: string;
+            /** Format: date */
+            remindOn: string;
+        };
+        /** @description The Agent's note reminders in a date range, and what they did about their reminders */
+        ReminderListResponse: {
+            notes: components["schemas"]["NoteReminderResponse"][];
+            states: components["schemas"]["ReminderStateResponse"][];
+        };
         /** @description A new note, or a pinned fact when pinned is true */
         AddClientNoteRequest: {
             /**
@@ -556,6 +640,12 @@ export interface components {
              * @default false
              */
             pinned: boolean;
+            /**
+             * Format: date
+             * @description Remind the Agent about this note on this day
+             * @example 2027-01-04
+             */
+            remindOn?: string | null;
         };
         /** @description A client's notes: pinned facts first, then the newest notes (at most 200) */
         ClientNoteListResponse: {
@@ -588,6 +678,11 @@ export interface components {
             /** @description Whether the note is a pinned fact kept in view */
             pinned: boolean;
             /**
+             * Format: date
+             * @description The day the Agent asked to be reminded about this note
+             */
+            remindOn?: string | null;
+            /**
              * Format: date-time
              * @description When the note was written
              */
@@ -615,6 +710,14 @@ export interface components {
             kind?: "PERSONAL" | "FAMILY" | "PREFERENCE" | "FOLLOW_UP" | null;
             /** @description Pin or unpin the note */
             pinned?: boolean | null;
+            /**
+             * Format: date
+             * @description New reminder date
+             * @example 2027-01-04
+             */
+            remindOn?: string | null;
+            /** @description Remove the reminder date */
+            clearRemindOn?: boolean | null;
             /**
              * Format: int64
              * @description The note's current recordVersion
@@ -1457,6 +1560,141 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    setReminderState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unique client identifier */
+                clientId: string;
+                /** @description Reminder key */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetReminderStateRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored state, or no body once opened again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderStateResponse"];
+                };
+            };
+            /** @description Unknown reminder key or invalid snooze day */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Reminders belong to Agents */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Client not found, belonging to another owner/entity, or soft-deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listReminders: {
+        parameters: {
+            query: {
+                /** @description First day, inclusive */
+                from: string;
+                /** @description Last day, inclusive */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reminders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderListResponse"];
+                };
+            };
+            /** @description Invalid range */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Reminders belong to Agents */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listClientNotes: {
         parameters: {
             query?: never;

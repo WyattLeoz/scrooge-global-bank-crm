@@ -2,9 +2,8 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { clientManagement } from '@/api/clientManagement';
+import { allMyClients, clientManagement } from '@/api/clientManagement';
 import { outreach } from '@/api/outreach';
-import type { Client } from '@/api/types';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { Pill, type Tone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -18,19 +17,21 @@ import {
   callbackMoments,
   clientMoments,
   monthGrid,
+  noteMoments,
   sgDate,
   shiftMonth,
   sortMoments,
 } from '@/lib/clientCalendar';
 
-const TONE: Record<MomentKind, Tone> = { BIRTHDAY: 'rose', MILESTONE: 'sky', ANNIVERSARY: 'emerald', CALLBACK: 'amber' };
+const TONE: Record<MomentKind, Tone> = { BIRTHDAY: 'rose', MILESTONE: 'sky', ANNIVERSARY: 'emerald', CALLBACK: 'amber', NOTE: 'slate' };
 const DOT: Record<MomentKind, string> = {
   BIRTHDAY: 'bg-rose-500',
   MILESTONE: 'bg-sky-500',
   ANNIVERSARY: 'bg-emerald-500',
   CALLBACK: 'bg-amber-500',
+  NOTE: 'bg-slate-500',
 };
-const KINDS: MomentKind[] = ['BIRTHDAY', 'MILESTONE', 'ANNIVERSARY', 'CALLBACK'];
+const KINDS: MomentKind[] = ['BIRTHDAY', 'MILESTONE', 'ANNIVERSARY', 'CALLBACK', 'NOTE'];
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const dayLabel = (date: string) =>
@@ -41,17 +42,6 @@ const monthLabel = (month: string) =>
   new Intl.DateTimeFormat('en-SG', { month: 'long', year: 'numeric', timeZone: 'Asia/Singapore' }).format(
     new Date(`${month}-01T00:00:00+08:00`),
   );
-
-/** The agent's own clients, every page of them. */
-async function allClients(): Promise<Client[]> {
-  const clients: Client[] = [];
-  for (let page = 0; page < 10; page++) {
-    const result = await clientManagement.list({ page, size: 100 });
-    clients.push(...result.items);
-    if (!result.page.hasNext) break;
-  }
-  return clients;
-}
 
 function MomentRow({ moment }: { moment: Moment }) {
   return (
@@ -73,21 +63,23 @@ export function CalendarPage() {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [selected, setSelected] = useState(today);
   const [view, setView] = useState<'month' | 'list'>('month');
-  const clients = useQuery({ queryKey: ['calendar', 'clients'], queryFn: allClients });
+  const clients = useQuery({ queryKey: ['calendar', 'clients'], queryFn: allMyClients });
   const queue = useQuery({ queryKey: ['calendar', 'outreach-queue'], queryFn: () => outreach.today({ limit: 200 }) });
 
   const weeks = monthGrid(month);
   const from = weeks[0][0].date;
   const to = weeks[weeks.length - 1][6].date;
+  const reminders = useQuery({ queryKey: ['reminders', from, to], queryFn: () => clientManagement.reminders(from, to) });
   const byDate = useMemo(() => {
     const moments = sortMoments([
       ...clientMoments(clients.data ?? [], from, to),
       ...callbackMoments(queue.data?.items ?? []).filter((m) => m.date >= from && m.date <= to),
+      ...noteMoments(reminders.data?.notes ?? []),
     ]);
     const grouped = new Map<string, Moment[]>();
     for (const m of moments) grouped.set(m.date, [...(grouped.get(m.date) ?? []), m]);
     return grouped;
-  }, [clients.data, queue.data, from, to]);
+  }, [clients.data, queue.data, reminders.data, from, to]);
   const inMonth = [...byDate.entries()].filter(([date]) => date.startsWith(month));
   const dayMoments = byDate.get(selected) ?? [];
 
@@ -101,7 +93,7 @@ export function CalendarPage() {
       <TopBar crumbs={[{ label: 'Calendar' }]} />
       <PageHeader
         title="Calendar"
-        description="Birthdays, milestone ages, years with the bank and callbacks for your clients."
+        description="Birthdays, milestone ages, years with the bank, callbacks and your note reminders for your clients."
         actions={
           <Segmented
             label="View"

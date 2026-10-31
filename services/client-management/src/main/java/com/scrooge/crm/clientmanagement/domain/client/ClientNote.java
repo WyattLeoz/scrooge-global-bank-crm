@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 /**
@@ -44,6 +45,9 @@ public class ClientNote {
     @Column(name = "pinned", nullable = false)
     private boolean pinned;
 
+    @Column(name = "remind_on")
+    private LocalDate remindOn;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -61,7 +65,7 @@ public class ClientNote {
     }
 
     private ClientNote(String legalEntityId, UUID clientId, String authorId, String body, ClientNoteKind kind,
-                       boolean pinned, Instant now) {
+                       boolean pinned, LocalDate remindOn, Instant now) {
         this.noteId = UUID.randomUUID();
         this.legalEntityId = legalEntityId;
         this.clientId = clientId;
@@ -69,24 +73,34 @@ public class ClientNote {
         this.body = body;
         this.kind = kind;
         this.pinned = pinned;
+        this.remindOn = remindOn;
         this.createdAt = now;
         this.updatedAt = now;
     }
 
     public static ClientNote write(String legalEntityId, UUID clientId, String authorId, String body,
-                                   ClientNoteKind kind, boolean pinned, Instant now) {
+                                   ClientNoteKind kind, boolean pinned, LocalDate remindOn, Instant now) {
         String text = validBody(body, pinned);
-        return new ClientNote(legalEntityId, clientId, authorId, text, kind, pinned, now);
+        return new ClientNote(legalEntityId, clientId, authorId, text, kind, pinned, remindOn, now);
     }
 
-    /** Applies the given changes; a {@code null} argument leaves that part alone. Kind can only be replaced. */
-    void revise(String newBody, ClientNoteKind newKind, Boolean newPinned, Instant now) {
+    /**
+     * Applies the given changes; a {@code null} argument leaves that part alone. Kind can only be
+     * replaced; the reminder date is replaced by {@code newRemindOn} or removed with {@code clearRemindOn}.
+     */
+    void revise(String newBody, ClientNoteKind newKind, Boolean newPinned, LocalDate newRemindOn, boolean clearRemindOn,
+                Instant now) {
         boolean nextPinned = newPinned == null ? pinned : newPinned;
         this.body = validBody(newBody == null ? body : newBody, nextPinned);
         if (newKind != null) {
             this.kind = newKind;
         }
         this.pinned = nextPinned;
+        if (clearRemindOn) {
+            this.remindOn = null;
+        } else if (newRemindOn != null) {
+            this.remindOn = newRemindOn;
+        }
         this.updatedAt = now;
     }
 
@@ -136,6 +150,11 @@ public class ClientNote {
 
     public boolean pinned() {
         return pinned;
+    }
+
+    /** The day the Agent asked to be reminded about this note, if any. */
+    public LocalDate remindOn() {
+        return remindOn;
     }
 
     public Instant createdAt() {

@@ -90,8 +90,15 @@ account facts synchronize from Client Management; transactions are read directly
 See the [Outreach guide](services/engagement-outreach/README.md) for setup and verification.
 
 Agents also have a **Calendar** of their clients' birthdays, milestone ages (55 and 65), round years
-with the bank and open callbacks. It reads Client Management and the outreach queue; it never
-contacts a client.
+with the bank, open callbacks and their own note reminders. It reads Client Management and the
+outreach queue; it never contacts a client.
+
+**Reminders** on Overview show each Agent what is overdue, due today and coming up:
+
+- **What appears:** birthdays (3 days ahead), ages 55 and 65 (14 days ahead), years with the bank (7 days ahead), callbacks, and notes they asked to be reminded about.
+- **Done or snooze:** each reminder can be marked done or snoozed to tomorrow or next week.
+- **Drafted email:** a birthday, milestone, anniversary or note reminder opens a drafted email. It is a fixed starting point shown beside the client's pinned facts.
+- **Sending:** the Agent edits the draft and sends it from their own Gmail. Nothing is sent on its own.
 
 ## Components
 

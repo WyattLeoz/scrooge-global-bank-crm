@@ -33,8 +33,195 @@
   }, {
     "name" : "Client notes",
     "description" : "Agents' notes and pinned facts about a client"
+  }, {
+    "name" : "Reminders",
+    "description" : "The Agent's note reminders and done or snoozed reminders"
   } ],
   "paths" : {
+    "/api/v1/clients/{clientId}/reminders/{key}" : {
+      "put" : {
+        "tags" : [ "Reminders" ],
+        "summary" : "Mark a reminder done, snooze it or open it again",
+        "description" : "For the owning Agent. The key names one reminder occurrence, such as BIRTHDAY:2026-11-05 or NOTE:<note id>. Snoozing needs a day after today. Not audited: it is workflow state, not client data.",
+        "operationId" : "setReminderState",
+        "parameters" : [ {
+          "name" : "clientId",
+          "in" : "path",
+          "description" : "Unique client identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "key",
+          "in" : "path",
+          "description" : "Reminder key",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "example" : "BIRTHDAY:2026-11-05"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SetReminderStateRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Stored state, or no body once opened again",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReminderStateResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Unknown reminder key or invalid snooze day",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Reminders belong to Agents",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Client not found, belonging to another owner/entity, or soft-deleted",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.write" ]
+        } ]
+      }
+    },
+    "/api/v1/reminders" : {
+      "get" : {
+        "tags" : [ "Reminders" ],
+        "summary" : "List the Agent's note reminders and reminder states",
+        "description" : "Returns notes on the Agent's own clients with a reminder date in the range (at most 400 days), and the reminders the Agent marked done in the last 400 days or has snoozed. Agents only.",
+        "operationId" : "listReminders",
+        "parameters" : [ {
+          "name" : "from",
+          "in" : "query",
+          "description" : "First day, inclusive",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "description" : "Last day, inclusive",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Reminders",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReminderListResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid range",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Reminders belong to Agents",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.read" ]
+        } ]
+      }
+    },
     "/api/v1/clients/{clientId}/notes" : {
       "get" : {
         "tags" : [ "Client notes" ],
@@ -3514,6 +3701,96 @@
   },
   "components" : {
     "schemas" : {
+      "SetReminderStateRequest" : {
+        "type" : "object",
+        "description" : "Mark a reminder done, snooze it to a later day, or open it again",
+        "properties" : {
+          "status" : {
+            "type" : "string",
+            "enum" : [ "DONE", "SNOOZED", "OPEN" ]
+          },
+          "snoozedUntil" : {
+            "type" : [ "string", "null" ],
+            "format" : "date",
+            "description" : "Required when snoozing: the day it comes back",
+            "example" : "2026-11-09"
+          }
+        },
+        "required" : [ "status" ]
+      },
+      "ReminderStateResponse" : {
+        "type" : "object",
+        "description" : "A reminder the Agent marked done or snoozed",
+        "properties" : {
+          "clientId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "key" : {
+            "type" : "string",
+            "description" : "Which reminder: its kind and occurrence",
+            "example" : "BIRTHDAY:2026-11-05"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "DONE", "SNOOZED" ]
+          },
+          "snoozedUntil" : {
+            "type" : [ "string", "null" ],
+            "format" : "date"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "required" : [ "clientId", "key", "status", "updatedAt" ]
+      },
+      "NoteReminderResponse" : {
+        "type" : "object",
+        "description" : "A note the Agent asked to be reminded about",
+        "properties" : {
+          "noteId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "clientId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "clientName" : {
+            "type" : "string",
+            "example" : "Amelia Tan"
+          },
+          "body" : {
+            "type" : "string"
+          },
+          "remindOn" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        },
+        "required" : [ "body", "clientId", "clientName", "noteId", "remindOn" ]
+      },
+      "ReminderListResponse" : {
+        "type" : "object",
+        "description" : "The Agent's note reminders in a date range, and what they did about their reminders",
+        "properties" : {
+          "notes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/NoteReminderResponse"
+            }
+          },
+          "states" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReminderStateResponse"
+            }
+          }
+        },
+        "required" : [ "notes", "states" ]
+      },
       "AddClientNoteRequest" : {
         "type" : "object",
         "description" : "A new note, or a pinned fact when pinned is true",
@@ -3534,6 +3811,12 @@
             "type" : "boolean",
             "default" : false,
             "description" : "Pin it as a short fact kept in view"
+          },
+          "remindOn" : {
+            "type" : [ "string", "null" ],
+            "format" : "date",
+            "description" : "Remind the Agent about this note on this day",
+            "example" : "2027-01-04"
           }
         },
         "required" : [ "body" ]
@@ -3583,6 +3866,11 @@
             "type" : "boolean",
             "description" : "Whether the note is a pinned fact kept in view"
           },
+          "remindOn" : {
+            "type" : [ "string", "null" ],
+            "format" : "date",
+            "description" : "The day the Agent asked to be reminded about this note"
+          },
           "createdAt" : {
             "type" : "string",
             "format" : "date-time",
@@ -3620,6 +3908,16 @@
           "pinned" : {
             "type" : [ "boolean", "null" ],
             "description" : "Pin or unpin the note"
+          },
+          "remindOn" : {
+            "type" : [ "string", "null" ],
+            "format" : "date",
+            "description" : "New reminder date",
+            "example" : "2027-01-04"
+          },
+          "clearRemindOn" : {
+            "type" : [ "boolean", "null" ],
+            "description" : "Remove the reminder date"
           },
           "recordVersion" : {
             "type" : "integer",

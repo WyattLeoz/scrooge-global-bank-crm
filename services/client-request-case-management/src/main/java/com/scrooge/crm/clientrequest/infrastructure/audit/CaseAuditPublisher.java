@@ -66,7 +66,7 @@ public class CaseAuditPublisher {
             canonical.put("clientId", uuidOrNull(event.clientId()));
             canonical.put("accountId", null);
             canonical.put("transactionId", null);
-            canonical.put("caseId", event.caseId().toString());
+            canonical.put("caseId", event.caseId() == null ? null : event.caseId().toString());
             canonical.put("action", event.action());
             canonical.put("outcome", "SUCCEEDED");
             canonical.put("reasonCode", null);

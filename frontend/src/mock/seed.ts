@@ -1,4 +1,4 @@
-import type { ClientNoteResponse, TransactionResponse } from '@/api/schema';
+import type { ClientNoteResponse, ReminderStateResponse, TransactionResponse } from '@/api/schema';
 import type { Account, AuditEvent, Client, ClientAuditRecord, ClientDocumentResponse, CrmUser } from '@/api/types';
 import { clientRecord, updateRecord } from './auditRecords';
 
@@ -20,6 +20,10 @@ export interface MockDb {
   emailChanges: Record<string, { userId: string; email: string; code: string; expiresAt: string; status: string }>;
   clientDocuments?: Record<string, ClientDocumentResponse[]>;
   clientNotes?: Record<string, ClientNoteResponse[]>;
+  /** Done or snoozed reminders, keyed by "clientId|key". */
+  reminderStates?: Record<string, ReminderStateResponse & { agentId: string }>;
+  /** The Gmail address each user has connected; absent means not connected. */
+  gmail?: Record<string, string>;
   verificationTokens?: Record<string, { clientId: string; expiresAt: string; usedAt?: string }>;
 }
 
@@ -197,6 +201,22 @@ const clients: Client[] = namedClients.map(([firstName, lastName, gender, lifecy
     updatedAt: iso(i, 15, i),
   };
 });
+
+/** A Singapore calendar day relative to today, YYYY-MM-DD. */
+function sgDay(offset: number) {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Singapore', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+
+// So the reminders on Overview have something to show whenever the demo runs: Charlotte's birthday is
+// in two days and Nadia turns 55 in ten.
+{
+  const soon = sgDay(2);
+  clients[1].dateOfBirth = `${clients[1].dateOfBirth.slice(0, 4)}${soon.slice(4)}`;
+  const milestone = sgDay(10);
+  clients[3].dateOfBirth = `${Number(milestone.slice(0, 4)) - 55}${milestone.slice(4)}`;
+}
 
 const accountPlan: Array<[number, string, string, number, number, boolean?]> = [
   [0, 'Savings', 'SG-CBD-01', 25000, 620],
@@ -411,30 +431,55 @@ export function createSeed(): MockDb {
     emailChanges: {},
     clientDocuments: {},
     clientNotes: seedNotes(),
+    reminderStates: {},
+    gmail: { [ids.maya]: 'maya.lim@precisionledger.sg' },
     verificationTokens: {},
   };
 }
 
-/** Amelia Tan, Maya's first client, has a few notes so the client page shows them. */
+/** Amelia Tan, Maya's first client, has a few notes so the client page shows them; some carry reminders. */
 function seedNotes(): Record<string, ClientNoteResponse[]> {
-  const clientId = clients[0].clientId;
-  const note = (n: number, body: string, kind: ClientNoteResponse['kind'], pinned: boolean, daysAgo: number): ClientNoteResponse => ({
+  const note = (
+    clientId: string,
+    authorId: string,
+    n: number,
+    body: string,
+    kind: ClientNoteResponse['kind'],
+    pinned: boolean,
+    daysAgo: number,
+    remindOn: string | null = null,
+  ): ClientNoteResponse => ({
     noteId: uuid(900 + n),
     clientId,
-    authorId: ids.maya,
+    authorId,
     body,
     kind,
     pinned,
+    remindOn,
     createdAt: iso(daysAgo, 11, n),
     updatedAt: iso(daysAgo, 11, n),
     recordVersion: 0,
   });
+  const amelia = clients[0].clientId;
+  const marcus = clients[4].clientId;
+  const arjun = clients[11].clientId;
   return {
-    [clientId]: [
-      note(1, 'Prefers short, friendly messages', 'PREFERENCE', true, 120),
-      note(2, 'Best reached after 6pm', 'PREFERENCE', true, 60),
-      note(3, 'Planning a family trip to Japan in December. Asked about the travel card’s overseas fee waiver.', 'PERSONAL', false, 47),
-      note(4, 'Not keen on investment products. Prefers fixed deposits.', 'PREFERENCE', false, 150),
+    [amelia]: [
+      note(amelia, ids.maya, 1, 'Prefers short, friendly messages', 'PREFERENCE', true, 120),
+      note(amelia, ids.maya, 2, 'Best reached after 6pm', 'PREFERENCE', true, 60),
+      note(
+        amelia,
+        ids.maya,
+        3,
+        'Planning a family trip to Japan in December. Asked about the travel card’s overseas fee waiver.',
+        'PERSONAL',
+        false,
+        47,
+      ),
+      note(amelia, ids.maya, 4, 'Not keen on investment products. Prefers fixed deposits.', 'PREFERENCE', false, 150),
+      note(amelia, ids.maya, 5, 'Promised to send the home loan repricing comparison.', 'FOLLOW_UP', false, 9, sgDay(-2)),
     ],
+    [marcus]: [note(marcus, ids.maya, 6, 'Check the new card terminal is working for his shop.', 'FOLLOW_UP', false, 12, sgDay(0))],
+    [arjun]: [note(arjun, ids.wei, 7, 'Ask how the move to Punggol went.', 'PERSONAL', false, 20, sgDay(0))],
   };
 }

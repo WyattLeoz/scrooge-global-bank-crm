@@ -1,6 +1,7 @@
 package com.scrooge.crm.clientrequest.infrastructure.gmail;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.scrooge.crm.clientrequest.domain.MailMessage;
 import com.scrooge.crm.clientrequest.domain.mailbox.GmailPort;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
@@ -86,7 +87,7 @@ class GmailRestAdapter implements GmailPort {
             .body(request)
             .retrieve().body(SendResponse.class));
         if (response == null || response.id() == null) {
-            throw new MailboxException.Unavailable("Gmail did not confirm the reply was sent", null);
+            throw new MailboxException.Unavailable("Gmail did not confirm the email was sent", null);
         }
         return response.id();
     }
@@ -118,6 +119,7 @@ class GmailRestAdapter implements GmailPort {
     private record AttachmentResponse(String data, Long size) {
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     private record SendRequest(String raw, String threadId) {
     }
 

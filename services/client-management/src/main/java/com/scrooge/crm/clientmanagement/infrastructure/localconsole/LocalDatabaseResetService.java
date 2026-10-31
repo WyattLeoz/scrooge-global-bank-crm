@@ -35,6 +35,7 @@ public class LocalDatabaseResetService {
     public static final List<String> TABLES = List.of(
         "client",
         "client_note",
+        "client_reminder_state",
         "client_verification_token",
         "client_document",
         "bank_account",

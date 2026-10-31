@@ -41,6 +41,13 @@ export interface ClientNoteListResponse {
 }
 export type AddClientNoteRequest = Schemas['AddClientNoteRequest'];
 export type UpdateClientNoteRequest = Schemas['UpdateClientNoteRequest'];
+export type NoteReminderResponse = Schemas['NoteReminderResponse'];
+export type ReminderStateResponse = Schemas['ReminderStateResponse'];
+export interface ReminderListResponse {
+  notes: NoteReminderResponse[];
+  states: ReminderStateResponse[];
+}
+export type SetReminderStateRequest = Schemas['SetReminderStateRequest'];
 
 export type AccountResponse = Required<Schemas['AccountResponse']>;
 export type CreateAccountRequest = Schemas['CreateAccountRequest'];

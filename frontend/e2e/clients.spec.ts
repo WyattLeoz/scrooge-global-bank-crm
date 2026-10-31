@@ -114,7 +114,7 @@ test('an agent keeps notes and pinned facts on a client, and an admin reads them
   await page.getByRole('radio', { name: 'Follow-up' }).click();
   await page.getByRole('button', { name: 'Save note' }).click();
   const notes = page.getByRole('list', { name: 'Notes' });
-  const followUp = notes.getByRole('listitem').filter({ hasText: 'home loan repricing' });
+  const followUp = notes.getByRole('listitem').filter({ hasText: 'Asked about the home loan repricing' });
   await expect(followUp.getByText('Follow-up')).toBeVisible();
   await expect(followUp.getByRole('button', { name: 'Pin', exact: true })).toBeEnabled();
 
@@ -128,7 +128,7 @@ test('an agent keeps notes and pinned facts on a client, and an admin reads them
 
   await followUp.getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete note' }).click();
-  await expect(notes.getByText('home loan repricing')).toHaveCount(0);
+  await expect(notes.getByText(/Asked about the home loan repricing/)).toHaveCount(0);
 
   await page.getByRole('tab', { name: /Activity/ }).click();
   await expect(page.getByRole('cell', { name: 'Added a client note' }).first()).toBeVisible();

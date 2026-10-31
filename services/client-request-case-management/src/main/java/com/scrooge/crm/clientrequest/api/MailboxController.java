@@ -4,6 +4,8 @@ import com.scrooge.crm.clientrequest.api.dto.ConnectResponse;
 import com.scrooge.crm.clientrequest.api.dto.MailboxPreferenceRequest;
 import com.scrooge.crm.clientrequest.api.dto.MailboxPreferenceResponse;
 import com.scrooge.crm.clientrequest.api.dto.MailboxStatusResponse;
+import com.scrooge.crm.clientrequest.api.dto.SendClientEmailRequest;
+import com.scrooge.crm.clientrequest.domain.mailbox.ClientEmailService;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailIntakeService;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxAuthorizationPort;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxConnectionService;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -41,11 +44,14 @@ public class MailboxController {
     private final MailboxConnectionService connections;
     private final MailboxPreferenceService preferences;
     private final MailIntakeService intake;
+    private final ClientEmailService clientEmail;
 
-    public MailboxController(MailboxConnectionService connections, MailboxPreferenceService preferences, MailIntakeService intake) {
+    public MailboxController(MailboxConnectionService connections, MailboxPreferenceService preferences, MailIntakeService intake,
+                             ClientEmailService clientEmail) {
         this.connections = connections;
         this.preferences = preferences;
         this.intake = intake;
+        this.clientEmail = clientEmail;
     }
 
     @GetMapping
@@ -105,5 +111,12 @@ public class MailboxController {
     @PostMapping("/fetch")
     MailIntakeService.FetchResult fetch(Authentication caller) {
         return intake.fetch(caller.getName());
+    }
+
+    /** A new email from the agent's Gmail to one of their clients, such as a birthday note from a reminder. */
+    @PostMapping("/messages")
+    @ResponseStatus(HttpStatus.CREATED)
+    ClientEmailService.Sent send(@Valid @RequestBody SendClientEmailRequest request, Authentication caller) {
+        return clientEmail.send(caller.getName(), request.clientId(), request.subject(), request.body());
     }
 }

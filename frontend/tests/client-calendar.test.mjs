@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { callbackMoments, clientMoments, monthGrid, sgDate, shiftMonth } from '../src/lib/clientCalendar.ts';
+import { callbackMoments, clientMoments, monthGrid, noteMoments, sgDate, shiftMonth } from '../src/lib/clientCalendar.ts';
 
 const client = (id, dateOfBirth, createdAt, extra = {}) => ({
   clientId: id,
@@ -107,4 +107,14 @@ test('months step across years, and dates are Singapore days', () => {
   assert.equal(shiftMonth('2026-12', 1), '2027-01');
   assert.equal(shiftMonth('2026-01', -1), '2025-12');
   assert.equal(sgDate('2026-11-01T16:00:00Z'), '2026-11-02');
+});
+
+test('note reminders show on their remind-me day, linking to the client', () => {
+  const moments = noteMoments([
+    { noteId: 'n1', clientId: 'c1', clientName: 'Amelia Tan', body: 'Send the repricing comparison', remindOn: '2026-11-04' },
+  ]);
+  assert.deepEqual(
+    moments.map((m) => [m.date, m.kind, m.title, m.href]),
+    [['2026-11-04', 'NOTE', 'Send the repricing comparison', '/app/clients/c1']],
+  );
 });

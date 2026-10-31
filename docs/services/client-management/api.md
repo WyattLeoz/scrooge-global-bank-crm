@@ -41,6 +41,21 @@ An Agent's notes about their client, and the short facts they pin to keep in vie
 - **Ownership:** notes belong to the client, not to the Agent who wrote them, so they move with the client when it is reassigned.
 - **Audit:** every change is audited as `CLIENT_NOTE_ADDED`, `CLIENT_NOTE_UPDATED` or `CLIENT_NOTE_DELETED`, with the before and after text in the encrypted payload, like a profile change. Reading notes is not audited separately. Opening the client already records `CLIENT_READ`.
 - **Not exported:** notes are free text about a person. The lake exporter does not copy them.
+- **Remind me on:** a note can carry a `remindOn` date. `PATCH` sets it with `remindOn` and removes it with `clearRemindOn: true`. The change is audited with the note.
+
+### Reminders
+
+```http
+GET /api/v1/reminders?from=2026-11-01&to=2026-11-30
+PUT /api/v1/clients/{clientId}/reminders/{key}
+```
+
+An Agent's reminders. Birthdays, ages 55 and 65 and years with the bank are worked out by the frontend from client records, as the Calendar does. This API holds the two things that need storing.
+
+- **Note reminders:** `GET` returns notes on the Agent's own clients with a `remindOn` date in the range (at most 400 days), with the client's name.
+- **What the Agent did:** each reminder has a key naming one occurrence, such as `BIRTHDAY:2026-11-05`, `ANNIVERSARY:2026-11-03`, `CALLBACK:<queue item>` or `NOTE:<note id>`. `PUT` with `DONE`, `SNOOZED` (with a `snoozedUntil` day after today, within a year) or `OPEN` (clears it). `GET` also returns the Agent's states: everything snoozed, and anything changed in the last 400 days.
+- **Who:** Agents only. An Admin gets `403`. Another Agent gets `404` for a client that isn't theirs.
+- **Not audited:** done and snoozed are the Agent's own workflow state, not client data. A note's reminder date is client data and is audited with the note.
 
 ## Transaction import
 

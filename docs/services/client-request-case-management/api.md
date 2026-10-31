@@ -24,7 +24,16 @@ Working directory for component commands and source paths: `services/client-requ
 | GET | `/{caseNumber}/client-context` | The client's profile, accounts, last 90 days of transactions with rule-based findings, and their other cases |
 | POST | `/{caseNumber}/reply-draft` | A suggested reply for the agent to edit; nothing is sent or stored |
 
-Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Google's redirect), `POST /disconnect`, `GET`/`PUT /preferences`, `POST /fetch`.
+Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Google's redirect), `POST /disconnect`, `GET`/`PUT /preferences`, `POST /fetch`, `POST /messages`.
+
+**Emailing a client outside a case** (`POST /api/v1/mailbox/messages`, `{clientId, subject, body}`, `201` with `{messageId, to, sentAt}`). Reminders use it for a birthday or check-in email.
+
+- **Sending:** the email goes from the Agent's own Gmail as a new message, not a reply in a case thread.
+- **Recipient:** the address is the one Client Management holds now, read with the Agent's own credentials. A client the Agent can't see gets `403 client-access-denied` before Gmail is used.
+- **Who:** Agents only. A subject of at most 200 characters and a body of at most 20,000 are required.
+- **Errors:** without Gmail connected the answer is `409 gmail-not-connected`.
+- **Audit:** `CASE_CLIENT_EMAIL_SENT` with the client and the Agent, and no case, subject or body. Its outbox row has no case, so `audit_outbox.case_id` is optional from V15.
+- **Not logged in Outreach:** the send doesn't record an outreach contact attempt.
 
 Errors use RFC 9457 problem details.
 

@@ -87,12 +87,15 @@ public class ClientNoteService {
 
         Instant now = clock.instant();
         ClientNote note = notes.saveAndFlush(ClientNote.write(actor.legalEntityId(), command.clientId(),
-            actor.userId().toString(), command.body(), command.kind(), command.pinned(), now));
+            actor.userId().toString(), command.body(), command.kind(), command.pinned(), command.remindOn(), now));
 
         List<Map<String, String>> changes = new ArrayList<>();
         changes.add(change("body", "", note.body()));
         changes.add(change("kind", "", name(note.kind())));
         changes.add(change("pinned", "", String.valueOf(note.pinned())));
+        if (note.remindOn() != null) {
+            changes.add(change("remindOn", "", note.remindOn().toString()));
+        }
         audit(note, AuditAction.NOTE_ADDED, changes, "add", actor, correlationId, now);
         return note;
     }
@@ -115,17 +118,21 @@ public class ClientNoteService {
         String beforeBody = note.body();
         String beforeKind = name(note.kind());
         boolean beforePinned = note.pinned();
+        String beforeRemindOn = date(note.remindOn());
         if (Boolean.TRUE.equals(command.pinned()) && !beforePinned) {
             requirePinRoom(command.clientId(), actor);
         }
         Instant now = clock.instant();
-        note.revise(command.body(), command.kind(), command.pinned(), now);
+        note.revise(command.body(), command.kind(), command.pinned(), command.remindOn(), command.clearRemindOn(), now);
 
         List<Map<String, String>> changes = new ArrayList<>();
         if (!beforeBody.equals(note.body())) changes.add(change("body", beforeBody, note.body()));
         if (!beforeKind.equals(name(note.kind()))) changes.add(change("kind", beforeKind, name(note.kind())));
         if (beforePinned != note.pinned()) {
             changes.add(change("pinned", String.valueOf(beforePinned), String.valueOf(note.pinned())));
+        }
+        if (!beforeRemindOn.equals(date(note.remindOn()))) {
+            changes.add(change("remindOn", beforeRemindOn, date(note.remindOn())));
         }
         if (changes.isEmpty()) {
             return note;
@@ -196,6 +203,10 @@ public class ClientNoteService {
         change.put("before", before);
         change.put("after", after);
         return change;
+    }
+
+    private static String date(java.time.LocalDate value) {
+        return value == null ? "" : value.toString();
     }
 
     private static String name(ClientNoteKind kind) {

@@ -7,7 +7,10 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Metadata-only audit event written in the same transaction as its case timeline event. */
+/**
+ * Metadata-only audit event written in the same transaction as its case timeline event, or, for an
+ * email an agent sends a client outside any case, on its own with no case.
+ */
 @Entity
 @Table(name = "audit_outbox")
 public class AuditOutbox {
@@ -19,7 +22,7 @@ public class AuditOutbox {
     @Column(name = "idempotency_key", nullable = false, updatable = false)
     private String idempotencyKey;
 
-    @Column(name = "case_id", nullable = false, updatable = false)
+    @Column(name = "case_id", updatable = false)
     private UUID caseId;
 
     @Column(name = "client_id", updatable = false)
@@ -61,6 +64,19 @@ public class AuditOutbox {
         this.actorId = event.actorId();
         this.occurredAt = event.occurredAt();
         this.availableAt = event.occurredAt();
+    }
+
+    /** An agent emailed one of their clients from outside a case. Never records the subject or body. */
+    public static AuditOutbox clientEmailSent(String clientId, String actorId, Instant occurredAt) {
+        AuditOutbox event = new AuditOutbox();
+        event.eventId = UUID.randomUUID();
+        event.idempotencyKey = "client-email:" + event.eventId;
+        event.clientId = clientId;
+        event.action = "CASE_CLIENT_EMAIL_SENT";
+        event.actorId = actorId;
+        event.occurredAt = occurredAt;
+        event.availableAt = occurredAt;
+        return event;
     }
 
     public UUID eventId() {

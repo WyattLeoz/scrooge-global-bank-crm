@@ -3,6 +3,7 @@ package com.scrooge.crm.clientmanagement.api.dto;
 import com.scrooge.crm.clientmanagement.domain.client.ClientNote;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Schema(description = "A note about a client, or a pinned fact",
@@ -27,6 +28,9 @@ public record ClientNoteResponse(
     @Schema(description = "Whether the note is a pinned fact kept in view")
     boolean pinned,
 
+    @Schema(description = "The day the Agent asked to be reminded about this note", nullable = true)
+    LocalDate remindOn,
+
     @Schema(description = "When the note was written")
     Instant createdAt,
 
@@ -45,6 +49,7 @@ public record ClientNoteResponse(
             note.body(),
             note.kind() == null ? null : note.kind().name(),
             note.pinned(),
+            note.remindOn(),
             note.createdAt(),
             note.updatedAt(),
             note.recordVersion()
