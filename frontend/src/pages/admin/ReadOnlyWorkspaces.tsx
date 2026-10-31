@@ -9,9 +9,9 @@ import { Card, DataRow, PageHeader } from '@/components/ui/Card';
 import { DataTable } from '@/components/ui/DataTable';
 import { EmptyState, ErrorPanel, PageSkeleton } from '@/components/ui/misc';
 import { Pagination } from '@/components/ui/Pagination';
-import { SelectField } from '@/components/ui/Field';
 import { Pill } from '@/components/ui/Badge';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatRelative } from '@/lib/format';
+import { FilterSelect } from '../CaseInboxPage';
 import { useAgentDirectory } from '../team/useAgentDirectory';
 
 /** The assigned agent's name from the staff directory, which uses User Management ids as cases now do. */
@@ -37,15 +37,15 @@ export function AdminCaseInboxPage() {
     <>
       <TopBar crumbs={[{ label: 'Smart Case Desk' }]} />
       <PageHeader title="Request inbox" description="Read-only oversight of requests for clients in your legal entity." />
-      <div className="mb-4 max-w-xs">
-        <SelectField
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <FilterSelect
           label="Status"
           value={status}
-          onChange={(e) => {
-            setStatus(e.target.value as CaseStatus | '');
+          onChange={(value) => {
+            setStatus(value as CaseStatus | '');
             setPage(0);
           }}
-          options={[{ value: '', label: 'All statuses' }, ...CASE_STATUSES.map((value) => ({ value, label: STATUS_LABEL[value] }))]}
+          options={[{ value: '', label: 'Any status' }, ...CASE_STATUSES.map((value) => ({ value, label: STATUS_LABEL[value] }))]}
         />
       </div>
       {list.isError ? (
@@ -63,19 +63,31 @@ export function AdminCaseInboxPage() {
           loading={list.isPending}
           columns={[
             {
-              key: 'number',
+              key: 'request',
               header: 'Request',
               cell: (c) => (
-                <Link className="font-medium hover:underline" to={`/app/cases/${c.caseNumber}`}>
-                  {c.caseNumber}
-                </Link>
+                <div className="min-w-0">
+                  <Link className="block truncate font-medium text-ink hover:underline" to={`/app/cases/${c.caseNumber}`}>
+                    {c.subject || c.details}
+                  </Link>
+                  <div className="truncate text-xs text-ink-muted">
+                    {c.clientName} · <span className="font-mono">{c.caseNumber}</span>
+                  </div>
+                </div>
               ),
             },
-            { key: 'client', header: 'Client', cell: (c) => c.clientName },
             { key: 'category', header: 'Category', cell: (c) => CATEGORY_LABEL[c.category] },
             { key: 'status', header: 'Status', cell: (c) => STATUS_LABEL[c.status] },
-            { key: 'agent', header: 'Assigned Agent', cell: (c) => agentName(c.assignedUserId) },
-            { key: 'updated', header: 'Updated', cell: (c) => formatDateTime(c.updatedAt) },
+            { key: 'agent', header: 'Agent', cell: (c) => agentName(c.assignedUserId) },
+            {
+              key: 'updated',
+              header: 'Updated',
+              cell: (c) => (
+                <span className="text-ink-secondary tnum" title={formatDateTime(c.updatedAt)}>
+                  {formatRelative(c.updatedAt)}
+                </span>
+              ),
+            },
           ]}
           empty={<EmptyState title="No requests" message="Stored requests for accessible clients will appear here." />}
           footer={

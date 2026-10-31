@@ -1,6 +1,5 @@
 import type { Page } from '@playwright/test';
 import { test, expect, signIn, users } from './fixtures';
-const tan = '5e1e0000-0000-4000-8000-000000000001';
 const amelia = '6be302d5-0a47-4b51-afa9-2a2f20c92d7c';
 const siti = '5e1e0000-0000-4000-8000-000000000004';
 const fd = 'ca000000-0000-4000-8000-000000000001';
@@ -54,7 +53,7 @@ export function outreachScenarios() {
     await page.goto(`/app/outreach/clients/${amelia}`);
     await expect(page).toHaveURL(/\/app$/);
   });
-  test('soft rules require acknowledgment and role routes are guarded', async ({ page }) => {
+  test('soft rules require acknowledgment', async ({ page }) => {
     await signIn(page, users.agent);
     await page.goto('/app/follow-ups');
     await page
@@ -66,34 +65,20 @@ export function outreachScenarios() {
     await expect(panel.getByText('Contact rules')).toBeVisible();
     await panel.getByRole('button', { name: 'Save anyway' }).click();
     await expect(panel).not.toBeVisible();
-    await page.goto('/app/outreach/admin/closures');
-    await expect(page.getByRole('heading', { name: 'This area is not available to your role' })).toBeVisible();
   });
-  test('campaigns and check-in workflows are not in the app', async ({ page }) => {
+  test('campaigns, check-in workflows and Outreach admin tools are not in the app', async ({ page }) => {
     await signIn(page, users.admin);
-    await expect(page.getByRole('link', { name: 'Outreach Closures' })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Campaign Admin|Check-in workflows|Campaigns/ })).toHaveCount(0);
-    for (const gone of ['/app/outreach/admin/campaigns', '/app/outreach/admin/workflows', `/app/outreach/campaigns/${fd}`]) {
+    await expect(page.getByRole('link', { name: 'Team', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Campaign Admin|Check-in workflows|Campaigns|Outreach Closures/ })).toHaveCount(0);
+    for (const gone of [
+      '/app/outreach/admin/campaigns',
+      '/app/outreach/admin/workflows',
+      '/app/outreach/admin/closures',
+      '/app/outreach/admin/demo',
+      `/app/outreach/campaigns/${fd}`,
+    ]) {
       await page.goto(gone);
       await expect(page).toHaveURL(/\/app$/);
     }
-  });
-  test('admin closure tools work and demo controls are unavailable', async ({ page }) => {
-    await signIn(page, users.admin);
-    await page.goto('/app/outreach/admin/closures');
-    await page.getByLabel('Client ID to close').fill(tan);
-    await page.getByRole('button', { name: 'Close outreach', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Closure result', exact: true })).toBeVisible();
-    const result = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Closure result', exact: true }) });
-    const id = await result.getByRole('button').nth(1).getAttribute('title');
-    await page.getByLabel('Client ID to reopen').fill(tan);
-    await page.getByLabel('Closure ID', { exact: true }).fill(id!);
-    await page.getByLabel('Reason for reopening').fill('Verified corrected account status');
-    await page.getByRole('button', { name: 'Reopen closure', exact: true }).click();
-    await expect(page.getByText(/Reopened /)).toBeVisible();
-    await page.goto('/app/outreach/admin/demo');
-    await expect(page).toHaveURL(/\/app$/);
-    await expect(page.getByRole('button', { name: 'Reset demo data', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Demo Controls', exact: true })).toHaveCount(0);
   });
 }

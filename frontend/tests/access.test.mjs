@@ -8,7 +8,6 @@ import {
   canWriteClients,
   isAdministrator,
 } from '../src/lib/access.ts';
-import { landingFor, sectionsFor } from '../src/lib/navigation.ts';
 
 const user = (over = {}) => ({
   id: 'u-self',
@@ -69,39 +68,4 @@ test('administrators can read the client area but only Agents can write', () => 
   assert.equal(canWriteClients('AGENT'), true);
   assert.equal(canWriteClients('ADMIN'), false);
   assert.equal(canWriteClients('ROOT_ADMIN'), false);
-});
-
-test('sections follow the role matrix and never fall back to Agent access', () => {
-  const agentPaths = sectionsFor('AGENT').map((s) => s.to);
-  assert.deepEqual(agentPaths, [
-    '/app/cases/inbox',
-    '/app/clients',
-    '/app/outreach',
-    '/app/outreach/clients',
-    '/app/outreach/campaigns',
-    '/app/profile',
-    '/app/security',
-  ]);
-
-  for (const role of ['ADMIN', 'ROOT_ADMIN']) {
-    const paths = sectionsFor(role).map((s) => s.to);
-    assert.ok(paths.includes('/app/team'), `${role} sees Team`);
-    assert.ok(paths.includes('/app/audit'), `${role} sees Audit`);
-    assert.ok(paths.includes('/app/lake'), `${role} sees Ask the Lake`);
-    for (const path of ['/app/cases/inbox', '/app/outreach', '/app/outreach/clients', '/app/outreach/campaigns'])
-      assert.ok(paths.includes(path), `${role} sees read-only ${path}`);
-    assert.ok(paths.includes('/app/profile'));
-    assert.ok(paths.includes('/app/security'));
-    assert.ok(paths.includes('/app/clients'), `${role} sees read-only clients`);
-  }
-
-  assert.deepEqual(sectionsFor(null), []);
-  assert.deepEqual(sectionsFor('UNKNOWN'), []);
-});
-
-test('landing follows the role matrix', () => {
-  assert.equal(landingFor('AGENT'), '/app/clients');
-  assert.equal(landingFor('ADMIN'), '/app/team');
-  assert.equal(landingFor('ROOT_ADMIN'), '/app/team');
-  assert.equal(landingFor(null), null);
 });

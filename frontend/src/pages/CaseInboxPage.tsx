@@ -62,7 +62,7 @@ function PriorityCell({ c }: { c: CaseSummary }) {
 }
 
 /** A compact, label-less filter for the toolbar; the accessible name says what it filters. */
-function FilterSelect({
+export function FilterSelect({
   label,
   value,
   onChange,

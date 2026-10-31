@@ -91,7 +91,7 @@ export function AuditLogPage() {
       />
       <PageHeader
         title="Audit log"
-        description="Review recorded activity across User, Client, Account and Engagement & Outreach services."
+        description="Every recorded action across the CRM, newest first."
         badges={
           <Pill tone="slate" dot={false}>
             <Lock className="size-3" aria-hidden /> Append-only

@@ -37,7 +37,6 @@ const CaseWorkPage = lazy(() => import('@/pages/CaseWorkPage').then((module) => 
 const NewCasePage = lazy(() => import('@/pages/NewCasePage').then((module) => ({ default: module.NewCasePage })));
 const PriorityRulesPage = lazy(() => import('@/pages/PriorityRulesPage').then((module) => ({ default: module.PriorityRulesPage })));
 const FollowUpsPage = lazy(() => import('@/pages/FollowUpsPage').then((module) => ({ default: module.FollowUpsPage })));
-const ClosuresPage = lazy(() => import('@/pages/outreach/admin/ToolsPages').then((module) => ({ default: module.ClosuresPage })));
 
 // Additional provider-backed flows; main's login and workspace components stay available.
 const SignInPage = lazy(() => import('@/pages/auth/SignInPage').then((module) => ({ default: module.SignInPage })));
@@ -394,14 +393,6 @@ export function App() {
               element={
                 <RequireRole roles={agent}>
                   <FollowUpsPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="outreach/admin/closures"
-              element={
-                <RequireRole roles={admin}>
-                  <ClosuresPage />
                 </RequireRole>
               }
             />

@@ -20,7 +20,6 @@ import {
   FileLock2,
   Inbox,
   ListChecks,
-  ShieldOff,
   DatabaseZap,
 } from 'lucide-react';
 import { API_MODE } from '@/api/http';
@@ -62,7 +61,6 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
   }
   const admin: NavItem[] = [];
   if (isAdmin) {
-    admin.push({ to: '/app/outreach/admin/closures', label: 'Outreach Closures', icon: ShieldOff });
     admin.push({ to: '/app/team', label: 'Team', icon: UsersRound, count: team.data });
     admin.push({ to: '/app/audit', label: 'Audit log', icon: FileLock2 });
     admin.push({ to: '/app/lake', label: 'Ask the Lake', icon: DatabaseZap });
