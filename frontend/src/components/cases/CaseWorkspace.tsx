@@ -24,11 +24,11 @@ import { formatCaseDate, useCasesApi } from '../../api/useCasesApi';
 /** Where a case came from, shown wherever cases are listed: email cases can be answered in the CRM. */
 export function CaseSourceLabel({ c }: { c: Pick<CaseSummary, 'source' | 'replyByEmail'> }) {
   return c.source === 'GMAIL' ? (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800">
+    <span className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md bg-sky-50 px-1.5 text-xs font-medium text-sky-700">
       <Mail size={11} aria-hidden /> From email
     </span>
   ) : (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+    <span className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md bg-slate-100 px-1.5 text-xs font-medium text-slate-700">
       <PenLine size={11} aria-hidden /> Entered by hand
     </span>
   );

@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
-import clsx from 'clsx';
-import { Flag } from 'lucide-react';
+import { Flag, Mail, Plus } from 'lucide-react';
 import { CasePageFrame } from '../components/layout/AppShell';
-import { Eyebrow } from '../components/ui/Eyebrow';
-import { MetricCard } from '../components/ui/MetricCard';
 import { CaseStatusBadge } from '../components/ui/CaseStatusBadge';
-import { CaseSourceLabel } from '../components/cases/CaseWorkspace';
 import { TableContainer, THead, Th, Tr, Td } from '../components/ui/Table';
-import { Button, ButtonLink } from '../components/ui/Button';
+import { ButtonLink } from '../components/ui/Button';
+import { PageHeader } from '../components/ui/Card';
 import { ErrorPanel, Notice } from '../components/ui/misc';
 import { Pagination } from '../components/ui/Pagination';
-import { Badge } from '../components/ui/Badge';
-import { SelectField } from '../components/ui/Field';
+import { Pill, type Tone } from '../components/ui/Badge';
+import { Tabs } from '../components/ui/Tabs';
 import { GmailFetchActions, fetchSummary } from '../components/cases/GmailFetchActions';
 import { CONNECTED_APPS_PATH, connectorRows, connectorsHint, googleReturnTarget } from '../components/cases/connectors';
 import {
@@ -29,33 +26,66 @@ import {
   type CaseStatus,
   type RequestCategory,
 } from '../api/clientRequests';
+import { formatRelative } from '../lib/format';
 import { formatCaseDate, useCasesApi, useMailboxApi, useMeetingSourcesApi } from '../api/useCasesApi';
 import type { CaseStatus as StatusLabel } from '../types';
 
 const PAGE_SIZE = 20;
 
-/** The rule the case matched and why, so the agent can see where its priority came from. */
+/** Status views as tabs; the backend filters by one status, so the first tab is every case rather than only open ones. */
+type View = 'ALL' | 'ESCALATED' | 'FLAGGED' | 'COMPLETED';
+const VIEW_LABEL: Record<View, string> = { ALL: 'All', ESCALATED: 'Escalated', FLAGGED: 'Flagged by me', COMPLETED: 'Completed' };
+const VIEW_EMPTY: Record<View, string> = {
+  ALL: 'No cases match these filters.',
+  ESCALATED: 'Cases you escalate to a specialist show up here.',
+  FLAGGED: 'Flag a case to keep it here. Flags are private to you.',
+  COMPLETED: 'Cases move here when you complete them.',
+};
+
+function priorityTone(rank: number): Tone {
+  return rank === 1 ? 'rose' : rank <= 3 ? 'amber' : 'slate';
+}
+
+/** The rule the case matched; why it matched is on hover here and spelled out on the case page. */
 function PriorityCell({ c }: { c: CaseSummary }) {
-  if (!c.priority) return <span className="text-xs text-slate-400">{c.nextStatuses.length === 0 ? 'Closed' : 'No rule'}</span>;
+  if (!c.priority) return <span className="text-ink-muted">{c.nextStatuses.length === 0 ? 'Closed' : 'No rule'}</span>;
+  const because = c.priority.because.join('; ');
   return (
-    <div className="flex items-start gap-2">
-      <span
-        className={clsx(
-          'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
-          c.priority.rank === 1
-            ? 'bg-rose-600 text-white'
-            : c.priority.rank <= 3
-              ? 'bg-amber-100 text-amber-800'
-              : 'bg-slate-100 text-slate-700',
-        )}
-      >
-        {c.priority.rank}
-      </span>
-      <div className="min-w-0">
-        <div className="truncate text-sm text-ink">{c.priority.rule}</div>
-        <div className="text-xs text-slate-500">{c.priority.because.join('; ')}</div>
-      </div>
+    <div className="relative z-[1] flex min-w-0 items-center gap-2" title={because}>
+      <Pill tone={priorityTone(c.priority.rank)}>
+        <span className="tnum">P{c.priority.rank}</span>
+      </Pill>
+      <span className="truncate text-ink">{c.priority.rule}</span>
+      <span className="sr-only">, because {because}</span>
     </div>
+  );
+}
+
+/** A compact, label-less filter for the toolbar; the accessible name says what it filters. */
+function FilterSelect({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: { value: string; label: string }[];
+}) {
+  return (
+    <select
+      aria-label={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="h-8 max-w-56 truncate rounded-md border border-line bg-white px-2.5 text-base text-ink shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-shadow focus:ring-1 focus:ring-slate-900 focus:outline-none sm:text-[13px]"
+    >
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -69,9 +99,9 @@ function CaseInbox() {
   const api = useCasesApi();
   const mailboxApi = useMailboxApi();
   const sourcesApi = useMeetingSourcesApi();
+  const [view, setView] = useState<View>('ALL');
   const [status, setStatus] = useState<CaseStatus | undefined>();
   const [category, setCategory] = useState<RequestCategory | undefined>();
-  const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [priority, setPriority] = useState<number | undefined>();
   const [sort, setSort] = useState<'priority' | 'newest'>('priority');
   const [rules, setRules] = useState<PriorityRule[]>([]);
@@ -79,21 +109,23 @@ function CaseInbox() {
   const [data, setData] = useState<CasePage | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
-  const [counts, setCounts] = useState({ open: 0, escalated: 0, flagged: 0, completed: 0 });
+  const [counts, setCounts] = useState<Record<View, number> | null>(null);
   const [mailbox, setMailbox] = useState<MailboxStatus | null>(null);
   const [sources, setSources] = useState<MeetingSources | null>(null);
   const [fetchResult, setFetchResult] = useState<FetchResult | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
+  // A status tab fixes the status; the Status filter only narrows All and Flagged by me.
+  const statusFilter = view === 'ESCALATED' || view === 'COMPLETED' ? view : status;
   const load = useCallback(() => {
     setLoading(true);
     setError(null);
     api
-      .list({ status, category, flagged: flaggedOnly, priority, sort, page: pageIndex, size: PAGE_SIZE })
+      .list({ status: statusFilter, category, flagged: view === 'FLAGGED', priority, sort, page: pageIndex, size: PAGE_SIZE })
       .then(setData)
       .catch(setError)
       .finally(() => setLoading(false));
-  }, [api, status, category, flaggedOnly, priority, sort, pageIndex]);
+  }, [api, statusFilter, view, category, priority, sort, pageIndex]);
 
   useEffect(load, [load]);
 
@@ -121,204 +153,190 @@ function CaseInbox() {
       .catch(() => setRules([]));
   }, [api]);
 
-  // Headline counts are independent of the active filter; refreshed whenever the list reloads.
+  // Tab counts ignore the toolbar filters; refreshed whenever the list reloads.
   // biome-ignore lint/correctness/useExhaustiveDependencies: data is the refresh trigger
   useEffect(() => {
     const total = (query: Parameters<typeof api.list>[0]) => api.list({ ...query, size: 1 }).then((r) => r.page.totalElements);
-    Promise.all([
-      total({}),
-      total({ status: 'ESCALATED' }),
-      total({ flagged: true }),
-      total({ status: 'COMPLETED' }),
-      total({ status: 'REJECTED' }),
-    ])
-      .then(([all, escalated, flagged, completed, rejected]) =>
-        setCounts({ open: all - completed - rejected, escalated, flagged, completed }),
-      )
+    Promise.all([total({}), total({ status: 'ESCALATED' }), total({ flagged: true }), total({ status: 'COMPLETED' })])
+      .then(([ALL, ESCALATED, FLAGGED, COMPLETED]) => setCounts({ ALL, ESCALATED, FLAGGED, COMPLETED }))
       .catch(() => undefined);
   }, [api, data]);
 
   const items = data?.items ?? [];
+  const filtered = Boolean(category || priority !== undefined || (status && !['ESCALATED', 'COMPLETED'].includes(view)));
+  const reset =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      set(value);
+      setPageIndex(0);
+    };
 
   return (
     <CasePageFrame breadcrumb="Client requests / Inbox">
-      <Eyebrow>Client Request Management</Eyebrow>
-      <h1 className="mt-1 text-2xl font-semibold tracking-[-0.035em] text-ink">Request inbox</h1>
-      <p className="mt-1 text-sm text-slate-500">
-        Cases assigned to you, from your clients' emails or entered by hand. Flags are private to you.
-      </p>
+      <PageHeader
+        title="Request inbox"
+        description="Cases assigned to you, from your clients' emails or entered by hand. Flags are private to you."
+        actions={
+          <>
+            {mailbox?.state === 'CONNECTED' && <GmailFetchActions onResult={setFetchResult} onError={setFetchError} onFetched={load} />}
+            <ButtonLink to={CONNECTED_APPS_PATH} variant="ghost">
+              {hint.needsAttention && (
+                <span className="size-2 rounded-full bg-amber-500" role="img" aria-label="A connected app needs attention" />
+              )}
+              {hint.label}
+            </ButtonLink>
+            <ButtonLink to="/app/cases/priority-rules" variant="secondary">
+              Priority rules
+            </ButtonLink>
+            <ButtonLink to="/app/cases/new" variant="primary" icon={<Plus className="size-3.5" />}>
+              New case
+            </ButtonLink>
+          </>
+        }
+      />
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <ButtonLink to="/app/cases/new" variant="primary">
-          New case
-        </ButtonLink>
-        <ButtonLink to="/app/cases/priority-rules" variant="secondary">
-          Priority rules
-        </ButtonLink>
-        <ButtonLink to={CONNECTED_APPS_PATH} variant="secondary">
-          {hint.needsAttention && (
-            <span className="size-2 rounded-full bg-amber-500" role="img" aria-label="A connected app needs attention" />
-          )}
-          {hint.label}
-        </ButtonLink>
-        {mailbox?.state === 'CONNECTED' && <GmailFetchActions onResult={setFetchResult} onError={setFetchError} onFetched={load} />}
-      </div>
-
-      <div className="mt-3 space-y-2 empty:hidden">
+      <div className="-mt-3 mb-3 space-y-2 empty:hidden">
         {fetchError && <Notice tone="rose">{fetchError}</Notice>}
         {fetchResult && <Notice tone={fetchResult.failed ? 'amber' : 'emerald'}>{fetchSummary(fetchResult)}</Notice>}
       </div>
 
-      <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <MetricCard label="Open cases" value={String(counts.open)} />
-        <MetricCard label="Escalated" value={String(counts.escalated)} />
-        <MetricCard label="Flagged by me" value={String(counts.flagged)} />
-        <MetricCard label="Completed" value={String(counts.completed)} />
-      </div>
+      <Tabs
+        label="Cases by status"
+        value={view}
+        onChange={(v) => reset(setView)(v)}
+        options={(Object.keys(VIEW_LABEL) as View[]).map((v) => ({ value: v, label: VIEW_LABEL[v], count: counts?.[v] }))}
+      />
 
-      {/* One even row of filters; each narrows the table and goes back to its first page. */}
-      <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <SelectField
+      <div className="flex flex-wrap items-center gap-2 py-3">
+        <FilterSelect
           label="Priority"
           value={priority === undefined ? '' : String(priority)}
-          onChange={(e) => {
-            setPriority(e.target.value === '' ? undefined : Number(e.target.value));
-            setPageIndex(0);
-          }}
+          onChange={(v) => reset(setPriority)(v === '' ? undefined : Number(v))}
           options={[
-            { value: '', label: 'All priorities' },
-            ...rules.map((rule, i) => ({ value: String(i + 1), label: `${i + 1} · ${rule.name}` })),
+            { value: '', label: 'Any priority' },
+            ...rules.map((rule, i) => ({ value: String(i + 1), label: `P${i + 1} · ${rule.name}` })),
             { value: '0', label: 'No rule matched' },
           ]}
         />
-        <SelectField
+        <FilterSelect
           label="Category"
           value={category ?? ''}
-          onChange={(e) => {
-            setCategory((e.target.value || undefined) as RequestCategory | undefined);
-            setPageIndex(0);
-          }}
-          options={[
-            { value: '', label: 'All categories' },
-            ...REQUEST_CATEGORIES.map((value) => ({ value, label: CATEGORY_LABEL[value] })),
-          ]}
+          onChange={(v) => reset(setCategory)((v || undefined) as RequestCategory | undefined)}
+          options={[{ value: '', label: 'Any category' }, ...REQUEST_CATEGORIES.map((value) => ({ value, label: CATEGORY_LABEL[value] }))]}
         />
-        <SelectField
-          label="Status"
-          value={status ?? ''}
-          onChange={(e) => {
-            setStatus((e.target.value || undefined) as CaseStatus | undefined);
-            setPageIndex(0);
-          }}
-          options={[{ value: '', label: 'All statuses' }, ...CASE_STATUSES.map((value) => ({ value, label: STATUS_LABEL[value] }))]}
-        />
-        <SelectField
-          label="Flag"
-          value={flaggedOnly ? 'flagged' : ''}
-          onChange={(e) => {
-            setFlaggedOnly(e.target.value === 'flagged');
-            setPageIndex(0);
-          }}
-          options={[
-            { value: '', label: 'All' },
-            { value: 'flagged', label: 'Flagged by me' },
-          ]}
-        />
-        <SelectField
+        {(view === 'ALL' || view === 'FLAGGED') && (
+          <FilterSelect
+            label="Status"
+            value={status ?? ''}
+            onChange={(v) => reset(setStatus)((v || undefined) as CaseStatus | undefined)}
+            options={[{ value: '', label: 'Any status' }, ...CASE_STATUSES.map((value) => ({ value, label: STATUS_LABEL[value] }))]}
+          />
+        )}
+        <FilterSelect
           label="Order"
           value={sort}
-          onChange={(e) => {
-            setSort(e.target.value as 'priority' | 'newest');
-            setPageIndex(0);
-          }}
+          onChange={(v) => reset(setSort)(v as 'priority' | 'newest')}
           options={[
-            { value: 'priority', label: 'Most urgent' },
-            { value: 'newest', label: 'Recently changed' },
+            { value: 'priority', label: 'Most urgent first' },
+            { value: 'newest', label: 'Recently changed first' },
           ]}
         />
+        {data && (
+          <span className="ml-auto text-xs text-ink-muted tnum">
+            {data.page.totalElements} case{data.page.totalElements === 1 ? '' : 's'}
+          </span>
+        )}
       </div>
 
-      <div className="mt-4">
+      <div id={`panel-${view}`} role="tabpanel" aria-labelledby={`tab-${view}`}>
         {error ? (
           <ErrorPanel error={error} onRetry={load} />
         ) : (
           <TableContainer>
-            <table className="w-full min-w-[1240px] border-collapse">
+            <table className="w-full min-w-[720px] table-fixed border-collapse text-[13px]">
+              <caption className="sr-only">{VIEW_LABEL[view]} cases</caption>
+              <colgroup>
+                <col className="w-[22%]" />
+                <col />
+                <col className="hidden w-[17%] xl:table-column" />
+                <col className="w-[13%]" />
+                <col className="w-[12%]" />
+                <col className="w-[10%]" />
+              </colgroup>
               <THead>
                 <tr>
                   <Th>Priority</Th>
-                  <Th>Case</Th>
-                  <Th>Client</Th>
                   <Th>Request</Th>
-                  <Th>Category</Th>
+                  <Th className="hidden xl:table-cell">Category</Th>
                   <Th>Documents</Th>
                   <Th>Status</Th>
-                  <Th>Received</Th>
-                  <Th className="text-right">Action</Th>
+                  <Th className="text-right">Received</Th>
                 </tr>
               </THead>
               <tbody>
                 {items.map((c) => (
-                  <Tr key={c.caseNumber}>
-                    <Td className="max-w-[220px]">
+                  <Tr key={c.caseNumber} className="relative h-12 [&>td]:whitespace-nowrap">
+                    <Td>
                       <PriorityCell c={c} />
                     </Td>
-                    <Td>
+                    <Td className="max-w-0">
+                      {/* The request link stretches over the whole row, so any cell opens the case. */}
                       <Link
                         to={`/app/cases/${c.caseNumber}`}
-                        className="inline-flex items-center gap-1.5 text-sm font-medium text-ink hover:underline"
+                        className="flex min-w-0 items-center gap-1.5 font-medium text-ink after:absolute after:inset-0 hover:underline focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-slate-900"
                       >
-                        {c.caseNumber}
-                        {c.flaggedByMe && <Flag size={12} className="text-rose-600" aria-label="Flagged by you" />}
+                        {c.source === 'GMAIL' && <Mail className="size-3.5 shrink-0 text-ink-muted" aria-label="From email" />}
+                        <span className="truncate">{c.subject || c.details}</span>
+                        {c.flaggedByMe && <Flag className="size-3 shrink-0 text-rose-600" aria-label="Flagged by you" />}
                       </Link>
-                    </Td>
-                    <Td>
-                      <div className="text-sm text-ink">{c.clientName}</div>
-                      <div className="text-xs text-slate-400">{c.clientEmail ?? c.clientRef}</div>
-                    </Td>
-                    <Td className="max-w-[260px]">
-                      <div className="truncate text-sm text-ink">{c.subject || c.details}</div>
-                      <div className="mt-0.5">
-                        <CaseSourceLabel c={c} />
+                      <div className="truncate text-xs text-ink-muted">
+                        {c.clientName} · <span className="font-mono">{c.caseNumber}</span>
                       </div>
                     </Td>
-                    <Td>
-                      <div className="text-sm text-slate-600">{CATEGORY_LABEL[c.category]}</div>
-                      {c.categoryNeedsReview && <div className="text-[11px] font-medium text-amber-700">Confirm category</div>}
+                    <Td className="hidden max-w-0 xl:table-cell">
+                      <div className="truncate text-ink-secondary">{CATEGORY_LABEL[c.category]}</div>
+                      {c.categoryNeedsReview && <div className="text-xs font-medium text-amber-800">Confirm category</div>}
                     </Td>
                     <Td>
                       {c.category === 'GENERAL_ENQUIRY' ? (
-                        <span className="text-xs text-slate-400">None needed</span>
+                        <span className="text-ink-muted">None needed</span>
                       ) : c.requirementsOutstanding ? (
-                        <Badge tone="amber">Outstanding</Badge>
+                        <Pill tone="amber">Outstanding</Pill>
                       ) : (
-                        <Badge tone="emerald">Complete</Badge>
+                        <Pill tone="emerald">Complete</Pill>
                       )}
                     </Td>
                     <Td>
-                      <CaseStatusBadge status={STATUS_LABEL[c.status] as StatusLabel} />
+                      {c.status === 'NEW' ? (
+                        <span className="text-ink-secondary">New</span>
+                      ) : (
+                        <CaseStatusBadge status={STATUS_LABEL[c.status] as StatusLabel} />
+                      )}
                     </Td>
-                    <Td className="text-xs font-mono tnum text-slate-500">{formatCaseDate(c.receivedAt ?? c.createdAt)}</Td>
-                    <Td className="text-right">
-                      <Link to={`/app/cases/${c.caseNumber}`}>
-                        <Button size="sm" variant="secondary">
-                          Open
-                        </Button>
-                      </Link>
+                    <Td className="text-right text-ink-secondary tnum">
+                      {/* Above the row link, so the full date shows on hover. */}
+                      <span className="relative z-[1]" title={formatCaseDate(c.receivedAt ?? c.createdAt)}>
+                        {formatRelative(c.receivedAt ?? c.createdAt)}
+                      </span>
                     </Td>
                   </Tr>
                 ))}
+                {loading &&
+                  items.length === 0 &&
+                  Array.from({ length: 6 }, (_, i) => (
+                    <tr key={i} className="h-12 border-b border-line-subtle" aria-hidden>
+                      <td colSpan={6} className="px-3">
+                        <div className="h-3 w-full animate-pulse rounded bg-slate-100" />
+                      </td>
+                    </tr>
+                  ))}
                 {!loading && items.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="py-10 text-center text-sm text-slate-400">
-                      No cases match the current filters.
-                    </td>
-                  </tr>
-                )}
-                {loading && items.length === 0 && (
-                  <tr>
-                    <td colSpan={9} className="py-10 text-center text-sm text-slate-400">
-                      Loading cases…
+                    <td colSpan={6} className="px-6 py-12 text-center">
+                      <p className="text-[13px] font-semibold text-ink">
+                        {filtered ? 'Nothing matches' : `No ${VIEW_LABEL[view].toLowerCase()} cases`}
+                      </p>
+                      <p className="mt-1 text-[13px] text-ink-secondary">{filtered ? VIEW_EMPTY.ALL : VIEW_EMPTY[view]}</p>
                     </td>
                   </tr>
                 )}
