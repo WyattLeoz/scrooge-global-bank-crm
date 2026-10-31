@@ -131,9 +131,12 @@ function AgentOverview() {
   const newThisMonth = all.filter((c) => Date.parse(c.createdAt) >= monthAgo).length;
   const manualReview = all.filter((c) => c.verificationStatus === 'MANUAL_REVIEW_REQUIRED').length;
   const callbacks = summary.data?.totals.callbacksDueToday;
+  // A record missing its update time sorts last rather than breaking the page.
   const attention = [...all]
     .sort(
-      (a, b) => (ATTENTION[a.verificationStatus] ?? 9) - (ATTENTION[b.verificationStatus] ?? 9) || b.updatedAt.localeCompare(a.updatedAt),
+      (a, b) =>
+        (ATTENTION[a.verificationStatus] ?? 9) - (ATTENTION[b.verificationStatus] ?? 9) ||
+        (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''),
     )
     .slice(0, TABLE_ROWS);
 

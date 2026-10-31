@@ -53,6 +53,8 @@ async function signedIn(page: Page, role: 'ROOT_ADMIN' | 'ADMIN' | 'AGENT') {
     clientRequests += 1;
     return route.fulfill({ json: { items: [], page: { page: 0, size: 20, totalElements: 0, totalPages: 0 } } });
   });
+  // The Agent's reminders sit under /clients too; added later, so this route wins over the client list above.
+  await page.route('**/api/v1/clients/reminders**', (route) => route.fulfill({ json: { notes: [], states: [] } }));
   await page.goto('/sign-in');
   await page.evaluate(() =>
     sessionStorage.setItem(
@@ -277,7 +279,7 @@ test('Agent inbox lists cases most urgent first, shows which rule each matched a
   const table = () => listed.filter((url) => url.searchParams.get('size') === '20').at(-1);
   expect(table()?.searchParams.get('sort')).toBe('priority');
 
-  await page.getByLabel('Priority').selectOption({ label: '1 · Card lost or stolen' });
+  await page.getByLabel('Priority').selectOption({ label: 'P1 · Card lost or stolen' });
   await expect.poll(() => table()?.searchParams.get('priority')).toBe('1');
   await page.getByLabel('Priority').selectOption({ label: 'No rule matched' });
   await expect.poll(() => table()?.searchParams.get('priority')).toBe('0');

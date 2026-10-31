@@ -6,10 +6,11 @@ test('an agent follows up from Overview: emails one client, records another as r
   page,
 }) => {
   await signIn(page, users.agent);
-  const overdue = page.getByRole('region', { name: 'Overdue' });
-  const today = page.getByRole('region', { name: 'Today' });
-  // Overview keeps to what is overdue and due today; the rest of the week is on the Follow-ups page.
-  await expect(page.getByRole('region', { name: 'Coming up' })).toHaveCount(0);
+  // Overview's card shows one due column at a time, starting with the most pressing.
+  const tabs = page.getByRole('radiogroup', { name: 'Follow-ups by due date' });
+  const overdue = page.getByRole('list', { name: 'Overdue follow-ups' });
+  const today = page.getByRole('list', { name: 'Today follow-ups' });
+  await expect(tabs.getByRole('radio', { name: /^Overdue/ })).toHaveAttribute('aria-checked', 'true');
 
   await overdue.getByRole('button', { name: /Amelia Tan/ }).click();
   const amelia = page.getByRole('dialog', { name: 'Follow up with Amelia Tan' });
@@ -24,6 +25,7 @@ test('an agent follows up from Overview: emails one client, records another as r
   await expect(amelia).toBeHidden();
   await expect(overdue.getByRole('button', { name: /Amelia Tan/ })).toHaveCount(0);
 
+  await tabs.getByRole('radio', { name: /^Today/ }).click();
   await today.getByRole('button', { name: /Marcus Tan/ }).click();
   const marcus = page.getByRole('dialog', { name: 'Follow up with Marcus Tan' });
   await expect(marcus.getByText('Check the new card terminal is working for his shop.')).toBeVisible();
@@ -33,7 +35,7 @@ test('an agent follows up from Overview: emails one client, records another as r
   await expect(page.getByText('Followed up with Marcus Tan.')).toBeVisible();
   await expect(today.getByRole('button', { name: /Marcus Tan/ })).toHaveCount(0);
 
-  await page.getByRole('link', { name: /Open follow-ups/ }).click();
+  await page.getByRole('complementary', { name: 'Primary' }).getByRole('link', { name: 'Follow-ups' }).click();
   await expect(page).toHaveURL(/\/app\/follow-ups$/);
   const week = page.locator('[data-follow-up-board]').getByRole('region', { name: 'This week' });
   await week.getByRole('button', { name: /Charlotte Lee/ }).click();
@@ -97,7 +99,11 @@ test('a note with a remind-me date for today shows on Overview and the calendar'
 
 test('without Gmail connected an email cannot be sent and points to Connected apps', async ({ page }) => {
   await signIn(page, users.otherAgent);
-  await page.getByRole('region', { name: 'Today' }).getByRole('button').first().click();
+  await page
+    .getByRole('list', { name: /follow-ups$/ })
+    .getByRole('button')
+    .first()
+    .click();
   const panel = page.getByRole('dialog');
   await panel.getByRole('radio', { name: 'Email' }).click();
   await expect(panel.getByText('Gmail is not connected')).toBeVisible();

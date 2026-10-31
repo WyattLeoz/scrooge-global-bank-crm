@@ -70,7 +70,7 @@ export function FollowUpsCard() {
             </p>
           </div>
         ) : (
-          <ul className="divide-y divide-line-subtle">
+          <ul aria-label={`${COLUMN_LABEL[column]} follow-ups`} className="divide-y divide-line-subtle">
             {shown.map((followUp) => (
               <li key={followUp.clientId}>
                 <FollowUpItem followUp={followUp} today={today} onOpen={() => setOpenId(followUp.clientId)} />
