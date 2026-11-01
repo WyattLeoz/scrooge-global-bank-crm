@@ -12,6 +12,7 @@ import { EmptyState, ErrorPanel } from '@/components/ui/misc';
 import { Segmented } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/Toast';
 import { useArrivals } from '@/components/ui/useArrivals';
+import { leavingClass, useDepartures } from '@/components/ui/useDepartures';
 import { MAX_NOTE_LENGTH, MAX_PINNED, MAX_PINNED_LENGTH, NOTE_KIND_LABEL, NOTE_KINDS, pinBlocker, splitNotes } from '@/lib/clientNotes';
 import { describeError } from '@/lib/errors';
 import { sgDate } from '@/lib/clientCalendar';
@@ -68,7 +69,12 @@ export function PinnedFacts({ clientId, firstName, canWrite }: { clientId: strin
   const notes = useClientNotes(clientId);
   const { add, update } = useNoteMutations(clientId);
   const [draft, setDraft] = useState('');
-  const arrived = useArrivals(notes.data && splitNotes(notes.data.items).pinned.map((fact) => fact.noteId), clientId);
+  const facts = notes.data && splitNotes(notes.data.items).pinned;
+  const arrived = useArrivals(
+    facts?.map((fact) => fact.noteId),
+    clientId,
+  );
+  const shown = useDepartures(facts, (fact) => fact.noteId, clientId);
   if (notes.isError || notes.isPending) return null;
   const { pinned } = splitNotes(notes.data.items);
   if (!canWrite && pinned.length === 0) return null;
@@ -89,12 +95,13 @@ export function PinnedFacts({ clientId, firstName, canWrite }: { clientId: strin
         </span>
       </div>
       <p className="mt-0.5 text-[13px] text-ink-secondary">Short facts kept in view whenever you open this client.</p>
-      {pinned.length > 0 && (
+      {shown.length > 0 && (
         <ul className="mt-3 flex flex-wrap gap-2">
-          {pinned.map((fact) => (
+          {shown.map(({ item: fact, leaving }) => (
             <li
               key={fact.noteId}
-              className={`inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100 py-1 pr-1 pl-3 text-[13px] text-ink ${arrived(fact.noteId) ? 'animate-[pop-in_200ms_var(--ease-out)]' : ''}`}
+              inert={leaving}
+              className={`inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100 py-1 pr-1 pl-3 text-[13px] text-ink ${leaving ? leavingClass : arrived(fact.noteId) ? 'animate-[pop-in_200ms_var(--ease-out)]' : ''}`}
             >
               <span className="min-w-0 break-words">{fact.body}</span>
               {canWrite && (
@@ -145,9 +152,10 @@ export function NotesPanel({ clientId, canWrite }: { clientId: string; canWrite:
     notes.data?.items.map((note) => note.noteId),
     clientId,
   );
+  const shown = useDepartures(notes.data && splitNotes(notes.data.items).notes, (note) => note.noteId, clientId);
 
   if (notes.isError) return <ErrorPanel error={notes.error} onRetry={() => void notes.refetch()} />;
-  const { pinned, notes: all } = splitNotes(notes.data?.items ?? []);
+  const { pinned } = splitNotes(notes.data?.items ?? []);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -202,7 +210,7 @@ export function NotesPanel({ clientId, canWrite }: { clientId: string; canWrite:
       <Card>
         {notes.isPending ? (
           <p className="p-5 text-[13px] text-ink-muted">Loading notes…</p>
-        ) : all.length === 0 ? (
+        ) : shown.length === 0 ? (
           <EmptyState
             title="No notes yet"
             message={
@@ -213,7 +221,7 @@ export function NotesPanel({ clientId, canWrite }: { clientId: string; canWrite:
           />
         ) : (
           <ul aria-label="Notes">
-            {all.map((note) => (
+            {shown.map(({ item: note, leaving }) => (
               <NoteRow
                 key={note.noteId}
                 clientId={clientId}
@@ -221,6 +229,7 @@ export function NotesPanel({ clientId, canWrite }: { clientId: string; canWrite:
                 pinnedCount={pinned.length}
                 canWrite={canWrite}
                 arrived={arrived(note.noteId)}
+                leaving={leaving}
               />
             ))}
           </ul>
@@ -236,12 +245,14 @@ function NoteRow({
   pinnedCount,
   canWrite,
   arrived,
+  leaving,
 }: {
   clientId: string;
   note: ClientNoteResponse;
   pinnedCount: number;
   canWrite: boolean;
   arrived: boolean;
+  leaving: boolean;
 }) {
   const { update, remove } = useNoteMutations(clientId);
   const [editing, setEditing] = useState<string | null>(null);
@@ -265,7 +276,10 @@ function NoteRow({
   };
 
   return (
-    <li className={`border-t border-line-subtle px-5 py-4 first:border-0 ${arrived ? 'animate-[rise-in_220ms_var(--ease-out)]' : ''}`}>
+    <li
+      inert={leaving}
+      className={`border-t border-line-subtle px-5 py-4 first:border-0 ${leaving ? leavingClass : arrived ? 'animate-[rise-in_220ms_var(--ease-out)]' : ''}`}
+    >
       <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
         {note.kind && (
           <Pill tone="slate" dot={false}>

@@ -4,6 +4,7 @@ import { FollowUpRow } from '@/components/followUps/FollowUpRow';
 import { useFollowUps } from '@/components/followUps/useFollowUps';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { PageHeader } from '@/components/ui/Card';
+import { leavingClass, useDepartures } from '@/components/ui/useDepartures';
 import { ErrorPanel } from '@/components/ui/misc';
 import { COLUMN_LABEL, COLUMNS, type FollowUpColumn } from '@/lib/followUps';
 
@@ -20,6 +21,8 @@ export function FollowUpsPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<FollowUpColumn[]>([]);
   const open = items.find((f) => f.clientId === openId) ?? null;
+  // Keyed by column too, so a snoozed client fades out of the column it left.
+  const board = useDepartures(loading ? undefined : items, (f) => `${f.clientId}:${f.column}`, 'board');
 
   return (
     <>
@@ -35,7 +38,8 @@ export function FollowUpsPage() {
       ) : (
         <div data-follow-up-board className="grid items-start gap-4 md:grid-cols-3">
           {COLUMNS.map((column) => {
-            const rows = items.filter((f) => f.column === column);
+            const rows = board.filter(({ item }) => item.column === column);
+            const count = rows.filter(({ leaving }) => !leaving).length;
             const all = expanded.includes(column);
             return (
               <section
@@ -45,10 +49,10 @@ export function FollowUpsPage() {
               >
                 <h2
                   id={`follow-ups-${column}`}
-                  className={`flex shrink-0 items-baseline gap-2 px-3 pt-3 pb-2 text-sm font-semibold ${column === 'OVERDUE' && rows.length ? 'text-rose-600' : 'text-ink'}`}
+                  className={`flex shrink-0 items-baseline gap-2 px-3 pt-3 pb-2 text-sm font-semibold ${column === 'OVERDUE' && count ? 'text-rose-600' : 'text-ink'}`}
                 >
                   {COLUMN_LABEL[column]}
-                  <span className="font-mono text-xs font-normal text-ink-muted tnum">{rows.length}</span>
+                  <span className="font-mono text-xs font-normal text-ink-muted tnum">{count}</span>
                 </h2>
                 {rows.length === 0 ? (
                   <p className="mx-3 mb-3 rounded-lg border border-dashed border-line px-3 py-4 text-center text-xs text-ink-muted">
@@ -56,24 +60,25 @@ export function FollowUpsPage() {
                   </p>
                 ) : (
                   <ul className="grid min-h-0 gap-2 px-3 pb-3 md:overflow-y-auto">
-                    {rows.map((followUp, i) => (
+                    {rows.map(({ item: followUp, leaving }, i) => (
                       <li
                         key={followUp.clientId}
+                        inert={leaving}
                         // Rows that "Show more" reveals rise in, so it's clear where the list grew.
-                        className={i < STACKED_SHOWN ? undefined : all ? 'max-md:animate-[rise-in_220ms_var(--ease-out)]' : 'max-md:hidden'}
+                        className={`${i < STACKED_SHOWN ? '' : all ? 'max-md:animate-[rise-in_220ms_var(--ease-out)]' : 'max-md:hidden'} ${leaving ? leavingClass : ''}`}
                       >
                         <FollowUpRow followUp={followUp} today={today} onOpen={() => setOpenId(followUp.clientId)} />
                       </li>
                     ))}
                   </ul>
                 )}
-                {!all && rows.length > STACKED_SHOWN && (
+                {!all && count > STACKED_SHOWN && (
                   <button
                     type="button"
                     onClick={() => setExpanded((e) => [...e, column])}
                     className="mx-3 mb-3 rounded-lg py-1.5 text-xs font-medium text-ink-secondary hover:bg-slate-100 md:hidden transition-colors"
                   >
-                    Show {rows.length - STACKED_SHOWN} more
+                    Show {count - STACKED_SHOWN} more
                   </button>
                 )}
               </section>

@@ -5,6 +5,7 @@ import { arrowNudge, ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ErrorPanel, Monogram } from '@/components/ui/misc';
 import { Segmented } from '@/components/ui/Tabs';
+import { leavingClass, useDepartures } from '@/components/ui/useDepartures';
 import { COLUMN_LABEL, COLUMNS, type ClientFollowUp, type FollowUpColumn, KIND_LABEL, whenLabel } from '@/lib/followUps';
 import { FollowUpPanel } from './FollowUpPanel';
 import { useFollowUps } from './useFollowUps';
@@ -33,6 +34,8 @@ export function FollowUpsCard() {
   const column = chosen ?? COLUMNS.find((c) => count(c) > 0) ?? 'OVERDUE';
   const rows = items.filter((f) => f.column === column);
   const shown = rows.slice(0, MAX_ROWS);
+  // One the agent dealt with fades out of the tab rather than vanishing; switching tabs plays no exit.
+  const drawn = useDepartures(loading ? undefined : shown, (f) => f.clientId, column);
   const open = items.find((f) => f.clientId === openId) ?? null;
 
   return (
@@ -62,7 +65,7 @@ export function FollowUpsCard() {
           <ErrorPanel error={error} className="m-4" />
         ) : loading ? (
           <p className="px-4 py-3 text-[13px] text-ink-muted">Loading follow-ups…</p>
-        ) : shown.length === 0 ? (
+        ) : drawn.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6 py-8 text-center">
             <p className="text-[13px] font-semibold text-ink">{EMPTY[column]}</p>
             <p className="mt-1 max-w-sm text-[13px] text-ink-secondary">
@@ -71,8 +74,8 @@ export function FollowUpsCard() {
           </div>
         ) : (
           <ul aria-label={`${COLUMN_LABEL[column]} follow-ups`} className="divide-y divide-line-subtle">
-            {shown.map((followUp) => (
-              <li key={followUp.clientId}>
+            {drawn.map(({ item: followUp, leaving }) => (
+              <li key={followUp.clientId} inert={leaving} className={leaving ? leavingClass : undefined}>
                 <FollowUpItem followUp={followUp} today={today} onOpen={() => setOpenId(followUp.clientId)} />
               </li>
             ))}
