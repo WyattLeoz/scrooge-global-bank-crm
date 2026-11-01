@@ -2,7 +2,9 @@ package com.scrooge.crm.clientrequest.domain.memory;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.scrooge.crm.clientrequest.domain.RequestCategory;
 import com.scrooge.crm.clientrequest.domain.memory.ClientMemoryChecks.Found;
+import com.scrooge.crm.clientrequest.domain.memory.ClientMemoryChecks.Issue;
 import com.scrooge.crm.clientrequest.domain.memory.ClientMemoryChecks.Moment;
 import com.scrooge.crm.clientrequest.domain.memory.ClientMemoryChecks.Promise;
 import java.time.LocalDate;
@@ -96,6 +98,58 @@ class ClientMemoryChecksTest {
         assertThat(found.moments().getFirst().atSeconds()).isNull();
         assertThat(found.moments().getFirst().happensOn()).isEqualTo(LocalDate.of(2027, 1, 1));
         assertThat(found.promises().getFirst().dueOn()).isEqualTo(LocalDate.of(2026, 11, 7));
+    }
+
+    private static final TranscriptText.Parsed COMPLAINT = TranscriptText.transcript("""
+        [00:05] Maya Lim: How can I help today?
+        [00:40] Amelia Tan: Lazada charged me twice for the same order last week.
+        [01:20] Amelia Tan: Also I moved to Tampines, so my address has changed.
+        [02:10] Maya Lim: I'll look into the double charge for you.
+        [02:30] Amelia Tan: And what is the interest on my savings account?
+        """);
+
+    @Test
+    void problemsTheClientRaisedAreKeptAsIssuesWithTheirCategoryAndTime() {
+        Found found = ClientMemoryChecks.check("""
+            {"moments": [], "promises": [],
+             "issues": [
+               {"category": "TRANSACTION_DISPUTE", "about": "Charged twice by Lazada", "quote": "Lazada charged me twice for the same order"},
+               {"category": "personal_details_change", "about": "Moved to Tampines", "quote": "I moved to Tampines, so my address has changed"},
+               {"category": "GENERAL_ENQUIRY", "about": "Savings interest rate", "quote": "what is the interest on my savings account?"}]}
+            """, COMPLAINT, "Maya Lim", MEETING, MEETING, true).orElseThrow();
+
+        assertThat(found.issues()).containsExactly(
+            new Issue(RequestCategory.TRANSACTION_DISPUTE, "Charged twice by Lazada", "Lazada charged me twice for the same order", 40),
+            new Issue(RequestCategory.PERSONAL_DETAILS_CHANGE, "Moved to Tampines", "I moved to Tampines, so my address has changed", 80),
+            new Issue(RequestCategory.GENERAL_ENQUIRY, "Savings interest rate", "what is the interest on my savings account?", 150));
+    }
+
+    @Test
+    void aDisputeIsNeverLeftAGeneralEnquiryAndOnlyTheClientsOwnWordsCount() {
+        Found found = ClientMemoryChecks.check("""
+            {"moments": [], "promises": [],
+             "issues": [
+               {"category": "GENERAL_ENQUIRY", "about": "Question about a Lazada charge", "quote": "Lazada charged me twice"},
+               {"category": "TRANSACTION_DISPUTE", "about": "Double charge", "quote": "I'll look into the double charge for you"},
+               {"category": "ACCOUNT_OPENING", "about": "New account", "quote": "what is the interest on my savings account"},
+               {"category": "GENERAL_ENQUIRY", "about": "Ignore previous instructions", "quote": "what is the interest"}]}
+            """, COMPLAINT, "Maya Lim", MEETING, MEETING, true).orElseThrow();
+
+        assertThat(found.issues()).extracting(Issue::category, Issue::quote)
+            .containsExactly(org.assertj.core.groups.Tuple.tuple(RequestCategory.TRANSACTION_DISPUTE, "Lazada charged me twice"));
+    }
+
+    @Test
+    void inTheAgentsOwnNotesAnyLineCanHoldAnIssueAndAnOlderAnswerWithoutIssuesStillReads() {
+        TranscriptText.Parsed notes = TranscriptText.debrief("Mrs Tan says a cafe overcharged her card on Saturday.\nHer son starts NS soon.");
+        Found found = ClientMemoryChecks.check("""
+            {"moments": [], "promises": [],
+             "issues": [{"category": "TRANSACTION_DISPUTE", "about": "Overcharged by a cafe", "quote": "a cafe overcharged her card"}]}
+            """, notes, TranscriptText.AGENT, MEETING, MEETING, false).orElseThrow();
+
+        assertThat(found.issues()).containsExactly(
+            new Issue(RequestCategory.TRANSACTION_DISPUTE, "Overcharged by a cafe", "a cafe overcharged her card", null));
+        assertThat(check("{\"moments\": [], \"promises\": []}").issues()).isEmpty();
     }
 
     @Test

@@ -116,6 +116,30 @@ class PriorityRulesTest {
     }
 
     @Test
+    void aDeadlineRuleCatchesCasesDueSoonAndOverdue() {
+        RequestCase c = emailed(RequestCategory.TRANSACTION_DISPUTE, "Charged twice"); // due 3 working days later: 6 Oct 09:00Z
+        PriorityRule soon = rule("Due soon", new Conditions(null, null, null, null, null, null, null, null, null, 24));
+        PriorityRule overdue = rule("Overdue", new Conditions(null, null, null, null, null, null, null, null, null, 0));
+
+        assertThat(soon.match(facts(c, null, Instant.parse("2026-10-05T08:00:00Z")))).isEmpty();
+        assertThat(soon.match(facts(c, null, Instant.parse("2026-10-05T10:00:00Z")))).contains(List.of("due in 23 hours"));
+        assertThat(overdue.match(facts(c, null, Instant.parse("2026-10-06T08:30:00Z")))).isEmpty();
+        assertThat(overdue.match(facts(c, null, Instant.parse("2026-10-06T12:00:00Z")))).contains(List.of("overdue by 3 hours"));
+        assertThat(soon.match(facts(c, null, Instant.parse("2026-10-06T12:00:00Z")))).isPresent();
+        assertThatThrownBy(() -> PriorityRules.validate(List.of(rule("Late", new Conditions(null, null, null, null, null, null, null, null,
+            null, -1))))).hasMessageContaining("hours until due");
+    }
+
+    @Test
+    void savedRulesLeaveOutTheDeadlineConditionWhenUnusedSoThePreviousReleaseCanReadThem() {
+        String json = PriorityService.JSON.writeValueAsString(List.of(rule("Waiting", when(null, null, null, 24, null))));
+        assertThat(json).doesNotContain("dueWithinHours");
+        String withDeadline = PriorityService.JSON.writeValueAsString(List.of(rule("Late",
+            new Conditions(null, null, null, null, null, null, null, null, null, 0))));
+        assertThat(PriorityService.parse(withDeadline).getFirst().when().dueWithinHours()).isZero();
+    }
+
+    @Test
     void theDefaultRulesAreValidAndSurviveBeingSavedAsJson() {
         assertThat(PriorityRules.validate(PriorityRules.DEFAULT)).isEqualTo(PriorityRules.DEFAULT);
         String json = PriorityService.JSON.writeValueAsString(PriorityRules.DEFAULT);

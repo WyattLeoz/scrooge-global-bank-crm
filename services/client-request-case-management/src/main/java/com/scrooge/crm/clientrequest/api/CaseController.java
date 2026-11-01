@@ -6,9 +6,12 @@ import com.scrooge.crm.clientrequest.domain.documents.DocumentCheckService;
 import com.scrooge.crm.clientrequest.api.dto.CaseDetailResponse;
 import com.scrooge.crm.clientrequest.api.dto.CasePageResponse;
 import com.scrooge.crm.clientrequest.api.dto.ChangeStatusRequest;
+import com.scrooge.crm.clientrequest.api.dto.ClientCasesResponse;
 import com.scrooge.crm.clientrequest.api.dto.CreateCaseRequest;
+import com.scrooge.crm.clientrequest.api.dto.RepeatCaseRequest;
 import com.scrooge.crm.clientrequest.api.dto.ReplyDraftResponse;
 import com.scrooge.crm.clientrequest.api.dto.ReplyRequest;
+import com.scrooge.crm.clientrequest.api.dto.SimilarCasesResponse;
 import com.scrooge.crm.clientrequest.api.dto.UpdateCaseRequest;
 import com.scrooge.crm.clientrequest.api.dto.UpdateRequirementRequest;
 import com.scrooge.crm.clientrequest.domain.CaseService;
@@ -69,7 +72,8 @@ public class CaseController {
     @PostMapping
     ResponseEntity<CaseDetailResponse> create(@Valid @RequestBody CreateCaseRequest request, Authentication caller) {
         CaseDetailResponse created = CaseDetailResponse.from(service.create(
-            new CreateCaseCommand(request.category(), request.clientName().trim(), request.clientRef().trim(), request.details().trim()),
+            new CreateCaseCommand(request.category(), request.clientName().trim(), request.clientRef().trim(), request.details().trim(),
+                request.proposedFrom()),
             caller.getName()));
         return ResponseEntity.created(URI.create("/api/v1/cases/" + created.requestCase().caseNumber())).body(created);
     }
@@ -79,13 +83,21 @@ public class CaseController {
         @RequestParam(required = false) CaseStatus status,
         @RequestParam(required = false) RequestCategory category,
         @RequestParam(defaultValue = "false") boolean flagged,
+        @RequestParam(defaultValue = "false") boolean dueSoon,
         @RequestParam(required = false) @Min(0) @Max(20) Integer priority,
         @RequestParam(defaultValue = "newest") @jakarta.validation.constraints.Pattern(regexp = "newest|priority") String sort,
         @RequestParam(defaultValue = "0") @Min(0) int page,
         @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
         Authentication caller
     ) {
-        return CasePageResponse.from(service.list(caller.getName(), status, category, flagged, priority, "priority".equals(sort), page, size));
+        return CasePageResponse.from(service.list(caller.getName(), status, category, flagged, priority, "priority".equals(sort), dueSoon, page,
+            size));
+    }
+
+    /** My open cases and those completed in the last 30 days, by client, for Follow-ups. */
+    @GetMapping("/by-client")
+    ClientCasesResponse byClient(Authentication caller) {
+        return ClientCasesResponse.from(service.clientCases(caller.getName()));
     }
 
     @GetMapping("/{caseNumber}")
@@ -98,7 +110,8 @@ public class CaseController {
         return CaseDetailResponse.from(service.edit(
             caseNumber,
             caller.getName(),
-            new UpdateCaseCommand(request.category(), trimmed(request.clientName()), trimmed(request.clientRef()), trimmed(request.details()))));
+            new UpdateCaseCommand(request.category(), trimmed(request.clientName()), trimmed(request.clientRef()), trimmed(request.details()),
+                request.dueAt())));
     }
 
     @PostMapping("/{caseNumber}/status")
@@ -170,6 +183,23 @@ public class CaseController {
             .header("X-Content-Type-Options", "nosniff")
             .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
             .body(content.bytes());
+    }
+
+    /** How my closed cases in this case's category ended, and the closest few. */
+    @GetMapping("/{caseNumber}/similar")
+    SimilarCasesResponse similar(@PathVariable String caseNumber, Authentication caller) {
+        return SimilarCasesResponse.from(service.similar(caseNumber, caller.getName()));
+    }
+
+    /** Merges this case into the earlier one it repeats. Answers with the case that carries on. */
+    @PostMapping("/{caseNumber}/merge")
+    CaseDetailResponse merge(@PathVariable String caseNumber, @Valid @RequestBody RepeatCaseRequest request, Authentication caller) {
+        return CaseDetailResponse.from(service.merge(caseNumber, caller.getName(), request.caseNumber().trim()));
+    }
+
+    @PostMapping("/{caseNumber}/not-a-repeat")
+    CaseDetailResponse notARepeat(@PathVariable String caseNumber, @Valid @RequestBody RepeatCaseRequest request, Authentication caller) {
+        return CaseDetailResponse.from(service.notARepeat(caseNumber, caller.getName(), request.caseNumber().trim()));
     }
 
     @PutMapping("/{caseNumber}/flag")

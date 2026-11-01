@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientrequest.domain;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -10,6 +11,8 @@ import org.springframework.data.jpa.repository.Query;
 public interface CaseRequirementRepository extends JpaRepository<CaseRequirement, UUID> {
 
     List<CaseRequirement> findByCaseIdOrderByPositionAsc(UUID caseId);
+
+    List<CaseRequirement> findByCaseIdInOrderByPositionAsc(Collection<UUID> caseIds);
 
     Optional<CaseRequirement> findByCaseIdAndCode(UUID caseId, RequirementCode code);
 

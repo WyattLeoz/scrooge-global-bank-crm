@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { allMyClients, clientManagement } from '@/api/clientManagement';
+import { useCasesApi } from '@/api/useCasesApi';
 import { outreach } from '@/api/outreach';
 import { sgDate } from '@/lib/clientCalendar';
 import { buildFollowUps } from '@/lib/followUps';
@@ -21,11 +22,21 @@ export function useFollowUps() {
     queryFn: () => outreach.today({ kind: 'CALLBACK', limit: QUEUE_LIMIT }),
   });
   const stored = useQuery({ queryKey: ['reminders', from, to], queryFn: () => clientManagement.reminders(from, to) });
+  // Open cases warn and completed ones bring a check-in. The board still works without them if the case service is down.
+  const casesApi = useCasesApi();
+  const cases = useQuery({ queryKey: ['cases', 'by-client'], queryFn: () => casesApi.byClient(), retry: 1 });
   const error = clients.error ?? stored.error ?? queue.error;
   const loading = clients.isPending || stored.isPending || queue.isPending;
   const items =
     clients.data && stored.data && queue.data
-      ? buildFollowUps({ today, clients: clients.data, queue: queue.data.items, notes: stored.data.notes, states: stored.data.states })
+      ? buildFollowUps({
+          today,
+          clients: clients.data,
+          queue: queue.data.items,
+          notes: stored.data.notes,
+          states: stored.data.states,
+          cases: cases.data,
+        })
       : [];
-  return { today, items, error, loading };
+  return { today, items, error, loading, casesUnavailable: cases.isError };
 }

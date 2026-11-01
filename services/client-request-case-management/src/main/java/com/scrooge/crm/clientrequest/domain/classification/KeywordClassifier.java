@@ -19,13 +19,25 @@ public final class KeywordClassifier {
         "married", "marriage certificate", "new (phone|mobile|contact) number", "new email", "nric", "passport", "personal details",
         "particulars");
 
-    private static final List<Pattern> TRANSACTION_DISPUTE = patterns(
+    /** Wording that only a dispute uses. */
+    private static final List<Pattern> DISPUTE_SIGNALS = patterns(
         "dispute\\w*", "unauthori[sz]ed", "did not (make|authori[sz]e)", "didn't (make|authori[sz]e)", "don't recogni[sz]e",
-        "do not recogni[sz]e", "unrecogni[sz]ed", "fraud\\w*", "charged twice", "double charged", "duplicate (charge|transaction)",
-        "wrong amount", "overcharged", "refund", "chargeback", "never received", "not received", "suspicious (transaction|charge)",
-        "card (was )?(lost|stolen)", "transaction");
+        "do not recogni[sz]e", "unrecogni[sz]ed", "fraud\\w*", "charged (me |us |my card )?(twice|two times)", "double[- ]charged?",
+        "duplicate (charge|transaction)", "wrong amount", "overcharged", "refund\\w*", "money back", "chargeback", "never received",
+        "not received", "suspicious (transaction|charge)", "card (was )?(lost|stolen)");
+
+    private static final List<Pattern> TRANSACTION_DISPUTE = java.util.stream.Stream.concat(DISPUTE_SIGNALS.stream(),
+        patterns("transaction").stream()).toList();
 
     private KeywordClassifier() {
+    }
+
+    /**
+     * Whether the words are plainly about a dispute: a charge not recognised, charged twice, a refund, a lost card. A bare
+     * "transaction" is not enough, since enquiries mention transactions too.
+     */
+    public static boolean mentionsDispute(String text) {
+        return text != null && score(DISPUTE_SIGNALS, text.toLowerCase(Locale.ROOT)) > 0;
     }
 
     public static Classification classify(String subject, String body) {

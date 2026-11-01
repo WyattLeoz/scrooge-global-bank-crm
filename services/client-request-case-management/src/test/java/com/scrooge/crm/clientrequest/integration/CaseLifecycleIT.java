@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.scrooge.crm.clientrequest.domain.CaseAttachment;
+import com.scrooge.crm.clientrequest.domain.CaseDeadlines;
 import com.scrooge.crm.clientrequest.domain.CaseDetail;
 import com.scrooge.crm.clientrequest.domain.CaseNotRepliableException;
 import com.scrooge.crm.clientrequest.domain.CaseRequirement;
@@ -202,6 +203,84 @@ class CaseLifecycleIT {
     }
 
     @Test
+    void aCaseIsDueByItsCategoryAndTheAgentCanAgreeAnotherDay() {
+        RequestCase opened = createCase("agent-1").view().requestCase();
+        String number = opened.caseNumber();
+        assertThat(opened.dueAt()).isEqualTo(CaseDeadlines.dueAt(RequestCategory.PERSONAL_DETAILS_CHANGE, opened.createdAt()));
+
+        CaseDetail recategorised = service.edit(number, "agent-1", new UpdateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, null, null, null));
+        assertThat(recategorised.view().requestCase().dueAt())
+            .isEqualTo(CaseDeadlines.dueAt(RequestCategory.TRANSACTION_DISPUTE, opened.createdAt()));
+        assertThat(recategorised.view().deadline()).isEqualTo(CaseDeadlines.State.ON_TRACK);
+
+        Instant agreed = opened.createdAt().plus(java.time.Duration.ofDays(10));
+        CaseDetail moved = service.edit(number, "agent-1", new UpdateCaseCommand(null, null, null, null, agreed));
+        assertThat(moved.view().requestCase().dueAt()).isEqualTo(agreed);
+        assertThat(moved.timeline()).extracting(e -> e.note()).anyMatch(note -> note != null && note.startsWith("Due date changed from"));
+        assertThatThrownBy(() -> service.edit(number, "agent-1", new UpdateCaseCommand(null, null, null, null, opened.createdAt())))
+            .isInstanceOf(CaseValidationException.class);
+    }
+
+    @Test
+    void theDueSoonListHoldsOnlyOpenCasesDueWithinADayOrOverdue() {
+        String agent = "due-agent";
+        RequestCase late = createCase(agent).view().requestCase();
+        RequestCase later = createCase(agent).view().requestCase();
+        RequestCase closed = createCase(agent).view().requestCase();
+        jdbc.update("update client_request.request_case set due_at = now() - interval '2 hours' where id in (?, ?)", late.id(), closed.id());
+        jdbc.update("update client_request.request_case set status = 'REJECTED' where id = ?", closed.id());
+
+        var due = service.list(agent, null, null, false, null, false, true, 0, 20).getContent();
+
+        assertThat(due).extracting(v -> v.requestCase().caseNumber()).containsExactly(late.caseNumber());
+        assertThat(due.getFirst().deadline()).isEqualTo(CaseDeadlines.State.OVERDUE);
+        assertThat(service.list(agent, null, null, false, null, false, false, 0, 20).getContent()).hasSize(3);
+        assertThat(later.dueAt()).isAfter(Instant.now().plus(CaseDeadlines.DUE_SOON));
+    }
+
+    @Test
+    void clientCasesAreTheAgentsOwnOpenCasesSoonestDueFirstAndThoseCompletedRecently() {
+        String agent = "follow-up-agent";
+        String client = UUID.randomUUID().toString();
+        RequestCase later = service.create(new CreateCaseCommand(RequestCategory.PERSONAL_DETAILS_CHANGE, "Ong Li", client, "Moved"), agent)
+            .view().requestCase();
+        RequestCase sooner = service.create(new CreateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, "Ong Li", client, "Charged twice"), agent)
+            .view().requestCase();
+        String done = service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Ong Li", client, "Rates?"), agent)
+            .view().requestCase().caseNumber();
+        service.changeStatus(done, agent, CaseStatus.IN_REVIEW, null);
+        service.changeStatus(done, agent, CaseStatus.APPROVED, null);
+        service.changeStatus(done, agent, CaseStatus.COMPLETED, null);
+        service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Someone Else", client, "Not mine"), "another-agent");
+
+        CaseService.ClientCases cases = service.clientCases(agent);
+
+        assertThat(cases.open()).extracting(v -> v.requestCase().caseNumber()).containsExactly(sooner.caseNumber(), later.caseNumber());
+        assertThat(cases.open()).allSatisfy(v -> assertThat(v.deadline()).isEqualTo(CaseDeadlines.State.ON_TRACK));
+        assertThat(cases.completed()).singleElement().satisfies(c -> {
+            assertThat(c.requestCase().caseNumber()).isEqualTo(done);
+            assertThat(c.completedAt()).isCloseTo(Instant.now(), org.assertj.core.api.Assertions.within(1, java.time.temporal.ChronoUnit.MINUTES));
+        });
+
+        jdbc.update("update client_request.case_event set occurred_at = now() - interval '31 days' where to_status = 'COMPLETED' and case_id = "
+            + "(select id from client_request.request_case where case_number = ?)", done);
+        assertThat(service.clientCases(agent).completed()).isEmpty();
+    }
+
+    @Test
+    void theMigrationGivesExistingCasesTheSameDeadlineAsNewOnes() throws Exception {
+        String sql = new String(getClass().getResourceAsStream("/db/migration/client-request/V16__case_due_at.sql").readAllBytes());
+        String backfill = sql.substring(sql.indexOf("UPDATE request_case"), sql.indexOf("LIMIT 1);") + "LIMIT 1)".length());
+        RequestCase opened = createCase("agent-1").view().requestCase();
+        jdbc.update("update client_request.request_case set due_at = null where id = ?", opened.id());
+
+        jdbc.execute("set search_path to client_request; " + backfill + " WHERE id = '" + opened.id() + "'");
+
+        Instant backfilled = jdbc.queryForObject("select due_at from client_request.request_case where id = ?", Instant.class, opened.id());
+        assertThat(backfilled).isEqualTo(CaseDeadlines.dueAt(opened.category(), opened.createdAt()).truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+    }
+
+    @Test
     void anEmailOpensAClassifiedCaseAndAReplyInItsThreadIsAddedToIt() {
         String agent = "agent-mail";
         MailMessage first = mail("gm-1", "thread-1", "Change of address", "I moved, see attached bill",
@@ -338,6 +417,117 @@ class CaseLifecycleIT {
         assertThat(result.requirement()).isEqualTo(RequirementCode.PROOF_OF_NEW_DETAILS);
         assertThat(result.checks()).extracting(c -> c.rule() + "=" + c.outcome())
             .containsExactly("kind=PASS", "name=UNKNOWN", "recent=PASS", "address=PASS");
+    }
+
+    @Test
+    void aRepeatIsSuggestedAndMergingItMovesItsMailAndClosesIt() {
+        String agent = "agent-merge";
+        ClientContact client = new ClientContact("client-merge", "Lim Mei Ling", "mei@example.com");
+        Classification dispute = new Classification(RequestCategory.TRANSACTION_DISPUTE, 0.95, "Disputed charge", "test-model", false);
+        String original = service.openFromEmail(mail("gm-m1", "thread-m1", "Charged twice", "Transaction 88412093 was charged twice", List.of()),
+            client, dispute, agent);
+        String repeat = service.openFromEmail(mail("gm-m2", "thread-m2", "Still waiting", "Transaction 88412093 is still on my statement",
+            List.of(new MailMessage.Attachment("att-m2", "statement.pdf", "application/pdf", 800))), client, dispute, agent);
+
+        CaseDetail suggested = service.get(repeat, agent);
+        assertThat(suggested.repeatOf().original().caseNumber()).isEqualTo(original);
+        assertThat(suggested.repeatOf().reasons()).contains("Both mention 88412093");
+        assertThat(service.get(original, agent).repeatOf()).isNull();
+        UUID statement = suggested.attachments().get(0).id();
+        service.updateRequirement(repeat, agent, RequirementCode.STATEMENT, RequirementStatus.RECEIVED, statement, null);
+
+        CaseDetail merged = service.merge(repeat, agent, original);
+
+        assertThat(merged.view().requestCase().caseNumber()).isEqualTo(original);
+        assertThat(merged.messages()).hasSize(2);
+        assertThat(merged.attachments()).extracting(CaseAttachment::filename).containsExactly("statement.pdf");
+        assertThat(merged.requirements()).filteredOn(r -> r.code() == RequirementCode.STATEMENT)
+            .extracting(CaseRequirement::status, CaseRequirement::attachmentId).containsExactly(org.assertj.core.groups.Tuple.tuple(
+                RequirementStatus.RECEIVED, statement));
+        assertThat(merged.timeline().getLast().note())
+            .isEqualTo(repeat + " merged into this case as a repeat; moved 1 email, 1 attachment; 1 checklist item settled from it");
+
+        CaseDetail closed = service.get(repeat, agent);
+        assertThat(closed.view().requestCase().status()).isEqualTo(CaseStatus.REJECTED);
+        assertThat(closed.mergedInto()).isEqualTo(original);
+        assertThat(closed.repeatOf()).isNull();
+        assertThat(closed.messages()).isEmpty();
+        assertThat(closed.timeline().getLast().note()).isEqualTo("Merged into " + original + " as a repeat");
+
+        // The client writes again in the merged case's thread: the mail goes to the case that carries on.
+        assertThat(service.openCaseInThread(agent, "thread-m2")).map(RequestCase::caseNumber).contains(original);
+        service.changeStatus(original, agent, CaseStatus.REJECTED, "Refunded by the merchant");
+        assertThat(service.openCaseInThread(agent, "thread-m2")).isEmpty();
+    }
+
+    @Test
+    void notARepeatStopsTheSuggestionAndOnlyTheAgentsOpenCasesForOneClientMerge() {
+        String agent = "agent-not-repeat";
+        ClientContact client = new ClientContact("client-not-repeat", "Lim Mei Ling", "mei@example.com");
+        Classification dispute = new Classification(RequestCategory.TRANSACTION_DISPUTE, 0.95, "Disputed charge", "test-model", false);
+        String first = service.openFromEmail(mail("gm-n1", "thread-n1", "Charged twice", "Transaction 77310022", List.of()), client, dispute, agent);
+        String second = service.openFromEmail(mail("gm-n2", "thread-n2", "Charged twice", "Transaction 77310022", List.of()), client, dispute, agent);
+        assertThat(service.get(second, agent).repeatOf()).isNotNull();
+
+        service.notARepeat(second, agent, first);
+        CaseDetail dismissed = service.notARepeat(second, agent, first);
+
+        assertThat(dismissed.repeatOf()).isNull();
+        assertThat(dismissed.timeline()).filteredOn(e -> ("Marked as not a repeat of " + first).equals(e.note())).hasSize(1);
+
+        String otherClient = service.create(new CreateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, "Tan Wei Ming", "client-other-merge",
+            "Charged twice"), agent).view().requestCase().caseNumber();
+        assertThatThrownBy(() -> service.merge(second, agent, otherClient)).isInstanceOf(CaseValidationException.class);
+        assertThatThrownBy(() -> service.merge(second, agent, second)).isInstanceOf(CaseValidationException.class);
+        assertThatThrownBy(() -> service.merge(second, "agent-someone-else", first)).isInstanceOf(CaseNotFoundException.class);
+        service.changeStatus(first, agent, CaseStatus.REJECTED, "Withdrawn");
+        assertThatThrownBy(() -> service.merge(second, agent, first)).isInstanceOf(CaseLockedException.class);
+    }
+
+    @Test
+    void similarCasesAreTheAgentsOwnClosedOnesInTheCategoryWithoutMergedRepeats() {
+        String agent = "agent-similar";
+        ClientContact client = new ClientContact("client-similar", "Lim Mei Ling", "mei@example.com");
+        Classification dispute = new Classification(RequestCategory.TRANSACTION_DISPUTE, 0.95, "Disputed charge", "test-model", false);
+        String refunded = service.openFromEmail(mail("gm-s1", "thread-s1", "Charged twice", "Order 55102233 charged twice", List.of()),
+            client, dispute, agent);
+        for (RequirementCode code : RequirementCode.forCategory(RequestCategory.TRANSACTION_DISPUTE)) {
+            service.updateRequirement(refunded, agent, code,
+                code == RequirementCode.CARD_STATUS ? RequirementStatus.NOT_APPLICABLE : RequirementStatus.RECEIVED, null, null);
+        }
+        service.changeStatus(refunded, agent, CaseStatus.IN_REVIEW, null);
+        service.changeStatus(refunded, agent, CaseStatus.APPROVED, null);
+        service.changeStatus(refunded, agent, CaseStatus.COMPLETED, null);
+        String withdrawn = service.create(new CreateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, "Lim Mei Ling", "client-similar",
+            "A cafe overcharged me"), agent).view().requestCase().caseNumber();
+        service.changeStatus(withdrawn, agent, CaseStatus.REJECTED, "Withdrawn by client");
+        String repeat = service.create(new CreateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, "Lim Mei Ling", "client-similar",
+            "Order 55102233 again"), agent).view().requestCase().caseNumber();
+        String current = service.openFromEmail(mail("gm-s2", "thread-s2", "Another double charge", "Order 55102233 was charged twice again",
+            List.of()), client, dispute, agent);
+        service.merge(repeat, agent, current);
+        service.create(new CreateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, "Tan Wei Ming", "client-similar-other", "Not mine"),
+            "agent-similar-other");
+
+        var similar = service.similar(current, agent);
+
+        assertThat(similar.completed()).isEqualTo(1);
+        assertThat(similar.rejected()).isEqualTo(1);
+        assertThat(similar.closest()).extracting(s -> s.requestCase().caseNumber()).containsExactly(refunded, withdrawn);
+        assertThat(similar.closest().get(0).inCommon()).contains("Both mention 55102233");
+        assertThat(similar.checklist()).filteredOn(c -> c.code() == RequirementCode.CARD_STATUS)
+            .extracting(c -> c.notApplicable()).containsExactly(1);
+        assertThatThrownBy(() -> service.similar(current, "agent-similar-other")).isInstanceOf(CaseNotFoundException.class);
+    }
+
+    @Test
+    void aCaseOpenedFromAProposalSaysSoOnItsTimeline() {
+        CaseDetail opened = service.create(new CreateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, "Lim Mei Ling", "client-proposed",
+            "Charged twice by Lazada", com.scrooge.crm.clientrequest.domain.memory.ClientMemoryService.Source.DEBRIEF), "agent-proposed");
+
+        assertThat(opened.timeline().getFirst().note())
+            .isEqualTo("Proposed by AI from the agent's notes after talking to the client; opened by the agent");
+        assertThat(opened.view().requestCase().category()).isEqualTo(RequestCategory.TRANSACTION_DISPUTE);
     }
 
     @Test

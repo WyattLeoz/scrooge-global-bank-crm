@@ -382,7 +382,7 @@ export function ClientDetailPage() {
         <ClientMemoryDialog
           open={memoryOpen}
           onClose={() => setMemoryOpen(false)}
-          client={{ clientId: c.clientId, firstName: c.firstName }}
+          client={{ clientId: c.clientId, firstName: c.firstName, lastName: c.lastName }}
         />
       )}
     </>

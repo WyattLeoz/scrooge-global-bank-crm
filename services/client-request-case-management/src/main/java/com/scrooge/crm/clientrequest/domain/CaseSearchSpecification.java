@@ -3,6 +3,7 @@ package com.scrooge.crm.clientrequest.domain;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -14,11 +15,18 @@ public final class CaseSearchSpecification {
     }
 
     public static Specification<RequestCase> forClients(java.util.Set<String> clientIds, CaseStatus status, RequestCategory category) {
+        return forClients(clientIds, status, category, null);
+    }
+
+    /** @param dueBy only open cases due by then, overdue ones included; null for any */
+    public static Specification<RequestCase> forClients(java.util.Set<String> clientIds, CaseStatus status, RequestCategory category,
+                                                        Instant dueBy) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             predicates.add(clientIds.isEmpty() ? cb.disjunction() : root.get("clientRef").in(clientIds));
             if (status != null) predicates.add(cb.equal(root.get("status"), status));
             if (category != null) predicates.add(cb.equal(root.get("category"), category));
+            if (dueBy != null) predicates.add(dueBy(root, cb, dueBy));
             return cb.and(predicates.toArray(Predicate[]::new));
         };
     }
@@ -33,6 +41,18 @@ public final class CaseSearchSpecification {
         CaseStatus status,
         RequestCategory category,
         boolean flaggedOnly
+    ) {
+        return forAgent(userId, agentId, status, category, flaggedOnly, null);
+    }
+
+    /** @param dueBy only open cases due by then, overdue ones included; null for any */
+    public static Specification<RequestCase> forAgent(
+        UUID userId,
+        String agentId,
+        CaseStatus status,
+        RequestCategory category,
+        boolean flaggedOnly,
+        Instant dueBy
     ) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -52,7 +72,15 @@ public final class CaseSearchSpecification {
                 );
                 predicates.add(cb.exists(flagged));
             }
+            if (dueBy != null) {
+                predicates.add(dueBy(root, cb, dueBy));
+            }
             return cb.and(predicates.toArray(Predicate[]::new));
         };
+    }
+
+    private static Predicate dueBy(Root<RequestCase> root, jakarta.persistence.criteria.CriteriaBuilder cb, Instant dueBy) {
+        return cb.and(cb.lessThanOrEqualTo(root.get("dueAt"), dueBy),
+            cb.not(root.get("status").in(CaseStatus.REJECTED, CaseStatus.COMPLETED)));
     }
 }

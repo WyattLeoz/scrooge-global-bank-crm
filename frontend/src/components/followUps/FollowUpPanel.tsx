@@ -21,6 +21,7 @@ import { formatDateTime } from '@/lib/format';
 import { sgtInput, sgtInstant } from '@/lib/outreachForm';
 import { addDays, draftFor, type Reminder } from '@/lib/reminders';
 import { useClientNotes } from '@/pages/clients/ClientNotes';
+import { OpenCasesWarning } from './OpenCasesWarning';
 
 type Result = 'CONNECTED' | 'NO_ANSWER' | 'CALLBACK_REQUESTED' | 'DO_NOT_CONTACT';
 const CHANNELS: Array<{ value: Channel; label: string }> = [
@@ -182,6 +183,7 @@ function PanelBody({ followUp, today, onClose }: { followUp: ClientFollowUp; tod
   const canSave = channel === 'EMAIL' ? Boolean(sentTo) || (connected && subject.trim() && body.trim()) : Boolean(result);
   return (
     <div className="grid gap-6">
+      <OpenCasesWarning cases={followUp.openCases} />
       <section aria-labelledby="follow-up-why">
         <h3 id="follow-up-why" className="text-xs font-semibold tracking-wide text-ink-secondary uppercase">
           Why now

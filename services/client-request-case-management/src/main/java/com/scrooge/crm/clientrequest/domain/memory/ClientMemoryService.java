@@ -76,9 +76,11 @@ public class ClientMemoryService {
      * @param speakers the transcript's speakers; empty for a debrief
      * @param agentSpeaker the speaker read as the agent; null for a debrief
      * @param shortened true when a long transcript was read without part of its middle
+     * @param issues problems the client raised, for the agent to open as cases; nothing is opened here
      */
     public record Reading(String clientId, LocalDate meetingDate, List<String> speakers, String agentSpeaker, boolean shortened,
-                          List<ClientMemoryChecks.Moment> moments, List<ClientMemoryChecks.Promise> promises, String modelId) {
+                          List<ClientMemoryChecks.Moment> moments, List<ClientMemoryChecks.Promise> promises,
+                          List<ClientMemoryChecks.Issue> issues, String modelId) {
     }
 
     /**
@@ -121,7 +123,7 @@ public class ClientMemoryService {
 
         audits.save(AuditOutbox.clientMemoryRead(client.clientId(), agentId, clock.instant()));
         return new Reading(client.clientId(), meeting, parsed.speakers(), parsed.hasSpeakers() ? agent : null, prompt.shortened(),
-            found.moments(), found.promises(), model.modelId());
+            found.moments(), found.promises(), found.issues(), model.modelId());
     }
 
     /** An answer that is not the expected JSON is asked for once more. */

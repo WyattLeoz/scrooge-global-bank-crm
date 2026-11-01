@@ -1,6 +1,7 @@
 package com.scrooge.crm.clientrequest.api.dto;
 
 import com.scrooge.crm.clientrequest.domain.priority.PriorityMatch;
+import com.scrooge.crm.clientrequest.domain.CaseDeadlines;
 import com.scrooge.crm.clientrequest.domain.CaseSource;
 import com.scrooge.crm.clientrequest.domain.CaseStatus;
 import com.scrooge.crm.clientrequest.domain.CaseView;
@@ -36,7 +37,11 @@ public record CaseResponse(
     /** True when Send reply can email the client in their thread; otherwise the agent copies the reply. */
     boolean replyByEmail,
     /** The first of the agent's priority rules the case matches, and why; null when none does or it is closed. */
-    PriorityMatch priority
+    PriorityMatch priority,
+    /** When the client is owed an answer; null only for a case opened by the previous release during a rollout. */
+    Instant dueAt,
+    /** ON_TRACK, DUE_SOON (within a day) or OVERDUE; null when the case is closed or has no deadline. */
+    CaseDeadlines.State deadline
 ) {
 
     public static CaseResponse from(CaseView view) {
@@ -64,7 +69,9 @@ public record CaseResponse(
             c.categoryNeedsReview(),
             view.requirementsOutstanding(),
             c.repliesByEmail(),
-            view.priority()
+            view.priority(),
+            c.dueAt(),
+            view.deadline()
         );
     }
 }

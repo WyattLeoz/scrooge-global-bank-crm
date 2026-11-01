@@ -1,9 +1,10 @@
+import { CATEGORY_LABEL, type CompletedClientCase } from '@/api/clientRequests';
 import type { QueueItem } from '@/api/outreachTypes';
 import type { NoteReminderResponse, ReminderStateResponse } from '@/api/schema';
 import type { Client } from '@/api/types';
-import { callbackMoments, clientMoments, type Moment } from './clientCalendar';
+import { callbackMoments, clientMoments, sgDate, type Moment } from './clientCalendar';
 
-export type ReminderKind = 'BIRTHDAY' | 'MILESTONE' | 'ANNIVERSARY' | 'CALLBACK' | 'NOTE';
+export type ReminderKind = 'BIRTHDAY' | 'MILESTONE' | 'ANNIVERSARY' | 'CALLBACK' | 'NOTE' | 'CASE_FIXED';
 export type ReminderSection = 'OVERDUE' | 'TODAY' | 'UPCOMING';
 
 /** One thing to act on for one client. Dates are Singapore calendar days, YYYY-MM-DD. */
@@ -29,6 +30,7 @@ export const REMINDER_LABEL: Record<ReminderKind, string> = {
   ANNIVERSARY: 'Years with the bank',
   CALLBACK: 'Callback',
   NOTE: 'Your note',
+  CASE_FIXED: 'Case fixed',
 };
 
 /** How many days ahead each kind shows up, so there is time to prepare. */
@@ -38,7 +40,11 @@ export const LEAD_DAYS: Record<ReminderKind, number> = {
   ANNIVERSARY: 7,
   CALLBACK: 0,
   NOTE: 0,
+  CASE_FIXED: 0,
 };
+
+/** A completed case brings a check-in this many days later: long enough for the fix to show, soon enough to matter. */
+export const CHECK_IN_AFTER_FIX_DAYS = 3;
 
 /** Past events stay as overdue for this long; a note or callback stays until it is done. */
 export const OVERDUE_DAYS = 14;
@@ -94,6 +100,21 @@ function fromNote(n: NoteReminderResponse): Omit<Reminder, 'section'> {
   };
 }
 
+function fromFixedCase(c: CompletedClientCase): Omit<Reminder, 'section'> {
+  const fixedOn = sgDate(c.completedAt);
+  return {
+    key: `CASE_FIXED:${keyPart(c.caseNumber)}`,
+    kind: 'CASE_FIXED',
+    clientId: c.clientRef,
+    clientName: c.clientName,
+    date: addDays(fixedOn, CHECK_IN_AFTER_FIX_DAYS),
+    title: `Check in after ${CATEGORY_LABEL[c.category].toLowerCase()} ${c.caseNumber}`,
+    why: `You completed their ${CATEGORY_LABEL[c.category].toLowerCase()} on ${dayLabel(fixedOn)}. Ask how it went.`,
+    href: `/app/cases/${c.caseNumber}`,
+    draftable: true,
+  };
+}
+
 /**
  * Everything due for the Agent today: overdue items, today's, and upcoming ones within their lead time, or within
  * {@code aheadDays} for every kind when it is given. Done reminders are left out, and snoozed ones until their day comes.
@@ -105,6 +126,8 @@ export function buildReminders(
     queue: QueueItem[];
     notes: NoteReminderResponse[];
     states: ReminderStateResponse[];
+    /** Cases completed recently, each bringing a check-in; missing when the case service can't be reached. */
+    completedCases?: CompletedClientCase[];
   },
   aheadDays?: number,
 ): Reminder[] {
@@ -117,6 +140,7 @@ export function buildReminders(
       .filter((m) => m.date <= to)
       .map(fromMoment),
     ...input.notes.map(fromNote),
+    ...(input.completedCases ?? []).map(fromFixedCase),
   ];
   const reminders: Reminder[] = [];
   for (const r of candidates) {
@@ -172,6 +196,11 @@ export function draftFor(reminder: Reminder, client: { firstName: string }, agen
         body: `Hi ${first},\n\nIt's been ${span} since you joined us, and I wanted to say thank you. If there's anything I can help with, I'm always happy to hear from you.${sign}`,
       };
     }
+    case 'CASE_FIXED':
+      return {
+        subject: 'Checking in',
+        body: `Hi ${first},\n\nI wanted to check that everything has been working as it should since we sorted out your request. If anything still isn't right, just reply and I'll look into it.${sign}`,
+      };
     default:
       return { subject: 'Following up', body: `Hi ${first},\n\nI wanted to follow up with you.${sign}` };
   }

@@ -25,9 +25,46 @@ ESCALATED, REJECTED and NEEDS_INFORMATION require a written reason. APPROVED als
 
 The old details are not asked for: they are already on the client's record.
 
+## Deadlines
+
+Every case is due a number of working days after it opens, at the same time of day: disputes 3, personal details changes 5, general enquiries 2 (`CaseDeadlines`). Working days are Monday to Friday in Singapore; public holidays are not counted out. A case shows as **due soon** within 24 hours of its deadline and **overdue** after it. Closed cases have no deadline state.
+
+- Changing the category sets the deadline again from when the case opened.
+- The agent can agree another day with the client (`PATCH` with `dueAt`); the change goes on the timeline.
+- The Inbox has a **Due soon** tab (`dueSoon=true`): open cases due within a day or overdue.
+- `V16` added `request_case.due_at` and gave existing cases the same deadline in SQL. A case the previous release opens during a rollout has no deadline until its category or due date changes.
+
+## Cases on Follow-ups
+
+Client Memory's Follow-ups board reads `GET /cases/by-client` and joins it with its other reasons in the browser:
+
+- **Open cases warn.** A client with an open case shows "Open case" on the board, and the follow-up panel starts with the case, its status and deadline, so no one pitches a product to a client waiting on a fix. Clients with no other reason to follow up don't appear just for an open case.
+- **A fix brings a check-in.** A case completed in the last 30 days becomes a "Case fixed" reason three days after completion (reminder key `CASE_FIXED:<case number>`, done and snoozed in Client Management like the others), with a "Checking in" email to start from.
+
+## Repeats
+
+A client who writes again about the same problem in a new email gets a new case. The case page then suggests merging it into the earlier one (`RepeatCases`, fixed rules, no AI):
+
+- **When it is suggested.** Another open case of the same agent for the same client and category, opened up to 30 days before, that shares one of: the email subject (ignoring "Re:"), a number of four or more digits such as a transaction reference or amount (not a year), or most of its uncommon words. The card lists which. Only the closest earlier case is suggested, and only to the case's own agent.
+- **Merging.** The agent confirms. The repeat's emails, attachments (with their readings) and meeting notes move to the earlier case, and whatever the repeat had received or marked not applicable settles the same pending checklist items there. The repeat closes as Rejected with "Merged into …" and `merged_into_id` set, and both timelines record it. A case that is already approved cannot be merged.
+- **Later mail.** A client's next email in the merged case's thread goes to the case it was merged into, while that case is open.
+- **Not a repeat.** The agent can dismiss a suggestion; it is kept in `case_repeat_dismissal` and not made again for that pair.
+
+Migration `V17` adds both, additively. The previous release ignores the new column and table.
+
+## Similar cases
+
+`GET /cases/{caseNumber}/similar` (`SimilarCases`, fixed rules) looks through the agent's own cases in the same category closed in the last 365 days (up to 200, merged repeats left out):
+
+- **Summary.** How many were completed and rejected, and the median time from opening to completion.
+- **Checklist.** For each checklist item, on how many completed cases it was received or marked not applicable, so an agent sees, for example, that card status is rarely needed.
+- **Closest three.** Most in common with this case first (the same checks as repeats: subject, a number both mention, wording), then most recently closed. Each shows its outcome, time taken and settled checklist items, and links to the case.
+
+Only the case's own agent gets results; an administrator reading the case gets none. Nothing from another case's details, notes or emails is returned.
+
 ## Priority rules
 
-Each agent orders their own open cases with their own rules (`priority_rule_set`, one row per agent; agents start from built-in defaults).
+Each agent orders their own open cases with their own rules (`priority_rule_set`, one row per agent; agents start from built-in defaults, whose second rule is "Due within a day").
 
 - **A rule is a name and conditions that must all hold:**
   - category or status;
@@ -35,7 +72,8 @@ Each agent orders their own open cases with their own rules (`priority_rule_set`
   - hours the client has waited for a reply;
   - days open, or days with no change;
   - an amount the email mentions (S$, SGD or $);
-  - whether the category is confirmed, and whether the agent flagged the case.
+  - whether the category is confirmed, and whether the agent flagged the case;
+  - whether the case is due within some hours or overdue (`dueWithinHours`, 0 for overdue only). Saved rules leave this condition out when it is not used, so the previous release can still read them.
 - **Priority is the number of the first rule a case matches**, checked from the top, and worked out each time cases are read. The same case at the same moment always gets the same priority, and the response says which rule matched and why ("the email mentions \"stolen\""). Closed cases, and cases no rule matches, have none.
 - **The AI only writes rules.** `POST /priority-rules/draft` sends the agent's words and their current rules to the classification model, which answers in the fixed rule format. Its answer is validated like a hand-written rule set and sent back once if invalid. Nothing is saved until the agent saves.
 - **Administrators** have no rules; their read-only lists are newest first.
@@ -51,6 +89,8 @@ An Agent can add facts from a meeting with the case's client. **Find meetings** 
 ## Client memory
 
 An Agent can give a meeting transcript or a few typed lines about one of their clients, outside any case. The model suggests the moments and promises worth coming back to, and code keeps only quotes found in the text and works out each date. Nothing is stored here: the Agent keeps what they choose as Client Management notes with remind-me dates. It uses the same model setting as classification. The Agent can also speak their notes: the case service signs a short-lived Amazon Transcribe streaming address and the browser streams the microphone there itself, so no audio reaches or stays in this service. See [api](api.md) for the rules.
+
+**Cases proposed from a conversation.** The same reading proposes up to three problems the client raised as cases (`issues`): a disputed charge, a change of personal details, or a question left unanswered. Code keeps an issue only when its quote is word for word in a line the client said (any line, for the Agent's own notes), and one whose words are about a dispute (charged twice, a charge they didn't make, a refund) is proposed as `TRANSACTION_DISPUTE` whatever the model said, so a dispute never lands as a general enquiry. The Agent opens a case with one click, or leaves it. The case is created through `POST /cases` with `proposedFrom`, and its `CREATED` timeline entry says it was proposed by AI and opened by the agent. The case source stays `MANUAL`, so the previous release can read it. How well it proposes is measured by the [case proposal evals](testing.md#case-proposal-evals).
 
 ## Component details
 

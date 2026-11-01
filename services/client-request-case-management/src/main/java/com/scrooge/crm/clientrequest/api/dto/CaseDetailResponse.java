@@ -4,6 +4,9 @@ import com.scrooge.crm.clientrequest.domain.CaseAttachment;
 import com.scrooge.crm.clientrequest.domain.CaseDetail;
 import com.scrooge.crm.clientrequest.domain.CaseMessage;
 import com.scrooge.crm.clientrequest.domain.CaseRequirement;
+import com.scrooge.crm.clientrequest.domain.CaseStatus;
+import com.scrooge.crm.clientrequest.domain.RepeatCases;
+import com.scrooge.crm.clientrequest.domain.RequestCase;
 import com.scrooge.crm.clientrequest.domain.RequirementCode;
 import com.scrooge.crm.clientrequest.domain.RequirementStatus;
 import com.scrooge.crm.clientrequest.domain.documents.AttachmentReading;
@@ -22,7 +25,11 @@ public record CaseDetailResponse(
     List<CaseEventResponse> timeline,
     List<RequirementResponse> requirements,
     List<MessageResponse> messages,
-    List<AttachmentResponse> attachments
+    List<AttachmentResponse> attachments,
+    /** The earlier open case this one looks like a repeat of, for its agent to merge or dismiss; null otherwise. */
+    RepeatResponse repeatOf,
+    /** The case this one was merged into as a repeat; null unless it was. */
+    String mergedInto
 ) {
 
 
@@ -34,8 +41,18 @@ public record CaseDetailResponse(
             detail.timeline().stream().map(CaseEventResponse::from).toList(),
             detail.requirements().stream().map(RequirementResponse::from).toList(),
             detail.messages().stream().map(MessageResponse::from).toList(),
-            detail.attachments().stream().map(a -> AttachmentResponse.from(a, readings.get(a.id()))).toList()
+            detail.attachments().stream().map(a -> AttachmentResponse.from(a, readings.get(a.id()))).toList(),
+            detail.repeatOf() == null ? null : RepeatResponse.from(detail.repeatOf()),
+            detail.mergedInto()
         );
+    }
+
+    /** @param reasons why it looks like a repeat: same client and category, then what the two have in common */
+    public record RepeatResponse(String caseNumber, CaseStatus status, Instant createdAt, String subject, List<String> reasons) {
+        static RepeatResponse from(RepeatCases.Suggestion s) {
+            RequestCase original = s.original();
+            return new RepeatResponse(original.caseNumber(), original.status(), original.createdAt(), original.subject(), s.reasons());
+        }
     }
 
     public record RequirementResponse(

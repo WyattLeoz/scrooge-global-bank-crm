@@ -40,6 +40,8 @@ public class PriorityRuleDrafter {
         - "amountAtLeast": the email mentions an amount of at least this many dollars (a number)
         - "categoryUnconfirmed": true when the automatic category still needs confirming
         - "flagged": true when the manager flagged the case
+        - "dueWithinHours": the case is due within this many hours or already overdue; 0 means overdue only. \
+        Disputes are due 3 working days after opening, personal details changes 5, general enquiries 2
         Every rule needs at least one condition. Do not add a rule for everything else: cases that match no rule \
         already come last.
         At most 20 rules. Names are plain English, up to 80 characters, saying what the rule catches.
@@ -129,6 +131,6 @@ public class PriorityRuleDrafter {
         PriorityRule.Conditions c = rule.when();
         return c.categories() != null || c.statuses() != null || c.words() != null || c.clientWaitingHours() != null
             || c.openForDays() != null || c.noChangeForDays() != null || c.amountAtLeast() != null
-            || c.categoryUnconfirmed() != null || c.flagged() != null;
+            || c.categoryUnconfirmed() != null || c.flagged() != null || c.dueWithinHours() != null;
     }
 }

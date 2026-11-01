@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { atLabel, guessAgentSpeaker, momentNote, promiseNote, speakersOf, whenLabel } from '../src/lib/clientMemory.ts';
+import { atLabel, guessAgentSpeaker, issueCase, momentNote, promiseNote, speakersOf, whenLabel } from '../src/lib/clientMemory.ts';
 import { mockMemoryReading } from '../src/mock/clientMemory.ts';
 
 test('speakers are found the way the case service finds them, in order of first appearance', () => {
@@ -80,4 +80,47 @@ test('the mock reading finds moments in the client lines and promises in the Age
   assert.equal(reading.moments[0].remindOn, '2027-02-15');
   assert.equal(reading.promises.length, 1);
   assert.equal(reading.promises[0].dueOn, '2026-11-06');
+});
+
+test("a proposed problem becomes a case linked to the client, quoting the client's words", () => {
+  const client = { clientId: '7f1d3c2a-0000-4000-8000-000000000001', name: 'Amelia Tan' };
+  const issue = { category: 'TRANSACTION_DISPUTE', about: 'Lazada charged her twice.', quote: 'Lazada charged me twice', atSeconds: 75 };
+  assert.deepEqual(issueCase(issue, 'TRANSCRIPT', '2026-10-30', client), {
+    category: 'TRANSACTION_DISPUTE',
+    clientName: 'Amelia Tan',
+    clientRef: client.clientId,
+    details: 'Lazada charged her twice.\n\nRaised in a meeting on 30 Oct 2026 at 01:15: “Lazada charged me twice”',
+    proposedFrom: 'TRANSCRIPT',
+  });
+
+  const fromNotes = issueCase({ ...issue, atSeconds: null }, 'DEBRIEF', '2026-10-30', client);
+  assert.equal(fromNotes.proposedFrom, 'DEBRIEF');
+  assert.match(fromNotes.details, /\n\nFrom the agent's notes after talking on 30 Oct 2026: “Lazada charged me twice”$/);
+});
+
+test('the mock reading proposes problems the client raised, never the Agent', () => {
+  const text =
+    "Maya Lim: Anything else?\nNadia Salleh: Shopee refunded only half, S$45 is still missing.\nNadia Salleh: Also my surname has changed.\nMaya Lim: I'll check the refund for you.";
+  const reading = mockMemoryReading(text, 'TRANSCRIPT', 'Maya Lim', '2026-10-31', '2026-10-31');
+  assert.deepEqual(
+    reading.issues.map((i) => i.category),
+    ['TRANSACTION_DISPUTE', 'PERSONAL_DETAILS_CHANGE'],
+  );
+  assert.equal(reading.issues[0].quote, 'Shopee refunded only half, S$45 is still missing.');
+
+  const notes = mockMemoryReading(
+    'Mrs Tan has moved to Punggol and needs her address updated.',
+    'DEBRIEF',
+    null,
+    '2026-10-31',
+    '2026-10-31',
+  );
+  assert.deepEqual(
+    notes.issues.map((i) => i.category),
+    ['PERSONAL_DETAILS_CHANGE'],
+  );
+  assert.deepEqual(
+    mockMemoryReading('Amelia Tan: The cherry blossoms were lovely.', 'TRANSCRIPT', 'Maya Lim', '2026-10-31', '2026-10-31').issues,
+    [],
+  );
 });

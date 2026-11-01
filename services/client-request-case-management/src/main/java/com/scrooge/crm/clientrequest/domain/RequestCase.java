@@ -79,6 +79,14 @@ public class RequestCase {
     @Column(name = "category_needs_review", nullable = false)
     private boolean categoryNeedsReview;
 
+    // When the client is owed an answer. Null only for a case the previous release opened during a rollout.
+    @Column(name = "due_at")
+    private Instant dueAt;
+
+    // The case this one was merged into as a repeat; null for every case that was not.
+    @Column(name = "merged_into_id")
+    private UUID mergedIntoId;
+
     @Version
     private Long version;
 
@@ -111,6 +119,7 @@ public class RequestCase {
         requestCase.assignedUserId = assignedUserId;
         requestCase.createdAt = now;
         requestCase.updatedAt = now;
+        requestCase.dueAt = CaseDeadlines.dueAt(category, now);
         return requestCase;
     }
 
@@ -143,12 +152,16 @@ public class RequestCase {
         return requestCase;
     }
 
-    /** Whether the category changed. An agent's choice replaces the automatic one. */
+    /**
+     * Whether the category changed. An agent's choice replaces the automatic one, and the case is due when the new
+     * category says, counted from when it opened.
+     */
     public boolean changeCategory(RequestCategory category, Instant now) {
         if (category == null || category == this.category) {
             return false;
         }
         this.category = category;
+        this.dueAt = CaseDeadlines.dueAt(category, createdAt);
         this.classifiedBy = Classification.AGENT;
         this.classificationConfidence = null;
         this.classificationReason = null;
@@ -180,8 +193,25 @@ public class RequestCase {
         this.updatedAt = now;
     }
 
+    /** Whether the deadline changed. */
+    public boolean changeDueAt(Instant dueAt, Instant now) {
+        if (dueAt == null || dueAt.equals(this.dueAt)) {
+            return false;
+        }
+        this.dueAt = dueAt;
+        this.updatedAt = now;
+        return true;
+    }
+
     public void moveTo(CaseStatus target, Instant now) {
         this.status = target;
+        this.updatedAt = now;
+    }
+
+    /** Closes this case as a repeat of {@code original}, which carries on. */
+    public void mergeInto(RequestCase original, Instant now) {
+        this.status = CaseStatus.REJECTED;
+        this.mergedIntoId = original.id();
         this.updatedAt = now;
     }
 
@@ -268,6 +298,14 @@ public class RequestCase {
 
     public boolean categoryNeedsReview() {
         return categoryNeedsReview;
+    }
+
+    public Instant dueAt() {
+        return dueAt;
+    }
+
+    public UUID mergedIntoId() {
+        return mergedIntoId;
     }
 
     public Long version() {

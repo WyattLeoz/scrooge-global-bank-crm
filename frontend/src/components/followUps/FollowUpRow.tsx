@@ -26,6 +26,11 @@ export function FollowUpRow({ followUp, today, onOpen }: { followUp: ClientFollo
           </span>
         ))}
         {more > 0 && <span className="px-1 py-0.5 text-[11px] text-ink-muted">+{more}</span>}
+        {followUp.openCases.length > 0 && (
+          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900">
+            {followUp.openCases.length === 1 ? 'Open case' : `${followUp.openCases.length} open cases`}
+          </span>
+        )}
       </span>
     </button>
   );

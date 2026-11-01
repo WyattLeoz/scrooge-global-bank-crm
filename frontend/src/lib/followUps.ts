@@ -1,3 +1,4 @@
+import type { ClientCases, OpenClientCase } from '@/api/clientRequests';
 import type { QueueItem } from '@/api/outreachTypes';
 import type { NoteReminderResponse, ReminderStateResponse } from '@/api/schema';
 import type { Client } from '@/api/types';
@@ -6,8 +7,10 @@ import { addDays, buildReminders, type Reminder, type ReminderKind } from './rem
 
 /**
  * Follow-ups: the clients the Agent should get back to, and why. Reasons come from client memory (birthdays, milestone
- * ages, years with the bank, and notes or promises with a remind-me day) and from Engagement & Outreach (callbacks the
- * client asked for). Each client shows once, in the column of their most pressing reason. Pure.
+ * ages, years with the bank, and notes or promises with a remind-me day), from Smart Case Desk (a check-in after a case
+ * is completed) and from Engagement & Outreach (callbacks the client asked for). Each client shows once, in the column of
+ * their most pressing reason, with any case still open for them, so no one pitches a product to a client waiting on a
+ * fix. Pure.
  */
 
 export type FollowUpColumn = 'OVERDUE' | 'TODAY' | 'WEEK';
@@ -35,6 +38,8 @@ export interface ClientFollowUp {
   date: string;
   /** Most pressing first. */
   reasons: FollowUpReason[];
+  /** The client's cases still open with this Agent, soonest due first. */
+  openCases: OpenClientCase[];
 }
 
 /** "This week" is the next seven days after today. */
@@ -48,6 +53,7 @@ export const KIND_LABEL: Record<ReasonKind, string> = {
   NOTE: 'Your note',
   PROMISE: 'Promise',
   CALLBACK: 'Callback',
+  CASE_FIXED: 'Case fixed',
 };
 
 /** Notes saved from client memory start this way when they record what the Agent promised. */
@@ -94,8 +100,12 @@ export function buildFollowUps(input: {
   queue: QueueItem[];
   notes: NoteReminderResponse[];
   states: ReminderStateResponse[];
+  /** Missing while loading or when the case service can't be reached: no warnings or check-ins then. */
+  cases?: ClientCases;
 }): ClientFollowUp[] {
-  const memory = buildReminders({ ...input, queue: [] }, WEEK_DAYS);
+  const memory = buildReminders({ ...input, queue: [], completedCases: input.cases?.completed }, WEEK_DAYS);
+  const open = new Map<string, OpenClientCase[]>();
+  for (const c of input.cases?.open ?? []) open.set(c.clientRef, [...(open.get(c.clientRef) ?? []), c]);
   const names = new Map<string, string>();
   const reasons = new Map<string, FollowUpReason[]>();
   const add = (clientId: string, name: string, reason: FollowUpReason) => {
@@ -110,7 +120,14 @@ export function buildFollowUps(input: {
   return [...reasons.entries()]
     .map(([clientId, list]) => {
       const sorted = [...list].sort(pressing);
-      return { clientId, clientName: names.get(clientId) ?? '', column: sorted[0].column, date: sorted[0].date, reasons: sorted };
+      return {
+        clientId,
+        clientName: names.get(clientId) ?? '',
+        column: sorted[0].column,
+        date: sorted[0].date,
+        reasons: sorted,
+        openCases: open.get(clientId) ?? [],
+      };
     })
     .sort((a, b) => ORDER[a.column] - ORDER[b.column] || a.date.localeCompare(b.date) || a.clientName.localeCompare(b.clientName));
 }

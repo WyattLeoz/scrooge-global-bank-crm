@@ -20,6 +20,7 @@ import {
 import { DocumentChecksList, ReadingWarnings } from './DocumentChecks';
 import { evidenceText, meetingEvidence } from './meetingNotes';
 import { formatCaseDate, useCasesApi } from '../../api/useCasesApi';
+import { deadlineLabel } from '../../lib/caseDeadline';
 
 /** Where a case came from, shown wherever cases are listed: email cases can be answered in the CRM. */
 export function CaseSourceLabel({ c }: { c: Pick<CaseSummary, 'source' | 'replyByEmail'> }) {
@@ -52,6 +53,78 @@ function classifierLabel(by: string | null) {
   if (by === 'AGENT') return 'set by you';
   if (by === 'KEYWORD_RULES') return 'keyword rules';
   return by;
+}
+
+const DUE_TONE = { rose: 'text-rose-700', amber: 'text-amber-800', slate: 'text-slate-500' } as const;
+
+/** The day in Singapore, as a date input wants it: "2026-11-06". */
+function singaporeDay(iso: string) {
+  return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Singapore' });
+}
+
+/** The time of day in Singapore, "17:00", so a new due day keeps it. */
+function singaporeTime(iso: string) {
+  return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Singapore' });
+}
+
+/**
+ * When the client is owed an answer, how that stands, and for an open case a way to agree another day with the client.
+ * The new day keeps the time of day; the change goes on the timeline.
+ */
+export function DueDate({ c, busy, run }: { c: CaseSummary; busy: boolean; run: Run }) {
+  const api = useCasesApi();
+  const [changing, setChanging] = useState(false);
+  const [day, setDay] = useState('');
+  const closed = c.nextStatuses.length === 0;
+  const state = deadlineLabel(c);
+  if (!c.dueAt) return <span className="text-slate-500">No deadline</span>;
+  if (changing) {
+    return (
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const dueAt = new Date(`${day}T${singaporeTime(c.dueAt as string)}:00+08:00`).toISOString();
+          if (await run(() => api.edit(c.caseNumber, { dueAt }), 'Due date changed')) setChanging(false);
+        }}
+      >
+        <input
+          type="date"
+          aria-label="New due day"
+          required
+          value={day}
+          min={singaporeDay(c.createdAt)}
+          onChange={(e) => setDay(e.target.value)}
+          className="h-8 rounded-md border border-line bg-white px-2 text-base sm:text-[13px]"
+        />
+        <Button size="sm" variant="primary" type="submit" disabled={busy || !day}>
+          Save
+        </Button>
+        <Button size="sm" variant="ghost" type="button" onClick={() => setChanging(false)}>
+          Cancel
+        </Button>
+      </form>
+    );
+  }
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2">
+      <span>{formatCaseDate(c.dueAt)}</span>
+      {state && <span className={`text-xs font-medium ${DUE_TONE[state.tone]}`}>{state.text}</span>}
+      {!closed && (
+        <button
+          type="button"
+          className="text-xs text-slate-500 underline-offset-2 hover:underline"
+          disabled={busy}
+          onClick={() => {
+            setDay(singaporeDay(c.dueAt as string));
+            setChanging(true);
+          }}
+        >
+          Change
+        </button>
+      )}
+    </span>
+  );
 }
 
 /** The first of the agent's priority rules this case matches, and why. Nothing when no rule does. */

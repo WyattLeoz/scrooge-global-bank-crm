@@ -1,10 +1,10 @@
 import type { ClientNoteKind } from '@/api/schema';
-import type { MemoryMoment, MemoryPromise, MemorySource } from '@/api/clientRequests';
+import type { MemoryMoment, MemoryPromise, MemorySource, ProposedIssue, RequestCategory } from '@/api/clientRequests';
 
 /**
  * The mock workspace's stand-in for the case service's client memory reading. No model: a few keyword rules find
- * moments in the client's lines and promises in the Agent's, with dates worked out the same way, so the dialog can
- * be tried and tested offline. It is not what the real reading finds.
+ * moments and problems in the client's lines and promises in the Agent's, with dates worked out the same way, so the
+ * dialog can be tried and tested offline. It is not what the real reading finds.
  */
 
 const LINE =
@@ -16,6 +16,16 @@ const RULES: Array<[ClientNoteKind, RegExp]> = [
   ['PREFERENCE', /\b(prefer\w*|rather|whatsapp|don't call|email me)\b/i],
 ];
 const PROMISE = /\b(I'll|I will|I'd|let me)\b/i;
+const ISSUES: Array<[RequestCategory, RegExp]> = [
+  [
+    'TRANSACTION_DISPUTE',
+    /\b(charged (me |us )?twice|double[- ]charged|didn't make|did not make|isn't (his|hers|mine)|never made|unauthori[sz]ed|refund\w*|dispute\w*|fraud\w*|still missing)\b/i,
+  ],
+  [
+    'PERSONAL_DETAILS_CHANGE',
+    /\b(moved (house|home|to)|new address|mailing address|surname|change of name|new (phone|mobile) number|new email)\b/i,
+  ],
+];
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
@@ -95,8 +105,13 @@ export function mockMemoryReading(text: string, source: MemorySource, agentSpeak
   const isAgent = (s: Said) => speakers.length === 0 || s.speaker.toLowerCase() === (agent ?? '').toLowerCase();
   const moments: MemoryMoment[] = [];
   const promises: MemoryPromise[] = [];
+  const issues: ProposedIssue[] = [];
   for (const s of said) {
     const timed = speakers.length > 0 ? s.at : null;
+    const issue = speakers.length > 0 && isAgent(s) ? undefined : ISSUES.find(([, r]) => r.test(s.text));
+    if (issue && issues.length < 3) {
+      issues.push({ category: issue[0], about: shortly(s.text), quote: s.text, atSeconds: timed });
+    }
     if (isAgent(s) && PROMISE.test(s.text) && promises.length < 5) {
       const quote = sentenceWith(s.text, PROMISE);
       const due = dateIn(quote, meeting)?.on ?? null;
@@ -120,14 +135,9 @@ export function mockMemoryReading(text: string, source: MemorySource, agentSpeak
       const candidate = later(ahead, later(plus(meeting, 1), today));
       remindOn = candidate <= when.on ? candidate : null;
     }
-    const about = quote
-      .split(/\s+/)
-      .slice(0, 8)
-      .join(' ')
-      .replace(/[.!,]$/, '');
     moments.push({
       kind: rule[0],
-      about,
+      about: shortly(quote),
       quote,
       atSeconds: timed,
       happensOn: when?.on ?? null,
@@ -135,5 +145,14 @@ export function mockMemoryReading(text: string, source: MemorySource, agentSpeak
       remindOn,
     });
   }
-  return { speakers, agent, moments, promises };
+  return { speakers, agent, moments, promises, issues };
+}
+
+/** The first eight words, standing in for the model's short summary. */
+function shortly(text: string) {
+  return text
+    .split(/\s+/)
+    .slice(0, 8)
+    .join(' ')
+    .replace(/[.!,?]$/, '');
 }

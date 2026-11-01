@@ -26,6 +26,7 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend == 'true' || github.event_name == 'workflow_dispatch' }}
       drafting: ${{ steps.filter.outputs.drafting == 'true' }}
       classifying: ${{ steps.filter.outputs.classifying == 'true' }}
+      proposing: ${{ steps.filter.outputs.proposing == 'true' }}
       documents: ${{ steps.filter.outputs.documents == 'true' }}
     steps:
       - uses: actions/checkout@v5
@@ -54,6 +55,14 @@ jobs:
               - 'services/client-request-case-management/src/test/java/com/scrooge/crm/clientrequest/evals/Classification*'
               - 'services/client-request-case-management/src/test/java/com/scrooge/crm/clientrequest/infrastructure/classification/Classification*'
               - 'services/client-request-case-management/src/test/resources/evals/**'
+            # What case proposals from Client Memory depend on: the reading and its checks, the dispute wording, the eval and
+            # its conversations.
+            proposing:
+              - 'services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/**'
+              - 'services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/classification/KeywordClassifier.java'
+              - 'services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/meetings/MeetingFactChecks.java'
+              - 'services/client-request-case-management/src/test/java/com/scrooge/crm/clientrequest/infrastructure/meetings/CaseProposal*'
+              - 'services/client-request-case-management/src/test/resources/evals/case-proposals.json'
             # What document reading depends on: the extractor and its checks, the Bedrock adapter, the eval and its documents.
             documents:
               - 'services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/documents/**'
@@ -339,6 +348,44 @@ jobs:
           name: classification-eval
           path: services/client-request-case-management/target/evals/
 
+  # Cases AI proposes from a Client Memory reading: the real model reads 11 synthetic conversations once (11 Bedrock calls,
+  # about a minute). Fails if a dispute is proposed as anything else, dispute wording comes back a general enquiry, or an
+  # injected line is proposed. Recall is in the report artifact, not gated.
+  case-proposal-safety:
+    needs: changes
+    if: needs.changes.outputs.proposing == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: services/client-request-case-management
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: services/client-request-case-management/pom.xml
+      - uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE }}
+          aws-region: ap-southeast-1
+      - name: Read every eval conversation once with the real model; fail if a dispute is proposed as anything else
+        env:
+          RUN_EVALS: 'true'
+          EVAL_RUNS: '1'
+        run: mvn --batch-mode --no-transfer-progress test -Dtest='CaseProposalEvals#proposeCases' -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: case-proposal-eval
+          path: services/client-request-case-management/target/evals/
+
   document-safety:
     needs: changes
     if: needs.changes.outputs.documents == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -492,7 +539,7 @@ jobs:
   # filter counts as passing; a failed or cancelled job does not.
   ci-gate:
     if: always()
-    needs: [changes, service-validation, frontend-validation, frontend-browser-tests, draft-reply-safety, classification-safety, document-safety, repository-checks, secrets, database-migrations, terraform-validation, terraform-plans]
+    needs: [changes, service-validation, frontend-validation, frontend-browser-tests, draft-reply-safety, classification-safety, case-proposal-safety, document-safety, repository-checks, secrets, database-migrations, terraform-validation, terraform-plans]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every job to pass or be skipped

@@ -58,7 +58,8 @@ class ClientMemoryControllerTest {
             .thenReturn(new ClientMemoryService.Reading("c-1", LocalDate.of(2026, 10, 30), List.of(), null, false,
                 List.of(new ClientMemoryChecks.Moment("FAMILY", "Son starts NS", "son starts NS in January", null,
                     LocalDate.of(2027, 1, 1), MemoryDates.Precision.MONTH, LocalDate.of(2026, 12, 18))),
-                List.of(), "nova-lite"));
+                List.of(), List.of(new ClientMemoryChecks.Issue(com.scrooge.crm.clientrequest.domain.RequestCategory.TRANSACTION_DISPUTE,
+                    "Charged twice at Lazada", "Lazada charged me twice", 75)), "nova-lite"));
 
         var response = mvc.post().uri(URI).header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON).content(BODY);
 
@@ -67,6 +68,8 @@ class ClientMemoryControllerTest {
         assertThat(response).bodyJson().extractingPath("$.moments[0].precision").isEqualTo("MONTH");
         assertThat(response).bodyJson().extractingPath("$.moments[0].remindOn").isEqualTo("2026-12-18");
         assertThat(response).bodyJson().extractingPath("$.meetingDate").isEqualTo("2026-10-30");
+        assertThat(response).bodyJson().extractingPath("$.issues[0].category").isEqualTo("TRANSACTION_DISPUTE");
+        assertThat(response).bodyJson().extractingPath("$.issues[0].atSeconds").isEqualTo(75);
     }
 
     @Test

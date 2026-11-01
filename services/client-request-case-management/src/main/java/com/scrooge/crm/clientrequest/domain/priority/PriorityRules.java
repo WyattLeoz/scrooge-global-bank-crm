@@ -23,6 +23,7 @@ public final class PriorityRules {
         rule("Card lost, stolen or not recognised", new Conditions(EnumSet.of(RequestCategory.TRANSACTION_DISPUTE), null,
             List.of("stolen", "lost card", "lost my card", "unauthorised", "unauthorized", "fraud", "scam",
                 "don't recognise", "do not recognise", "did not make"), null, null, null, null, null, null)),
+        rule("Due within a day", new Conditions(null, null, null, null, null, null, null, null, null, 24)),
         rule("Client waiting over a day", new Conditions(null, null, null, 24, null, null, null, null, null)),
         rule("Large amount", new Conditions(null, null, null, null, null, null, new BigDecimal("1000"), null, null)),
         rule("Category to check", new Conditions(null, null, null, null, null, null, null, true, null)),
@@ -85,13 +86,14 @@ public final class PriorityRules {
         within(c.clientWaitingHours(), 1, 24 * 365, where + "hours waiting must be 1 to 8760");
         within(c.openForDays(), 1, 365, where + "days open must be 1 to 365");
         within(c.noChangeForDays(), 1, 365, where + "days without change must be 1 to 365");
+        within(c.dueWithinHours(), 0, 24 * 365, where + "hours until due must be 0 (overdue) to 8760");
         if (c.amountAtLeast() != null && (c.amountAtLeast().signum() <= 0 || c.amountAtLeast().compareTo(new BigDecimal("1000000000")) > 0)) {
             throw new CaseValidationException("rules", where + "the amount must be more than 0");
         }
         Conditions tidied = new Conditions(categories == null ? null : EnumSet.copyOf(categories),
             statuses == null ? null : EnumSet.copyOf(statuses), words, c.clientWaitingHours(), c.openForDays(), c.noChangeForDays(),
-            c.amountAtLeast(), c.categoryUnconfirmed(), c.flagged());
-        if (tidied.equals(new Conditions(null, null, null, null, null, null, null, null, null))) {
+            c.amountAtLeast(), c.categoryUnconfirmed(), c.flagged(), c.dueWithinHours());
+        if (tidied.equals(new Conditions(null, null, null, null, null, null, null, null, null, null))) {
             throw new CaseValidationException("rules", where + "needs at least one condition");
         }
         return new PriorityRule(name, tidied);

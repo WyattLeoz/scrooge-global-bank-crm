@@ -111,6 +111,11 @@ function FollowUpItem({ followUp, today, onOpen }: { followUp: ClientFollowUp; t
           {more > 0 && ` · +${more} more`}
         </span>
       </span>
+      {followUp.openCases.length > 0 && (
+        <span className="hidden sm:inline-flex" title="This client has a case still open">
+          <Pill tone="amber">Open case</Pill>
+        </span>
+      )}
       <span className="hidden sm:inline-flex">
         <Pill tone={TONE[followUp.column]}>{when.charAt(0).toUpperCase() + when.slice(1)}</Pill>
       </span>

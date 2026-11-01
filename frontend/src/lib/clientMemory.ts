@@ -1,4 +1,4 @@
-import type { MemoryMoment, MemoryPromise } from '@/api/clientRequests';
+import type { MemoryMoment, MemoryPromise, MemorySource, ProposedCase, ProposedIssue } from '@/api/clientRequests';
 import type { AddClientNoteRequest } from '@/api/schema';
 import { MAX_NOTE_LENGTH } from '@/lib/clientNotes';
 
@@ -119,6 +119,26 @@ export function momentNote(moment: MemoryMoment, meetingDate: string, remindOn: 
     kind: moment.kind,
     pinned: false,
     remindOn,
+  };
+}
+
+/** The case a proposed problem becomes, linked to the client and saying where it was raised, in the client's words. */
+export function issueCase(
+  issue: ProposedIssue,
+  source: MemorySource,
+  meetingDate: string,
+  client: { clientId: string; name: string },
+): ProposedCase {
+  const on = whenLabel(meetingDate, 'DAY');
+  const at = atLabel(issue.atSeconds);
+  const where =
+    source === 'TRANSCRIPT' ? `Raised in a meeting on ${on}${at ? ` at ${at}` : ''}` : `From the agent's notes after talking on ${on}`;
+  return {
+    category: issue.category,
+    clientName: client.name,
+    clientRef: client.clientId,
+    details: `${issue.about.replace(/[.!?]+$/, '')}.\n\n${where}: “${issue.quote}”`,
+    proposedFrom: source,
   };
 }
 

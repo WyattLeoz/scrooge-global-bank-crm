@@ -1196,6 +1196,7 @@ route('POST', '/api/v1/mailbox/client-memory/readings', (req) => {
     shortened: false,
     moments: reading.moments,
     promises: reading.promises,
+    issues: reading.issues,
     modelId: 'mock-keywords',
   });
 });

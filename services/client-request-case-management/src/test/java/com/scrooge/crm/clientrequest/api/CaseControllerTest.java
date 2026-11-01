@@ -17,6 +17,7 @@ import com.scrooge.crm.clientrequest.domain.CaseStatus;
 import com.scrooge.crm.clientrequest.domain.CaseView;
 import com.scrooge.crm.clientrequest.domain.IllegalCaseTransitionException;
 import com.scrooge.crm.clientrequest.domain.RequestCase;
+import com.scrooge.crm.clientrequest.domain.CreateCaseCommand;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
 import com.scrooge.crm.clientrequest.domain.RequirementCode;
 import com.scrooge.crm.clientrequest.domain.RequirementStatus;
@@ -106,6 +107,18 @@ class CaseControllerTest {
     }
 
     @Test
+    void aCaseOpenedFromAProposalSaysWhatItWasProposedFrom() {
+        when(service.create(any(), eq("agent-1"))).thenReturn(detail(CaseStatus.NEW));
+
+        assertThat(mvc.post().uri("/api/v1/cases").header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON)
+            .content("""
+                {"category":"TRANSACTION_DISPUTE","clientName":"Amelia Tan","clientRef":"CLI-1","details":"Charged twice",
+                 "proposedFrom":"TRANSCRIPT"}""")).hasStatus(HttpStatus.CREATED);
+        verify(service).create(eq(new CreateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, "Amelia Tan", "CLI-1", "Charged twice",
+            com.scrooge.crm.clientrequest.domain.memory.ClientMemoryService.Source.TRANSCRIPT)), eq("agent-1"));
+    }
+
+    @Test
     void createReturns400ForABlankClientName() {
         String body = """
             {"category":"PERSONAL_DETAILS_CHANGE","clientName":" ","clientRef":"CLI-1001","details":"x"}""";
@@ -130,7 +143,7 @@ class CaseControllerTest {
     @Test
     void listReturnsAPagedEnvelopeNeverABareArray() {
         CaseView view = detail(CaseStatus.NEW).view();
-        when(service.list(eq("agent-1"), any(), any(), anyBoolean(), any(), anyBoolean(), anyInt(), anyInt()))
+        when(service.list(eq("agent-1"), any(), any(), anyBoolean(), any(), anyBoolean(), anyBoolean(), anyInt(), anyInt()))
             .thenReturn(new PageImpl<>(List.of(view), PageRequest.of(0, 20), 1));
 
         assertThat(mvc.get().uri("/api/v1/cases").header("X-Agent-Id", "agent-1"))
@@ -143,7 +156,7 @@ class CaseControllerTest {
         RequestCase requestCase = detail(CaseStatus.NEW).view().requestCase();
         CaseView view = new CaseView(requestCase, false, EnumSet.noneOf(CaseStatus.class), false,
             new com.scrooge.crm.clientrequest.domain.priority.PriorityMatch(1, "Card lost or stolen", List.of("the email mentions \"stolen\"")));
-        when(service.list("agent-1", null, null, false, 1, true, 0, 20)).thenReturn(new PageImpl<>(List.of(view), PageRequest.of(0, 20), 1));
+        when(service.list("agent-1", null, null, false, 1, true, false, 0, 20)).thenReturn(new PageImpl<>(List.of(view), PageRequest.of(0, 20), 1));
 
         assertThat(mvc.get().uri("/api/v1/cases?priority=1&sort=priority").header("X-Agent-Id", "agent-1"))
             .hasStatusOk().bodyJson()
@@ -151,6 +164,21 @@ class CaseControllerTest {
             .hasPathSatisfying("$.items[0].priority.rule", v -> v.assertThat().isEqualTo("Card lost or stolen"))
             .hasPathSatisfying("$.items[0].priority.because[0]", v -> v.assertThat().isEqualTo("the email mentions \"stolen\""));
         assertThat(mvc.get().uri("/api/v1/cases?sort=oldest").header("X-Agent-Id", "agent-1")).hasStatus(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void casesByClientCarryOnlyWhatFollowUpsNeed() {
+        RequestCase requestCase = detail(CaseStatus.NEW).view().requestCase();
+        CaseView open = new CaseView(requestCase, false, EnumSet.noneOf(CaseStatus.class), false, null,
+            com.scrooge.crm.clientrequest.domain.CaseDeadlines.State.OVERDUE);
+        when(service.clientCases("agent-1")).thenReturn(new CaseService.ClientCases(List.of(open), List.of()));
+
+        assertThat(mvc.get().uri("/api/v1/cases/by-client").header("X-Agent-Id", "agent-1"))
+            .hasStatusOk().bodyJson()
+            .hasPathSatisfying("$.open[0].deadline", v -> v.assertThat().isEqualTo("OVERDUE"))
+            .hasPathSatisfying("$.open[0].clientRef", v -> v.assertThat().isEqualTo(requestCase.clientRef()))
+            .doesNotHavePath("$.open[0].details")
+            .hasPathSatisfying("$.completed", v -> v.assertThat().asArray().isEmpty());
     }
 
     @Test
@@ -235,6 +263,49 @@ class CaseControllerTest {
         assertThat(mvc.delete().uri("/api/v1/cases/CASE-2026-1001/flag").header("X-Agent-Id", "agent-1")).hasStatusOk();
         verify(service).flag("CASE-2026-1001", "agent-1");
         verify(service).unflag("CASE-2026-1001", "agent-1");
+    }
+
+    @Test
+    void aRepeatIsMergedOrDismissedByCaseNumberAndTheSuggestionSaysWhy() {
+        RequestCase original = detail(CaseStatus.NEW).view().requestCase();
+        CaseDetail repeat = detail(CaseStatus.NEW);
+        CaseDetail suggested = new CaseDetail(repeat.view(), List.of(), List.of(), List.of(), List.of(), List.of(),
+            new com.scrooge.crm.clientrequest.domain.RepeatCases.Suggestion(original, List.of("Both mention 88412093")), null);
+        when(service.get("CASE-2026-1002", "agent-1")).thenReturn(suggested);
+        when(service.merge("CASE-2026-1002", "agent-1", "CASE-2026-1001")).thenReturn(detail(CaseStatus.NEW));
+        when(service.notARepeat("CASE-2026-1002", "agent-1", "CASE-2026-1001")).thenReturn(repeat);
+
+        assertThat(mvc.get().uri("/api/v1/cases/CASE-2026-1002").header("X-Agent-Id", "agent-1"))
+            .hasStatusOk().bodyJson()
+            .hasPathSatisfying("$.repeatOf.caseNumber", v -> v.assertThat().isEqualTo("CASE-2026-1001"))
+            .hasPathSatisfying("$.repeatOf.reasons[0]", v -> v.assertThat().isEqualTo("Both mention 88412093"))
+            .hasPathSatisfying("$.mergedInto", v -> v.assertThat().isNull());
+        assertThat(mvc.post().uri("/api/v1/cases/CASE-2026-1002/merge").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"caseNumber\":\" CASE-2026-1001 \"}")).hasStatusOk();
+        assertThat(mvc.post().uri("/api/v1/cases/CASE-2026-1002/not-a-repeat").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"caseNumber\":\"CASE-2026-1001\"}")).hasStatusOk();
+        assertThat(mvc.post().uri("/api/v1/cases/CASE-2026-1002/merge").header("X-Agent-Id", "agent-1")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"caseNumber\":\"\"}")).hasStatus(HttpStatus.BAD_REQUEST);
+        verify(service).merge("CASE-2026-1002", "agent-1", "CASE-2026-1001");
+        verify(service).notARepeat("CASE-2026-1002", "agent-1", "CASE-2026-1001");
+    }
+
+    @Test
+    void similarCasesSayHowTheyEndedInFixedFieldsOnly() {
+        RequestCase done = detail(CaseStatus.COMPLETED).view().requestCase();
+        var closest = new com.scrooge.crm.clientrequest.domain.SimilarCases.Similar(done, NOW.plus(java.time.Duration.ofHours(30)),
+            List.of(), List.of("Both mention 88412093"));
+        when(service.similar("CASE-2026-1002", "agent-1")).thenReturn(new com.scrooge.crm.clientrequest.domain.SimilarCases(
+            1, 0, java.time.Duration.ofHours(30), List.of(), List.of(closest)));
+
+        assertThat(mvc.get().uri("/api/v1/cases/CASE-2026-1002/similar").header("X-Agent-Id", "agent-1"))
+            .hasStatusOk().bodyJson()
+            .hasPathSatisfying("$.typicalHours", v -> v.assertThat().isEqualTo(30))
+            .hasPathSatisfying("$.closest[0].caseNumber", v -> v.assertThat().isEqualTo("CASE-2026-1001"))
+            .hasPathSatisfying("$.closest[0].outcome", v -> v.assertThat().isEqualTo("COMPLETED"))
+            .hasPathSatisfying("$.closest[0].hoursTaken", v -> v.assertThat().isEqualTo(30))
+            .doesNotHavePath("$.closest[0].details")
+            .doesNotHavePath("$.closest[0].clientName");
     }
 
     @Test

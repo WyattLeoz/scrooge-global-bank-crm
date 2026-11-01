@@ -40,10 +40,15 @@ Everything below runs on the shared dev environment unless it is marked as a pre
   - Checks in code stop it promising refunds, inventing amounts, revealing internal numbers, or saying a change was made.
   - When client records are unavailable, the Agent gets a standard reply instead.
   - The Agent edits the draft and sends it in the client's Gmail thread.
-- **Priority rules:** each Agent orders their cases with their own rules, ranked 1, 2, 3…, such as "stolen cards first, then any client waiting over a day".
+- **Deadlines:** every case is due a set number of working days after it opens (disputes 3, details changes 5, enquiries 2). The Inbox shows how each case stands and has a **Due soon** tab; the Agent can agree another day with the client.
+- **Priority rules:** each Agent orders their cases with their own rules, ranked 1, 2, 3…, such as "stolen cards first, then any client waiting over a day". A rule can also catch cases due within some hours or overdue.
   - The Inbox shows each case's rule and why, and can be filtered and sorted by priority.
   - AI can draft rules from the Agent's own words. Nothing applies until the Agent checks and saves them, and AI never ranks a case itself.
 - **Workflow:** seven statuses with fixed allowed moves, reasons required where they matter, private flags, and a full timeline of every change.
+- **Repeats:** when a client writes again about the same problem in a new email, the case page suggests merging it into the earlier open case and says why (same subject, a transaction reference or amount both mention, or the same wording). The Agent confirms. The emails, attachments and checklist items move over, and the repeat closes pointing to the case that carries on. Nothing merges on its own.
+- **Similar cases:** beside an open case, how the Agent's own closed cases in that category ended in the last year: completed or rejected, how long they took, which checklist items were needed, and the closest three to open. Only fixed fields are shown, never another case's emails or notes.
+- **On Follow-ups:** while a case is open, the client's follow-ups carry a warning, so no one pitches a product to a client waiting on a fix. Three days after a case is completed, a check-in is added.
+- **Cases from conversations:** when a client raises a problem in a meeting or a call, Client Memory proposes it as a case: a disputed charge, a change of details, or a question the Agent couldn't answer, with the client's words. The Agent opens it with one click, and its timeline says it was proposed by AI. A charge the client questions is always proposed as a dispute, checked in code. Nothing opens on its own.
 - **Who sees what:** Agents see only their own cases. Admins see all cases for clients in their legal entity, read-only.
 
 ### Client Memory (Agents)
@@ -54,7 +59,8 @@ Client Memory keeps what clients share and brings it back at the right time.
   - **Speaking:** the browser streams the microphone to Amazon Transcribe in Singapore; the words show as they are heard and can be corrected. No audio is recorded or kept.
   - **Suggestions:** AI picks out moments in the client's life (a wedding in March, a deposit maturing on 12 December) and what the Agent promised, each with the words it came from. Code keeps only quotes found in the text and works out the dates.
   - **Keeping:** the Agent ticks what to keep and can change each remind-me day. Each kept item becomes a client note; the text itself is never stored.
-- **Follow-ups board:** the clients to get back to, in Overdue, Today and This week columns. Reasons are birthdays, ages 55 and 65, years with the bank, notes and promises with a remind-me day, and callbacks. Each client shows once with every reason; Overview shows the most pressing five.
+  - **Problems as cases:** up to three problems the client raised are proposed as Smart Case Desk cases, which the Agent opens or leaves.
+- **Follow-ups board:** the clients to get back to, in Overdue, Today and This week columns. Reasons are birthdays, ages 55 and 65, years with the bank, notes and promises with a remind-me day, callbacks, and a check-in three days after one of their cases is completed. A client with an open case is marked, so the conversation starts there. Each client shows once with every reason; Overview shows the most pressing five.
 - **Following up:** a client's row opens a side panel with why now and their pinned facts. The Agent records how they reached them (call, email from their own Gmail, SMS or in person) and how it went. Saving adds it to the client's contact history, books any callback, and marks the reasons done; with no answer they stay. Reasons can also be snoozed.
 - **Calendar:** the same birthdays, milestones, anniversaries, callbacks and note reminders by day.
 

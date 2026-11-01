@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Brain, FileUp, Handshake, Mic, Sparkles, Square } from 'lucide-react';
+import { Brain, FileUp, FolderOpen, Handshake, Mic, Sparkles, Square } from 'lucide-react';
 import { allMyClients, clientManagement } from '@/api/clientManagement';
-import type { MemoryReading, MemorySource } from '@/api/clientRequests';
+import { CATEGORY_LABEL, type MemoryReading, type MemorySource } from '@/api/clientRequests';
 import type { AddClientNoteRequest } from '@/api/schema';
-import { useMailboxApi } from '@/api/useCasesApi';
+import { useCasesApi, useMailboxApi } from '@/api/useCasesApi';
 import { useCurrentUser } from '@/auth/session';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
@@ -16,6 +17,7 @@ import { sgDate } from '@/lib/clientCalendar';
 import {
   atLabel,
   guessAgentSpeaker,
+  issueCase,
   MAX_MEMORY_TEXT,
   momentNote,
   promiseNote,
@@ -47,8 +49,9 @@ interface Choice {
 /**
  * Client memory from a conversation: the Agent speaks or types a few lines, or gives a meeting transcript, AI suggests
  * the moments and promises worth coming back to, and the Agent ticks what to keep. Each kept item becomes a client note
- * with a remind-me day, so it comes back on Overview and the calendar. Nothing is kept until the Agent saves. Opened
- * without a client (from the top bar), it asks which client first.
+ * with a remind-me day, so it comes back on Overview and the calendar. Nothing is kept until the Agent saves. Problems
+ * the client raised are proposed as cases, each opened only when the Agent opens it. Opened without a client (from the
+ * top bar), it asks which client first.
  */
 export function ClientMemoryDialog({
   open,
@@ -57,10 +60,11 @@ export function ClientMemoryDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  client?: { clientId: string; firstName: string };
+  client?: { clientId: string; firstName: string; lastName?: string };
 }) {
   const me = useCurrentUser();
   const mailbox = useMailboxApi();
+  const cases = useCasesApi();
   const queryClient = useQueryClient();
   const toast = useToast();
   const today = sgDate(new Date());
@@ -70,9 +74,10 @@ export function ClientMemoryDialog({
   const clients = useQuery({ queryKey: ['calendar', 'clients'], queryFn: allMyClients, enabled: open && !client });
   const [pickedClient, setPickedClient] = useState('');
   const picked = clients.data?.find((c) => c.clientId === pickedClient);
-  const target = client ?? (picked ? { clientId: picked.clientId, firstName: picked.firstName } : null);
+  const target = client ?? (picked ? { clientId: picked.clientId, firstName: picked.firstName, lastName: picked.lastName } : null);
   const clientId = target?.clientId ?? '';
   const firstName = target?.firstName ?? 'the client';
+  const fullName = `${target?.firstName ?? ''} ${target?.lastName ?? ''}`.trim();
 
   const speaking = options.data?.speaking ?? false;
   const [chosenMode, setChosenMode] = useState<Mode | null>(null);
@@ -85,6 +90,8 @@ export function ClientMemoryDialog({
   const [fileNote, setFileNote] = useState<string | null>(null);
   const [reading, setReading] = useState<MemoryReading | null>(null);
   const [choices, setChoices] = useState<Choice[]>([]);
+  /** Case numbers of the proposed problems the Agent has opened, by their place in the reading. */
+  const [opened, setOpened] = useState<Record<number, string>>({});
 
   const speakers = useMemo(() => (source === 'TRANSCRIPT' ? speakersOf(text) : []), [source, text]);
   const agentSpeaker = chosenSpeaker && speakers.includes(chosenSpeaker) ? chosenSpeaker : (guessAgentSpeaker(speakers, me) ?? '');
@@ -100,6 +107,7 @@ export function ClientMemoryDialog({
       }),
     onSuccess: (result) => {
       setReading(result);
+      setOpened({});
       setChoices([
         ...result.moments.map((m, i) => ({
           key: `moment-${i}`,
@@ -143,6 +151,17 @@ export function ClientMemoryDialog({
     },
   });
 
+  const openCase = useMutation({
+    mutationFn: (index: number) => {
+      if (!reading?.issues) throw new Error('Nothing to open');
+      return cases.create(issueCase(reading.issues[index], source, reading.meetingDate, { clientId, name: fullName }));
+    },
+    onSuccess: (created, index) => {
+      setOpened((before) => ({ ...before, [index]: created.requestCase.caseNumber }));
+      void queryClient.invalidateQueries({ queryKey: ['cases'] });
+    },
+  });
+
   function close() {
     setChosenMode(null);
     setPickedClient('');
@@ -152,8 +171,10 @@ export function ClientMemoryDialog({
     setFileNote(null);
     setReading(null);
     setChoices([]);
+    setOpened({});
     read.reset();
     save.reset();
+    openCase.reset();
     onClose();
   }
 
@@ -173,6 +194,7 @@ export function ClientMemoryDialog({
 
   const errors = fieldErrorMap(read.error);
   const kept = choices.filter((c) => c.keep);
+  const issues = reading?.issues ?? [];
   const update = (key: string, change: Partial<Choice>) => setChoices((all) => all.map((c) => (c.key === key ? { ...c, ...change } : c)));
   const choice = (key: string) => choices.find((c) => c.key === key);
 
@@ -195,9 +217,15 @@ export function ClientMemoryDialog({
             <Button onClick={() => setReading(null)} disabled={save.isPending}>
               Back
             </Button>
-            <Button variant="primary" disabled={kept.length === 0} loading={save.isPending} onClick={() => save.mutate(kept)}>
-              {kept.length === 0 ? 'Nothing to save' : `Save ${kept.length} to memory`}
-            </Button>
+            {choices.length === 0 && issues.length > 0 ? (
+              <Button variant="primary" onClick={close}>
+                Done
+              </Button>
+            ) : (
+              <Button variant="primary" disabled={kept.length === 0} loading={save.isPending} onClick={() => save.mutate(kept)}>
+                {kept.length === 0 ? 'Nothing to save' : `Save ${kept.length} to memory`}
+              </Button>
+            )}
           </>
         ) : (
           <>
@@ -304,8 +332,59 @@ export function ClientMemoryDialog({
           {reading.shortened && (
             <Notice tone="amber">This transcript was long, so part of its middle wasn't read. Check nothing is missing.</Notice>
           )}
-          {reading.moments.length === 0 && reading.promises.length === 0 && (
+          {reading.moments.length === 0 && reading.promises.length === 0 && issues.length === 0 && (
             <Notice>Nothing to remember was found. Go back to add more, or write a note yourself in the Notes tab.</Notice>
+          )}
+          {issues.length > 0 && (
+            <section aria-labelledby="memory-issues">
+              <h3 id="memory-issues" className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                <FolderOpen className="size-4 text-ink-muted" aria-hidden /> Problems to open as cases
+              </h3>
+              <p className="mt-0.5 text-xs text-ink-muted">
+                Open one and it lands in your Smart Case Desk inbox, linked to {firstName}. Nothing is opened until you do.
+              </p>
+              <ul className="mt-2 grid gap-2">
+                {issues.map((issue, i) => {
+                  const caseNumber = opened[i];
+                  const at = atLabel(issue.atSeconds);
+                  return (
+                    <li
+                      key={`${issue.category}-${issue.quote}`}
+                      className="grid gap-3 rounded-lg border border-amber-200 bg-amber-50/60 px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center"
+                    >
+                      <span className="min-w-0">
+                        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          <span className="text-[13px] font-semibold text-ink">{issue.about}</span>
+                          <span className="text-xs text-ink-muted">· {CATEGORY_LABEL[issue.category]}</span>
+                        </span>
+                        <span className="mt-1 block break-words text-xs text-ink-muted italic">
+                          {at && <span className="mr-1 font-mono not-italic tnum">[{at}]</span>}“{issue.quote}”
+                        </span>
+                      </span>
+                      {caseNumber ? (
+                        <Link
+                          to={`/app/cases/${caseNumber}`}
+                          onClick={close}
+                          className="text-[13px] font-medium text-emerald-700 underline underline-offset-2"
+                        >
+                          Opened {caseNumber}
+                        </Link>
+                      ) : (
+                        <Button
+                          size="sm"
+                          disabled={!fullName || (openCase.isPending && openCase.variables !== i)}
+                          loading={openCase.isPending && openCase.variables === i}
+                          onClick={() => openCase.mutate(i)}
+                        >
+                          Open case
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {openCase.isError && <Notice tone="rose">{describeError(openCase.error).message}</Notice>}
+            </section>
           )}
           {reading.moments.length > 0 && (
             <section aria-labelledby="memory-moments">

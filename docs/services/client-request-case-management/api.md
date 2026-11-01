@@ -6,15 +6,18 @@ Working directory for component commands and source paths: `services/client-requ
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/` | Create a case |
-| GET | `/` | List my cases (`status`, `category`, `flagged`, `priority` (a rule number, or 0 for none), `sort` (`newest` or `priority`), `page`, `size` up to 100) |
+| POST | `/` | Create a case: `{category, clientName, clientRef, details, proposedFrom?}`. `proposedFrom` (`TRANSCRIPT` or `DEBRIEF`) when the agent opens a case Client Memory proposed; the timeline's first entry then says so |
+| GET | `/` | List my cases (`status`, `category`, `flagged`, `dueSoon` (open cases due within a day or overdue), `priority` (a rule number, or 0 for none), `sort` (`newest` or `priority`), `page`, `size` up to 100) |
+| GET | `/by-client` | My open cases (soonest due first) and those completed in the last 30 days, for Follow-ups: case number, client, category, status, deadline or completion time; no details or email text. Administrators get none |
 | GET / PUT / DELETE | `/priority-rules` | My priority rules; PUT `{rules}` replaces them in order, DELETE goes back to the defaults |
 | POST | `/priority-rules/draft` | `{instruction, current}`: rules the AI wrote from my words, for me to check; nothing is saved |
-| GET | `/{caseNumber}` | Case plus timeline |
-| PATCH | `/{caseNumber}` | Edit details (not when closed) |
+| GET | `/{caseNumber}` | Case plus timeline; `repeatOf` (the earlier open case it looks like a repeat of, with reasons; only for its own agent) and `mergedInto` |
+| PATCH | `/{caseNumber}` | Edit details or `dueAt` (not when closed). A new category sets the deadline again from when the case opened |
 | POST | `/{caseNumber}/status` | `{targetStatus, reason}` |
+| GET | `/{caseNumber}/similar` | How my closed cases in this category ended in the last year: counts, median time to complete, checklist counts, and the closest three (outcome, hours taken, settled checklist, what they share with this case). Fixed fields only |
+| POST | `/{caseNumber}/merge` | `{caseNumber}`: merge this open case into that earlier open case for the same client; answers with that case |
+| POST | `/{caseNumber}/not-a-repeat` | `{caseNumber}`: stop suggesting this case is a repeat of that one |
 | PUT / DELETE | `/{caseNumber}/flag` | Flag / unflag for me |
-
 | POST | `/{caseNumber}/category/confirm` | Confirm an automatic category |
 | PUT | `/{caseNumber}/requirements/{code}` | `{status, attachmentId, note}` for one checklist item |
 | POST | `/{caseNumber}/replies` | `{body}`: reply to the client in their Gmail thread |
@@ -39,9 +42,10 @@ Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Goo
 
 - **Request:** `{clientId, source, text, agentSpeaker?, meetingDate?}`. `source` is `TRANSCRIPT` or `DEBRIEF` (the Agent's own notes). `text` is 10 to 200,000 characters. `meetingDate` is a day in the past year, today when absent.
 - **Transcripts:** WebVTT (Zoom, Teams, Google Meet), SRT, and plain text with `Name: words` lines, with or without a time, or a `Name 00:12` line above the words. When the transcript names speakers, `agentSpeaker` must be one of them, or the answer is `400` on `agentSpeaker`. Text with no names is read as the Agent's own notes.
-- **Answer:** `200` with `{clientId, meetingDate, speakers, agentSpeaker, shortened, moments, promises, modelId}`.
+- **Answer:** `200` with `{clientId, meetingDate, speakers, agentSpeaker, shortened, moments, promises, issues, modelId}`.
   - A **moment** is `{kind, about, quote, atSeconds, happensOn, precision, remindOn}`. `kind` is a client note kind: `FAMILY`, `PERSONAL`, `PREFERENCE` or `FOLLOW_UP`.
   - A **promise** is `{what, quote, atSeconds, dueOn, remindOn}`: something the Agent said they would do.
+  - An **issue** is `{category, about, quote, atSeconds}`: a problem the client raised that a case could settle, at most three. `category` is a case category. Its quote must be in a line the client said (in the Agent's own notes, any line). An issue whose words are about a dispute is always `TRANSACTION_DISPUTE`. Problems sorted out in the conversation and interest in products are left out.
 - **Checks in code:** the model reads; code decides what is kept.
   - A quote must be found word for word in one line. A promise must come from a line the Agent spoke.
   - Dates are worked out in code from what the model says was said ("in March", "by Friday", "in two weeks"), counted from the meeting day in Singapore. A date is kept only when its line talks about time.

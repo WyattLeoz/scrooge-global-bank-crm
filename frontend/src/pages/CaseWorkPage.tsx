@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Flag, FlagOff, Pencil } from 'lucide-react';
 import { CasePageFrame } from '../components/layout/AppShell';
 import { Card, DataRow, PageHeader } from '../components/ui/Card';
@@ -12,10 +12,13 @@ import { CaseForm } from '../components/cases/CaseForm';
 import { ClientContextCard } from '../components/cases/ClientContextCard';
 import { CompleteCaseDialog } from '../components/cases/CompleteCaseDialog';
 import { MeetingNotesCard } from '../components/cases/MeetingNotesCard';
+import { MergedNote, RepeatCaseCard } from '../components/cases/RepeatCaseCard';
+import { SimilarCasesCard } from '../components/cases/SimilarCasesCard';
 import {
   AttachmentsCard,
   CaseSourceLabel,
   ClassificationCard,
+  DueDate,
   PriorityCard,
   EmailThreadCard,
   ReplyCard,
@@ -75,6 +78,7 @@ export function CaseWorkPage() {
   const { caseId = '' } = useParams<{ caseId: string }>();
   const api = useCasesApi();
   const toast = useToast();
+  const navigate = useNavigate();
   const [detail, setShownDetail] = useState<CaseDetail | null>(null);
   // Counts every case the page has shown, so a background refresh that comes back late never replaces a newer one.
   const shown = useRef(0);
@@ -207,6 +211,25 @@ export function CaseWorkPage() {
         </p>
       )}
 
+      {(detail.repeatOf || detail.mergedInto) && (
+        <div className="mb-6">
+          {detail.mergedInto ? (
+            <MergedNote into={detail.mergedInto} />
+          ) : (
+            <RepeatCaseCard
+              detail={detail}
+              busy={busy}
+              onMerge={async (into) => {
+                const ok = await run(() => api.merge(caseId, into), `Merged into ${into}`);
+                if (ok) navigate(`/app/cases/${encodeURIComponent(into)}`);
+                return ok;
+              }}
+              onNotARepeat={(of) => void run(() => api.notARepeat(caseId, of), `Marked as not a repeat of ${of}`)}
+            />
+          )}
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         <div className="min-w-0 space-y-6">
           <PriorityCard c={c} />
@@ -222,6 +245,9 @@ export function CaseWorkPage() {
               </DataRow>
               {c.clientEmail && <DataRow label="Email">{c.clientEmail}</DataRow>}
               <DataRow label="Source">{c.source === 'GMAIL' ? 'Gmail' : 'Entered by hand'}</DataRow>
+              <DataRow label="Due">
+                <DueDate c={c} busy={busy} run={run} />
+              </DataRow>
               {c.receivedAt && <DataRow label="Received">{formatCaseDate(c.receivedAt)}</DataRow>}
               <DataRow label="Created">{formatCaseDate(c.createdAt)}</DataRow>
               <DataRow label="Updated">{formatCaseDate(c.updatedAt)}</DataRow>
@@ -235,6 +261,7 @@ export function CaseWorkPage() {
           </Card>
 
           <ClientContextCard caseNumber={c.caseNumber} />
+          {!closed && <SimilarCasesCard caseNumber={c.caseNumber} category={c.category} />}
           <MeetingNotesCard
             caseNumber={c.caseNumber}
             clientName={c.clientName}

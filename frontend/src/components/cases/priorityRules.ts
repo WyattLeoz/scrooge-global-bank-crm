@@ -16,6 +16,7 @@ export function describeRule(rule: PriorityRule): string {
   if (w.amountAtLeast != null) parts.push(`the email mentions ${money(w.amountAtLeast)} or more`);
   if (w.categoryUnconfirmed != null) parts.push(w.categoryUnconfirmed ? 'the category is not confirmed' : 'the category is confirmed');
   if (w.flagged != null) parts.push(w.flagged ? 'you flagged it' : 'not flagged');
+  if (w.dueWithinHours != null) parts.push(w.dueWithinHours === 0 ? 'overdue' : `due within ${w.dueWithinHours} hours, or overdue`);
   return parts.length ? parts.join(', and ') : 'No conditions yet: add at least one';
 }
 
@@ -35,6 +36,7 @@ export function tidyRule(rule: PriorityRule): PriorityRule {
       amountAtLeast: w.amountAtLeast ?? null,
       categoryUnconfirmed: w.categoryUnconfirmed ?? null,
       flagged: w.flagged ?? null,
+      dueWithinHours: w.dueWithinHours ?? null,
     },
   };
 }

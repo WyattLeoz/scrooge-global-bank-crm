@@ -27,16 +27,24 @@ import {
   type RequestCategory,
 } from '../api/clientRequests';
 import { formatRelative } from '../lib/format';
+import { type DeadlineTone, deadlineLabel } from '../lib/caseDeadline';
 import { formatCaseDate, useCasesApi, useMailboxApi, useMeetingSourcesApi } from '../api/useCasesApi';
 import type { CaseStatus as StatusLabel } from '../types';
 
 const PAGE_SIZE = 20;
 
 /** Status views as tabs; the backend filters by one status, so the first tab is every case rather than only open ones. */
-type View = 'ALL' | 'ESCALATED' | 'FLAGGED' | 'COMPLETED';
-const VIEW_LABEL: Record<View, string> = { ALL: 'All', ESCALATED: 'Escalated', FLAGGED: 'Flagged by me', COMPLETED: 'Completed' };
+type View = 'ALL' | 'DUE_SOON' | 'ESCALATED' | 'FLAGGED' | 'COMPLETED';
+const VIEW_LABEL: Record<View, string> = {
+  ALL: 'All',
+  DUE_SOON: 'Due soon',
+  ESCALATED: 'Escalated',
+  FLAGGED: 'Flagged by me',
+  COMPLETED: 'Completed',
+};
 const VIEW_EMPTY: Record<View, string> = {
   ALL: 'No cases match these filters.',
+  DUE_SOON: 'Open cases due within a day, or already overdue, show up here.',
   ESCALATED: 'Cases you escalate to a specialist show up here.',
   FLAGGED: 'Flag a case to keep it here. Flags are private to you.',
   COMPLETED: 'Cases move here when you complete them.',
@@ -58,6 +66,30 @@ function PriorityCell({ c }: { c: CaseSummary }) {
       <span className="truncate text-ink">{c.priority.rule}</span>
       <span className="sr-only">, because {because}</span>
     </div>
+  );
+}
+
+const DUE_TEXT: Record<DeadlineTone, string> = {
+  rose: 'font-medium text-rose-700',
+  amber: 'font-medium text-amber-800',
+  slate: 'text-ink-secondary',
+};
+
+/** How the case stands against its deadline; a closed case shows when it came in instead. */
+function DueCell({ c }: { c: CaseSummary }) {
+  const due = deadlineLabel(c);
+  const received = c.receivedAt ?? c.createdAt;
+  if (!due) {
+    return (
+      <span className="text-ink-muted" title={`Received ${formatCaseDate(received)}`}>
+        {formatRelative(received)}
+      </span>
+    );
+  }
+  return (
+    <span className={DUE_TEXT[due.tone]} title={`${due.title}. Received ${formatCaseDate(received)}`}>
+      {due.text}
+    </span>
   );
 }
 
@@ -139,7 +171,16 @@ function CaseInbox() {
     setLoading(true);
     setError(null);
     api
-      .list({ status: statusFilter, category, flagged: view === 'FLAGGED', priority, sort, page: pageIndex, size: PAGE_SIZE })
+      .list({
+        status: statusFilter,
+        category,
+        flagged: view === 'FLAGGED',
+        dueSoon: view === 'DUE_SOON',
+        priority,
+        sort,
+        page: pageIndex,
+        size: PAGE_SIZE,
+      })
       .then(setData)
       .catch(setError)
       .finally(() => setLoading(false));
@@ -175,8 +216,14 @@ function CaseInbox() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: data is the refresh trigger
   useEffect(() => {
     const total = (query: Parameters<typeof api.list>[0]) => api.list({ ...query, size: 1 }).then((r) => r.page.totalElements);
-    Promise.all([total({}), total({ status: 'ESCALATED' }), total({ flagged: true }), total({ status: 'COMPLETED' })])
-      .then(([ALL, ESCALATED, FLAGGED, COMPLETED]) => setCounts({ ALL, ESCALATED, FLAGGED, COMPLETED }))
+    Promise.all([
+      total({}),
+      total({ dueSoon: true }),
+      total({ status: 'ESCALATED' }),
+      total({ flagged: true }),
+      total({ status: 'COMPLETED' }),
+    ])
+      .then(([ALL, DUE_SOON, ESCALATED, FLAGGED, COMPLETED]) => setCounts({ ALL, DUE_SOON, ESCALATED, FLAGGED, COMPLETED }))
       .catch(() => undefined);
   }, [api, data]);
 
@@ -242,7 +289,7 @@ function CaseInbox() {
           onChange={(v) => reset(setCategory)((v || undefined) as RequestCategory | undefined)}
           options={[{ value: '', label: 'Any category' }, ...REQUEST_CATEGORIES.map((value) => ({ value, label: CATEGORY_LABEL[value] }))]}
         />
-        {(view === 'ALL' || view === 'FLAGGED') && (
+        {(view === 'ALL' || view === 'FLAGGED' || view === 'DUE_SOON') && (
           <FilterSelect
             label="Status"
             value={status ?? ''}
@@ -277,9 +324,9 @@ function CaseInbox() {
                 <col className="w-[22%]" />
                 <col />
                 <col className="hidden w-[17%] xl:table-column" />
-                <col className="w-[13%]" />
                 <col className="w-[12%]" />
-                <col className="w-[10%]" />
+                <col className="w-[12%]" />
+                <col className="w-[11%]" />
               </colgroup>
               <THead>
                 <tr>
@@ -288,7 +335,7 @@ function CaseInbox() {
                   <Th className="hidden xl:table-cell">Category</Th>
                   <Th>Documents</Th>
                   <Th>Status</Th>
-                  <Th className="text-right">Received</Th>
+                  <Th className="text-right">Due</Th>
                 </tr>
               </THead>
               <tbody>
@@ -335,8 +382,8 @@ function CaseInbox() {
                         <CaseStatusBadge status={STATUS_LABEL[c.status] as StatusLabel} />
                       )}
                     </Td>
-                    <Td className="text-right text-ink-secondary tnum">
-                      <span title={formatCaseDate(c.receivedAt ?? c.createdAt)}>{formatRelative(c.receivedAt ?? c.createdAt)}</span>
+                    <Td className="text-right tnum">
+                      <DueCell c={c} />
                     </Td>
                   </Tr>
                 ))}

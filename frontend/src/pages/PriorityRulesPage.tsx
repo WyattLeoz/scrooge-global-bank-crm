@@ -122,6 +122,14 @@ function ConditionsForm({ rule, onChange }: { rule: PriorityRule; onChange: (rul
         value={w.noChangeForDays ?? ''}
         onChange={(e) => set({ noChangeForDays: number(e.target.value) })}
       />
+      <TextField
+        label="Due within (hours)"
+        hint="Overdue cases match too; 0 means overdue only"
+        type="number"
+        min={0}
+        value={w.dueWithinHours ?? ''}
+        onChange={(e) => set({ dueWithinHours: number(e.target.value) })}
+      />
       <SelectField
         label="Category confirmed?"
         value={yesNoValue(w.categoryUnconfirmed)}

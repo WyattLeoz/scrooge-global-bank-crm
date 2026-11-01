@@ -12,6 +12,8 @@ test('a rule reads as plain words an agent can check', () => {
     'the client has waited 24+ hours for a reply, and the email mentions S$1,000.00 or more, and not flagged',
   );
   assert.equal(describeRule({ name: 'Empty', when: {} }), 'No conditions yet: add at least one');
+  assert.equal(describeRule({ name: 'Late', when: { dueWithinHours: 0 } }), 'overdue');
+  assert.equal(describeRule({ name: 'Soon', when: { dueWithinHours: 24 } }), 'due within 24 hours, or overdue');
 });
 
 test('saving drops blank words and empty lists, as the service stores rules', () => {

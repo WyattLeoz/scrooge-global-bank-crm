@@ -5,6 +5,7 @@ import com.scrooge.crm.clientrequest.domain.CaseStatus;
 import com.scrooge.crm.clientrequest.domain.RequestCase;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
 import com.scrooge.crm.clientrequest.domain.context.TransactionInsights;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -36,6 +37,8 @@ public record PriorityRule(String name, Conditions when) {
      * @param amountAtLeast       the email mentions an amount (S$, SGD or $) of at least this much
      * @param categoryUnconfirmed true: the automatic category still needs confirming; false: it does not
      * @param flagged             true: the agent flagged it; false: they did not
+     * @param dueWithinHours      the case is due within this many hours, or already overdue; 0 for overdue only.
+     *                            Left out of saved rules when not used, so the previous release can still read them.
      */
     public record Conditions(
         Set<RequestCategory> categories,
@@ -46,8 +49,16 @@ public record PriorityRule(String name, Conditions when) {
         Integer noChangeForDays,
         BigDecimal amountAtLeast,
         Boolean categoryUnconfirmed,
-        Boolean flagged
+        Boolean flagged,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer dueWithinHours
     ) {
+
+        public Conditions(Set<RequestCategory> categories, Set<CaseStatus> statuses, List<String> words, Integer clientWaitingHours,
+                          Integer openForDays, Integer noChangeForDays, BigDecimal amountAtLeast, Boolean categoryUnconfirmed,
+                          Boolean flagged) {
+            this(categories, statuses, words, clientWaitingHours, openForDays, noChangeForDays, amountAtLeast, categoryUnconfirmed,
+                flagged, null);
+        }
     }
 
     /** Why the case matches, one phrase per condition, or empty when it does not. */
@@ -99,6 +110,17 @@ public record PriorityRule(String name, Conditions when) {
             if (facts.flagged() != c.flagged()) return Optional.empty();
             because.add(c.flagged() ? "you flagged it" : "not flagged");
         }
+        if (c.dueWithinHours() != null) {
+            if (rc.dueAt() == null) return Optional.empty();
+            if (facts.now().isBefore(rc.dueAt())) {
+                long hours = Duration.between(facts.now(), rc.dueAt()).toHours();
+                if (hours >= c.dueWithinHours()) return Optional.empty();
+                because.add(hours == 0 ? "due within the hour" : "due in " + hours + (hours == 1 ? " hour" : " hours"));
+            } else {
+                long late = Duration.between(rc.dueAt(), facts.now()).toHours();
+                because.add(late == 0 ? "just past its due time" : "overdue by " + late + (late == 1 ? " hour" : " hours"));
+            }
+        }
         return Optional.of(List.copyOf(because));
     }
 
@@ -126,6 +148,7 @@ public record PriorityRule(String name, Conditions when) {
         if (c.amountAtLeast() != null) parts.add("amount at least " + TransactionInsights.money(c.amountAtLeast()));
         if (c.categoryUnconfirmed() != null) parts.add(c.categoryUnconfirmed() ? "category unconfirmed" : "category confirmed");
         if (c.flagged() != null) parts.add(c.flagged() ? "flagged" : "not flagged");
+        if (c.dueWithinHours() != null) parts.add(c.dueWithinHours() == 0 ? "overdue" : "due within " + c.dueWithinHours() + " hours");
         return String.join("; ", parts);
     }
 }

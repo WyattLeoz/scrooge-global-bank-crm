@@ -49,6 +49,8 @@ public class CaseService {
     private final CaseAttachmentRepository attachments;
     private final ReplyDraftUseRepository draftUses;
     private final com.scrooge.crm.clientrequest.domain.documents.AttachmentReadingRepository readings;
+    private final com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNoteRepository meetingNotes;
+    private final RepeatDismissalRepository dismissals;
     private final CaseTransitionPolicy policy;
     private final AgentClientAccessPort clientAccess;
     private final PriorityService priorities;
@@ -64,6 +66,8 @@ public class CaseService {
         CaseAttachmentRepository attachments,
         ReplyDraftUseRepository draftUses,
         com.scrooge.crm.clientrequest.domain.documents.AttachmentReadingRepository readings,
+        com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNoteRepository meetingNotes,
+        RepeatDismissalRepository dismissals,
         AgentClientAccessPort clientAccess,
         PriorityService priorities,
         Clock clock
@@ -77,6 +81,8 @@ public class CaseService {
         this.attachments = attachments;
         this.draftUses = draftUses;
         this.readings = readings;
+        this.meetingNotes = meetingNotes;
+        this.dismissals = dismissals;
         this.policy = new CaseTransitionPolicy();
         this.clientAccess = clientAccess;
         this.priorities = priorities;
@@ -89,9 +95,20 @@ public class CaseService {
         Instant now = clock.instant();
         RequestCase created = cases.save(RequestCase.open(
             nextCaseNumber(now), command.category(), command.clientName(), command.clientRef(), command.details(), callerUserId(agentId), now));
-        record(created, new CaseEvent(created.id(), CaseEventType.CREATED, agentId, null, CaseStatus.NEW, null, now));
+        record(created, new CaseEvent(created.id(), CaseEventType.CREATED, agentId, null, CaseStatus.NEW, proposedNote(command), now));
         addRequirements(created);
         return detail(created, agentId);
+    }
+
+    /** Says on the timeline that AI proposed the case and the agent opened it. */
+    private static String proposedNote(CreateCaseCommand command) {
+        if (command.proposedFrom() == null) {
+            return null;
+        }
+        return switch (command.proposedFrom()) {
+            case DEBRIEF -> "Proposed by AI from the agent's notes after talking to the client; opened by the agent";
+            case TRANSCRIPT -> "Proposed by AI from a meeting transcript with the client; opened by the agent";
+        };
     }
 
     /** Opens a case from a client's email. Returns the new case number. */
@@ -110,13 +127,26 @@ public class CaseService {
         return created.caseNumber();
     }
 
-    /** The open case a new email in {@code threadId} belongs to, if there is one. */
+    /**
+     * The open case a new email in {@code threadId} belongs to, if there is one. A case merged as a repeat is closed, and later
+     * mail in its thread goes to the case it was merged into while that one is open.
+     */
     @Transactional(readOnly = true)
     public Optional<RequestCase> openCaseInThread(String agentId, String threadId) {
         if (threadId == null) {
             return Optional.empty();
         }
-        return cases.findFirstByAssignedUserIdAndSourceThreadIdAndStatusNotInOrderByCreatedAtDesc(callerUserId(agentId), threadId, CLOSED);
+        UUID userId = callerUserId(agentId);
+        Optional<RequestCase> open = cases.findFirstByAssignedUserIdAndSourceThreadIdAndStatusNotInOrderByCreatedAtDesc(userId, threadId, CLOSED);
+        if (open.isPresent()) {
+            return open;
+        }
+        Optional<RequestCase> merged = cases.findFirstByAssignedUserIdAndSourceThreadIdAndMergedIntoIdNotNullOrderByCreatedAtDesc(userId, threadId);
+        // A case merged into one that was itself merged later: follow the chain, a few steps at most.
+        for (int step = 0; step < 5 && merged.isPresent() && merged.get().mergedIntoId() != null; step++) {
+            merged = cases.findById(merged.get().mergedIntoId());
+        }
+        return merged.filter(c -> !c.status().isTerminal() && c.assignedTo(userId));
     }
 
     /**
@@ -163,13 +193,21 @@ public class CaseService {
     @Transactional(readOnly = true)
     public Page<CaseView> list(String agentId, CaseStatus status, RequestCategory category, boolean flaggedOnly, Integer priority,
                                boolean byPriority, int page, int size) {
+        return list(agentId, status, category, flaggedOnly, priority, byPriority, false, page, size);
+    }
+
+    /** @param dueSoon only open cases due within a day ({@link CaseDeadlines#DUE_SOON}) or already overdue */
+    @Transactional(readOnly = true)
+    public Page<CaseView> list(String agentId, CaseStatus status, RequestCategory category, boolean flaggedOnly, Integer priority,
+                               boolean byPriority, boolean dueSoon, int page, int size) {
         Sort newest = Sort.by(Sort.Direction.DESC, "updatedAt");
+        Instant dueBy = dueSoon ? clock.instant().plus(CaseDeadlines.DUE_SOON) : null;
         if (staffReads.isAdministrator()) {
-            Page<RequestCase> found = cases.findAll(CaseSearchSpecification.forClients(staffReads.clientIds(), status, category),
+            Page<RequestCase> found = cases.findAll(CaseSearchSpecification.forClients(staffReads.clientIds(), status, category, dueBy),
                 PageRequest.of(page, size, newest));
             return withViews(found, agentId, Map.of());
         }
-        var spec = CaseSearchSpecification.forAgent(callerUserId(agentId), agentId, status, category, flaggedOnly);
+        var spec = CaseSearchSpecification.forAgent(callerUserId(agentId), agentId, status, category, flaggedOnly, dueBy);
         List<PriorityRule> rules = priorities.rulesFor(agentId).rules();
         if (priority == null && !byPriority) {
             Page<RequestCase> found = cases.findAll(spec, PageRequest.of(page, size, newest));
@@ -229,6 +267,60 @@ public class CaseService {
         return detail(load(caseNumber, agentId), agentId);
     }
 
+    /** How long after a case is completed it is still brought up for a check-in with the client. */
+    public static final java.time.Duration RECENTLY_COMPLETED = java.time.Duration.ofDays(30);
+
+    /**
+     * The agent's own cases that matter when getting back to a client: the open ones, soonest due first, so no one pitches
+     * a product to a client waiting on a fix, and the ones completed in the last {@link #RECENTLY_COMPLETED}, for a check-in.
+     * An administrator has no follow-ups and gets none.
+     */
+    @Transactional(readOnly = true)
+    public ClientCases clientCases(String agentId) {
+        if (staffReads.isAdministrator()) {
+            return new ClientCases(List.of(), List.of());
+        }
+        UUID userId = callerUserId(agentId);
+        Instant now = clock.instant();
+        List<CaseView> open = cases.findByAssignedUserIdAndStatusNotInOrderByDueAtAsc(userId, CLOSED).stream()
+            .map(c -> view(c, false, false, null))
+            .toList();
+        List<ClientCases.Completed> completed = cases.findCompletedSince(userId, CaseStatus.COMPLETED, now.minus(RECENTLY_COMPLETED)).stream()
+            .map(row -> new ClientCases.Completed((RequestCase) row[0], (Instant) row[1]))
+            .toList();
+        return new ClientCases(open, completed);
+    }
+
+    /** @param open each with its deadline state; flags, checklist and priority are not worked out here */
+    public record ClientCases(List<CaseView> open, List<Completed> completed) {
+
+        public record Completed(RequestCase requestCase, Instant completedAt) {
+        }
+    }
+
+    /** How many closed cases {@link #similar} looks through. */
+    private static final int SIMILAR_POOL = 200;
+
+    /**
+     * How the agent's own closed cases in this case's category ended, and the closest few. Only for the case's own agent: an
+     * administrator reading it gets none.
+     */
+    @Transactional(readOnly = true)
+    public SimilarCases similar(String caseNumber, String agentId) {
+        RequestCase requestCase = load(caseNumber, agentId);
+        if (!requestCase.assignedTo(callerUserId(agentId))) {
+            return SimilarCases.NONE;
+        }
+        List<SimilarCases.Closed> closed = cases.findClosedSince(requestCase.assignedUserId(), requestCase.category(), CLOSED,
+                clock.instant().minus(SimilarCases.LOOK_BACK), PageRequest.of(0, SIMILAR_POOL)).stream()
+            .map(row -> new SimilarCases.Closed((RequestCase) row[0], (Instant) row[1]))
+            .toList();
+        Map<UUID, List<CaseRequirement>> checklists = closed.isEmpty() ? Map.of()
+            : requirements.findByCaseIdInOrderByPositionAsc(closed.stream().map(c -> c.requestCase().id()).toList()).stream()
+                .collect(Collectors.groupingBy(CaseRequirement::caseId));
+        return SimilarCases.of(requestCase, closed, checklists);
+    }
+
     /** This client's other cases the caller may see, newest first: an agent's own, or all for an administrator. */
     @Transactional(readOnly = true)
     public List<RequestCase> otherCasesForClient(String caseNumber, String agentId) {
@@ -257,6 +349,16 @@ public class CaseService {
         if (command.clientName() != null || command.clientRef() != null || command.details() != null) {
             requestCase.edit(command.clientName(), command.clientRef(), command.details(), now);
             record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null, "Case details updated", now));
+        }
+        Instant dueBefore = requestCase.dueAt();
+        if (command.dueAt() != null) {
+            if (!command.dueAt().isAfter(requestCase.createdAt())) {
+                throw new CaseValidationException("dueAt", "The due date must be after the case opened");
+            }
+            if (requestCase.changeDueAt(command.dueAt(), now)) {
+                record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null,
+                    "Due date changed from " + day(dueBefore) + " to " + day(requestCase.dueAt()), now));
+            }
         }
         return detail(requestCase, agentId);
     }
@@ -291,6 +393,77 @@ public class CaseService {
         Instant now = clock.instant();
         requestCase.moveTo(target, now);
         record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.STATUS_CHANGED, agentId, from, target, trimmedReason, now));
+        return detail(requestCase, agentId);
+    }
+
+    /**
+     * Merges a repeat into the earlier case it repeats, once the agent confirms. The repeat's emails, attachments and meeting
+     * notes move to the earlier case, what the repeat already settled on its checklist settles the same pending items there,
+     * and the repeat is rejected, pointing at the case that carries on. Both timelines say so. Returns the case that carries on.
+     */
+    @Transactional
+    public CaseDetail merge(String caseNumber, String agentId, String intoCaseNumber) {
+        RequestCase repeat = loadOpen(caseNumber, agentId);
+        RequestCase original = loadOpen(intoCaseNumber, agentId);
+        if (repeat.id().equals(original.id())) {
+            throw new CaseValidationException("into", "A case cannot be merged into itself");
+        }
+        if (!repeat.clientRef().equals(original.clientRef())) {
+            throw new CaseValidationException("into", "Only cases for the same client can be merged");
+        }
+        if (!policy.permits(repeat.status(), CaseStatus.REJECTED)) {
+            throw new CaseValidationException("into", "An approved case cannot be merged; complete it instead");
+        }
+        Instant now = clock.instant();
+        List<String> moved = new java.util.ArrayList<>();
+        int emails = messages.moveToCase(repeat.id(), original.id());
+        int files = attachments.moveToCase(repeat.id(), original.id());
+        int notes = meetingNotes.moveToCase(repeat.id(), original.id());
+        if (emails > 0) moved.add(count(emails, "email"));
+        if (files > 0) moved.add(count(files, "attachment"));
+        if (notes > 0) moved.add(count(notes, "meeting note"));
+        int settled = settleFrom(repeat, original, agentId, now);
+        CaseStatus from = repeat.status();
+        repeat.mergeInto(original, now);
+        record(repeat, new CaseEvent(repeat.id(), CaseEventType.STATUS_CHANGED, agentId, from, CaseStatus.REJECTED,
+            "Merged into " + original.caseNumber() + " as a repeat", now));
+        original.touch(now);
+        record(original, new CaseEvent(original.id(), CaseEventType.EDITED, agentId, null, null,
+            repeat.caseNumber() + " merged into this case as a repeat"
+                + (moved.isEmpty() ? "" : "; moved " + String.join(", ", moved))
+                + (settled == 0 ? "" : "; " + count(settled, "checklist item") + " settled from it"), now));
+        return detail(original, agentId);
+    }
+
+    /** Settles the original's pending checklist items with what the repeat already settled. Returns how many. */
+    private int settleFrom(RequestCase repeat, RequestCase original, String agentId, Instant now) {
+        Map<RequirementCode, CaseRequirement> settled = requirements.findByCaseIdOrderByPositionAsc(repeat.id()).stream()
+            .filter(r -> r.status() != RequirementStatus.PENDING)
+            .collect(Collectors.toMap(CaseRequirement::code, Function.identity()));
+        int carried = 0;
+        for (CaseRequirement pending : requirements.findByCaseIdOrderByPositionAsc(original.id())) {
+            CaseRequirement done = settled.get(pending.code());
+            if (pending.status() == RequirementStatus.PENDING && done != null) {
+                pending.update(done.status(), done.attachmentId(),
+                    truncate("From " + repeat.caseNumber() + (done.note() == null ? "" : ": " + done.note()), MAX_NOTE), agentId, now);
+                carried++;
+            }
+        }
+        return carried;
+    }
+
+    /** The agent says this case is not a repeat of the other, which is then not suggested again. */
+    @Transactional
+    public CaseDetail notARepeat(String caseNumber, String agentId, String otherCaseNumber) {
+        RequestCase requestCase = loadOpen(caseNumber, agentId);
+        RequestCase other = load(otherCaseNumber, agentId);
+        if (!dismissals.existsByCaseIdAndOtherCaseId(requestCase.id(), other.id())) {
+            Instant now = clock.instant();
+            dismissals.save(new RepeatDismissal(requestCase.id(), other.id(), agentId, now));
+            requestCase.touch(now);
+            record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null,
+                "Marked as not a repeat of " + other.caseNumber(), now));
+        }
         return detail(requestCase, agentId);
     }
 
@@ -457,7 +630,8 @@ public class CaseService {
     }
 
     private CaseView view(RequestCase requestCase, boolean flaggedByMe, boolean requirementsOutstanding, PriorityMatch priority) {
-        return new CaseView(requestCase, flaggedByMe, policy.nextStatuses(requestCase.status()), requirementsOutstanding, priority);
+        return new CaseView(requestCase, flaggedByMe, policy.nextStatuses(requestCase.status()), requirementsOutstanding, priority,
+            CaseDeadlines.state(requestCase.status(), requestCase.dueAt(), clock.instant()));
     }
 
     private CaseDetail detail(RequestCase requestCase, String agentId) {
@@ -473,7 +647,24 @@ public class CaseService {
             checklist,
             messages.findByCaseIdOrderByOccurredAtAsc(requestCase.id()),
             files,
-            files.isEmpty() ? List.of() : readings.findByAttachmentIdIn(files.stream().map(CaseAttachment::id).toList()));
+            files.isEmpty() ? List.of() : readings.findByAttachmentIdIn(files.stream().map(CaseAttachment::id).toList()),
+            repeatOf(requestCase, agentId).orElse(null),
+            requestCase.mergedIntoId() == null ? null : cases.findById(requestCase.mergedIntoId()).map(RequestCase::caseNumber).orElse(null));
+    }
+
+    /** Only the case's own agent is offered a merge; an administrator reading it is not. */
+    private Optional<RepeatCases.Suggestion> repeatOf(RequestCase requestCase, String agentId) {
+        if (requestCase.status().isTerminal() || !requestCase.assignedTo(callerUserId(agentId))) {
+            return Optional.empty();
+        }
+        List<RequestCase> others = cases.findByAssignedUserIdAndClientRefAndCategoryAndStatusNotIn(
+            requestCase.assignedUserId(), requestCase.clientRef(), requestCase.category(), CLOSED);
+        Set<UUID> dismissed = dismissals.findByCaseId(requestCase.id()).stream().map(RepeatDismissal::otherCaseId).collect(Collectors.toSet());
+        return RepeatCases.find(requestCase, others, dismissed);
+    }
+
+    private static String count(int n, String thing) {
+        return n + " " + thing + (n == 1 ? "" : "s");
     }
 
     /** The case's details field: the email itself, kept within the column's practical size. */
@@ -502,6 +693,12 @@ public class CaseService {
             case TRANSACTION_DISPUTE -> "Transaction dispute";
             case GENERAL_ENQUIRY -> "General enquiry";
         };
+    }
+
+    /** A day in Singapore, as on the timeline: "4 Nov 2026". */
+    private static String day(Instant at) {
+        return at == null ? "none" : java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+            .format(at.atZone(java.time.ZoneId.of("Asia/Singapore")));
     }
 
     private static String statusLabel(RequirementStatus status) {

@@ -57,6 +57,39 @@ export interface CaseSummary {
   replyByEmail: boolean;
   /** The first of the agent's priority rules the case matches; null when none does or the case is closed. */
   priority: PriorityMatch | null;
+  /** When the client is owed an answer: working days after opening, by category. Null only for a few cases opened during a rollout. */
+  dueAt: string | null;
+  /** How an open case stands against its deadline; null when closed or it has none. */
+  deadline: DeadlineState | null;
+}
+
+/** DUE_SOON is within a day. */
+export type DeadlineState = 'ON_TRACK' | 'DUE_SOON' | 'OVERDUE';
+
+/** One of the agent's open cases, as Follow-ups needs it: no details or email text. */
+export interface OpenClientCase {
+  caseNumber: string;
+  /** The Client Management client id. */
+  clientRef: string;
+  clientName: string;
+  category: RequestCategory;
+  status: CaseStatus;
+  dueAt: string | null;
+  deadline: DeadlineState | null;
+}
+
+export interface CompletedClientCase {
+  caseNumber: string;
+  clientRef: string;
+  clientName: string;
+  category: RequestCategory;
+  completedAt: string;
+}
+
+/** The agent's open cases, soonest due first, and those completed in the last 30 days. */
+export interface ClientCases {
+  open: OpenClientCase[];
+  completed: CompletedClientCase[];
 }
 
 /** Rule number (1 is most urgent), the rule's name, and why the case matches it. */
@@ -78,6 +111,8 @@ export interface PriorityConditions {
   amountAtLeast?: number | null;
   categoryUnconfirmed?: boolean | null;
   flagged?: boolean | null;
+  /** Due within this many hours or already overdue; 0 means overdue only. */
+  dueWithinHours?: number | null;
 }
 
 export interface PriorityRule {
@@ -241,6 +276,43 @@ export interface CaseDetail {
   requirements: CaseRequirement[];
   messages: CaseMessage[];
   attachments: CaseAttachment[];
+  /** The earlier open case this one looks like a repeat of, offered only to the case's own agent. */
+  repeatOf?: RepeatSuggestion | null;
+  /** The case this one was merged into as a repeat. */
+  mergedInto?: string | null;
+}
+
+/** How the agent's own closed cases in a case's category ended. Fixed fields only: no details, notes or email text. */
+export interface SimilarCases {
+  completed: number;
+  rejected: number;
+  /** Median hours from opening to completion; null when none was completed. */
+  typicalHours: number | null;
+  /** How often each checklist item was received or not needed, over the completed cases. */
+  checklist: { code: string; label: string; received: number; notApplicable: number; of: number }[];
+  /** The closest few: most in common with this case, then most recently closed. */
+  closest: SimilarCase[];
+}
+
+export interface SimilarCase {
+  caseNumber: string;
+  outcome: CaseStatus;
+  openedAt: string;
+  closedAt: string;
+  hoursTaken: number;
+  checklist: { code: string; label: string; status: RequirementStatus }[];
+  /** What it shares with this case; empty when it is listed for being recent. */
+  inCommon: string[];
+}
+
+/** An earlier open case for the same client and category that this one seems to repeat. Nothing merges until the agent says so. */
+export interface RepeatSuggestion {
+  caseNumber: string;
+  status: CaseStatus;
+  createdAt: string;
+  subject: string | null;
+  /** Same client and category, when it opened, then what the two have in common. */
+  reasons: string[];
 }
 
 export type ContextStatus = 'AVAILABLE' | 'NOT_LINKED' | 'NOT_VISIBLE' | 'UNAVAILABLE';
@@ -303,10 +375,17 @@ export interface NewCase {
   details: string;
 }
 
+/** A case AI proposed from a Client Memory reading, opened by the Agent; its timeline says what it was proposed from. */
+export interface ProposedCase extends NewCase {
+  proposedFrom: MemorySource;
+}
+
 export interface CaseListQuery {
   status?: CaseStatus;
   category?: RequestCategory;
   flagged?: boolean;
+  /** Only open cases due within a day or already overdue. */
+  dueSoon?: boolean;
   /** A rule number, or 0 for open cases no rule matches. */
   priority?: number;
   /** Most urgent first, or most recently changed first. */
@@ -404,15 +483,18 @@ const cases = (caseNumber: string) => `/cases/${encodeURIComponent(caseNumber)}`
 
 export function createCasesApi(agentId: string) {
   return {
-    list: ({ status, category, flagged, priority, sort, page = 0, size = 20 }: CaseListQuery = {}) => {
+    list: ({ status, category, flagged, dueSoon, priority, sort, page = 0, size = 20 }: CaseListQuery = {}) => {
       const params = new URLSearchParams({ page: String(page), size: String(size) });
       if (status) params.set('status', status);
       if (category) params.set('category', category);
       if (flagged) params.set('flagged', 'true');
+      if (dueSoon) params.set('dueSoon', 'true');
       if (priority !== undefined) params.set('priority', String(priority));
       if (sort) params.set('sort', sort);
       return call<CasePage>(agentId, `/cases?${params}`);
     },
+    /** My open and recently completed cases, for warnings and check-ins on Follow-ups. */
+    byClient: () => call<ClientCases>(agentId, '/cases/by-client'),
     priorityRules: () => call<AgentPriorityRules>(agentId, '/cases/priority-rules'),
     savePriorityRules: (rules: PriorityRule[]) =>
       call<AgentPriorityRules>(agentId, '/cases/priority-rules', { method: 'PUT', body: { rules } }),
@@ -424,8 +506,9 @@ export function createCasesApi(agentId: string) {
         body: { instruction, current },
       }),
     get: (caseNumber: string) => call<CaseDetail>(agentId, cases(caseNumber)),
-    create: (body: NewCase) => call<CaseDetail>(agentId, '/cases', { method: 'POST', body }),
-    edit: (caseNumber: string, body: Partial<NewCase>) => call<CaseDetail>(agentId, cases(caseNumber), { method: 'PATCH', body }),
+    create: (body: NewCase | ProposedCase) => call<CaseDetail>(agentId, '/cases', { method: 'POST', body }),
+    edit: (caseNumber: string, body: Partial<NewCase> & { dueAt?: string }) =>
+      call<CaseDetail>(agentId, cases(caseNumber), { method: 'PATCH', body }),
     changeStatus: (caseNumber: string, targetStatus: CaseStatus, reason?: string, profileChanges?: ProfileChanges) =>
       call<CaseDetail>(agentId, `${cases(caseNumber)}/status`, { method: 'POST', body: { targetStatus, reason, profileChanges } }),
     confirmCategory: (caseNumber: string) => call<CaseDetail>(agentId, `${cases(caseNumber)}/category/confirm`, { method: 'POST' }),
@@ -450,6 +533,12 @@ export function createCasesApi(agentId: string) {
       (await send(agentId, `${cases(caseNumber)}/attachments/${encodeURIComponent(attachmentId)}`, { accept: '*/*' })).blob(),
     readAttachment: (caseNumber: string, attachmentId: string) =>
       call<CaseDetail>(agentId, `${cases(caseNumber)}/attachments/${encodeURIComponent(attachmentId)}/reading`, { method: 'POST' }),
+    similar: (caseNumber: string) => call<SimilarCases>(agentId, `${cases(caseNumber)}/similar`),
+    /** Merges this case into the earlier one it repeats; answers with the case that carries on. */
+    merge: (caseNumber: string, into: string) =>
+      call<CaseDetail>(agentId, `${cases(caseNumber)}/merge`, { method: 'POST', body: { caseNumber: into } }),
+    notARepeat: (caseNumber: string, of: string) =>
+      call<CaseDetail>(agentId, `${cases(caseNumber)}/not-a-repeat`, { method: 'POST', body: { caseNumber: of } }),
     flag: (caseNumber: string) => call<CaseDetail>(agentId, `${cases(caseNumber)}/flag`, { method: 'PUT' }),
     unflag: (caseNumber: string) => call<CaseDetail>(agentId, `${cases(caseNumber)}/flag`, { method: 'DELETE' }),
   };
@@ -599,6 +688,14 @@ export interface MemoryPromise {
   remindOn: string;
 }
 
+/** A problem the client raised that a case could settle. Nothing is opened until the Agent opens it. */
+export interface ProposedIssue {
+  category: RequestCategory;
+  about: string;
+  quote: string;
+  atSeconds: number | null;
+}
+
 /** What the case service found worth remembering. Nothing is stored until the Agent saves it as notes. */
 export interface MemoryReading {
   clientId: string;
@@ -608,6 +705,8 @@ export interface MemoryReading {
   shortened: boolean;
   moments: MemoryMoment[];
   promises: MemoryPromise[];
+  /** Absent from a case service older than case proposals. */
+  issues?: ProposedIssue[];
   modelId: string;
 }
 

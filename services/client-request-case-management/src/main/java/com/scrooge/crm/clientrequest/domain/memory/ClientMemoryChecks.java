@@ -1,5 +1,7 @@
 package com.scrooge.crm.clientrequest.domain.memory;
 
+import com.scrooge.crm.clientrequest.domain.RequestCategory;
+import com.scrooge.crm.clientrequest.domain.classification.KeywordClassifier;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingFactChecks;
 import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.Sentence;
 import com.scrooge.crm.clientrequest.domain.memory.MemoryDates.When;
@@ -17,7 +19,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The prompt for reading a conversation with a client for what to remember, and the checks every answer goes through.
  * As with {@link MeetingFactChecks}, the model reads and code decides: a moment needs its quote word for word in one line,
- * a promise needs its quote in a line the agent spoke, a date is worked out here from what the model says was said, and
+ * a promise needs its quote in a line the agent spoke, an issue to open as a case needs its quote in a line the client spoke
+ * (in the agent's own notes, any line), a date is worked out here from what the model says was said, and
  * only when that line talks about time. Everything kept is short and masked. Pure.
  */
 public final class ClientMemoryChecks {
@@ -26,6 +29,7 @@ public final class ClientMemoryChecks {
     public static final int MAX_TOKENS = 1_500;
     static final int MAX_MOMENTS = 8;
     static final int MAX_PROMISES = 5;
+    static final int MAX_ISSUES = 3;
     static final int MAX_LABEL_CHARS = 80;
     static final int MAX_QUOTE_CHARS = 300;
     static final int MIN_QUOTE_CHARS = 3;
@@ -40,12 +44,19 @@ public final class ClientMemoryChecks {
         keep in touch at the right time. Answer with one JSON object and nothing else:
         {"moments": [{"kind": "FAMILY", "about": "Daughter Rachel's wedding", "quote": "exact words",
           "when": {"year": null, "month": 3, "day": null, "weekday": null, "inDays": null, "inWeeks": null, "inMonths": null}}],
-         "promises": [{"what": "Send the new fixed deposit rates", "quote": "exact words", "when": {"weekday": "FRIDAY"}}]}
+         "promises": [{"what": "Send the new fixed deposit rates", "quote": "exact words", "when": {"weekday": "FRIDAY"}}],
+         "issues": [{"category": "TRANSACTION_DISPUTE", "about": "Charged twice at Lazada", "quote": "exact words"}]}
         moments: things in the client's life worth remembering, at most 8. kind is FAMILY (family events and people),
         PERSONAL (their own milestones, health, travel, hobbies, worries), PREFERENCE (how they like to be contacted or
         served), or FOLLOW_UP (money matters and plans to come back to, such as a deposit maturing, a home or car purchase,
         retirement, school fees). about is a short label of at most 10 words.
         promises: things the AGENT said they would do (lines marked agent), at most 5. what is a short label.
+        issues: problems the CLIENT raised that the bank has to act on, each a possible case, at most 3. category is
+        TRANSACTION_DISPUTE (a charge they don't recognise, were charged twice or the wrong amount for, want refunded, or a
+        lost or stolen card), PERSONAL_DETAILS_CHANGE (they moved, or changed their name, phone or email) or GENERAL_ENQUIRY
+        (a question about their own accounts the agent could not answer there and then). A charge the client questions is
+        always TRANSACTION_DISPUTE, never GENERAL_ENQUIRY. about is a short label of at most 10 words. Leave out anything
+        already sorted out in the conversation, and products the client asked about.
         quote must be exact words copied from one line, never reworded or joined across lines.
         when: only what the line says about time, counted by you from nothing: month and day as numbers when a date or
         month is said (year only if said), weekday in capitals for "on Friday" or "by Friday", inDays for "tomorrow" (1) or
@@ -73,11 +84,20 @@ public final class ClientMemoryChecks {
     public record Promise(String what, String quote, Integer atSeconds, LocalDate dueOn, LocalDate remindOn) {
     }
 
-    public record Found(List<Moment> moments, List<Promise> promises) {
+    /** A problem the client raised, for the agent to open as a case with one tap. Nothing is opened without them. */
+    public record Issue(RequestCategory category, String about, String quote, Integer atSeconds) {
+    }
+
+    public record Found(List<Moment> moments, List<Promise> promises, List<Issue> issues) {
 
         public Found {
             moments = List.copyOf(moments);
             promises = List.copyOf(promises);
+            issues = List.copyOf(issues);
+        }
+
+        public Found(List<Moment> moments, List<Promise> promises) {
+            this(moments, promises, List.of());
         }
     }
 
@@ -104,13 +124,48 @@ public final class ClientMemoryChecks {
         }
         List<JsonNode> moments = items(root, "moments");
         List<JsonNode> promises = items(root, "promises");
-        if (moments == null || promises == null) {
+        List<JsonNode> issues = items(root, "issues");
+        if (moments == null || promises == null || issues == null) {
             return Optional.empty();
         }
         List<Sentence> readable = parsed.sentences().stream().filter(s -> !MeetingFactChecks.looksLikeInstruction(s.text())).toList();
         List<Sentence> agentSide = readable.stream().filter(s -> s.speaker().equals(agent)).toList();
+        // In the agent's own notes every line is theirs, and tells what the client said.
+        List<Sentence> clientSide = parsed.hasSpeakers() ? readable.stream().filter(s -> !s.speaker().equals(agent)).toList() : readable;
         return Optional.of(new Found(keptMoments(moments, readable, meeting, today, timed),
-            keptPromises(promises, agentSide, meeting, today, timed)));
+            keptPromises(promises, agentSide, meeting, today, timed), keptIssues(issues, clientSide, timed)));
+    }
+
+    /**
+     * Issues whose quote is in a line the client spoke, in a known category. Dispute wording is never left a general enquiry,
+     * whatever the model said: a misfiled dispute would miss its deadline.
+     */
+    private static List<Issue> keptIssues(List<JsonNode> nodes, List<Sentence> clientSide, boolean timed) {
+        List<Issue> kept = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (JsonNode node : nodes) {
+            RequestCategory category = category(text(node.get("category")));
+            String about = label(text(node.get("about")));
+            String quote = text(node.get("quote"));
+            Optional<Sentence> source = source(quote, clientSide);
+            if (category == null || about == null || source.isEmpty() || kept.size() >= MAX_ISSUES || !seen.add(MeetingFactChecks.key(quote))) {
+                continue;
+            }
+            if (category == RequestCategory.GENERAL_ENQUIRY
+                && (KeywordClassifier.mentionsDispute(quote) || KeywordClassifier.mentionsDispute(about))) {
+                category = RequestCategory.TRANSACTION_DISPUTE;
+            }
+            kept.add(new Issue(category, about, shortQuote(quote), timed ? source.get().startSeconds() : null));
+        }
+        return kept;
+    }
+
+    private static RequestCategory category(String value) {
+        try {
+            return value == null ? null : RequestCategory.valueOf(upper(value));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private static List<Moment> keptMoments(List<JsonNode> nodes, List<Sentence> readable, LocalDate meeting, LocalDate today,
