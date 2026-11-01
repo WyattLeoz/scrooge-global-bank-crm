@@ -23,6 +23,9 @@ spring:
     schemas: client_management
     # Migration history is owned and released with Client Management.
     locations: classpath:db/migration/client-management
+    # A session-level lock, so CREATE INDEX CONCURRENTLY (V27) doesn't wait forever on Flyway's own transaction.
+    postgresql:
+      transactional-lock: false
 
 management:
   endpoints:

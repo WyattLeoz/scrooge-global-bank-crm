@@ -79,7 +79,7 @@ Client Memory keeps what clients share and brings it back at the right time.
   - identifiers become keyed codes;
   - a client's gender, age band and postal area are blanked when too few clients share them.
 
-  It includes how agents use Draft reply: how often, whether the AI or the standard reply wrote it, and how much agents changed it before sending. Most exports read only the rows that changed, with a full read once a day. The lake can also be queried with SQL in Amazon Athena.
+  It includes how agents use Draft reply: how often, whether the AI or the standard reply wrote it, and how much agents changed it before sending. It also holds each case's deadline and which repeats were merged into which case, so questions like "disputes closed late last month" or "how many repeats did we merge" can be answered. Most exports read only the rows that changed, with a full read once a day that writes nothing when nothing changed. The lake can also be queried with SQL in Amazon Athena.
 - **Ask the Lake** (Admins): ask a question in plain English, such as "disputes per week" or "which clients were charged twice". AI (Kimi K3) writes and runs read-only SQL.
   - The answer shows every query it ran.
   - Every number in an answer is checked against those query results before you see it.

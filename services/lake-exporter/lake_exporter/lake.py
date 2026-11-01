@@ -64,19 +64,33 @@ def content_hash(rows):
     return hashlib.sha256(json.dumps(rows, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def write(catalog, name, schema, rows):
-    """Replace the table's content, but only when it changed, so an idle 15 minutes adds no snapshot."""
+def _canonical(rows, schema, key):
+    """Rows as the lake gives them back, in key order, so source rows and a scan of the table compare equal."""
+    rows = pa.Table.from_pylist(rows, schema=schema).to_pylist()
+    return sorted(rows, key=lambda row: tuple(str(row[column]) for column in key)) if key else rows
+
+
+def write(catalog, name, schema, rows, key=()):
+    """Replace the table's content, but only when it changed, so an idle 15 minutes, or a daily full read of a table
+    the changed-rows merges already keep up to date, adds no snapshot."""
     catalog.create_namespace_if_not_exists(NAMESPACE)
     identifier = (NAMESPACE, name)
-    digest = content_hash(rows)
+    digest = content_hash(_canonical(rows, schema, key))
     try:
         table = catalog.load_table(identifier)
     except NoSuchTableError:
         table = catalog.create_table(identifier, schema=schema)
     current = table.current_snapshot()
     # Kept in the snapshot's own summary rather than a table property: every Iceberg catalog stores it.
-    if current is not None and current.summary is not None and current.summary.additional_properties.get(CONTENT_HASH) == digest:
+    recorded = current.summary.additional_properties.get(CONTENT_HASH) if current is not None and current.summary else None
+    if recorded == digest:
         return Written(name, len(rows), False)
+    # A merge's snapshot has no fingerprint, so compare with what the table holds now. Reading it once a day costs
+    # less than writing it again.
+    if current is not None and recorded is None and key and not missing_columns(catalog, name, schema):
+        held = table.scan(selected_fields=tuple(schema.names)).to_arrow().select(schema.names).cast(schema).to_pylist()
+        if content_hash(_canonical(held, schema, key)) == digest:
+            return Written(name, len(rows), False)
     # A column added to the definition since the last run is added to the table; nothing is dropped.
     with table.update_schema() as update:
         update.union_by_name(schema)

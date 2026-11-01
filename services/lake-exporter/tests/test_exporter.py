@@ -26,7 +26,37 @@ SUB = "cognito-subject-1"
 # Columns that hold a person's identity or free text, which no lake table may read.
 PERSONAL = {"first_name", "last_name", "email_normalized", "phone_canonical", "address", "client_name", "client_email",
             "details", "subject", "body_text", "from_address", "to_address", "note", "fields_json", "excerpt", "filename",
-            "bank_transaction_id", "email", "refresh_token_enc", "draft_text", "extraction_json"}
+            "bank_transaction_id", "email", "refresh_token_enc", "draft_text", "extraction_json", "body", "summary",
+            "facts", "quote", "reason", "title"}
+
+# Every source column the lake reads, by lake table. A column is added here only after checking it holds no free text
+# and no one's identity, so a new column in tables.py fails until someone has looked at it on purpose.
+ALLOWED_READS = {
+    "agents": {"user_management.crm_user": {"cognito_sub", "created_at", "deleted_at", "id", "role", "status"}},
+    "clients": {"client_management.client": {"client_id", "created_at", "date_of_birth", "deleted_at", "gender",
+                                              "legal_entity_id", "lifecycle", "owning_agent_id", "postal_code", "updated_at",
+                                              "verification_status", "verified_at"}},
+    "accounts": {"client_management.bank_account": {"account_id", "account_status", "account_type", "branch_id", "client_id",
+                                                    "created_at", "currency", "deleted_at", "initial_deposit", "opening_date"}},
+    "transactions": {"client_management.bank_transaction": {"account_id", "amount", "client_id", "currency", "imported_at",
+                                                            "occurred_at", "source_system", "source_updated_at", "status",
+                                                            "transaction_id", "type"}},
+    "cases": {"client_request.request_case": {"assigned_user_id", "case_number", "category", "category_needs_review",
+                                              "classification_confidence", "classified_by", "client_ref", "created_at",
+                                              "due_at", "id", "merged_into_id", "received_at", "source", "status",
+                                              "updated_at"}},
+    "case_events": {"client_request.case_event": {"actor_id", "case_id", "event_type", "from_status", "id", "occurred_at",
+                                                  "to_status"}},
+    "case_messages": {"client_request.case_message": {"case_id", "direction", "id", "occurred_at", "sent_by"}},
+    "case_requirements": {"client_request.case_requirement": {"attachment_id", "case_id", "code", "position", "status",
+                                                              "updated_at", "updated_by"}},
+    "document_readings": {"client_request.attachment_reading": {"attachment_id", "check_outcomes", "document_type", "kind",
+                                                                "read_at", "status", "suggested_requirement"},
+                          "client_request.case_attachment": {"case_id", "id", "mime_type", "size_bytes"}},
+    "reply_drafts": {"client_request.reply_draft_use": {"agent_id", "case_id", "changed_percent", "drafted_at", "fallback",
+                                                        "generated_by", "id", "model", "reply_message_id", "sent_at",
+                                                        "warning_count"}},
+}
 
 
 def raw_rows():
@@ -48,7 +78,7 @@ def raw_rows():
         "cases": [{"id": case_id, "case_number": "CASE-2026-1001", "category": "TRANSACTION_DISPUTE", "status": "NEW",
                    "source": "GMAIL", "client_ref": str(CLIENT), "assigned_user_id": AGENT, "classified_by": "KEYWORD_RULES",
                    "classification_confidence": Decimal("0.80"), "category_needs_review": False, "received_at": at,
-                   "created_at": at, "updated_at": at}],
+                   "created_at": at, "updated_at": at, "due_at": at + timedelta(days=3), "merged_into_id": None}],
         "case_events": [{"id": uuid.uuid4(), "case_id": case_id, "event_type": "CREATED", "actor_id": SUB, "from_status": None,
                          "to_status": "NEW", "occurred_at": at}],
         "case_messages": [{"id": message_id, "case_id": case_id, "direction": "OUTBOUND", "sent_by": SUB, "occurred_at": at}],
@@ -122,6 +152,18 @@ class Tables(unittest.TestCase):
                 for column in columns:
                     self.assertIn(column, table.sql, f"{table.name} grants {column} but does not select it")
 
+    def test_the_lake_reads_only_columns_someone_has_checked(self):
+        self.assertEqual({table.name: {source: set(columns) for source, columns in table.reads.items()} for table in TABLES},
+                         ALLOWED_READS)
+
+    def test_a_merged_case_points_to_the_case_it_went_into_and_keeps_its_deadline(self):
+        raw = raw_rows()
+        earlier = uuid.uuid4()
+        raw["cases"][0].update(status="REJECTED", merged_into_id=earlier)
+        case = transform(raw, KEY, NOW.date(), min_group=1)["cases"][0]
+        self.assertEqual(case["merged_into"], Pseudonymizer(KEY).token("case", earlier))
+        self.assertEqual(case["due_at"], NOW + timedelta(days=3))
+
     def test_every_row_matches_its_table_schema_and_agents_share_one_token_across_services(self):
         rows = transform(raw_rows(), KEY, NOW.date(), min_group=1)
         for table in TABLES:
@@ -166,6 +208,20 @@ class Lake(unittest.TestCase):
             "SELECT status FROM transactions").fetchall()
         self.assertEqual(now, [("FAILED", Decimal("89.9000"))])
         self.assertEqual(before, [("COMPLETED",)])
+
+    def test_a_daily_full_read_of_a_table_the_merges_kept_up_adds_no_snapshot(self):
+        second = dict(self.rows[0], transaction=Pseudonymizer(KEY).token("transaction", uuid.uuid4()), amount=Decimal("5.0000"))
+        lake.write(self.catalog, "transactions", self.table.schema, [self.rows[0]], self.table.key)
+        lake.merge(self.catalog, "transactions", self.table.schema, [second], self.table.key)
+        snapshots = len(lake.snapshots(self.catalog, "transactions"))
+
+        unchanged = lake.write(self.catalog, "transactions", self.table.schema, [second, self.rows[0]], self.table.key)
+        self.assertFalse(unchanged.changed)
+        self.assertEqual(len(lake.snapshots(self.catalog, "transactions")), snapshots)
+
+        deleted_at_source = lake.write(self.catalog, "transactions", self.table.schema, [self.rows[0]], self.table.key)
+        self.assertTrue(deleted_at_source.changed)
+        self.assertEqual(lake.query_engine(self.catalog).execute("SELECT count(*) FROM transactions").fetchone(), (1,))
 
     def test_each_run_is_recorded(self):
         written = [lake.write(self.catalog, "transactions", self.table.schema, self.rows)]

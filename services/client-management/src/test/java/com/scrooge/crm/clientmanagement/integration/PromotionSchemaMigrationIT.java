@@ -3,6 +3,7 @@ package com.scrooge.crm.clientmanagement.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Map;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
@@ -19,8 +20,11 @@ class PromotionSchemaMigrationIT {
         // An empty database of its own: this test migrates step by step from version 16.
         var database = ScratchDatabase.create("promotion_upgrade");
         var source = new DriverManagerDataSource(database.url(), database.username(), database.password());
+        // A session lock, as the service and the migration image use: V27 builds an index concurrently, which would wait
+        // forever on the transaction Flyway's default lock keeps open.
         var configuration = Flyway.configure().dataSource(source).defaultSchema("client_management")
-                .schemas("client_management").locations("classpath:db/migration/client-management");
+                .schemas("client_management").locations("classpath:db/migration/client-management")
+                .configuration(Map.of("flyway.postgresql.transactional.lock", "false"));
         configuration.target("16").load().migrate();
         var jdbc = new JdbcTemplate(source);
         UUID activeId = UUID.randomUUID();

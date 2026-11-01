@@ -19,7 +19,7 @@ Working directory for component commands and source paths: `services/lake-export
 - Answers are keyed by question and data version (the last export), so a new export retires them.
 - Not cached: follow-up questions (they depend on the conversation), answers that tripped a safety check, and answers that ran no query.
 - Individual SQL results are cached too, so repeated steps cost nothing.
-- A repeat question returns in about 0.03 s instead of the 4–25 s a fresh answer takes.
+- A repeat question returns in about 0.03 s instead of the 27 s a fresh answer takes at the median (measured 28 October).
 
 **What it keeps** ([`state.py`](../../../services/lake-exporter/lake_exporter/state.py)). Cached answers, questions still being worked out, how often each question is asked, feedback and saved tests.
 

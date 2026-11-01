@@ -1752,6 +1752,8 @@ const LAKE_STARTERS = [
   'What is the median number of days to close a dispute?',
   'Which agents have the most open cases?',
   'How has the failed-withdrawal rate changed month by month?',
+  'How many disputes closed after their deadline last month?',
+  'How many repeat cases were merged into an earlier case each week?',
 ];
 const lakeAsked = new Map<string, { question: string; count: number }>();
 const lakeAnswers = new Map<string, Record<string, unknown>>();

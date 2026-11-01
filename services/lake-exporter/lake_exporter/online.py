@@ -6,8 +6,8 @@ rubric.SPECIFIC belong to the eval cases and are not used here.
 
 Which answers are reviewed, from those remembered in the last 30 days and not reviewed yet:
 
-- every one an Admin marked unhelpful, sent back to check a number, left with an unchecked number, or
-  that tripped a safety check;
+- every one an Admin marked unhelpful, sent back to check a number, left with an unchecked number, that
+  tripped a safety check, or that was cut short at the deadline;
 - a fixed share of the rest (LAKE_REVIEW_SHARE, default 0.2), picked from the answer's id, so a rerun
   picks the same ones;
 - at most LAKE_REVIEW_LIMIT (default 50) a run, the ones above first, so the cost has a ceiling.
@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from . import rubric
 
 REVIEW_TTL = 30 * 24 * 3600  # as long as the answer itself is remembered
-PRIORITY = ("unhelpful", "rechecked", "unchecked", "safety check")
+PRIORITY = ("unhelpful", "rechecked", "unchecked", "safety check", "timed out")
 MIN_FOR_ALERT = 5  # fewer random answers than this say too little to warn on
 
 
@@ -46,6 +46,8 @@ def reason(answer_id, saved, unhelpful, share):
         return "unchecked"
     if saved.get("flags"):
         return "safety check"
+    if saved.get("timedOut"):
+        return "timed out"
     return "sample" if sampled(answer_id, share) else None
 
 

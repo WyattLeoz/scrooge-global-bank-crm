@@ -14,6 +14,11 @@ Every schema change must support both the new application and the previous relea
 
 Avoid immediate destructive drops/renames, incompatible type changes and mandatory columns that break old writes. Review locking, data volume and transactional behaviour; a syntactically additive change can still interrupt service.
 
+An index on a busy table is built with `CREATE INDEX CONCURRENTLY IF NOT EXISTS`, in a migration that holds nothing else so Flyway runs it outside a transaction. Flyway's default lock keeps a transaction open for the whole run, and a concurrent build waits for every open transaction, so it would never finish. So both places that run migrations use a session lock instead:
+
+- the migration image (`scripts/db/migration.Dockerfile`), which the deploy runs, sets `FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK=false`;
+- a service whose Spring Boot application runs Flyway sets `spring.flyway.postgresql.transactional-lock: false`.
+
 ## Validation and release
 
 Check fresh installation, upgrade from the previous schema with representative rows, repeat validation and access through restricted application roles. Include evidence that the previous application's reads/writes still work after migration; a fresh-database test alone does not prove compatibility.

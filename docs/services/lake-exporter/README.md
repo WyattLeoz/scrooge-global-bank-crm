@@ -26,21 +26,23 @@ Python exporter for the de-identified CRM lake and the administrator Ask the lak
   - transactions by `imported_at`, which Client Management sets when it imports or updates one;
   - cases by `updated_at`, and each changed case's emails and checklist with it;
   - case events by when they were written;
-  - readings by `read_at`.
+  - readings by `read_at`;
+  - Draft reply uses by `drafted_at` or `sent_at`.
 
-  Each read goes back 10 more minutes than needed, so a write still in flight at the last run isn't missed; re-reading a row that hasn't changed writes nothing. The daily full read also drops rows deleted at the source, which a changed-rows read can't see. A table whose definition gains a column is read whole at once.
+  Each of those columns has an index in its source database, so a changed-rows read doesn't scan the table (case service `V19`, Client Management `V27`, both built `CONCURRENTLY`).
+
+  Each read goes back 10 more minutes than needed, so a write still in flight at the last run isn't missed; re-reading a row that hasn't changed writes nothing. The daily full read also drops rows deleted at the source, which a changed-rows read can't see. When the merges have already kept a table up to date, the daily read compares what it read with what the table holds, in key order, and writes nothing. A table whose definition gains a column is read whole at once.
 - **Read whole every run:** agents and accounts, which are small and have no "changed" time, and clients, because whether a client's traits are withheld depends on every other client.
 - `export_runs` records each run per table: rows read, whether anything was written, `full_read`, and `read_until` (the source database's time when the read began, where the next run starts).
-- Tables: `agents`, `clients`, `accounts`, `transactions`, `cases`, `case_events`, `case_messages` (when, not what), `case_requirements`, `document_readings` (the kind of document and how its checks came out, never anything read off it), `reply_drafts` (each use of Draft reply and how much the agent changed it, never its text), and `export_runs`.
+- Tables: `agents`, `clients`, `accounts`, `transactions`, `cases` (with each case's deadline, `due_at`, and for a merged repeat the case it went into, `merged_into`), `case_events`, `case_messages` (when, not what), `case_requirements`, `document_readings` (the kind of document and how its checks came out, never anything read off it), `reply_drafts` (each use of Draft reply and how much the agent changed it, never its text), and `export_runs`.
 
 ## Not done
 
 - **Clients are still read whole every run**, because withholding a client's traits needs every client. At bank scale the group sizes would be counted in the database instead.
-- **The "changed since" queries scan their table in the source database.** At bank scale they need indexes: `client_management.bank_transaction (imported_at)` is Client Management's to add; the case service's `case_event (occurred_at)` and `request_case (updated_at)` would be ours.
-- **A full read rewrites the big tables once a day** even when nothing changed, because a merge doesn't record a content fingerprint to compare with.
 - **Judge scores** for real drafts are not in the lake: judging a draft needs its text, which the lake never holds. They stay in the evals.
 - **The eval labels are Claude's**, clearly marked; a person relabelling them turns the judge's agreement figure into a human one.
-- **Online reviews need Root Admin triage to become eval cases.** See [Online evals](testing.md#online-evals).
+- **Online reviews become eval cases only when a Root Admin triages them** on the Answer reviews page. See [Online evals](testing.md#online-evals).
+- **Answers are not streamed.** A long answer appears once it is finished. Measured on 28 October, writing the final answer is about 3 s of a 27 s median, so streaming was left out.
 
 ## Component details
 

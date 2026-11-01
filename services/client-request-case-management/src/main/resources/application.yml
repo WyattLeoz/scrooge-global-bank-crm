@@ -20,6 +20,9 @@ spring:
     default-schema: client_request
     schemas: client_request
     locations: classpath:db/migration/client-request
+    # A session-level lock, so CREATE INDEX CONCURRENTLY (V19) doesn't wait forever on Flyway's own transaction.
+    postgresql:
+      transactional-lock: false
   security:
     oauth2:
       resourceserver:

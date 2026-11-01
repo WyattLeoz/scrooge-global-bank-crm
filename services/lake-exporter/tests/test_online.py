@@ -35,12 +35,13 @@ class OnlineReview(unittest.TestCase):
         remember(self.store, "retried", rechecked=["13"])
         remember(self.store, "left-unchecked", unchecked=["6"])
         remember(self.store, "withheld", flags=["withheld 1 personal-looking value(s) the model wrote"])
+        remember(self.store, "cut-short", timedOut=True)
         remember(self.store, "disliked")
         self.store.put("feedback", "2026-10-26T00:00:00#disliked", {"id": "disliked", "helpful": False})
         due = online.due(self.store, share=0)
         self.assertEqual([(answer_id, why) for answer_id, _, why in due],
                          [("disliked", "unhelpful"), ("retried", "rechecked"), ("left-unchecked", "unchecked"),
-                          ("withheld", "safety check")])
+                          ("withheld", "safety check"), ("cut-short", "timed out")])
 
     def test_a_fixed_share_of_the_rest_is_sampled_the_same_way_every_run(self):
         for n in range(200):

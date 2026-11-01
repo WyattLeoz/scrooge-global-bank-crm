@@ -76,7 +76,7 @@ def run(env, now=None, read=read_sources):
     written = []
     for table in TABLES:
         if since[table.name] is None:
-            done = lake.write(catalog, table.name, table.schema, rows[table.name])
+            done = lake.write(catalog, table.name, table.schema, rows[table.name], table.key)
         else:
             done = lake.merge(catalog, table.name, table.schema, rows[table.name], table.key)
         written.append(replace(done, full=since[table.name] is None, read_until=began[table.name]))

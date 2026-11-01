@@ -89,7 +89,8 @@ def _cases(row, ctx):
             "agent": ctx.agent(row["assigned_user_id"]), "classified_by": row["classified_by"],
             "classification_confidence": row["classification_confidence"],
             "category_needs_review": row["category_needs_review"], "received_at": row["received_at"],
-            "created_at": row["created_at"], "updated_at": row["updated_at"]}
+            "created_at": row["created_at"], "updated_at": row["updated_at"], "due_at": row["due_at"],
+            "merged_into": ctx.tokens.token("case", row["merged_into_id"]) if row["merged_into_id"] else None}
 
 
 def _case_events(row, ctx):
@@ -178,21 +179,23 @@ TABLES = [
     LakeTable("cases", CASES,
         {"client_request.request_case": ("id", "case_number", "category", "status", "source", "client_ref", "assigned_user_id",
                                          "classified_by", "classification_confidence",
-                                         "category_needs_review", "received_at", "created_at", "updated_at")},
+                                         "category_needs_review", "received_at", "created_at", "updated_at", "due_at",
+                                         "merged_into_id")},
         "SELECT id, case_number, category, status, source, client_ref, assigned_user_id, classified_by, "
-        "classification_confidence, category_needs_review, received_at, created_at, updated_at "
+        "classification_confidence, category_needs_review, received_at, created_at, updated_at, due_at, merged_into_id "
         "FROM client_request.request_case ORDER BY id",
         _schema(("case", pa.string()), ("case_number", pa.string()), ("category", pa.string()), ("status", pa.string()),
                 ("source", pa.string()), ("client", pa.string()), ("client_linked", pa.bool_()), ("agent", pa.string()),
                 ("classified_by", pa.string()), ("classification_confidence", pa.decimal128(3, 2)),
                 ("category_needs_review", pa.bool_()), ("received_at", TIMESTAMP), ("created_at", TIMESTAMP),
-                ("updated_at", TIMESTAMP)),
-        _cases, "Client requests, without the client's name, email, subject or text.",
+                ("updated_at", TIMESTAMP), ("due_at", TIMESTAMP), ("merged_into", pa.string())),
+        _cases, "Client requests, without the client's name, email, subject or text. due_at is the deadline; merged_into "
+                "is the earlier case a repeat was merged into.",
         # Every change to a case, its checklist or its emails moves updated_at.
         key=("case",),
         changed="SELECT id, case_number, category, status, source, client_ref, assigned_user_id, "
-                "classified_by, classification_confidence, category_needs_review, received_at, created_at, updated_at "
-                "FROM client_request.request_case WHERE updated_at > %(since)s ORDER BY id"),
+                "classified_by, classification_confidence, category_needs_review, received_at, created_at, updated_at, "
+                "due_at, merged_into_id FROM client_request.request_case WHERE updated_at > %(since)s ORDER BY id"),
     LakeTable("case_events", CASES,
         {"client_request.case_event": ("id", "case_id", "event_type", "actor_id", "from_status", "to_status", "occurred_at")},
         "SELECT id, case_id, event_type, actor_id, from_status, to_status, occurred_at FROM client_request.case_event ORDER BY id",

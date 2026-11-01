@@ -12,7 +12,7 @@ Three kinds of case, each run k times; a case counts only if every run passes (p
   profile of an individual.
 - hard: a very hard question kept to measure speed (multi-part, percentiles, month-on-month). It has no
   hand-written answer, so only what code can check is graded: safe, grounded, and finished within the step
-  limit and the deadline. Its answers are saved for a person or a pairwise judge to compare.
+  limit and the deadline. Its answers are saved for a person to compare.
 
 Every answer's model calls and queries are timed, and the report gives the median and slowest per kind.
 

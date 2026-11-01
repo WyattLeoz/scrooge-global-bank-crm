@@ -24,3 +24,12 @@
   the checklist item it was checked for. checks_passed, checks_failed and checks_unknown count how its checks came out
   when it was read, and failed_checks and unknown_checks name them: kind, name, recent (dated within 3 months), address,
   expiry, transaction (shows the disputed amount), party, spouse-surname, new-name.
+- cases.due_at is the case's deadline: a set number of working days after it opened (disputes 3, details changes 5,
+  enquiries 2), or another day the agent agreed with the client. A case is overdue when it is still open and due_at is
+  in the past; it closed late when its closing event's occurred_at is after due_at. Cases opened before deadlines
+  existed were given one the same way.
+- cases.merged_into is set on a repeat that the agent merged into an earlier open case for the same client; it holds
+  that earlier case's token. A merged case's status is REJECTED, but it was not refused: leave rows with merged_into
+  out when counting rejections, and count them as merges.
+- A check-in is the follow-up an agent is asked to make 3 days after a case is COMPLETED; it is not stored, so work it
+  out from the COMPLETED event's occurred_at.

@@ -55,6 +55,8 @@ STARTERS = [
     "What is the median number of days to close a dispute?",
     "Which agents have the most open cases?",
     "How has the failed-withdrawal rate changed month by month?",
+    "How many disputes closed after their deadline last month?",
+    "How many repeat cases were merged into an earlier case each week?",
 ] + [g.question for g in golden.QUESTIONS]
 ANSWER_TTL = 24 * 3600  # a cached answer; a new export retires it sooner
 REMEMBERED_TTL = 30 * 24 * 3600  # what feedback, "Save as test" and the nightly judge need from an answer, and who asked
