@@ -173,7 +173,7 @@ resource "aws_secretsmanager_secret" "database" {
 }
 
 resource "aws_secretsmanager_secret" "runtime" {
-  for_each                = toset(concat(["client-machine", "client-crypto", "verification", "case-crypto", "outreach-machine", "outreach-audit"], var.enable_transaction_simulator ? ["core-banking-oauth", "core-banking-roster"] : []))
+  for_each                = toset(concat(["client-machine", "client-crypto", "verification", "case-crypto", "outreach-machine", "outreach-audit"], var.enable_transaction_simulator ? ["core-banking-oauth", "core-banking-roster"] : [], var.enable_notetaker ? ["notetaker-transcription", "vexa-admin", "notetaker-vexa-key"] : []))
   name                    = "${local.name}/runtime/${each.key}"
   recovery_window_in_days = 0
 }

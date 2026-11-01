@@ -108,7 +108,7 @@ class ArtifactHistoryTests(unittest.TestCase):
 
 class ArtifactSelectionTests(unittest.TestCase):
     release = dict(images={name: "a" * 40 for name in artifacts.SERVICES},
-                   migrations={name: "b" * 40 for name in artifacts.SERVICES if name != "lake-exporter"},
+                   migrations={name: "b" * 40 for name in artifacts.SERVICES if name not in artifacts.OPTIONAL},
                    tools="c" * 40, simulator="d" * 40)
 
     def error(self, code):
@@ -117,7 +117,7 @@ class ArtifactSelectionTests(unittest.TestCase):
     def test_published_images_are_reused_without_building(self):
         selected, reused, unavailable = artifacts.missing_images(MagicMock(), self.release)
         self.assertEqual(selected, [])
-        self.assertEqual(len(reused), 11)
+        self.assertEqual(len(reused), 12)
         self.assertEqual(unavailable, [])
 
     def test_only_missing_artifact_is_selected_and_uses_its_own_version(self):

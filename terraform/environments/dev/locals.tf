@@ -4,7 +4,9 @@ locals {
     Project = var.project_name, Environment = "dev", ManagedBy = "Terraform"
   }
 
-  boundaries = toset(["user-management", "client-management", "client-request-case-management", "engagement-outreach"])
+  # Each gets its own database, logins and secrets from the setup task. Vexa (notetaker.tf) is not a
+  # CRM service but takes a database the same way.
+  boundaries = toset(concat(["user-management", "client-management", "client-request-case-management", "engagement-outreach"], var.enable_notetaker ? ["vexa"] : []))
   implemented = {
     engagement-outreach = {
       database = "engagement_outreach", schema = "engagement_outreach"

@@ -47,6 +47,7 @@ def release_variables(release):
                 frontend_revision=release["frontend"], enable_case_gmail=release.get("gmail", False),
                 enable_lake=release.get("lake", False),
                 enable_transaction_simulator=release.get("transaction_simulator", False),
+                enable_notetaker=release.get("notetaker", False),
                 enable_outreach_sync=release.get("outreach_sync", False),
                 paused=release.get("paused", False))
 
@@ -194,6 +195,23 @@ def check_lake_agent(ecs, deployment):
         print(f"::warning::The lake agent is not running ({error}). Ask the lake is unavailable; see its ECS logs.", flush=True)
 
 
+def check_notetaker(ecs, deployment):
+    """The notetaker is optional like the lake agent: a failed rollout warns instead of failing dev. Vexa's
+    first start pulls a 2.3 GB image onto a new instance, so this waits longer than the other checks."""
+    names = deployment.get("notetaker_services") or []
+    if not names:
+        return
+    try:
+        ecs.get_waiter("services_stable").wait(cluster=deployment["cluster"], services=names,
+                                               WaiterConfig={"Delay": 15, "MaxAttempts": 80})
+        for service in ecs.describe_services(cluster=deployment["cluster"], services=names)["services"]:
+            if service["runningCount"] != service["desiredCount"] or any(
+                    item.get("rolloutState") == "FAILED" for item in service.get("deployments", [])):
+                raise RuntimeError(f"{service['serviceName']}: {service['runningCount']} of {service['desiredCount']} tasks running")
+    except Exception as error:
+        print(f"::warning::The notetaker is not running ({error}). Agents can't send it to calls; see its ECS logs.", flush=True)
+
+
 def write_delivery_note(message):
     print(message, flush=True)
     path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -253,7 +271,8 @@ def check_release_artifacts(session, release, settings):
                       simulator=release.get("simulator", release["tools"]))
     require_images(session.client("ecr"), "", list(IMPLEMENTED),
                    include_lake=settings.get("lake", False),
-                   include_simulator=settings.get("transaction_simulator", False), release=normalized)
+                   include_simulator=settings.get("transaction_simulator", False),
+                   include_notetaker=settings.get("notetaker", False), release=normalized)
     session.client("s3").head_object(Bucket=published_release.BUCKET,
                                      Key=f"builds/{release['frontend']}/index.html")
 
@@ -297,6 +316,7 @@ def resume(ssm, ecs, previous, session):
     rollout_services(ecs, deployment, restore_minimum=True)
     seed_outreach_data(ecs, deployment, variables.get("enable_outreach_sync", False))
     check_lake_agent(ecs, deployment)
+    check_notetaker(ecs, deployment)
     publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, selected["frontend"])
     ssm.put_parameter(Name=STATUS, Value="running", Type="String", Overwrite=True)
     print(f"Ready: {deployment['website']}")
@@ -307,8 +327,9 @@ def enabled_services(variables):
     return list(IMPLEMENTED)
 
 
-def require_images(ecr, revision, services, include_lake=False, include_simulator=False, release=None):
-    release = release or dict(images={name: revision for name in (*services, "lake-exporter")},
+def require_images(ecr, revision, services, include_lake=False, include_simulator=False, include_notetaker=False,
+                   release=None):
+    release = release or dict(images={name: revision for name in (*services, "lake-exporter", "notetaker-transcription")},
                               migrations={name: revision for name in services}, tools=revision, simulator=revision)
     for service in services:
         ecr.describe_images(repositoryName=f"scrooge-crm/{service}",
@@ -319,6 +340,9 @@ def require_images(ecr, revision, services, include_lake=False, include_simulato
         ecr.describe_images(repositoryName="scrooge-crm/lake-exporter", imageIds=[{"imageTag": release["images"]["lake-exporter"]}])
     if include_simulator:
         ecr.describe_images(repositoryName="scrooge-crm/core-banking-simulator", imageIds=[{"imageTag": release["simulator"]}])
+    if include_notetaker:
+        ecr.describe_images(repositoryName="scrooge-crm/notetaker-transcription",
+                            imageIds=[{"imageTag": release["images"]["notetaker-transcription"]}])
 
 
 def main():
@@ -328,6 +352,7 @@ def main():
     parser.add_argument("--enable-gmail", action="store_true")
     parser.add_argument("--enable-lake", action="store_true")
     parser.add_argument("--enable-transaction-simulator", action="store_true")
+    parser.add_argument("--enable-notetaker", action="store_true")
     parser.add_argument("--enable-outreach-sync", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--confirm", default="")
     args = parser.parse_args()
@@ -383,6 +408,7 @@ def main():
     else:
         variables = dict(enable_case_gmail=args.enable_gmail, enable_lake=args.enable_lake,
                          enable_transaction_simulator=args.enable_transaction_simulator,
+                         enable_notetaker=args.enable_notetaker,
                          enable_outreach_sync=bool(args.enable_outreach_sync),
                          legal_entity_id=os.environ.get("LEGAL_ENTITY_ID") or "sg",
                          core_banking_base_url=os.environ.get("CORE_BANKING_BASE_URL") or "https://core-banking-unconfigured.invalid")
@@ -392,6 +418,8 @@ def main():
     images = {name: release["images"][name] for name in IMPLEMENTED}
     if variables.get("enable_lake", False):
         images["lake-exporter"] = release["images"]["lake-exporter"]
+    if variables.get("enable_notetaker", False):
+        images["notetaker-transcription"] = release["images"]["notetaker-transcription"]
     variables.update(service_image_tags=images, migration_image_tags=release["migrations"],
                      tools_image_tag=release["tools"], simulator_image_tag=release["simulator"],
                      frontend_revision=release["frontend"])
@@ -400,7 +428,8 @@ def main():
         terraform("plan", "-input=false", "-no-color", variables=variables)
         return 0
     require_images(session.client("ecr"), args.revision, enabled_services(variables), include_lake=variables.get("enable_lake", False),
-                   include_simulator=variables.get("enable_transaction_simulator", False), release=release)
+                   include_simulator=variables.get("enable_transaction_simulator", False),
+                   include_notetaker=variables.get("enable_notetaker", False), release=release)
     session.client("s3").head_object(
         Bucket="scrooge-crm-123456789012-frontend-artifacts",
         Key=f"builds/{release['frontend']}/index.html")
@@ -440,6 +469,7 @@ def main():
     rollout_services(ecs, deployment, restore_minimum=args.operation == "start")
     seed_outreach_data(ecs, deployment, variables.get("enable_outreach_sync", False))
     check_lake_agent(ecs, deployment)
+    check_notetaker(ecs, deployment)
     publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, release["frontend"])
     ssm.put_parameter(Name=STATUS, Value="running", Type="String", Overwrite=True)
     print(f"Ready: {deployment['website']}")

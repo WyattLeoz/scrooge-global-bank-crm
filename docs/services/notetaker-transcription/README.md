@@ -2,7 +2,7 @@
 
 Java/Spring Boot service that turns the meeting notetaker bot's audio into words with Amazon Transcribe in Singapore (`ap-southeast-1`). The bot is a self-hosted [Vexa](https://github.com/Vexa-ai/vexa) bot. It expects an OpenAI-compatible (Whisper-style) transcription server, so this service speaks that interface and forwards each request to Transcribe. Vexa's hosted transcription and any speech service outside Singapore are never used.
 
-**Status:** built and tested locally against fakes only. It is not deployed, and it has not yet transcribed a real meeting. The infrastructure for it is drafted and awaiting approval (see [Client Memory's notetaker](../client-request-case-management/README.md#notetaker)).
+**Status:** a preview. Dev runs it on Fargate only while Infrastructure Operations' `enable_notetaker` is on (see [cloud setup](../../cloud/setup.md#optional-integrations)). Its tests use fakes, and it has not yet transcribed a real meeting.
 
 ## How a request flows
 

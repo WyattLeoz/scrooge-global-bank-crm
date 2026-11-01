@@ -92,6 +92,14 @@ def provision_runtime(secret_store, cognito, runtime, machine_clients, pool_id):
         metadata = secret_store.describe_secret(SecretId=runtime[name])
         if not any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
             secret_store.put_secret_value(SecretId=runtime[name], SecretString=base64.b64encode(secrets.token_bytes(32)).decode())
+    # The notetaker's tokens, present only while it is on. Hex, since Vexa passes them through its
+    # process manager, which reads % in a value as a format.
+    for name in ("notetaker-transcription", "vexa-admin"):
+        if name not in runtime:
+            continue
+        metadata = secret_store.describe_secret(SecretId=runtime[name])
+        if not any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
+            secret_store.put_secret_value(SecretId=runtime[name], SecretString=secrets.token_hex(32))
 
 
 def main():

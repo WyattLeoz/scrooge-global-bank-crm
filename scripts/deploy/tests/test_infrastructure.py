@@ -71,6 +71,15 @@ class LifecycleTests(unittest.TestCase):
         command = run.call_args.args[0]
         self.assertTrue(command[1].endswith("environment.py"))
         self.assertEqual(command[2], "start")
+        self.assertNotIn("--enable-notetaker", command)
+
+    @patch.object(infrastructure.subprocess, "run")
+    def test_dev_apply_passes_the_notetaker_switch(self, run):
+        with patch.dict("os.environ", {"TARGET": "dev", "OPERATION": "apply", "GITHUB_SHA": SHA,
+                                      "GITHUB_REF": "refs/heads/main", "NOTETAKER": "true"}, clear=True), \
+                patch("sys.argv", ["infrastructure.py"]):
+            self.assertEqual(infrastructure.main(), 0)
+        self.assertIn("--enable-notetaker", run.call_args.args[0])
 
     def test_branch_plans_are_read_only(self):
         for target in infrastructure.OPERATIONS:

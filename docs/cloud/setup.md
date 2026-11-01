@@ -90,8 +90,18 @@ Dev Apply provisions databases/roles, runs service migrations, bootstraps staff,
 | `enable_gmail` | Populate `scrooge-crm/operator/gmail` before Apply. Register `https://<cloudfront-host>/api/v1/mailbox/callback` as the Google OAuth redirect URI; Agents then connect their own mailbox in the app. |
 | `enable_lake` | Apply foundation and publish the lake-exporter image first, then Apply dev with this input checked. |
 | `enable_transaction_simulator` | Apply foundation and publish the simulator/database-tool images first. It is a synthetic transaction source; real bank OAuth configuration is separate. |
+| `enable_notetaker` | Apply foundation, then let CD publish the notetaker-transcription image (rerun **Build & Deploy** on `main` if no merge has since), then Apply dev with this input checked. Costs about USD 140 a month while on, plus Amazon Transcribe per minute of meeting. |
 | `enable_outreach_sync` | Leave off until the real authorization/audit receivers and database acceptance have been verified. The runner rejects ordinary deploy/resume of a pre-Outreach release until full Apply has provisioned it with sync off. |
 
 For the lake, sign in as an Admin and open **Ask the lake** after the first export, normally within 15 minutes. Export runs every 15 minutes; the online judge runs at 02:00 Singapore time. Both schedules are disabled while dev is paused. A failed lake-setup task warns rather than blocking the entire deployment; exports will fail until setup succeeds on a later deploy/resume.
+
+The notetaker ([notetaker.tf](../../terraform/environments/dev/notetaker.tf)) adds:
+
+- **Vexa Lite**, the meeting bot, on a `t3.large` of its own in the ECS cluster. Its Chromium needs 2 GB of shared memory, which Fargate cannot give. Only its API port, 8056, is open, and only to the CRM's tasks, at `vexa.crm.local`. The image is `vexaai/vexa-lite` v0.12.29, pinned by digest and pulled from Docker Hub.
+- A `vexa` database on Aurora, made by the setup task like the services' databases. Vexa creates its own tables in it at start.
+- The [transcription service](../services/notetaker-transcription/README.md) on Fargate, at `notetaker-transcription.crm.local`.
+- Three runtime secrets: the transcription token and Vexa's admin token, which the setup task makes, and the case service's Vexa key. A key task beside Vexa mints that key on Vexa's first start, stores it and restarts the case service.
+
+Recording is off and Vexa has no object storage, so no audio is kept. Vexa's logs are kept for 7 days. While dev is paused, the instance and both services are removed or stopped. The first start pulls a 2.3 GB image onto a new instance, so the notetaker can take about 10 minutes longer than the rest of dev to come up. If it doesn't, the run warns instead of failing.
 
 Lake data, query state and its S3 Tables resources belong to disposable dev. For SQL access, use Athena workgroup `scrooge-crm-dev-lake` and tables such as `"s3tablescatalog/scrooge-crm-dev-lake"."crm"."cases"`. Evaluation commands are in the [lake testing guide](../services/lake-exporter/testing.md). Model choice is configured through `LAKE_AGENT_MODEL` in [lake.tf](../../terraform/environments/dev/lake.tf).

@@ -31,6 +31,19 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(store.put_secret_value.call_count, 5)
         cognito.describe_user_pool_client.assert_called_once_with(UserPoolId="pool", ClientId="outreach")
 
+    def test_notetaker_tokens_are_made_only_while_it_is_on(self):
+        store, cognito = MagicMock(), MagicMock()
+        store.describe_secret.side_effect = lambda SecretId: {"VersionIdsToStages": {"v1": ["AWSCURRENT"]}} if SecretId.endswith("crypto") or SecretId in ("verification", "outreach-audit") else {}
+        names = ("client-crypto", "case-crypto", "verification", "outreach-audit")
+        provision.provision_runtime(store, cognito, dict(zip(names, names)), {}, "pool")
+        store.put_secret_value.assert_not_called()
+        names += ("notetaker-transcription", "vexa-admin", "notetaker-vexa-key")
+        provision.provision_runtime(store, cognito, dict(zip(names, names)), {}, "pool")
+        made = {call.kwargs["SecretId"]: call.kwargs["SecretString"] for call in store.put_secret_value.call_args_list}
+        # The Vexa key is Vexa's to mint, by the key task beside it.
+        self.assertEqual(set(made), {"notetaker-transcription", "vexa-admin"})
+        self.assertTrue(all(len(value) == 64 and int(value, 16) >= 0 for value in made.values()))
+
 
 if __name__ == "__main__":
     unittest.main()

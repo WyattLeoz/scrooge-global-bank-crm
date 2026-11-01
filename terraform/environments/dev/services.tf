@@ -248,7 +248,7 @@ locals {
       CRM_IMPORT_TRIGGER_INTERVAL_MS = local.simulator_interval
     } : {})
 
-    client-request-case-management = {
+    client-request-case-management = merge({
       SERVER_PORT = "8080"
       # Staff read guard: every request asks User Management for the caller's current role. Unset, it
       # defaulted to localhost and refused every signed-in request as "could not be authorized".
@@ -277,7 +277,11 @@ locals {
       CRM_AUDIT_EVENT_BUS_NAME         = aws_cloudwatch_event_bus.main.name
       CRM_AUDIT_EVENT_BUS_REGION       = var.aws_region
       CRM_AUDIT_LEGAL_ENTITY_ID        = "sg"
-    }
+      }, var.enable_notetaker ? {
+      # Client memory's notetaker: Vexa inside the VPC (notetaker.tf).
+      CRM_NOTETAKER_PROVIDER = "vexa"
+      CRM_NOTETAKER_BASE_URL = local.vexa_url
+    } : {})
 
 
   }
@@ -322,6 +326,8 @@ locals {
       }, var.enable_case_gmail ? {
       CRM_GMAIL_GOOGLE_CLIENT_ID     = "${data.aws_secretsmanager_secret.operator["gmail"].arn}:google_client_id::"
       CRM_GMAIL_GOOGLE_CLIENT_SECRET = "${data.aws_secretsmanager_secret.operator["gmail"].arn}:google_client_secret::"
+      } : {}, var.enable_notetaker ? {
+      CRM_NOTETAKER_API_KEY = aws_secretsmanager_secret.runtime["notetaker-vexa-key"].arn
     } : {})
 
 

@@ -96,7 +96,7 @@ An Agent can give a meeting transcript or a few typed lines about one of their c
 
 ## Notetaker
 
-**Not deployed.** It needs a self-hosted [Vexa](https://github.com/Vexa-ai/vexa) and the [notetaker transcription service](../notetaker-transcription/README.md), and neither runs in any environment yet. `CRM_NOTETAKER_PROVIDER` is `off` by default, and the app then offers no notetaker.
+**A preview, not yet tried in a real call.** It needs a self-hosted [Vexa](https://github.com/Vexa-ai/vexa) and the [notetaker transcription service](../notetaker-transcription/README.md). Dev runs both only while Infrastructure Operations' `enable_notetaker` is on (see [cloud setup](../../cloud/setup.md#optional-integrations)), and then sets `CRM_NOTETAKER_PROVIDER=vexa`. It is `off` by default, and the app then offers no notetaker.
 
 For an upcoming Google Meet call with one of their clients, the Agent can send the AI notetaker, from 15 minutes before the start until the meeting ends. They first confirm the client agreed. A bot named "Scrooge notetaker" asks to join the call, and the Agent or the client lets it in. Its audio goes only to Amazon Transcribe in Singapore, through the transcription service, and no audio is kept: Vexa's recording is always off. Once the meeting ends, the debrief prompt offers the transcript, and the Agent reads it into client memory like any other transcript.
 

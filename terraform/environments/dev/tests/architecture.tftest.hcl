@@ -345,3 +345,82 @@ run "independent_artifact_versions" {
     error_message = "The saved release must preserve independent migration and simulator versions."
   }
 }
+
+run "notetaker_is_absent_by_default" {
+  command = plan
+  assert {
+    condition     = length(aws_ecs_service.vexa) == 0 && length(aws_autoscaling_group.vexa_host) == 0 && length(aws_ecs_service.notetaker_transcription) == 0 && length(output.deployment.notetaker_services) == 0 && !contains(local.boundaries, "vexa")
+    error_message = "Without enable_notetaker there is no Vexa, no EC2 host, no transcription service and no vexa database."
+  }
+  assert {
+    condition     = !contains(keys(local.service_environment["client-request-case-management"]), "CRM_NOTETAKER_PROVIDER") && !contains(keys(local.extra_secrets["client-request-case-management"]), "CRM_NOTETAKER_API_KEY") && length(aws_secretsmanager_secret.runtime) == 6
+    error_message = "Without enable_notetaker the case service keeps its notetaker off and gets no Vexa key."
+  }
+}
+
+run "notetaker_runs_vexa_on_its_own_host_once_started" {
+  command = plan
+  variables {
+    enable_notetaker = true
+    start_services   = true
+    tools_image_tag  = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    service_image_tags = {
+      user-management                = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      client-management              = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      client-request-case-management = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      engagement-outreach            = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      notetaker-transcription        = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+  assert {
+    condition     = aws_ecs_service.vexa["enabled"].desired_count == 1 && aws_ecs_service.vexa["enabled"].launch_type == "EC2" && aws_autoscaling_group.vexa_host["enabled"].desired_capacity == 1 && aws_launch_template.vexa_host["enabled"].instance_type == "t3.large"
+    error_message = "A started environment runs one Vexa task on its own EC2 host."
+  }
+  assert {
+    condition     = aws_ecs_service.notetaker_transcription["enabled"].desired_count == 1 && aws_ecs_service.notetaker_transcription["enabled"].launch_type == "FARGATE" && length(module.service) == 4
+    error_message = "The transcription service runs on Fargate, and the notetaker adds none of the CRM services."
+  }
+  assert {
+    condition     = aws_vpc_security_group_ingress_rule.vexa["enabled"].from_port == 8056 && aws_vpc_security_group_ingress_rule.vexa["enabled"].to_port == 8056
+    error_message = "Only Vexa's gateway port is open, and only to the CRM's tasks."
+  }
+  assert {
+    condition     = local.service_environment["client-request-case-management"].CRM_NOTETAKER_PROVIDER == "vexa" && local.service_environment["client-request-case-management"].CRM_NOTETAKER_BASE_URL == "http://vexa.crm.local:8056" && contains(keys(local.extra_secrets["client-request-case-management"]), "CRM_NOTETAKER_API_KEY")
+    error_message = "The case service reaches Vexa inside the VPC with its own key."
+  }
+  assert {
+    condition     = contains(local.boundaries, "vexa") && length(aws_secretsmanager_secret.runtime) == 9 && contains(keys(aws_secretsmanager_secret.database), "vexa/migrator")
+    error_message = "The setup task gives Vexa its own database, and the notetaker its three secrets."
+  }
+  assert {
+    condition     = jsondecode(aws_ssm_parameter.release.value).notetaker && tolist(output.deployment.notetaker_services) == tolist(["notetaker-transcription", "vexa"])
+    error_message = "The saved release keeps the notetaker on, and the runner checks both of its services."
+  }
+}
+
+run "vexa_keeps_no_audio" {
+  command = plan
+  variables {
+    enable_notetaker = true
+  }
+  assert {
+    condition     = local.vexa_environment.RECORDING_ENABLED == "false" && !contains(keys(local.vexa_environment), "MINIO_ENDPOINT") && local.vexa_environment.TRANSCRIPTION_SERVICE_URL == "http://notetaker-transcription.crm.local:8080"
+    error_message = "Vexa records nothing, has no object storage to put audio in, and sends audio only to the transcription service."
+  }
+  assert {
+    condition     = toset(aws_ecs_task_definition.vexa["enabled"].requires_compatibilities) == toset(["EC2"])
+    error_message = "Vexa's Chromium needs 2 GB of shared memory, which only EC2 gives."
+  }
+}
+
+run "notetaker_is_off_while_paused" {
+  command = plan
+  variables {
+    enable_notetaker = true
+    paused           = true
+  }
+  assert {
+    condition     = aws_autoscaling_group.vexa_host["enabled"].desired_capacity == 0 && aws_ecs_service.vexa["enabled"].desired_count == 0 && aws_ecs_service.notetaker_transcription["enabled"].desired_count == 0
+    error_message = "A paused environment has no NAT, so it runs no notetaker and no Vexa host."
+  }
+}

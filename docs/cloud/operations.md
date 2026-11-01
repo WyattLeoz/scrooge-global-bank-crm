@@ -52,6 +52,8 @@ There is no automatic full-release rollback. Container rollback does not undo mi
 
 For missing audit events, use [audit troubleshooting](../services/user-management/audit.md). For empty lake results, check setup/export tasks. For sign-in failures, check runtime configuration, onboarding and MFA.
 
+If Agents can't send the notetaker, check the `vexa` and `notetaker-transcription` ECS services and the `/ecs/scrooge-crm-dev/vexa` log group. Its `key/` streams show whether the case service's Vexa key was minted. A Vexa replacement ends any call a bot is in, and changes to `scripts/db` replace Vexa, since its key task uses the database-tools image.
+
 ## Teardown and retention
 
 Destroy removes dev data and identities; Aurora has no final snapshot and disposable buckets may be emptied. Review the destroy plan and arrange required backups first.

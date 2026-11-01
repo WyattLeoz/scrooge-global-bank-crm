@@ -10,6 +10,7 @@ output "deployment" {
     lake_setup_task            = var.enable_lake ? aws_ecs_task_definition.lake_setup["enabled"].arn : null
     lake_agent_service         = var.enable_lake ? aws_ecs_service.lake_agent["enabled"].name : null
     simulator_service          = var.enable_transaction_simulator ? aws_ecs_service.simulator["enabled"].name : null
+    notetaker_services         = var.enable_notetaker ? [aws_ecs_service.notetaker_transcription["enabled"].name, aws_ecs_service.vexa["enabled"].name] : []
     previous_release_parameter = aws_ssm_parameter.previous_release.name
     migration_tasks = {
       for name, task in aws_ecs_task_definition.migration : name => task.arn

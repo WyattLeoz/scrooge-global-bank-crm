@@ -36,7 +36,7 @@ mvn spring-boot:run "-Dspring-boot.run.profiles=local"
 
 ## Notetaker
 
-Off by default, and nothing below runs in any environment yet. With `CRM_NOTETAKER_PROVIDER=vexa` the service reaches a self-hosted Vexa inside the VPC with the CRM's own Vexa key, minted with Vexa's admin API (`POST /admin/users/{id}/tokens?scopes=bot,tx`). Vexa must be set up to send audio to the [notetaker transcription service](../notetaker-transcription/README.md), never to its hosted transcription.
+Off by default. Dev sets the settings below while Infrastructure Operations' `enable_notetaker` is on ([notetaker.tf](../../../terraform/environments/dev/notetaker.tf)); the key comes from the `notetaker-vexa-key` runtime secret, which a key task beside Vexa mints on Vexa's first start. With `CRM_NOTETAKER_PROVIDER=vexa` the service reaches a self-hosted Vexa inside the VPC with the CRM's own Vexa key, minted with Vexa's admin API (`POST /admin/users/{id}/tokens?scopes=bot,tx`). Vexa must be set up to send audio to the [notetaker transcription service](../notetaker-transcription/README.md), never to its hosted transcription.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |

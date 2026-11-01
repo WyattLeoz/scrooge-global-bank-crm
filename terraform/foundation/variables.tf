@@ -23,13 +23,14 @@ variable "project_name" {
 }
 
 variable "repository_names" {
-  description = "Persistent ECR repositories for the six canonical services and the lake exporter."
+  description = "Persistent ECR repositories for the CRM services, the lake exporter and the notetaker's transcription service."
   type        = set(string)
   default = [
     "client-management",
     "client-request-case-management",
     "engagement-outreach",
     "lake-exporter",
+    "notetaker-transcription",
     "user-management",
   ]
 }

@@ -15,7 +15,9 @@ from botocore.exceptions import ClientError
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVICES = ("user-management", "client-management", "client-request-case-management",
-            "engagement-outreach", "lake-exporter")
+            "engagement-outreach", "lake-exporter", "notetaker-transcription")
+# Built only once their repositories exist, and without migrations: neither has a database of its own.
+OPTIONAL = ("lake-exporter", "notetaker-transcription")
 # Changes to the build recipe/runner invalidate every artifact that uses it.
 BUILD_INPUTS = ["scripts/deploy/artifacts.py", "scripts/deploy/image.py", ".github/workflows/cd.yml"]
 
@@ -36,9 +38,9 @@ def artifact_specs():
         inputs = ["requirements.txt", "lake_exporter"] if service == "lake-exporter" else ["pom.xml", "src"]
         paths = [f"{context}/{name}" for name in ["Dockerfile", ".dockerignore", "Dockerfile.dockerignore", *inputs]]
         specs.append(dict(name=service, repository=service, dockerfile=f"{context}/Dockerfile",
-                          context=context, service="", suffix="", optional=service == "lake-exporter",
+                          context=context, service="", suffix="", optional=service in OPTIONAL,
                           paths=paths))
-        if service != "lake-exporter":
+        if service not in OPTIONAL:
             specs.append(dict(name=f"{service}-migration", repository=service,
                               dockerfile="scripts/db/migration.Dockerfile", context=".", service=service,
                               suffix="-migration", optional=False,
@@ -49,7 +51,8 @@ def artifact_specs():
         dict(name="database-tools", repository="database-tools", dockerfile="scripts/db/Dockerfile",
              context=".", service="", suffix="", optional=False,
              paths=["scripts/db/Dockerfile", "scripts/db/requirements.txt", "scripts/db/provision.py",
-                    "scripts/db/seed_demo.py", "scripts/db/Dockerfile.dockerignore", ".dockerignore"]),
+                    "scripts/db/seed_demo.py", "scripts/db/notetaker_key.py", "scripts/db/Dockerfile.dockerignore",
+                    ".dockerignore"]),
         dict(name="core-banking-simulator", repository="core-banking-simulator",
              dockerfile="services/client-management/simulator/Dockerfile",
              context="services/client-management/simulator", service="", suffix="", optional=True,
@@ -66,7 +69,7 @@ def versions(revision):
     specs = artifact_specs()
     tags = {spec["name"]: last_change(revision, BUILD_INPUTS + spec["paths"]) for spec in specs}
     return dict(images={name: tags[name] for name in SERVICES},
-                migrations={name: tags[f"{name}-migration"] for name in SERVICES if name != "lake-exporter"},
+                migrations={name: tags[f"{name}-migration"] for name in SERVICES if name not in OPTIONAL},
                 tools=tags["database-tools"], simulator=tags["core-banking-simulator"],
                 frontend=last_change(revision, ["frontend", ".github/workflows/cd.yml", "scripts/deploy/artifacts.py"]))
 

@@ -42,6 +42,12 @@ variable "enable_transaction_simulator" {
   default     = false
 }
 
+variable "enable_notetaker" {
+  description = "Run Client Memory's AI notetaker: Vexa Lite on an EC2 host, which joins Google Meet calls, and the transcription service that sends its audio to Amazon Transcribe in this region. Costs about USD 140 a month while on, plus Transcribe per minute."
+  type        = bool
+  default     = false
+}
+
 variable "enable_case_gmail" {
   description = "Give the case service Gmail OAuth credentials; requires the operator/gmail secret."
   type        = bool
