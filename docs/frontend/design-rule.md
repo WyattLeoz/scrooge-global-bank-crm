@@ -45,6 +45,7 @@ Status colours stay on Tailwind's emerald, amber, rose and sky scales. Status is
 - Form controls render at 16px below the `sm` breakpoint so iOS Safari does not zoom on focus, and at 13px from `sm` up.
 - Weight never changes on hover or selection; state is shown with colour or a fill.
 - Numbers that change or stack in columns use the `tnum` utility, including counts that move as you type or tick, such as a note's character count.
+- Text that arrives with data keeps its space from the first paint, so nothing below it drops when it comes. Examples are the inbox's case count, a non-breaking space until the count loads, and a stat card's note line, which is as tall as the 22px tag it may hold.
 
 ## Components
 

@@ -69,7 +69,7 @@ function StatCard({ label, value, note, trend, to }: { label: string; value?: nu
         <p className="text-[26px] leading-tight font-semibold tracking-tight text-ink tnum">{value ?? '–'}</p>
         {trend && <Sparkline values={trend} />}
       </div>
-      <p className="flex min-h-5 items-center gap-1.5 text-xs text-ink-secondary">{note}</p>
+      <p className="flex min-h-[22px] items-center gap-1.5 text-xs text-ink-secondary">{note}</p>
     </Link>
   );
 }

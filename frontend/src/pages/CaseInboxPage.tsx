@@ -381,11 +381,10 @@ function CaseInbox() {
             { value: 'newest', label: 'Recently changed first' },
           ]}
         />
-        {data && (
-          <span className="col-span-2 text-right text-xs text-ink-muted tnum sm:ml-auto">
-            {data.page.totalElements} case{data.page.totalElements === 1 ? '' : 's'}
-          </span>
-        )}
+        {/* Always drawn, so on a phone its row is there before the count arrives and the list below doesn't drop. */}
+        <span className="col-span-2 text-right text-xs text-ink-muted tnum sm:ml-auto">
+          {data ? `${data.page.totalElements} case${data.page.totalElements === 1 ? '' : 's'}` : '\u00a0'}
+        </span>
       </div>
 
       <div id={`panel-${view}`} role="tabpanel" aria-labelledby={`tab-${view}`}>
