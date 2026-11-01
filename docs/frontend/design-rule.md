@@ -53,7 +53,7 @@ Status colours stay on Tailwind's emerald, amber, rose and sky scales. Status is
 - **Tags** (`Pill`, `Badge`): 22px, `rounded-md`, a soft tint with darker text of the same hue, no dot by default. `DotStatus` keeps its dot for quiet secondary status.
 - **Avatars** (`Monogram`): 28px rounded squares.
 - **Tables** (`DataTable`, `Table`, `.outreach-table`): a `subtle` header band with `ink-muted` 12px headers, 48px (`DataTable`) or 44px (`Table`) rows, `line-subtle` row dividers and column rules, and a `slate-50` row hover. Below `md`, `DataTable` stacks rows as record cards, and so does the case inbox, whose table would otherwise scroll sideways.
-- **Tabs**: underlined section tabs keep one weight and switch colour; one `brand` underline slides to the selected tab. `Segmented` sits in a `slate-100` track with a raised white thumb that slides the same way. When either row is wider than its container, as on a phone, it scrolls sideways without a scrollbar and fades out at whichever end has more, and a chosen option scrolls clear of the fade.
+- **Tabs**: underlined section tabs keep one weight and switch colour; one `brand` underline slides to the selected tab. It slides only when another tab is chosen; when the chosen tab changes width, as its count or the font loads, the underline follows at once, so nothing moves as a page opens. `Segmented` sits in a `slate-100` track with a raised white thumb that slides the same way. When either row is wider than its container, as on a phone, it scrolls sideways without a scrollbar and fades out at whichever end has more, and a chosen option scrolls clear of the fade.
 - **Cards**: white, `rounded-lg`, `line` border, no shadow.
 
 ## Motion

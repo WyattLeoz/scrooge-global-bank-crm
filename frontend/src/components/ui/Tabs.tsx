@@ -7,19 +7,21 @@ interface Option<T extends string> {
 
 /**
  * Where the selected option sits in its group, for an indicator that slides between options. Measured before paint on
- * every render, since counts in labels change widths. The indicator doesn't move until it has been placed once, so it
- * never slides in on page load.
+ * every render, since counts in labels change widths. The indicator slides only when another option is chosen. When the
+ * chosen one changes size, as its count or the font loads, it follows at once, so nothing moves on page load.
  */
 function useIndicator(group: RefObject<HTMLElement | null>, selected: string) {
-  const [place, setPlace] = useState<{ x: number; width: number } | null>(null);
-  const [placed, setPlaced] = useState(false);
+  const [place, setPlace] = useState<{ x: number; width: number; moved: boolean } | null>(null);
+  const placedOn = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    const active = group.current?.querySelector<HTMLElement>(selected);
+    const active = group.current?.querySelector<HTMLElement>(selected) ?? null;
     const next = active ? { x: active.offsetLeft, width: active.offsetWidth } : null;
-    if (next?.x !== place?.x || next?.width !== place?.width) setPlace(next);
-    else if (place && !placed) setPlaced(true);
+    if (next?.x === place?.x && next?.width === place?.width) return;
+    const moved = placedOn.current !== null && active !== placedOn.current;
+    placedOn.current = active;
+    setPlace(next && { ...next, moved });
   });
-  return place && { ...place, transitionDuration: placed ? undefined : '0s' };
+  return place && { x: place.x, width: place.width, transitionDuration: place.moved ? undefined : '0s' };
 }
 
 /**
