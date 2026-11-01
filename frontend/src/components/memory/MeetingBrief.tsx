@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, CalendarClock, ChevronRight, FileText, Mic } from 'lucide-react';
@@ -251,7 +251,12 @@ function NotetakerControl({ meeting, clients }: { meeting: ClientMeeting; client
   const stop = useMutation({ mutationFn: (id: string) => mailbox.stopNotetaker(id), onSuccess: refresh });
   const offer = notetakerOffer(meeting, clients, new Date());
   const firstName = meeting.clientName.split(' ')[0];
+  // What the panel opened on stays still; sending, taking it out or a new status from the call fades the new state in.
+  const state = offer.kind === 'sent' ? offer.notetaker.status : offer.kind;
+  const opening = useRef(state);
+  const moved = state !== opening.current;
   if (offer.kind === 'none') return null;
+  const live = offer.kind === 'sent' ? offer.notetaker.status : null;
 
   return (
     <section aria-label="AI notetaker" className="mb-3 rounded-lg border border-line bg-white px-3 py-2.5 text-[13px]">
@@ -263,10 +268,21 @@ function NotetakerControl({ meeting, clients }: { meeting: ClientMeeting; client
       ) : offer.kind === 'too-early' ? (
         <p className="mt-1 text-ink-secondary">You can send it to this Google Meet call from 15 minutes before it starts ({offer.from}).</p>
       ) : offer.kind === 'sent' ? (
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <p role="status" className="min-w-48 flex-1 text-ink-secondary">
-            {NOTETAKER_STATUS[offer.notetaker.status]}
-          </p>
+        <div
+          key={moved ? state : undefined}
+          className={`mt-1 flex flex-wrap items-center gap-x-3 gap-y-2 ${moved ? 'animate-[fade-in_180ms_var(--ease-out)]' : ''}`}
+        >
+          <div className="flex min-w-48 flex-1 items-center gap-2">
+            {live === 'IN_CALL' ? (
+              // In the call and listening: the microphone's breathing ring, on a dot.
+              <span className="motion-listening relative size-2 shrink-0 rounded-full bg-rose-600" aria-hidden />
+            ) : live === 'JOINING' || live === 'WAITING' ? (
+              <span className="size-2 shrink-0 rounded-full bg-amber-500" aria-hidden />
+            ) : null}
+            <p role="status" className="text-ink-secondary">
+              {NOTETAKER_STATUS[offer.notetaker.status]}
+            </p>
+          </div>
           {LIVE.has(offer.notetaker.status) && (
             <Button size="sm" variant="ghost" loading={stop.isPending} onClick={() => stop.mutate(offer.notetaker.id)}>
               Take it out
@@ -274,7 +290,7 @@ function NotetakerControl({ meeting, clients }: { meeting: ClientMeeting; client
           )}
         </div>
       ) : (
-        <div className="mt-1 grid gap-2">
+        <div key={moved ? state : undefined} className={`mt-1 grid gap-2 ${moved ? 'animate-[fade-in_180ms_var(--ease-out)]' : ''}`}>
           {offer.again && <p className="text-ink-secondary">{NOTETAKER_STATUS[offer.again]}</p>}
           <label className="flex cursor-pointer items-start gap-2 text-ink">
             <input
@@ -290,12 +306,16 @@ function NotetakerControl({ meeting, clients }: { meeting: ClientMeeting; client
               {offer.again ? 'Send it again' : 'Send notetaker'}
             </Button>
             <p className="min-w-48 flex-1 text-xs text-ink-muted">
-              "Scrooge notetaker" asks to join the call. Its audio is transcribed in AWS Singapore and none is kept.
+              “Scrooge notetaker” asks to join the call. Its audio is transcribed in AWS Singapore and none is kept.
             </p>
           </div>
         </div>
       )}
-      {(send.isError || stop.isError) && <p className="mt-2 text-xs text-rose-700">{describeError(send.error ?? stop.error).message}</p>}
+      {(send.isError || stop.isError) && (
+        <p className="mt-2 animate-[fade-in_150ms_var(--ease-out)] text-xs text-rose-700">
+          {describeError(send.error ?? stop.error).message}
+        </p>
+      )}
     </section>
   );
 }

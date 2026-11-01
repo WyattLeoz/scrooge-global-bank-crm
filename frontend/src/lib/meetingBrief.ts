@@ -70,7 +70,7 @@ export function notetakerOffer(
 /** The notetaker's state in a few words. */
 export const NOTETAKER_STATUS: Record<MeetingNotetaker['status'], string> = {
   JOINING: 'The notetaker is joining the call.',
-  WAITING: 'The notetaker is waiting to be let in. Admit "Scrooge notetaker" in Meet.',
+  WAITING: 'The notetaker is waiting to be let in. Admit “Scrooge notetaker” in Meet.',
   IN_CALL: 'The notetaker is in the call.',
   ENDED: 'The notetaker has left. Its transcript is offered when you debrief.',
   FAILED: "The notetaker couldn't join.",
