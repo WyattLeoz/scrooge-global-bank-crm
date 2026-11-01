@@ -7,7 +7,7 @@ import { userManagement } from '@/api/userManagement';
 import { useCurrentUser } from '@/auth/session';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { Chip, UserStatusPill } from '@/components/ui/Badge';
-import { ButtonLink } from '@/components/ui/Button';
+import { arrowNudge, ButtonLink } from '@/components/ui/Button';
 import { PageHeader } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { SearchInput } from '@/components/ui/Field';
@@ -38,9 +38,9 @@ export function TeamDirectoryPage() {
   }, [filter, list.data]);
 
   const columns: Column<CrmUser>[] = [
-    { key: 'name', header: 'Team Member', hideOnCard: true, cell: (u) => <UserIdentity user={u} self={u.id === me.id} /> },
-    { key: 'id', header: 'Shortened UUID', cell: (u) => <CopyId id={u.id} prefix="usr_" /> },
-    { key: 'role', header: 'Role', cell: (u) => <Chip>{roleLabel[u.role]}</Chip> },
+    { key: 'name', header: 'Team member', hideOnCard: true, cell: (u) => <UserIdentity user={u} self={u.id === me.id} /> },
+    { key: 'id', header: 'ID', cell: (u) => <CopyId id={u.id} prefix="usr_" /> },
+    { key: 'role', header: 'Role', cell: (u) => <span className="text-[13px] text-ink-secondary">{roleLabel[u.role]}</span> },
     { key: 'status', header: 'Status', cell: (u) => <UserStatusPill status={u.status} /> },
     {
       key: 'onboarding',
@@ -59,8 +59,8 @@ export function TeamDirectoryPage() {
       align: 'right',
       hideOnCard: true,
       cell: (u) => (
-        <ButtonLink to={`/app/team/${u.id}`} size="sm">
-          {u.id === me.id ? 'View' : 'Manage'} <ArrowRight className="size-3" aria-hidden />
+        <ButtonLink to={`/app/team/${u.id}`} size="sm" className="group/arrow">
+          {u.id === me.id ? 'View' : 'Manage'} <ArrowRight className={`size-3 ${arrowNudge}`} aria-hidden />
         </ButtonLink>
       ),
     },
@@ -129,7 +129,7 @@ function UserIdentity({ user, self }: { user: CrmUser; self: boolean }) {
       <span className="min-w-0">
         <span className="flex items-center gap-2 truncate text-sm font-semibold text-ink group-hover:underline">
           {user.firstName} {user.lastName}
-          {self && <span className="rounded bg-slate-100 px-1.5 text-[10px] font-semibold text-ink-secondary">YOU</span>}
+          {self && <span className="rounded-md bg-slate-100 px-1.5 text-[11px] font-medium text-ink-secondary">You</span>}
         </span>
         <span className="block truncate font-mono text-[11px] text-ink-muted">{user.email}</span>
       </span>

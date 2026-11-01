@@ -35,7 +35,7 @@ export function ForgotPasswordPage() {
 
   if (submitted) {
     return (
-      <AuthLayout title="Check your email" description="If that email belongs to an account, we have sent a reset code.">
+      <AuthLayout title="Check your email" description="If that email belongs to an account, we have sent a reset code." step="sent">
         <Notice tone="emerald">
           <p>Enter the code and your new password to finish resetting.</p>
         </Notice>
@@ -51,6 +51,7 @@ export function ForgotPasswordPage() {
   return (
     <AuthLayout
       title="Forgot password"
+      step="email"
       description="Enter your account email and we will send a reset code if an account exists."
       footer={
         <Link className="font-medium text-ink underline-offset-2 hover:underline" to="/sign-in">

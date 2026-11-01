@@ -13,7 +13,7 @@ export function DebriefButton() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[13px] font-medium text-ink-secondary hover:bg-slate-50 hover:text-ink"
+        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[13px] font-medium text-ink-secondary hover:bg-slate-50 hover:text-ink transition-colors"
         title="Add what a client shared to their memory"
       >
         <Mic className="size-3.5" aria-hidden />

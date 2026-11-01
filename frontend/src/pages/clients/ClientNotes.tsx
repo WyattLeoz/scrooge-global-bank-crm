@@ -4,13 +4,14 @@ import { BellRing, Pin, PinOff, X } from 'lucide-react';
 import { clientManagement } from '@/api/clientManagement';
 import type { AddClientNoteRequest, ClientNoteKind, ClientNoteResponse, UpdateClientNoteRequest } from '@/api/schema';
 import { Pill } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
+import { Button, IconSwap } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Dialog } from '@/components/ui/Dialog';
 import { TextAreaField, TextField } from '@/components/ui/Field';
 import { EmptyState, ErrorPanel } from '@/components/ui/misc';
 import { Segmented } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/Toast';
+import { useArrivals } from '@/components/ui/useArrivals';
 import { MAX_NOTE_LENGTH, MAX_PINNED, MAX_PINNED_LENGTH, NOTE_KIND_LABEL, NOTE_KINDS, pinBlocker, splitNotes } from '@/lib/clientNotes';
 import { describeError } from '@/lib/errors';
 import { sgDate } from '@/lib/clientCalendar';
@@ -67,6 +68,7 @@ export function PinnedFacts({ clientId, firstName, canWrite }: { clientId: strin
   const notes = useClientNotes(clientId);
   const { add, update } = useNoteMutations(clientId);
   const [draft, setDraft] = useState('');
+  const arrived = useArrivals(notes.data && splitNotes(notes.data.items).pinned.map((fact) => fact.noteId), clientId);
   if (notes.isError || notes.isPending) return null;
   const { pinned } = splitNotes(notes.data.items);
   if (!canWrite && pinned.length === 0) return null;
@@ -92,7 +94,7 @@ export function PinnedFacts({ clientId, firstName, canWrite }: { clientId: strin
           {pinned.map((fact) => (
             <li
               key={fact.noteId}
-              className="inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100 py-1 pr-1 pl-3 text-[13px] text-ink"
+              className={`inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100 py-1 pr-1 pl-3 text-[13px] text-ink ${arrived(fact.noteId) ? 'animate-[pop-in_200ms_var(--ease-out)]' : ''}`}
             >
               <span className="min-w-0 break-words">{fact.body}</span>
               {canWrite && (
@@ -102,7 +104,8 @@ export function PinnedFacts({ clientId, firstName, canWrite }: { clientId: strin
                   title="Unpin. It stays in Notes."
                   disabled={update.isPending}
                   onClick={() => update.mutate({ noteId: fact.noteId, pinned: false, recordVersion: fact.recordVersion })}
-                  className="shrink-0 rounded-full p-1 text-ink-muted hover:bg-slate-200 hover:text-ink disabled:opacity-50"
+                  // A 22px circle inside the chip; the pseudo-element takes its target to 30px, within the 8px gap between chips.
+                  className="relative shrink-0 rounded-full p-1 text-ink-muted before:absolute before:-inset-1 hover:bg-slate-200 hover:text-ink disabled:opacity-50 transition-colors"
                 >
                   <X className="size-3.5" aria-hidden />
                 </button>
@@ -119,7 +122,7 @@ export function PinnedFacts({ clientId, firstName, canWrite }: { clientId: strin
             maxLength={MAX_PINNED_LENGTH}
             onChange={(e) => setDraft(e.target.value)}
             placeholder="e.g. Prefers calls after 6pm"
-            className="h-9 min-w-0 flex-1 rounded-md border border-line bg-white px-3 text-[13px] text-ink placeholder:text-ink-muted focus:outline-2 focus:outline-offset-1 focus:outline-slate-900"
+            className="h-9 min-w-0 flex-1 rounded-md border border-line bg-white px-3 text-base text-ink placeholder:text-ink-muted focus:outline-2 focus:outline-offset-1 focus:outline-slate-900 sm:text-[13px]"
           />
           <Button type="submit" icon={<Pin className="size-3.5" />} disabled={!draft.trim()} loading={add.isPending}>
             Pin
@@ -138,6 +141,10 @@ export function NotesPanel({ clientId, canWrite }: { clientId: string; canWrite:
   const [kind, setKind] = useState<KindChoice>('NONE');
   const [remindOn, setRemindOn] = useState('');
   const today = sgDate(new Date());
+  const arrived = useArrivals(
+    notes.data?.items.map((note) => note.noteId),
+    clientId,
+  );
 
   if (notes.isError) return <ErrorPanel error={notes.error} onRetry={() => void notes.refetch()} />;
   const { pinned, notes: all } = splitNotes(notes.data?.items ?? []);
@@ -167,7 +174,11 @@ export function NotesPanel({ clientId, canWrite }: { clientId: string; canWrite:
               maxLength={MAX_NOTE_LENGTH}
               onChange={(e) => setDraft(e.target.value)}
               placeholder="What did you learn? e.g. Daughter starts university in August"
-              hint={`${draft.length}/${MAX_NOTE_LENGTH} characters`}
+              hint={
+                <span className="tnum">
+                  {draft.length}/{MAX_NOTE_LENGTH} characters
+                </span>
+              }
             />
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="flex flex-wrap items-end gap-3">
@@ -203,7 +214,14 @@ export function NotesPanel({ clientId, canWrite }: { clientId: string; canWrite:
         ) : (
           <ul aria-label="Notes">
             {all.map((note) => (
-              <NoteRow key={note.noteId} clientId={clientId} note={note} pinnedCount={pinned.length} canWrite={canWrite} />
+              <NoteRow
+                key={note.noteId}
+                clientId={clientId}
+                note={note}
+                pinnedCount={pinned.length}
+                canWrite={canWrite}
+                arrived={arrived(note.noteId)}
+              />
             ))}
           </ul>
         )}
@@ -217,11 +235,13 @@ function NoteRow({
   note,
   pinnedCount,
   canWrite,
+  arrived,
 }: {
   clientId: string;
   note: ClientNoteResponse;
   pinnedCount: number;
   canWrite: boolean;
+  arrived: boolean;
 }) {
   const { update, remove } = useNoteMutations(clientId);
   const [editing, setEditing] = useState<string | null>(null);
@@ -245,7 +265,7 @@ function NoteRow({
   };
 
   return (
-    <li className="border-t border-line-subtle px-5 py-4 first:border-0">
+    <li className={`border-t border-line-subtle px-5 py-4 first:border-0 ${arrived ? 'animate-[rise-in_220ms_var(--ease-out)]' : ''}`}>
       <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
         {note.kind && (
           <Pill tone="slate" dot={false}>
@@ -271,7 +291,7 @@ function NoteRow({
       {editing === null ? (
         <p className="mt-2 text-sm whitespace-pre-wrap break-words text-ink">{note.body}</p>
       ) : (
-        <form onSubmit={save} className="mt-2 grid gap-2">
+        <form onSubmit={save} className="mt-2 grid animate-[fade-in_180ms_var(--ease-out)] gap-2">
           <TextAreaField
             label="Edit note"
             value={editing}
@@ -301,7 +321,7 @@ function NoteRow({
           <Button
             size="sm"
             variant="ghost"
-            icon={note.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+            icon={<IconSwap swapped={note.pinned} from={Pin} to={PinOff} className="size-3.5" />}
             disabled={Boolean(blocker) || update.isPending}
             title={blocker ?? undefined}
             onClick={() => update.mutate({ noteId: note.noteId, pinned: !note.pinned, recordVersion: note.recordVersion })}

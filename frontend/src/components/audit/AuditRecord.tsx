@@ -62,9 +62,10 @@ export function AuditRecordTable({ record }: { record: ClientAuditRecord }) {
     <div>
       <dl className="divide-y divide-line-subtle">
         {rows.map(([label, value]) => (
-          <div key={label} className="flex items-center justify-between gap-4 px-5 py-3 text-[13px]">
-            <dt className="text-ink-secondary">{label}</dt>
-            <dd className="min-w-0 break-all text-right font-mono text-xs text-ink">{value || '—'}</dd>
+          // Values are long codes shown in full, so on a phone each one takes the row's width under its label.
+          <div key={label} className="flex flex-col gap-0.5 px-5 py-3 text-[13px] sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+            <dt className="shrink-0 text-ink-secondary">{label}</dt>
+            <dd className="min-w-0 break-all font-mono text-xs text-ink sm:text-right">{value || '—'}</dd>
           </div>
         ))}
       </dl>

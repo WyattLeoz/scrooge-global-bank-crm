@@ -136,7 +136,7 @@ export function AskLakePage() {
               <Intro onPick={send} />
             ) : (
               turns.map((turn, index) => (
-                <div key={`${index}-${turn.question}`} className="space-y-3">
+                <div key={`${index}-${turn.question}`} className="animate-[rise-in_220ms_var(--ease-out)] space-y-3">
                   <Bubble who="you">
                     <p className="whitespace-pre-wrap break-words text-[13px]">{turn.question}</p>
                   </Bubble>
@@ -168,7 +168,7 @@ export function AskLakePage() {
                       type="button"
                       onClick={() => send(item.question)}
                       disabled={ask.isPending}
-                      className="flex w-full items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-ink hover:bg-slate-50 disabled:opacity-50"
+                      className="flex w-full items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-ink hover:bg-slate-50 disabled:opacity-50 transition-colors"
                     >
                       <span className="min-w-0">{item.question}</span>
                       <span className="shrink-0 text-xs text-ink-muted tnum">{item.count}×</span>
@@ -219,7 +219,7 @@ function Progress({ steps }: { steps: LakeStep[] }) {
   return (
     <div className="space-y-1.5 text-[13px] text-ink-muted">
       {steps.map((step, index) => (
-        <p key={`${index}-${step.text}`} className="flex items-start gap-2">
+        <p key={`${index}-${step.text}`} className="flex animate-[rise-in_220ms_var(--ease-out)] items-start gap-2">
           {step.error ? (
             <RotateCcw className="mt-0.5 size-3.5 shrink-0 text-amber-600" aria-hidden />
           ) : (
@@ -239,7 +239,8 @@ function Progress({ steps }: { steps: LakeStep[] }) {
   );
 }
 
-function Bubble({ who, children }: { who: 'you' | 'lake'; children: ReactNode }) {
+/** `className` goes on the message itself, so a new message can fade in without its avatar moving. */
+function Bubble({ who, children, className = '' }: { who: 'you' | 'lake'; children: ReactNode; className?: string }) {
   const you = who === 'you';
   return (
     <div className="flex gap-2.5">
@@ -249,7 +250,7 @@ function Bubble({ who, children }: { who: 'you' | 'lake'; children: ReactNode })
       >
         {you ? <User className="size-3.5" /> : <Bot className="size-3.5" />}
       </span>
-      <div className="min-w-0 flex-1 rounded-lg border border-line-subtle bg-slate-50/60 p-3">
+      <div className={`min-w-0 flex-1 rounded-lg border border-line-subtle bg-slate-50/60 p-3 ${className}`}>
         <p className="mb-2 text-[11px] font-semibold text-ink-muted">{you ? 'You' : 'Lake agent'}</p>
         {children}
       </div>
@@ -283,7 +284,7 @@ function AnswerBubble({
   });
   const ran = answer.queries.filter((query) => !query.error);
   return (
-    <Bubble who="lake">
+    <Bubble who="lake" className="animate-[fade-in_200ms_var(--ease-out)]">
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         {answer.cached && (
           <Pill tone="sky" dot={false}>
@@ -318,7 +319,7 @@ function AnswerBubble({
           aria-pressed={rated === 'up'}
           disabled={feedback.isPending || rated !== null}
           onClick={() => feedback.mutate(true)}
-          className={`inline-flex size-7 items-center justify-center rounded-md border ${rated === 'up' ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-line bg-white text-ink-secondary hover:bg-slate-50'} disabled:cursor-not-allowed`}
+          className={`inline-flex size-7 items-center justify-center rounded-md border ${rated === 'up' ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-line bg-white text-ink-secondary hover:bg-slate-50'} transition-[background-color,border-color,color,scale] duration-150 ease-out enabled:active:scale-[0.97] disabled:cursor-not-allowed`}
         >
           <ThumbsUp className="size-3.5" aria-hidden />
         </button>
@@ -328,7 +329,7 @@ function AnswerBubble({
           aria-pressed={rated === 'down'}
           disabled={feedback.isPending || rated !== null}
           onClick={() => feedback.mutate(false)}
-          className={`inline-flex size-7 items-center justify-center rounded-md border ${rated === 'down' ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-line bg-white text-ink-secondary hover:bg-slate-50'} disabled:cursor-not-allowed`}
+          className={`inline-flex size-7 items-center justify-center rounded-md border ${rated === 'down' ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-line bg-white text-ink-secondary hover:bg-slate-50'} transition-[background-color,border-color,color,scale] duration-150 ease-out enabled:active:scale-[0.97] disabled:cursor-not-allowed`}
         >
           <ThumbsDown className="size-3.5" aria-hidden />
         </button>
@@ -380,7 +381,7 @@ function QueryDetails({ queries }: { queries: LakeQuery[] }) {
                 type="button"
                 aria-label={`Copy query ${index + 1}`}
                 onClick={() => void navigator.clipboard?.writeText(query.sql).then(() => toast('Query copied.'))}
-                className="inline-flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-slate-100"
+                className="inline-flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-slate-100 transition-colors"
               >
                 <Copy className="size-3.5" aria-hidden />
               </button>
@@ -631,13 +632,13 @@ function Composer({
           maxLength={1000}
           rows={1}
           placeholder="Ask about cases, transactions, accounts or clients…"
-          className="max-h-40 min-h-10 min-w-0 flex-1 resize-none rounded-lg border border-line bg-white px-3.5 py-2.5 text-[13px] [field-sizing:content] focus-visible:outline-2 focus-visible:outline-slate-900"
+          className="max-h-40 min-h-10 min-w-0 flex-1 resize-none rounded-lg border border-line bg-white px-3.5 py-2.5 text-base [field-sizing:content] sm:text-[13px] focus-visible:outline-2 focus-visible:outline-slate-900"
         />
         <button
           type="submit"
           aria-label="Ask"
           disabled={busy || !value.trim()}
-          className="inline-flex size-10 shrink-0 items-center justify-center rounded-md bg-brand text-white hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:cursor-not-allowed"
+          className="inline-flex size-10 shrink-0 items-center justify-center rounded-md bg-brand text-white hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:cursor-not-allowed transition-colors"
         >
           {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <ArrowUp className="size-4" aria-hidden />}
         </button>

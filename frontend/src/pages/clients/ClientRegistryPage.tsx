@@ -8,7 +8,7 @@ import { clientManagement, type ClientQuery } from '@/api/clientManagement';
 import type { Client } from '@/api/types';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { LifecycleStatus, VerificationPill } from '@/components/ui/Badge';
-import { Button, ButtonLink } from '@/components/ui/Button';
+import { arrowNudge, Button, ButtonLink } from '@/components/ui/Button';
 import { PageHeader } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { SearchInput } from '@/components/ui/Field';
@@ -246,9 +246,9 @@ function ClientIdentity({ client }: { client: Client }) {
 
 function RowAction({ client }: { client: Client }) {
   return (
-    <ButtonLink to={`/app/clients/${client.clientId}`} size="sm" variant="ghost">
+    <ButtonLink to={`/app/clients/${client.clientId}`} size="sm" variant="ghost" className="group/arrow">
       View
-      <ArrowRight className="size-3" aria-hidden />
+      <ArrowRight className={`size-3 ${arrowNudge}`} aria-hidden />
     </ButtonLink>
   );
 }

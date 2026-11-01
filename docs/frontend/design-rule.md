@@ -44,17 +44,33 @@ Status colours stay on Tailwind's emerald, amber, rose and sky scales. Status is
 - UI text is 13px (`text-[13px]`); small labels and column headers are 12px (`text-xs`); body copy is 14px.
 - Form controls render at 16px below the `sm` breakpoint so iOS Safari does not zoom on focus, and at 13px from `sm` up.
 - Weight never changes on hover or selection; state is shown with colour or a fill.
-- Numbers that change or stack in columns use the `tnum` utility.
+- Numbers that change or stack in columns use the `tnum` utility, including counts that move as you type or tick, such as a note's character count.
 
 ## Components
 
-- **Buttons** (`Button`, `ButtonLink`): `md` is 32px and `sm` is 28px, with `rounded-md`. Primary is `brand` on white text. Secondary, danger and warning are white with a `line` border and a 1px shadow. Ghost has no chrome. Press scales to 0.97. Transitions name their properties; never use `transition-all`.
+- **Buttons** (`Button`, `ButtonLink`): `md` is 32px and `sm` is 28px, with `rounded-md`. Primary is `brand` on white text. Secondary, danger and warning are white with a `line` border and a 1px shadow. Ghost has no chrome. Press scales to 0.97. Transitions name their properties; never use `transition-all`. While `loading`, a spinner takes the icon's place, or, on a button with no icon, sits over the hidden label so the button keeps its width.
 - **Inputs** (`Field`): 36px, `rounded-md`, `line` border, a 1px shadow and a 1px `slate-900` focus ring.
 - **Tags** (`Pill`, `Badge`): 22px, `rounded-md`, a soft tint with darker text of the same hue, no dot by default. `DotStatus` keeps its dot for quiet secondary status.
 - **Avatars** (`Monogram`): 28px rounded squares.
-- **Tables** (`DataTable`, `Table`, `.outreach-table`): a `subtle` header band with `ink-muted` 12px headers, 48px (`DataTable`) or 44px (`Table`) rows, `line-subtle` row dividers and column rules, and a `slate-50` row hover. Below `md`, `DataTable` stacks rows as record cards.
-- **Tabs**: underlined section tabs keep one weight and switch colour and a `brand` underline. `Segmented` sits in a `slate-100` track with a raised white selection.
+- **Tables** (`DataTable`, `Table`, `.outreach-table`): a `subtle` header band with `ink-muted` 12px headers, 48px (`DataTable`) or 44px (`Table`) rows, `line-subtle` row dividers and column rules, and a `slate-50` row hover. Below `md`, `DataTable` stacks rows as record cards, and so does the case inbox, whose table would otherwise scroll sideways.
+- **Tabs**: underlined section tabs keep one weight and switch colour; one `brand` underline slides to the selected tab. `Segmented` sits in a `slate-100` track with a raised white thumb that slides the same way. When either row is wider than its container, as on a phone, it scrolls sideways without a scrollbar and fades out at whichever end has more, and a chosen option scrolls clear of the fade.
 - **Cards**: white, `rounded-lg`, `line` border, no shadow.
+
+## Motion
+
+Motion answers something the person did; nothing on the page animates just because it loaded.
+
+- **Curves** (tokens in `index.css`): `--ease-out` (`cubic-bezier(0.23, 1, 0.32, 1)`, also Tailwind's `ease-out`) for things that arrive or answer a press, and `--ease-panel` (`cubic-bezier(0.32, 0.72, 0, 1)`) for the side panel and sidebar. Exits use plain `ease-in` and run quicker than entrances.
+- **Times**: presses and colour changes 150ms; tabs, toasts and new messages 200–220ms; dialogs 200ms in and 150ms out; the side panel 280ms in and 180ms out; the sidebar 250ms. No transition or entrance runs longer than 300ms.
+- **Properties**: animate `opacity`, `translate`, `scale` and `rotate` only. Name them in `transition-[…]`; never `transition-all`, and never animate `width`, `height` or margins. A sliding indicator moves with `translate`: the tab underline is a 1px bar stretched by `scale`. The one exception is the `Segmented` thumb, which resizes by `width` because scaling would bend its rounded corners and ring.
+- **Dialogs and the side panel** (`Dialog`, `Drawer`): the dialog settles in from 97% and the panel slides from the right edge, each with its backdrop on the same timing. Where the browser supports `overlay`, closing fades out instead of vanishing, and `useLingering` keeps the content on screen until it has gone.
+- **New content**: a new conversation turn, step, note or timeline entry rises 6px as it fades in (`rise-in`), and a new chip such as a pinned fact grows from 95% (`pop-in`). A case requirement's status icon also pops in when a saved change swaps it, but not when a case opens. `useArrivals` marks only what arrived after the list loaded, so nothing plays an entrance when a page opens. Toasts rise 16px and drop slightly as they leave. A field's error fades in over 150ms. Follow-ups that a phone's Show more reveals rise in too. A once-only confirmation, such as a client's documents submitted, rises in with its tick popping a beat later. Moving to the next step of a sign-in or password-reset flow rises the card in (`AuthLayout`'s `step`); the step a page opens on stays still. A sign-in error fades in like a field's.
+- **Reordering**: when the same items change order, as with the priority rules' up and down buttons, `useReorderMotion` slides each moved item from where it was to where it now sits (FLIP, 220ms ease-in-out). The moved item still holds focus from its button, so it passes over the ones making way. A list rebuilt with new keys, such as rules back from the service, doesn't move.
+- **Disclosures**: content in an opened `<details>` fades in, and fades out a little quicker as it closes. The rule in `index.css` covers every `<details>`. It is a transition on `::details-content`, so a section that starts open stays still. Content a button opens rather than a `<details>`, such as a priority rule's conditions, a note's edit form, a case's meeting note or the authenticator's setup key, fades in over 180ms the same way. A lone meeting note that starts open stays still. Content that swaps in place, such as the calendar's picked day, fades in only after someone has picked one.
+- **Icon swaps**: two icons that trade places, such as copy and copied, show and hide password, pin and unpin, flag and remove flag, the sidebar's collapse toggle, the microphone's start and stop, or a password rule's cross and tick, both stay mounted and cross-fade. Use `IconSwap` (from `Button.tsx`), or the `iconSwap` and `iconSwapHidden` classes where the two icons differ in size or colour. The one leaving shrinks to 30%, fades and blurs over 300ms, so the swap back animates too.
+- **Arrows**: a link or button that ends in an arrow or chevron takes `group/arrow`, and its icon takes `arrowNudge` (from `Button.tsx`), so the icon moves 2px toward where it leads while hovered. Touch screens don't get it, because Tailwind's `hover:` applies only where a real hover exists.
+- **Live states**: something that is listening or working shows a calm repeating cue on a pseudo-element (the microphone's ring), not a pulse on the whole control. A refresh icon that spins while loading takes `useSpinToRest`, so once loading ends it finishes its turn and comes to rest upright instead of snapping back.
+- **Reduced motion**: the global `prefers-reduced-motion` rule in `index.css` cuts every animation and transition to nearly zero and to a single pass, so a spinner rests upright rather than freezing part-way round. New motion needs nothing extra, but must still make sense with it off.
 
 ## Agent overview
 
@@ -65,5 +81,5 @@ Status colours stay on Tailwind's emerald, amber, rose and sky scales. Status is
 ## Shell
 
 - **Sidebar**: 256px, `subtle` background, `line` right border. The brand mark is a black rounded square. Nav items are 32px at 13px medium weight; the active item is a `slate-200` fill, and counts are plain muted numbers.
-- **Top bar**: 56px, white, `line` bottom border, breadcrumbs on the left and page actions on the right.
+- **Top bar**: 56px, white, `line` bottom border, breadcrumbs on the left and page actions on the right. Every page builds its trail with `TopBar`, linked crumbs separated by chevrons; below the Smart Case Desk inbox, the first crumb leads back to it. The divider after refresh shows only when Debrief or page actions follow it.
 - **Main**: centred, max 1440px wide.

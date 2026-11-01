@@ -57,7 +57,11 @@ export function FollowUpsPage() {
                 ) : (
                   <ul className="grid min-h-0 gap-2 px-3 pb-3 md:overflow-y-auto">
                     {rows.map((followUp, i) => (
-                      <li key={followUp.clientId} className={!all && i >= STACKED_SHOWN ? 'max-md:hidden' : undefined}>
+                      <li
+                        key={followUp.clientId}
+                        // Rows that "Show more" reveals rise in, so it's clear where the list grew.
+                        className={i < STACKED_SHOWN ? undefined : all ? 'max-md:animate-[rise-in_220ms_var(--ease-out)]' : 'max-md:hidden'}
+                      >
                         <FollowUpRow followUp={followUp} today={today} onOpen={() => setOpenId(followUp.clientId)} />
                       </li>
                     ))}
@@ -67,7 +71,7 @@ export function FollowUpsPage() {
                   <button
                     type="button"
                     onClick={() => setExpanded((e) => [...e, column])}
-                    className="mx-3 mb-3 rounded-lg py-1.5 text-xs font-medium text-ink-secondary hover:bg-slate-100 md:hidden"
+                    className="mx-3 mb-3 rounded-lg py-1.5 text-xs font-medium text-ink-secondary hover:bg-slate-100 md:hidden transition-colors"
                   >
                     Show {rows.length - STACKED_SHOWN} more
                   </button>

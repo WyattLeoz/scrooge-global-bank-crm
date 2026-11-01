@@ -12,6 +12,6 @@ test('an Agent can filter seeded client transactions and open a transaction', as
   await expect(rows).toHaveCount(6);
   await rows.first().getByRole('link', { name: 'View', exact: true }).click();
   await expect(page).toHaveURL(/\/app\/transactions\/[0-9a-f-]+$/);
-  await expect(page.getByRole('heading', { name: 'DEPOSIT', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Deposit', exact: true })).toBeVisible();
   await expect(page.getByText('DEMO_CORE_BANKING').first()).toBeVisible();
 });

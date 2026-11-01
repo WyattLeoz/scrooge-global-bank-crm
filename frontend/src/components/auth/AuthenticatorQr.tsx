@@ -48,12 +48,12 @@ export function AuthenticatorQr({ email, secret }: { email: string; secret: stri
       <button
         type="button"
         onClick={() => setShowKey((value) => !value)}
-        className="mt-3 text-[12px] font-medium text-ink-secondary underline-offset-2 hover:text-ink hover:underline"
+        className="mt-3 text-[12px] font-medium text-ink-secondary underline-offset-2 hover:text-ink hover:underline transition-colors"
       >
         {showKey ? 'Hide setup key' : 'Can’t scan? Enter a setup key instead'}
       </button>
       {showKey && (
-        <div className="mt-2">
+        <div className="mt-2 animate-[fade-in_180ms_var(--ease-out)]">
           <p className="font-mono text-sm font-semibold break-all text-ink tnum">{secret.replace(/(.{4})/g, '$1 ').trim()}</p>
           <p className="mt-1 text-[11px] text-ink-legal">In the app choose “Enter a setup key”, paste this key and use time-based codes.</p>
         </div>

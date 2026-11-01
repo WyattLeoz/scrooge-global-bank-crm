@@ -53,23 +53,23 @@ export function AuditLogPage() {
       cell: (e) => (
         <Link
           to={`/app/audit/${e.eventId}`}
-          className="font-mono text-xs whitespace-nowrap text-ink-muted tnum hover:text-ink hover:underline"
+          className="font-mono text-xs whitespace-nowrap text-ink-muted tnum hover:text-ink hover:underline transition-colors"
         >
           {formatDateTime(e.occurredAt)}
         </Link>
       ),
     },
-    { key: 'service', header: 'Service Boundary', cell: (e) => <ServiceChip service={e.sourceService} /> },
+    { key: 'service', header: 'Service', cell: (e) => <ServiceChip service={e.sourceService} /> },
     {
       key: 'action',
       header: 'Action',
       cell: (e) => <span className="font-mono text-xs font-semibold whitespace-nowrap text-ink">{e.action}</span>,
     },
     { key: 'outcome', header: 'Outcome', cell: (e) => <OutcomePill outcome={e.outcome} /> },
-    { key: 'actor', header: 'Actor / Operator', cell: (e) => <Actor actorId={e.actorId} lookup={lookup} /> },
+    { key: 'actor', header: 'Actor', cell: (e) => <Actor actorId={e.actorId} lookup={lookup} /> },
     {
       key: 'target',
-      header: 'Target Resource',
+      header: 'Target',
       cell: (e) => {
         const t = targetOf(e);
         return t ? <CopyId id={t.id} prefix={t.prefix} chip={false} /> : <span className="text-ink-muted">—</span>;

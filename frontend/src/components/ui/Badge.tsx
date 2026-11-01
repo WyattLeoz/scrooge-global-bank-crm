@@ -59,26 +59,32 @@ export function Chip({ children, title }: { children: ReactNode; title?: string 
 export function VerificationPill({ status }: { status: VerificationStatus }) {
   if (status === 'APPROVED') return <Pill tone="emerald">Approved</Pill>;
   if (status === 'REJECTED') return <Pill tone="rose">Rejected</Pill>;
-  if (status === 'PENDING_SUBMISSION') return <Pill tone="slate">Link Sent</Pill>;
+  if (status === 'PENDING_SUBMISSION') return <Pill tone="slate">Link sent</Pill>;
   if (status === 'PROCESSING') return <Pill tone="sky">Processing</Pill>;
-  if (status === 'MANUAL_REVIEW_REQUIRED') return <Pill tone="amber">Manual Review</Pill>;
+  if (status === 'MANUAL_REVIEW_REQUIRED') return <Pill tone="amber">Manual review</Pill>;
   return <Pill tone="amber">Unverified</Pill>;
 }
 
 export function LifecycleStatus({ lifecycle }: { lifecycle: ClientLifecycle }) {
   const tone: Tone = lifecycle === 'ACTIVE' ? 'emerald' : lifecycle === 'DELETED' ? 'rose' : 'slate';
-  return <DotStatus tone={tone}>{lifecycle.charAt(0) + lifecycle.slice(1).toLowerCase()}</DotStatus>;
+  return <DotStatus tone={tone}>{statusLabel(lifecycle)}</DotStatus>;
+}
+
+/** A service's status code in sentence case, for showing as it is: PROCESSED reads Processed, NOT_FOUND Not found. */
+export function statusLabel(code: string) {
+  return code.charAt(0) + code.slice(1).toLowerCase().replaceAll('_', ' ');
 }
 
 export function UserStatusPill({ status }: { status: UserStatus }) {
   const tone: Record<UserStatus, Tone> = { ACTIVE: 'emerald', PENDING: 'amber', DISABLED: 'slate', DELETED: 'rose' };
-  return <Pill tone={tone[status]}>{status}</Pill>;
+  const label: Record<UserStatus, string> = { ACTIVE: 'Active', PENDING: 'Pending', DISABLED: 'Disabled', DELETED: 'Deleted' };
+  return <Pill tone={tone[status]}>{label[status]}</Pill>;
 }
 
 export function OutcomePill({ outcome }: { outcome: AuditOutcome | string }) {
   const success = outcome === 'SUCCEEDED' || outcome === 'SUCCESS';
   const tone: Tone = success ? 'emerald' : outcome === 'DENIED' ? 'rose' : 'amber';
-  return <Pill tone={tone}>{success ? 'Success' : outcome}</Pill>;
+  return <Pill tone={tone}>{success ? 'Success' : statusLabel(outcome)}</Pill>;
 }
 
 /** Shared status→tone mapping so transaction and import status render consistently. */

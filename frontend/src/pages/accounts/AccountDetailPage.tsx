@@ -83,7 +83,7 @@ export function AccountDetailPage() {
         }
         description={
           <span className="flex items-center gap-1">
-            Account UUID: <CopyId id={a.accountId} chip={false} />
+            Account ID <CopyId id={a.accountId} chip={false} />
           </span>
         }
       />
@@ -93,7 +93,7 @@ export function AccountDetailPage() {
         value={tab}
         onChange={setTab}
         options={[
-          { value: 'details', label: 'Opening record' },
+          { value: 'details', label: 'Details' },
           { value: 'transactions', label: 'Transactions' },
         ]}
       />
@@ -177,7 +177,7 @@ export function AccountDetailPage() {
             <Button onClick={() => setConfirming(false)}>Keep account</Button>
             <Button
               variant="danger"
-              className="border-rose-600 bg-rose-600 text-white hover:bg-rose-700"
+              className="border-rose-600 bg-rose-600 text-white hover:bg-rose-700 transition-colors"
               loading={remove.isPending}
               onClick={() => remove.mutate()}
             >

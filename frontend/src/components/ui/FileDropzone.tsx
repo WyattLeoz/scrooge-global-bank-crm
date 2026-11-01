@@ -123,7 +123,7 @@ export function FileDropzone({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`flex w-full cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed p-6 text-center transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
+        className={`flex w-full cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed p-6 text-center transition-[border-color,background-color,box-shadow] duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 ${
           isDragging
             ? 'border-sky-500 bg-sky-50/60 ring-2 ring-sky-200'
             : 'border-line-subtle hover:border-ink-secondary hover:bg-slate-50/50'
@@ -131,9 +131,9 @@ export function FileDropzone({
       >
         <UploadCloud
           aria-hidden="true"
-          className={`size-6 transition-colors ${isDragging ? 'text-sky-600 scale-110' : 'text-ink-secondary'}`}
+          className={`size-6 transition-[color,scale] duration-150 ease-out ${isDragging ? 'scale-110 text-sky-600' : 'text-ink-secondary'}`}
         />
-        <span className={`mt-1 text-xs font-medium transition-colors ${isDragging ? 'text-sky-700 font-semibold' : 'text-ink'}`}>
+        <span className={`mt-1 text-xs font-medium transition-colors ${isDragging ? 'text-sky-700' : 'text-ink'}`}>
           {isDragging ? activePromptText : promptText}
         </span>
         {subtext && (

@@ -19,7 +19,7 @@ import type { CrmUser, EmailChangeRequest } from '@/api/types';
 import { userManagement } from '@/api/userManagement';
 import { useCurrentUser } from '@/auth/session';
 import { TopBar } from '@/components/layout/TopBarSlot';
-import { Chip, UserStatusPill } from '@/components/ui/Badge';
+import { Pill, UserStatusPill } from '@/components/ui/Badge';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Card, DataRow, MetricCard, PageHeader } from '@/components/ui/Card';
 import { TextField } from '@/components/ui/Field';
@@ -104,12 +104,12 @@ function UserDetail({ user }: { user: CrmUser }) {
         badges={
           <>
             <UserStatusPill status={user.status} />
-            <Chip>{roleLabel[user.role]}</Chip>
+            <Pill tone="slate">{roleLabel[user.role]}</Pill>
           </>
         }
         description={
           <span className="flex items-center gap-1">
-            UUID: <CopyId id={user.id} chip={false} />
+            User ID <CopyId id={user.id} chip={false} />
           </span>
         }
       />

@@ -46,8 +46,10 @@ test('holding Option shows a number on each tab, and Option+number opens it', as
   await expect(page).toHaveURL(/\/app\/cases\/inbox$/);
   await expect(sidebar.locator('kbd').first()).toHaveCSS('opacity', '0');
 
-  // Typing in a field keeps Option+digit for the characters it makes there.
-  await page.getByRole('button', { name: 'Debrief' }).click();
+  // Typing in a field keeps Option+digit for the characters it makes there. The URL changes before the inbox replaces the
+  // overview, whose meeting prompts have their own Debrief buttons, so wait for the inbox and take the top bar's by exact name.
+  await expect(page.getByRole('heading', { name: 'Request inbox' })).toBeVisible();
+  await page.getByRole('button', { name: 'Debrief', exact: true }).click();
   await page.getByRole('dialog').getByRole('radio', { name: 'Type notes' }).click();
   await page.getByRole('dialog').getByLabel('What did you talk about?').focus();
   await page.keyboard.press('Alt+Digit1');

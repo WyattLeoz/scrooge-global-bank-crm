@@ -1,5 +1,6 @@
 import { forwardRef, useId, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
+import { IconSwap } from './Button';
 
 // 16px text on phones stops iOS Safari zooming into a focused field; the 13px UI size returns from sm up.
 const control =
@@ -31,7 +32,7 @@ export function FieldShell({ label, hint, error, children, className = '' }: Fie
         </p>
       )}
       {error && (
-        <p id={errorId} className="mt-1 text-[11px] font-medium text-rose-600">
+        <p id={errorId} className="mt-1 animate-[fade-in_150ms_var(--ease-out)] text-[11px] font-medium text-rose-600">
           {error}
         </p>
       )}
@@ -77,9 +78,9 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
               aria-pressed={revealed}
               aria-label={revealed ? `Hide ${label}` : `Show ${label}`}
               onClick={() => setRevealed((shown) => !shown)}
-              className="absolute top-1/2 right-1 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink"
+              className="absolute top-1/2 right-1 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink transition-colors"
             >
-              {revealed ? <EyeOff className="size-3.5" aria-hidden /> : <Eye className="size-3.5" aria-hidden />}
+              <IconSwap swapped={revealed} from={Eye} to={EyeOff} className="size-3.5" />
             </button>
           </div>
         );
@@ -107,7 +108,7 @@ export const TextAreaField = forwardRef<HTMLTextAreaElement, TextAreaFieldProps>
           id={id}
           aria-describedby={describedBy}
           aria-invalid={invalid || undefined}
-          className={`${control} h-auto min-h-24 py-2 ${invalid ? 'border-rose-300' : 'border-line'} ${mono ? 'font-mono text-xs' : ''}`}
+          className={`${control} h-auto min-h-24 py-2 ${invalid ? 'border-rose-300' : 'border-line'} ${mono ? 'font-mono' : ''}`}
           {...rest}
         />
       )}
@@ -185,7 +186,7 @@ export function SearchInput({
         maxLength={100}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="h-10 w-full rounded-md border border-line bg-white pr-3 pl-9 text-xs text-ink placeholder:text-slate-400 focus:ring-1 focus:ring-slate-900 focus:outline-none"
+        className="h-10 w-full rounded-md border border-line bg-white pr-3 pl-9 text-base text-ink placeholder:text-slate-400 focus:ring-1 focus:ring-slate-900 focus:outline-none sm:text-xs"
       />
     </div>
   );

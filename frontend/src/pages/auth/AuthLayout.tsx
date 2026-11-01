@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { BrandIcon } from '@/components/layout/BrandIcon';
 
 export function AuthLayout({
@@ -8,6 +8,7 @@ export function AuthLayout({
   children,
   aside,
   footer,
+  step,
 }: {
   title: string;
   subtitle?: ReactNode;
@@ -15,8 +16,12 @@ export function AuthLayout({
   children: ReactNode;
   aside?: ReactNode;
   footer?: ReactNode;
+  /** Names the step of a flow the card shows. Moving to another step, such as from password to authenticator code, rises the card in; the step the page opens on stays still. */
+  step?: string;
 }) {
   const intro = subtitle ?? description;
+  const opening = useRef(step);
+  const moved = step !== opening.current;
   return (
     <div className="flex min-h-screen flex-col bg-canvas">
       <main className="flex flex-1 items-center justify-center px-4 py-12">
@@ -28,7 +33,10 @@ export function AuthLayout({
                 Scrooge <span className="font-normal text-ink-secondary">CRM</span>
               </span>
             </div>
-            <div className="rounded-lg border border-line bg-white p-7">
+            <div
+              key={moved ? step : undefined}
+              className={`rounded-lg border border-line bg-white p-7 ${moved ? 'animate-[rise-in_220ms_var(--ease-out)]' : ''}`}
+            >
               <h1 className="text-xl font-semibold tracking-[-0.02em] text-ink">{title}</h1>
               {intro && <p className="mt-1 text-[13px] text-ink-secondary">{intro}</p>}
               <div className="mt-6">{children}</div>

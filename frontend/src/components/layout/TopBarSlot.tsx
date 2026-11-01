@@ -31,7 +31,7 @@ export function TopBar({ crumbs, actions }: { crumbs: Crumb[]; actions?: ReactNo
                       aria-current={last ? 'page' : undefined}
                     >
                       {c.to && !last ? (
-                        <Link to={c.to} className="hover:text-ink">
+                        <Link to={c.to} className="hover:text-ink transition-colors">
                           {c.label}
                         </Link>
                       ) : (

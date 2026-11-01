@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
@@ -62,6 +62,9 @@ export function CalendarPage() {
   const today = sgDate(new Date());
   const [month, setMonth] = useState(today.slice(0, 7));
   const [selected, setSelected] = useState(today);
+  // The day's moments fade in once the Agent picks a day, never on the first paint.
+  const [picked, setPicked] = useState(false);
+  const dayPanel = useRef<HTMLElement>(null);
   const [view, setView] = useState<'month' | 'list'>('month');
   const clients = useQuery({ queryKey: ['calendar', 'clients'], queryFn: allMyClients });
   const queue = useQuery({ queryKey: ['calendar', 'outreach-queue'], queryFn: () => outreach.today({ limit: 100 }) });
@@ -149,7 +152,20 @@ export function CalendarPage() {
                     <button
                       key={cell.date}
                       type="button"
-                      onClick={() => setSelected(cell.date)}
+                      onClick={() => {
+                        setPicked(true);
+                        setSelected(cell.date);
+                        // Below lg the day's moments sit under the whole month, so bring them into view. From lg they
+                        // sit beside the grid and the page stays put.
+                        if (!matchMedia('(min-width: 64rem)').matches) {
+                          requestAnimationFrame(() =>
+                            dayPanel.current?.scrollIntoView({
+                              block: 'nearest',
+                              behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+                            }),
+                          );
+                        }
+                      }}
                       aria-pressed={isSelected}
                       aria-label={`${dayLabel(cell.date)}${moments.length ? `, ${moments.length} ${moments.length === 1 ? 'moment' : 'moments'}` : ''}`}
                       className={clsx(
@@ -178,17 +194,19 @@ export function CalendarPage() {
                 })}
               </div>
             </div>
-            <section aria-label="Selected day" className="border-line-subtle p-4 lg:border-l">
-              <h3 className="text-sm font-semibold text-ink">{dayLabel(selected)}</h3>
-              {dayMoments.length ? (
-                <ul className="mt-2">
-                  {dayMoments.map((m) => (
-                    <MomentRow key={m.id} moment={m} />
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-2 text-[13px] text-ink-muted">Nothing on this day.</p>
-              )}
+            <section ref={dayPanel} aria-label="Selected day" className="scroll-mb-4 border-line-subtle p-4 lg:border-l">
+              <div key={selected} className={picked ? 'animate-[fade-in_150ms_var(--ease-out)]' : undefined}>
+                <h3 className="text-sm font-semibold text-ink">{dayLabel(selected)}</h3>
+                {dayMoments.length ? (
+                  <ul className="mt-2">
+                    {dayMoments.map((m) => (
+                      <MomentRow key={m.id} moment={m} />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 text-[13px] text-ink-muted">Nothing on this day.</p>
+                )}
+              </div>
             </section>
           </div>
         ) : (

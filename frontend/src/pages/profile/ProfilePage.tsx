@@ -5,7 +5,7 @@ import { userManagement } from '@/api/userManagement';
 import { userManagement as userApi } from '@/api/user-management';
 import { useCurrentUser, useSession } from '@/auth/session';
 import { TopBar } from '@/components/layout/TopBarSlot';
-import { Chip, UserStatusPill } from '@/components/ui/Badge';
+import { Pill, UserStatusPill } from '@/components/ui/Badge';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Card, DataRow, PageHeader } from '@/components/ui/Card';
 import { TextField } from '@/components/ui/Field';
@@ -53,13 +53,13 @@ export function ProfilePage() {
 
   return (
     <>
-      <TopBar crumbs={[{ label: 'My Account' }, { label: 'Profile' }]} />
+      <TopBar crumbs={[{ label: 'Personal' }, { label: 'Profile' }]} />
       <PageHeader
         title={`${me.firstName} ${me.lastName}`}
         badges={
           <>
             <UserStatusPill status={me.status} />
-            <Chip>{roleLabel[me.role]}</Chip>
+            <Pill tone="slate">{roleLabel[me.role]}</Pill>
           </>
         }
         description="Your name, sign-in email and role."
@@ -109,7 +109,7 @@ export function ProfilePage() {
             {me.role === 'ROOT_ADMIN' ? (
               <>
                 Change your email from{' '}
-                <Link to={`/app/team/${me.id}`} className="underline underline-offset-2 hover:text-ink">
+                <Link to={`/app/team/${me.id}`} className="underline underline-offset-2 hover:text-ink transition-colors">
                   your Team record
                 </Link>
                 .

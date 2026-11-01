@@ -1,6 +1,6 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Link, type LinkProps } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
+import { Loader2, type LucideIcon } from 'lucide-react';
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'warning' | 'ghost';
 type Size = 'md' | 'sm' | 'icon';
@@ -27,6 +27,36 @@ const sizes: Record<Size, string> = {
   icon: 'h-8 w-8',
 };
 
+/** A trailing arrow in a button or link marked `group/arrow` nudges 2px toward where it leads while hovered. */
+export const arrowNudge = 'transition-[translate] duration-150 ease-out group-hover/arrow:translate-x-0.5';
+
+/**
+ * Two icons that swap in place, such as copy and copied, both stay mounted in one grid cell and cross-fade, so the swap
+ * back animates too. Every icon takes `iconSwap`; the one not shown also takes `iconSwapHidden`.
+ */
+export const iconSwap = 'transition-[opacity,scale,filter] duration-300 ease-[cubic-bezier(0.25,0.1,0,1)]';
+export const iconSwapHidden = 'scale-30 opacity-0 blur-[3px]';
+
+/** Shows `from`, or `to` once `swapped`, cross-fading between the two in one place. */
+export function IconSwap({
+  swapped,
+  from: From,
+  to: To,
+  className,
+}: {
+  swapped: boolean;
+  from: LucideIcon;
+  to: LucideIcon;
+  className: string;
+}) {
+  return (
+    <span className="inline-grid shrink-0 place-items-center *:col-start-1 *:row-start-1" aria-hidden>
+      <From className={`${className} ${iconSwap} ${swapped ? iconSwapHidden : ''}`} />
+      <To className={`${className} ${iconSwap} ${swapped ? '' : iconSwapHidden}`} />
+    </span>
+  );
+}
+
 export function buttonClass(variant: Variant = 'secondary', size: Size = 'md', extra = '') {
   const display = /(^|\s)hidden(\s|$)/.test(extra) ? '' : 'inline-flex';
   return `${display} ${base} ${variants[variant]} ${sizes[size]} ${extra}`;
@@ -52,8 +82,19 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       aria-busy={loading || undefined}
       {...rest}
     >
-      {loading ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : icon}
-      {children}
+      {loading && !icon ? (
+        // With no icon to stand in for, the spinner sits over the label, which keeps its width (and its accessible name)
+        // so nothing beside the button moves while it works.
+        <span className="grid place-items-center *:col-start-1 *:row-start-1">
+          <span className="opacity-0">{children}</span>
+          <Loader2 className="size-3.5 animate-spin" aria-hidden />
+        </span>
+      ) : (
+        <>
+          {loading ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : icon}
+          {children}
+        </>
+      )}
     </button>
   );
 });

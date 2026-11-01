@@ -32,8 +32,8 @@ export function OnboardingChecklist({
           </div>
           <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-container-low">
             <div
-              className="h-full rounded-full bg-brand transition-[width] duration-300 ease-out"
-              style={{ width: `${(completed / 3) * 100}%` }}
+              className="h-full origin-left rounded-full bg-brand transition-[scale] duration-300 ease-out"
+              style={{ scale: `${completed / 3} 1` }}
             />
           </div>
         </div>
@@ -113,7 +113,7 @@ export function OnboardingChecklist({
       </Card>
       <aside className="rounded-lg border border-line bg-subtle p-5">
         <Sparkles className="mb-4 size-5 text-ink-muted" />
-        <p className="text-[10px] font-semibold uppercase tracking-widest text-ink-muted">Smart Case Desk · Onboarding</p>
+        <p className="eyebrow">Smart Case Desk · Onboarding</p>
         <h2 className="mt-2 text-base font-semibold">Start with the full picture</h2>
         <p className="mt-2 text-[13px] leading-6 text-ink-secondary">
           Capture onboarding manually or from a sample Gmail application. The prepared case shows its checks, missing information and draft

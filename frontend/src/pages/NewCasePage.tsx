@@ -1,8 +1,8 @@
 import { useNavigate } from 'react-router-dom';
 import { CasePageFrame } from '../components/layout/AppShell';
-import { Card } from '../components/ui/Card';
+import { Card, PageHeader } from '../components/ui/Card';
 import { CaseForm } from '../components/cases/CaseForm';
-import { useToast } from '../api';
+import { useToast } from '../components/ui/Toast';
 import { useCasesApi } from '../api/useCasesApi';
 
 export function NewCasePage() {
@@ -11,16 +11,15 @@ export function NewCasePage() {
   const toast = useToast();
 
   return (
-    <CasePageFrame breadcrumb="Smart Case Desk / Inbox / New case">
-      <h1 className="text-2xl font-semibold tracking-[-0.035em] text-ink">New case</h1>
-      <p className="mt-1 mb-6 text-sm text-slate-500">The case is created as New and assigned to you.</p>
+    <CasePageFrame page="New case">
+      <PageHeader title="New case" description="The case is created as New and assigned to you." />
       <Card className="max-w-xl p-6">
         <CaseForm
           submitLabel="Create case"
           onCancel={() => navigate('/app/cases/inbox')}
           onSubmit={async (value) => {
             const created = await api.create(value);
-            toast.show(`Created ${created.requestCase.caseNumber}`);
+            toast(`Created ${created.requestCase.caseNumber}`);
             navigate(`/app/cases/${created.requestCase.caseNumber}`);
           }}
         />

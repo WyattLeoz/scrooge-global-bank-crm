@@ -32,8 +32,8 @@ import type {
 import { useCurrentUser } from '@/auth/session';
 import { AuditRecordChanges } from '@/components/audit/AuditRecord';
 import { TopBar } from '@/components/layout/TopBarSlot';
-import { Chip, OutcomePill, Pill } from '@/components/ui/Badge';
-import { Button, ButtonLink } from '@/components/ui/Button';
+import { Chip, OutcomePill, Pill, statusLabel } from '@/components/ui/Badge';
+import { arrowNudge, Button, ButtonLink } from '@/components/ui/Button';
 import { Card, DataRow, MetricCard, PageHeader } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Dialog } from '@/components/ui/Dialog';
@@ -124,7 +124,7 @@ export function ClientDetailPage() {
       <>
         <TopBar crumbs={[{ label: 'Clients', to: '/app/clients' }, { label: 'Unavailable' }]} />
         <ErrorPanel error={client.error} onRetry={() => void client.refetch()} />
-        <Link to="/app/clients" className="mt-4 inline-block text-[13px] font-medium text-ink-secondary hover:text-ink">
+        <Link to="/app/clients" className="mt-4 inline-block text-[13px] font-medium text-ink-secondary hover:text-ink transition-colors">
           ← Back to registry
         </Link>
       </>
@@ -191,7 +191,7 @@ export function ClientDetailPage() {
         title={`${c.firstName} ${c.lastName}`}
         badges={
           <Pill tone={c.lifecycle === 'ACTIVE' ? 'emerald' : 'slate'}>
-            {c.lifecycle} / {VERIFICATION_LABEL[c.verificationStatus]}
+            {statusLabel(c.lifecycle)} · {VERIFICATION_LABEL[c.verificationStatus]}
           </Pill>
         }
         description={
@@ -199,7 +199,7 @@ export function ClientDetailPage() {
             Individual client · Legal entity {c.legalEntityId}
             <span className="text-ink-muted">·</span>
             <span className="flex items-center gap-1">
-              UUID: <CopyId id={c.clientId} chip={false} />
+              Client ID <CopyId id={c.clientId} chip={false} />
             </span>
           </span>
         }
@@ -217,14 +217,15 @@ export function ClientDetailPage() {
               <p className="font-semibold">Verification link sent</p>
               <p className="mt-0.5">Verification link sent to client. Waiting for document submission.</p>
               {generatedToken && (
-                <div className="mt-2 flex flex-wrap items-center gap-2">
+                // The link the agent just sent, so it rises in under the notice that now says it went.
+                <div className="mt-2 flex animate-[rise-in_220ms_var(--ease-out)] flex-wrap items-center gap-2">
                   <a
                     href={`/onboard/verify?token=${generatedToken}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center text-xs font-semibold text-brand hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"
                   >
-                    Open client upload page &rarr;
+                    Open client upload page <ExternalLink className="size-3" aria-hidden />
                   </a>
                   <Button
                     size="sm"
@@ -234,7 +235,7 @@ export function ClientDetailPage() {
                       toast('Verification link copied to clipboard.');
                     }}
                   >
-                    Copy Link
+                    Copy link
                   </Button>
                 </div>
               )}
@@ -247,7 +248,7 @@ export function ClientDetailPage() {
           {c.verificationStatus === 'PROCESSING' && (
             <Notice tone="sky" icon={<ShieldCheck className="size-4" />}>
               <p className="font-semibold">Processing documents</p>
-              <p className="mt-0.5">Documents received. Automated verification in progress...</p>
+              <p className="mt-0.5">Documents received. Automated verification in progress…</p>
             </Notice>
           )}
 
@@ -449,8 +450,8 @@ function AccountsPanel({
       align: 'right',
       hideOnCard: true,
       cell: (a) => (
-        <ButtonLink to={`/app/accounts/${a.accountId}`} size="sm">
-          {canWrite ? 'Manage' : 'View'} <ArrowRight className="size-3" aria-hidden />
+        <ButtonLink to={`/app/accounts/${a.accountId}`} size="sm" className="group/arrow">
+          {canWrite ? 'Manage' : 'View'} <ArrowRight className={`size-3 ${arrowNudge}`} aria-hidden />
         </ButtonLink>
       ),
     },
@@ -607,9 +608,9 @@ function DocumentCard({ doc, isRejected = false }: { doc: ClientDocumentResponse
       : [];
   const docLabel =
     doc.documentType === 'IDENTITY_DOCUMENT'
-      ? 'Identity Document (NRIC / Passport)'
+      ? 'Identity document (NRIC or passport)'
       : doc.documentType === 'PROOF_OF_ADDRESS'
-        ? 'Proof of Address'
+        ? 'Proof of address'
         : doc.documentType;
   const viewUrl = doc.presignedUrl || doc.downloadUrl;
 
@@ -634,7 +635,7 @@ function DocumentCard({ doc, isRejected = false }: { doc: ClientDocumentResponse
               tone={doc.status === 'PROCESSED' ? 'emerald' : doc.status === 'FAILED' ? 'rose' : doc.status === 'READ' ? 'sky' : 'slate'}
               dot={false}
             >
-              {doc.status}
+              {statusLabel(doc.status)}
             </Pill>
           )}
           {doc.sizeBytes > 0 && (
@@ -651,7 +652,7 @@ function DocumentCard({ doc, isRejected = false }: { doc: ClientDocumentResponse
               href={viewUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-xs font-medium text-sky-600 hover:text-sky-800 hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-medium text-sky-600 hover:text-sky-800 hover:underline transition-colors"
             >
               <ExternalLink className="size-3" />
               View document
@@ -662,12 +663,12 @@ function DocumentCard({ doc, isRejected = false }: { doc: ClientDocumentResponse
 
       {!isRejected && checks.length > 0 && (
         <div className="mt-2.5 space-y-1.5 border-t border-line-subtle pt-2">
-          <span className="text-[11px] font-medium text-ink-secondary">Automated Verification Checks:</span>
+          <span className="text-[11px] font-medium text-ink-secondary">Automated verification checks</span>
           <div className="space-y-1">
             {checks.map((chk, i) => (
               <div key={i} className="flex items-start gap-2 text-xs">
                 <Pill tone={chk.outcome === 'PASS' ? 'emerald' : chk.outcome === 'FAIL' ? 'rose' : 'amber'} dot={false}>
-                  {chk.outcome}
+                  {statusLabel(chk.outcome)}
                 </Pill>
                 <div className="min-w-0 pt-0.5">
                   <span className="font-medium text-ink">{chk.label}</span>
@@ -703,7 +704,7 @@ function DocumentsPanel({
       <Card className="p-8">
         <div className="flex items-center justify-center gap-2 text-sm text-ink-secondary">
           <RotateCw className="size-4 animate-spin text-brand" />
-          <span>Loading client documents...</span>
+          <span>Loading client documents…</span>
         </div>
       </Card>
     );
@@ -723,7 +724,7 @@ function DocumentsPanel({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-4">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-semibold text-ink">Onboarding Documents</h2>
+              <h2 className="text-base font-semibold text-ink">Onboarding documents</h2>
               <Pill
                 tone={client.verificationStatus === 'APPROVED' ? 'emerald' : client.verificationStatus === 'REJECTED' ? 'rose' : 'amber'}
               >
@@ -767,9 +768,7 @@ function DocumentsPanel({
           <div className="mt-4 space-y-4">
             {activeDocuments.length > 0 && (
               <div className="space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-                  Active Documents ({activeDocuments.length})
-                </h3>
+                <h3 className="eyebrow">Active documents ({activeDocuments.length})</h3>
                 <div className="space-y-3">
                   {activeDocuments.map((doc) => (
                     <DocumentCard key={doc.id} doc={doc} isRejected={false} />
@@ -787,8 +786,8 @@ function DocumentsPanel({
 
             {rejectedDocuments.length > 0 && (
               <details className="rounded-lg border border-line bg-slate-50/50 p-3 text-xs" open={activeDocuments.length === 0}>
-                <summary className="cursor-pointer font-semibold text-ink-secondary hover:text-ink">
-                  Previous Submissions ({rejectedDocuments.length} rejected)
+                <summary className="cursor-pointer font-semibold text-ink-secondary hover:text-ink transition-colors">
+                  Previous submissions ({rejectedDocuments.length} rejected)
                 </summary>
                 <div className="mt-3 space-y-2">
                   {rejectedDocuments.map((doc) => (
@@ -941,13 +940,13 @@ function VerifyDialog({ client, open, onClose }: { client: Client; open: boolean
       {documentsQuery.isPending && (
         <div className="mb-4 flex items-center gap-2 text-xs text-ink-secondary">
           <RotateCw className="size-3 animate-spin" />
-          <span>Loading client documents...</span>
+          <span>Loading client documents…</span>
         </div>
       )}
 
       {hasActiveDocuments && (
         <div className="mb-4 space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">Uploaded Verification Documents</h3>
+          <h3 className="eyebrow">Uploaded verification documents</h3>
           <div className="space-y-2">
             {activeDocuments.map((doc) => (
               <DocumentCard key={doc.id} doc={doc} isRejected={false} />
@@ -967,8 +966,8 @@ function VerifyDialog({ client, open, onClose }: { client: Client; open: boolean
 
       {rejectedDocuments.length > 0 && (
         <details className="mb-4 rounded-lg border border-line bg-slate-50/50 p-3 text-xs">
-          <summary className="cursor-pointer font-semibold text-ink-secondary hover:text-ink">
-            Previous Submissions ({rejectedDocuments.length} rejected)
+          <summary className="cursor-pointer font-semibold text-ink-secondary hover:text-ink transition-colors">
+            Previous submissions ({rejectedDocuments.length} rejected)
           </summary>
           <div className="mt-3 space-y-2">
             {rejectedDocuments.map((doc) => (
@@ -1051,7 +1050,7 @@ function GovernanceCard({ client, accountCount }: { client: Client; accountCount
             <Button onClick={() => setOpen(false)}>Keep client</Button>
             <Button
               variant="danger"
-              className="border-rose-600 bg-rose-600 text-white hover:bg-rose-700"
+              className="border-rose-600 bg-rose-600 text-white hover:bg-rose-700 transition-colors"
               disabled={blockedByAccounts}
               loading={remove.isPending}
               onClick={() => remove.mutate()}

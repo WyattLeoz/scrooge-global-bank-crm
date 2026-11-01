@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { AlertTriangle, Check, Copy, Inbox, RotateCw } from 'lucide-react';
 import { describeError } from '@/lib/errors';
 import { shortId } from '@/lib/format';
-import { Button } from './Button';
+import { Button, iconSwap, iconSwapHidden } from './Button';
 
 export function Monogram({ text, tone = 'slate' }: { text: string; tone?: 'slate' | 'amber' | 'dark' }) {
   const styles = {
@@ -39,11 +39,12 @@ export function CopyId({ id, prefix = '', chip = true }: { id: string; prefix?: 
       aria-label={`Copy full identifier ${id}`}
     >
       {shortId(id, prefix)}
-      {copied ? (
-        <Check className="size-3 text-emerald-600" aria-hidden />
-      ) : (
-        <Copy className="size-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden />
-      )}
+      <span className="grid size-3 place-items-center *:col-start-1 *:row-start-1" aria-hidden>
+        <Copy
+          className={`size-3 ${iconSwap} ${copied ? iconSwapHidden : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'}`}
+        />
+        <Check className={`size-3 text-emerald-600 ${iconSwap} ${copied ? '' : iconSwapHidden}`} />
+      </span>
       <span className="sr-only" aria-live="polite">
         {copied ? 'Copied' : ''}
       </span>

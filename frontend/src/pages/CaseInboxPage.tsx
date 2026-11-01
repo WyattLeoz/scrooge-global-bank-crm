@@ -1,4 +1,4 @@
-import { type MouseEvent, useCallback, useEffect, useState } from 'react';
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Flag, Mail, Plus } from 'lucide-react';
 import { CasePageFrame } from '../components/layout/AppShell';
@@ -90,6 +90,74 @@ function DueCell({ c }: { c: CaseSummary }) {
     <span className={DUE_TEXT[due.tone]} title={`${due.title}. Received ${formatCaseDate(received)}`}>
       {due.text}
     </span>
+  );
+}
+
+/** The case's subject, with where it came from and whether you flagged it. */
+function CaseSubject({ c }: { c: CaseSummary }) {
+  return (
+    <>
+      {c.source === 'GMAIL' && <Mail className="size-3.5 shrink-0 text-ink-muted" aria-label="From email" />}
+      <span className="truncate">{c.subject || c.details}</span>
+      {c.flaggedByMe && <Flag className="size-3 shrink-0 text-rose-600" aria-label="Flagged by you" />}
+    </>
+  );
+}
+
+function StatusCell({ c }: { c: CaseSummary }) {
+  return c.status === 'NEW' ? (
+    <span className="text-ink-secondary">New</span>
+  ) : (
+    <CaseStatusBadge status={STATUS_LABEL[c.status] as StatusLabel} />
+  );
+}
+
+/**
+ * Below `md` the inbox table would scroll sideways and cut off each request, so every case is a record card instead,
+ * as `DataTable` does: the rule and deadline, the request, then its status and documents.
+ */
+function CaseCards({ items, loading, caption, empty }: { items: CaseSummary[]; loading: boolean; caption: string; empty: ReactNode }) {
+  return (
+    <ul className="divide-y divide-line-subtle border-y border-line md:hidden" aria-label={caption} aria-busy={loading || undefined}>
+      {items.map((c) => (
+        <li key={c.caseNumber}>
+          <Link
+            to={`/app/cases/${c.caseNumber}`}
+            className="block space-y-1 px-1 py-3 text-[13px] transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-slate-900"
+          >
+            <span className="flex items-center justify-between gap-3">
+              <PriorityCell c={c} />
+              <span className="shrink-0 tnum">
+                <DueCell c={c} />
+              </span>
+            </span>
+            <span className="flex min-w-0 items-center gap-1.5 font-medium text-ink">
+              <CaseSubject c={c} />
+            </span>
+            <span className="block truncate text-xs text-ink-muted">
+              {c.clientName} · <span className="font-mono">{c.caseNumber}</span>
+            </span>
+            <span className="flex flex-wrap items-center gap-1.5 pt-1">
+              <StatusCell c={c} />
+              {c.category !== 'GENERAL_ENQUIRY' && (
+                <Pill tone={c.requirementsOutstanding ? 'amber' : 'emerald'}>
+                  {c.requirementsOutstanding ? 'Documents outstanding' : 'Documents complete'}
+                </Pill>
+              )}
+            </span>
+          </Link>
+        </li>
+      ))}
+      {loading &&
+        items.length === 0 &&
+        Array.from({ length: 4 }, (_, i) => (
+          <li key={i} className="space-y-2 px-1 py-3" aria-hidden>
+            <div className="h-3 w-1/3 animate-pulse rounded bg-slate-100" />
+            <div className="h-3 w-3/4 animate-pulse rounded bg-slate-100" />
+          </li>
+        ))}
+      {!loading && items.length === 0 && <li className="px-6 py-12 text-center">{empty}</li>}
+    </ul>
   );
 }
 
@@ -229,6 +297,12 @@ function CaseInbox() {
 
   const items = data?.items ?? [];
   const filtered = Boolean(category || priority !== undefined || (status && !['ESCALATED', 'COMPLETED'].includes(view)));
+  const empty = (
+    <>
+      <p className="text-[13px] font-semibold text-ink">{filtered ? 'Nothing matches' : `No ${VIEW_LABEL[view].toLowerCase()} cases`}</p>
+      <p className="mt-1 text-[13px] text-ink-secondary">{filtered ? VIEW_EMPTY.ALL : VIEW_EMPTY[view]}</p>
+    </>
+  );
   const reset =
     <T,>(set: (value: T) => void) =>
     (value: T) => {
@@ -237,7 +311,7 @@ function CaseInbox() {
     };
 
   return (
-    <CasePageFrame breadcrumb="Smart Case Desk / Inbox">
+    <CasePageFrame>
       <PageHeader
         title="Request inbox"
         description="Cases assigned to you, from your clients' emails or entered by hand. Flags are private to you."
@@ -272,7 +346,8 @@ function CaseInbox() {
         options={(Object.keys(VIEW_LABEL) as View[]).map((v) => ({ value: v, label: VIEW_LABEL[v], count: counts?.[v] }))}
       />
 
-      <div className="flex flex-wrap items-center gap-2 py-3">
+      {/* On a phone the filters share an even two-column grid rather than stacking at four different widths. */}
+      <div className="grid grid-cols-2 items-center gap-2 py-3 sm:flex sm:flex-wrap">
         <FilterSelect
           label="Priority"
           value={priority === undefined ? '' : String(priority)}
@@ -307,7 +382,7 @@ function CaseInbox() {
           ]}
         />
         {data && (
-          <span className="ml-auto text-xs text-ink-muted tnum">
+          <span className="col-span-2 text-right text-xs text-ink-muted tnum sm:ml-auto">
             {data.page.totalElements} case{data.page.totalElements === 1 ? '' : 's'}
           </span>
         )}
@@ -317,98 +392,92 @@ function CaseInbox() {
         {error ? (
           <ErrorPanel error={error} onRetry={load} />
         ) : (
-          <TableContainer>
-            <table className="w-full min-w-[720px] table-fixed border-collapse text-[13px]">
-              <caption className="sr-only">{VIEW_LABEL[view]} cases</caption>
-              <colgroup>
-                <col className="w-[22%]" />
-                <col />
-                <col className="hidden w-[17%] xl:table-column" />
-                <col className="w-[12%]" />
-                <col className="w-[12%]" />
-                <col className="w-[11%]" />
-              </colgroup>
-              <THead>
-                <tr>
-                  <Th>Priority</Th>
-                  <Th>Request</Th>
-                  <Th className="hidden xl:table-cell">Category</Th>
-                  <Th>Documents</Th>
-                  <Th>Status</Th>
-                  <Th className="text-right">Due</Th>
-                </tr>
-              </THead>
-              <tbody>
-                {items.map((c) => (
-                  <Tr
-                    key={c.caseNumber}
-                    className="h-12 cursor-pointer [&>td]:whitespace-nowrap"
-                    onClick={(e) => openFromRow(e, c.caseNumber)}
-                  >
-                    <Td>
-                      <PriorityCell c={c} />
-                    </Td>
-                    <Td className="max-w-0">
-                      {/* The row opens the case on click; this link is the keyboard and screen-reader way in. */}
-                      <Link
-                        to={`/app/cases/${c.caseNumber}`}
-                        className="flex min-w-0 items-center gap-1.5 rounded-sm font-medium text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
-                      >
-                        {c.source === 'GMAIL' && <Mail className="size-3.5 shrink-0 text-ink-muted" aria-label="From email" />}
-                        <span className="truncate">{c.subject || c.details}</span>
-                        {c.flaggedByMe && <Flag className="size-3 shrink-0 text-rose-600" aria-label="Flagged by you" />}
-                      </Link>
-                      <div className="truncate text-xs text-ink-muted">
-                        {c.clientName} · <span className="font-mono">{c.caseNumber}</span>
-                      </div>
-                    </Td>
-                    <Td className="hidden max-w-0 xl:table-cell">
-                      <div className="truncate text-ink-secondary">{CATEGORY_LABEL[c.category]}</div>
-                      {c.categoryNeedsReview && <div className="text-xs font-medium text-amber-800">Confirm category</div>}
-                    </Td>
-                    <Td>
-                      {c.category === 'GENERAL_ENQUIRY' ? (
-                        <span className="text-ink-muted">None needed</span>
-                      ) : c.requirementsOutstanding ? (
-                        <Pill tone="amber">Outstanding</Pill>
-                      ) : (
-                        <Pill tone="emerald">Complete</Pill>
-                      )}
-                    </Td>
-                    <Td>
-                      {c.status === 'NEW' ? (
-                        <span className="text-ink-secondary">New</span>
-                      ) : (
-                        <CaseStatusBadge status={STATUS_LABEL[c.status] as StatusLabel} />
-                      )}
-                    </Td>
-                    <Td className="text-right tnum">
-                      <DueCell c={c} />
-                    </Td>
-                  </Tr>
-                ))}
-                {loading &&
-                  items.length === 0 &&
-                  Array.from({ length: 6 }, (_, i) => (
-                    <tr key={i} className="h-12 border-b border-line-subtle" aria-hidden>
-                      <td colSpan={6} className="px-3">
-                        <div className="h-3 w-full animate-pulse rounded bg-slate-100" />
+          <>
+            <CaseCards items={items} loading={loading} caption={`${VIEW_LABEL[view]} cases`} empty={empty} />
+            <TableContainer className="max-md:hidden">
+              <table className="w-full min-w-[720px] table-fixed border-collapse text-[13px]">
+                <caption className="sr-only">{VIEW_LABEL[view]} cases</caption>
+                <colgroup>
+                  <col className="w-[22%]" />
+                  <col />
+                  <col className="hidden w-[17%] xl:table-column" />
+                  <col className="w-[12%]" />
+                  <col className="w-[12%]" />
+                  <col className="w-[11%]" />
+                </colgroup>
+                <THead>
+                  <tr>
+                    <Th>Priority</Th>
+                    <Th>Request</Th>
+                    <Th className="hidden xl:table-cell">Category</Th>
+                    <Th>Documents</Th>
+                    <Th>Status</Th>
+                    <Th className="text-right">Due</Th>
+                  </tr>
+                </THead>
+                <tbody>
+                  {items.map((c) => (
+                    <Tr
+                      key={c.caseNumber}
+                      className="h-12 cursor-pointer [&>td]:whitespace-nowrap"
+                      onClick={(e) => openFromRow(e, c.caseNumber)}
+                    >
+                      <Td>
+                        <PriorityCell c={c} />
+                      </Td>
+                      <Td className="max-w-0">
+                        {/* The row opens the case on click; this link is the keyboard and screen-reader way in. */}
+                        <Link
+                          to={`/app/cases/${c.caseNumber}`}
+                          className="flex min-w-0 items-center gap-1.5 rounded-sm font-medium text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+                        >
+                          <CaseSubject c={c} />
+                        </Link>
+                        <div className="truncate text-xs text-ink-muted">
+                          {c.clientName} · <span className="font-mono">{c.caseNumber}</span>
+                        </div>
+                      </Td>
+                      <Td className="hidden max-w-0 xl:table-cell">
+                        <div className="truncate text-ink-secondary">{CATEGORY_LABEL[c.category]}</div>
+                        {c.categoryNeedsReview && <div className="text-xs font-medium text-amber-800">Confirm category</div>}
+                      </Td>
+                      <Td>
+                        {c.category === 'GENERAL_ENQUIRY' ? (
+                          <span className="text-ink-muted">None needed</span>
+                        ) : c.requirementsOutstanding ? (
+                          <Pill tone="amber">Outstanding</Pill>
+                        ) : (
+                          <Pill tone="emerald">Complete</Pill>
+                        )}
+                      </Td>
+                      <Td>
+                        <StatusCell c={c} />
+                      </Td>
+                      <Td className="text-right tnum">
+                        <DueCell c={c} />
+                      </Td>
+                    </Tr>
+                  ))}
+                  {loading &&
+                    items.length === 0 &&
+                    Array.from({ length: 6 }, (_, i) => (
+                      <tr key={i} className="h-12 border-b border-line-subtle" aria-hidden>
+                        <td colSpan={6} className="px-3">
+                          <div className="h-3 w-full animate-pulse rounded bg-slate-100" />
+                        </td>
+                      </tr>
+                    ))}
+                  {!loading && items.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-6 py-12 text-center">
+                        {empty}
                       </td>
                     </tr>
-                  ))}
-                {!loading && items.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-6 py-12 text-center">
-                      <p className="text-[13px] font-semibold text-ink">
-                        {filtered ? 'Nothing matches' : `No ${VIEW_LABEL[view].toLowerCase()} cases`}
-                      </p>
-                      <p className="mt-1 text-[13px] text-ink-secondary">{filtered ? VIEW_EMPTY.ALL : VIEW_EMPTY[view]}</p>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </TableContainer>
+                  )}
+                </tbody>
+              </table>
+            </TableContainer>
+          </>
         )}
       </div>
 

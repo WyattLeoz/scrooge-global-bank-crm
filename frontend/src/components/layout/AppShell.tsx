@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -27,8 +26,10 @@ import { clientManagement } from '@/api/clientManagement';
 import { userManagement } from '@/api/userManagement';
 import { useCurrentUser, useSession } from '@/auth/session';
 import { initials, roleLabel } from '@/lib/format';
+import { IconSwap } from '@/components/ui/Button';
 import { Monogram } from '@/components/ui/misc';
-import { TopBarTargets } from './TopBarSlot';
+import { useSpinToRest } from '@/components/ui/useSpinToRest';
+import { TopBar, TopBarTargets } from './TopBarSlot';
 import { type NavItem, railOnly, SidebarNav } from './SidebarNav';
 import { DebriefButton } from '@/components/memory/DebriefButton';
 import { BrandIcon } from './BrandIcon';
@@ -95,7 +96,7 @@ function Sidebar({ open, collapsed, onClose, onToggle }: { open: boolean; collap
 
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-subtle transition-[transform,width] lg:translate-x-0 ${railOnly(
+      className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-subtle transition-[translate,width] duration-250 ease-(--ease-panel) lg:translate-x-0 ${railOnly(
         collapsed,
         'lg:w-16',
       )} ${open ? 'translate-x-0' : '-translate-x-full'}`}
@@ -118,12 +119,17 @@ function Sidebar({ open, collapsed, onClose, onToggle }: { open: boolean; collap
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           aria-expanded={!collapsed}
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          className="hidden size-8 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink lg:inline-flex"
+          className="hidden size-8 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink lg:inline-flex transition-colors"
         >
-          {collapsed ? <PanelLeftOpen className="size-4" aria-hidden /> : <PanelLeftClose className="size-4" aria-hidden />}
+          <IconSwap swapped={collapsed} from={PanelLeftClose} to={PanelLeftOpen} className="size-4" />
         </button>
-        <button type="button" className="lg:hidden" onClick={onClose} aria-label="Close navigation">
-          <X className="size-4 text-ink-secondary" />
+        <button
+          type="button"
+          className="-mr-2 inline-flex size-8 items-center justify-center rounded-lg text-ink-secondary hover:bg-slate-100 hover:text-ink lg:hidden transition-colors"
+          onClick={onClose}
+          aria-label="Close navigation"
+        >
+          <X className="size-4" />
         </button>
       </div>
 
@@ -150,7 +156,7 @@ function Sidebar({ open, collapsed, onClose, onToggle }: { open: boolean; collap
         <NavLink
           to="/app/profile"
           onClick={onClose}
-          className="inline-flex size-8 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink"
+          className="inline-flex size-8 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink transition-colors"
           aria-label="Profile settings"
         >
           <Settings className="size-4" />
@@ -160,7 +166,7 @@ function Sidebar({ open, collapsed, onClose, onToggle }: { open: boolean; collap
           onClick={() => void handleSignOut()}
           disabled={signingOut}
           aria-busy={signingOut}
-          className="inline-flex size-8 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink disabled:opacity-50"
+          className="inline-flex size-8 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink disabled:opacity-50 transition-colors"
           aria-label="Log out"
           title="Log out"
         >
@@ -176,12 +182,11 @@ function Sidebar({ open, collapsed, onClose, onToggle }: { open: boolean; collap
   );
 }
 
-export function CasePageFrame({ breadcrumb, children }: { breadcrumb: ReactNode; children: ReactNode }) {
+/** A Smart Case Desk page. Below the inbox, the breadcrumb leads back to it, as on the Admin's read-only desk. */
+export function CasePageFrame({ page, children }: { page?: ReactNode; children: ReactNode }) {
   return (
     <>
-      <TopBarTargets.Consumer>
-        {({ crumbs }) => (crumbs ? createPortal(<span className="text-[13px] font-medium text-ink">{breadcrumb}</span>, crumbs) : null)}
-      </TopBarTargets.Consumer>
+      <TopBar crumbs={page ? [{ label: 'Smart Case Desk', to: '/app/cases/inbox' }, { label: page }] : [{ label: 'Smart Case Desk' }]} />
       {children}
     </>
   );
@@ -214,11 +219,12 @@ export function AppShell() {
   const [crumbs, setCrumbs] = useState<HTMLElement | null>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const queryClient = useQueryClient();
-  const fetching = useIsFetching();
+  const refreshSpin = useSpinToRest(useIsFetching() > 0);
   const location = useLocation();
   const readOnlyAdmin = useCurrentUser().role !== 'AGENT';
   // A client's own page offers Add to memory for that client instead.
   const onClientPage = /^\/app\/clients\/[0-9a-f-]{36}(\/|$)/i.test(location.pathname);
+  const showDebrief = !readOnlyAdmin && !onClientPage;
 
   return (
     <TopBarTargets.Provider value={{ crumbs, actions }}>
@@ -230,13 +236,21 @@ export function AppShell() {
           Skip to content
         </a>
         <Sidebar open={navOpen} collapsed={collapsed} onClose={() => setNavOpen(false)} onToggle={toggleCollapsed} />
-        {navOpen && <div className="fixed inset-0 z-30 bg-slate-900/30 lg:hidden" onClick={() => setNavOpen(false)} aria-hidden />}
+        {navOpen && (
+          <div
+            className="fixed inset-0 z-30 animate-[fade-in_250ms_var(--ease-panel)] bg-slate-900/30 lg:hidden"
+            onClick={() => setNavOpen(false)}
+            aria-hidden
+          />
+        )}
 
-        <div className={`flex min-h-screen flex-col transition-[padding] ${collapsed ? 'lg:pl-16' : 'lg:pl-64'}`}>
+        <div
+          className={`flex min-h-screen flex-col transition-[padding] duration-250 ease-(--ease-panel) ${collapsed ? 'lg:pl-16' : 'lg:pl-64'}`}
+        >
           <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-white px-4 lg:px-8">
             <button
               type="button"
-              className="inline-flex size-8 items-center justify-center rounded-lg text-ink-secondary hover:bg-slate-100 lg:hidden"
+              className="inline-flex size-8 items-center justify-center rounded-lg text-ink-secondary hover:bg-slate-100 lg:hidden transition-colors"
               onClick={() => setNavOpen(true)}
               aria-label="Open navigation"
             >
@@ -247,16 +261,17 @@ export function AppShell() {
               <button
                 type="button"
                 onClick={() => void queryClient.invalidateQueries()}
-                className="inline-flex size-8 items-center justify-center rounded-lg border border-line text-ink-secondary hover:bg-slate-50 hover:text-ink"
+                className="inline-flex size-8 items-center justify-center rounded-lg border border-line text-ink-secondary hover:bg-slate-50 hover:text-ink transition-colors"
                 aria-label="Refresh data"
                 title="Refresh data"
               >
-                <RefreshCw className={`size-3.5 ${fetching ? 'animate-spin' : ''}`} />
+                <RefreshCw {...refreshSpin} className={`size-3.5 ${refreshSpin.className}`} />
               </button>
-              <span className="h-5 w-px bg-line" aria-hidden />
+              {/* Separates refresh from Debrief and the page's own actions; with neither, it would dangle. */}
+              <span className={`h-5 w-px bg-line ${showDebrief ? '' : '[header:has([data-top-actions]:empty)_&]:hidden'}`} aria-hidden />
             </div>
-            {!readOnlyAdmin && !onClientPage && <DebriefButton />}
-            <div ref={setActions} className="flex items-center gap-2" />
+            {showDebrief && <DebriefButton />}
+            <div ref={setActions} data-top-actions className="flex items-center gap-2" />
           </header>
 
           <main id="main" className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-8 sm:px-6 lg:px-10">

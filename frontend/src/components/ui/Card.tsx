@@ -22,7 +22,7 @@ export function MetricCard({ eyebrow, icon, children }: { eyebrow: string; icon?
 export function DataRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-4 py-1.5 text-[13px]">
-      <dt className="text-ink-secondary">{label}</dt>
+      <dt className="shrink-0 text-ink-secondary">{label}</dt>
       <dd className="min-w-0 truncate text-right font-medium text-ink">{children}</dd>
     </div>
   );

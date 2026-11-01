@@ -32,14 +32,14 @@ export function ForgotPasswordPage() {
 
   if (sent) {
     return (
-      <AuthLayout title="Check your email" subtitle="Password reset">
+      <AuthLayout title="Check your email" subtitle="Password reset" step="sent">
         <Notice tone="emerald" icon={<MailCheck className="size-4" />}>
           If an active CRM account uses <span className="font-semibold">{email}</span>, a reset code is on its way.
         </Notice>
         <ButtonLink to={`/reset-password?email=${encodeURIComponent(email.trim())}`} variant="primary" className="mt-5 w-full">
           I have a code
         </ButtonLink>
-        <Link to="/login" className="mt-4 block text-center text-xs font-medium text-ink-secondary hover:text-ink">
+        <Link to="/login" className="mt-4 block text-center text-xs font-medium text-ink-secondary hover:text-ink transition-colors">
           Back to sign in
         </Link>
       </AuthLayout>
@@ -47,7 +47,7 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <AuthLayout title="Reset password" subtitle="Enter your work email and we will send a reset code.">
+    <AuthLayout title="Reset password" subtitle="Enter your work email and we will send a reset code." step="email">
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         {error != null && <ErrorPanel error={error} />}
         <TextField
@@ -63,7 +63,7 @@ export function ForgotPasswordPage() {
         <Button type="submit" variant="primary" className="w-full" loading={busy}>
           Send reset code
         </Button>
-        <Link to="/login" className="block text-center text-xs font-medium text-ink-secondary hover:text-ink">
+        <Link to="/login" className="block text-center text-xs font-medium text-ink-secondary hover:text-ink transition-colors">
           Back to sign in
         </Link>
       </form>

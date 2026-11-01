@@ -10,11 +10,11 @@ export function FollowUpRow({ followUp, today, onOpen }: { followUp: ClientFollo
     <button
       type="button"
       onClick={onOpen}
-      className="w-full rounded-lg border border-line bg-white px-3 py-2 text-left hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-900"
+      className="w-full rounded-lg border border-line bg-white px-3 py-2 text-left hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-900 transition-colors"
     >
       <span className="flex items-baseline justify-between gap-2">
         <span className="min-w-0 truncate text-[13px] font-semibold text-ink">{followUp.clientName}</span>
-        <span className={`shrink-0 text-xs tnum ${first.column === 'OVERDUE' ? 'text-rose-600' : 'text-ink-muted'}`}>
+        <span className={`shrink-0 text-xs tnum first-letter:uppercase ${first.column === 'OVERDUE' ? 'text-rose-600' : 'text-ink-muted'}`}>
           {whenLabel(first, today)}
         </span>
       </span>

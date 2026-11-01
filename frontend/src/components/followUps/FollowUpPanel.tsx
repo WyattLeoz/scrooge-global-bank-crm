@@ -52,10 +52,10 @@ export function FollowUpPanel({ followUp, today, onClose }: { followUp: ClientFo
       description={
         followUp && (
           <span className="flex flex-wrap gap-x-3">
-            <Link to={`/app/clients/${followUp.clientId}`} className="hover:text-ink hover:underline">
+            <Link to={`/app/clients/${followUp.clientId}`} className="hover:text-ink hover:underline transition-colors">
               Open client
             </Link>
-            <Link to={`/app/clients/${followUp.clientId}?tab=contacts`} className="hover:text-ink hover:underline">
+            <Link to={`/app/clients/${followUp.clientId}?tab=contacts`} className="hover:text-ink hover:underline transition-colors">
               Contact history
             </Link>
           </span>
@@ -185,7 +185,7 @@ function PanelBody({ followUp, today, onClose }: { followUp: ClientFollowUp; tod
     <div className="grid gap-6">
       <OpenCasesWarning cases={followUp.openCases} />
       <section aria-labelledby="follow-up-why">
-        <h3 id="follow-up-why" className="text-xs font-semibold tracking-wide text-ink-secondary uppercase">
+        <h3 id="follow-up-why" className="eyebrow">
           Why now
         </h3>
         <ul className="mt-2 grid gap-2">
@@ -219,7 +219,7 @@ function PanelBody({ followUp, today, onClose }: { followUp: ClientFollowUp; tod
       </section>
 
       <section aria-labelledby="follow-up-reach" className="grid gap-3">
-        <h3 id="follow-up-reach" className="text-xs font-semibold tracking-wide text-ink-secondary uppercase">
+        <h3 id="follow-up-reach" className="eyebrow">
           How you reached them
         </h3>
         <Segmented label="How you reached them" value={channel} onChange={setChannel} options={CHANNELS} />
@@ -271,7 +271,7 @@ function PanelBody({ followUp, today, onClose }: { followUp: ClientFollowUp; tod
 
       {channel !== 'EMAIL' && (
         <section aria-labelledby="follow-up-result" className="grid gap-3">
-          <h3 id="follow-up-result" className="text-xs font-semibold tracking-wide text-ink-secondary uppercase">
+          <h3 id="follow-up-result" className="eyebrow">
             How it went
           </h3>
           <div role="radiogroup" aria-labelledby="follow-up-result" className="grid grid-cols-2 gap-2">

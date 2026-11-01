@@ -7,7 +7,7 @@ import type { Client } from '@/api/types';
 import { useCasesApi } from '@/api/useCasesApi';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { LifecycleStatus } from '@/components/ui/Badge';
-import { Button, ButtonLink } from '@/components/ui/Button';
+import { arrowNudge, Button, ButtonLink } from '@/components/ui/Button';
 import { Card, PageHeader } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { SearchInput, SelectField } from '@/components/ui/Field';
@@ -160,7 +160,7 @@ function ClientTransferWorkspace({ owner, onOwnerChange }: { owner: string; onOw
       <Card className="mb-6 p-5 sm:p-6">
         <div className="grid gap-6 md:grid-cols-[1fr_auto_1fr] md:items-center">
           <div>
-            <p className="mb-3 text-xs font-semibold tracking-wide text-ink-muted uppercase">Transfer from</p>
+            <p className="eyebrow mb-3">Transfer from</p>
             <SelectField
               label="Current agent"
               placeholder="Choose an agent"
@@ -182,7 +182,7 @@ function ClientTransferWorkspace({ owner, onOwnerChange }: { owner: string; onOw
             <ArrowRight className="size-4" aria-hidden />
           </div>
           <div>
-            <p className="mb-3 text-xs font-semibold tracking-wide text-ink-muted uppercase">Transfer to</p>
+            <p className="eyebrow mb-3">Transfer to</p>
             <SelectField
               label="Receiving agent"
               placeholder="Choose an active agent"
@@ -357,9 +357,9 @@ function ClientTransferWorkspace({ owner, onOwnerChange }: { owner: string; onOw
               <dd className="font-medium text-ink">{mode === 'all' ? 'Entire client list' : 'Selected clients'}</dd>
             </div>
           </dl>
-          <Button variant="primary" className="w-full justify-center" disabled={!ready} onClick={() => setReviewing(true)}>
+          <Button variant="primary" className="group/arrow w-full justify-center" disabled={!ready} onClick={() => setReviewing(true)}>
             Review transfer
-            <ArrowRight className="size-3.5" aria-hidden />
+            <ArrowRight className={`size-3.5 ${arrowNudge}`} aria-hidden />
           </Button>
           <p className="mt-3 text-center text-[11px] text-ink-muted">You’ll confirm the details before any clients move.</p>
           {count > 0 && (

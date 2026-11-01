@@ -128,12 +128,12 @@ export function ClientDocumentUploadPage() {
           <div className="flex items-center gap-3">
             <BrandIcon />
             <span className="text-sm font-semibold tracking-tight text-ink">
-              Scrooge <span className="font-normal text-ink-secondary">CRM · Client Verification</span>
+              Scrooge <span className="font-normal text-ink-secondary">CRM · Client verification</span>
             </span>
           </div>
           <div className="flex items-center gap-1 text-xs text-ink-secondary">
             <ShieldCheck className="size-4 text-emerald-600" />
-            <span>Secure 256-bit Document Portal</span>
+            <span>Secure 256-bit document portal</span>
           </div>
         </div>
       </header>
@@ -145,7 +145,7 @@ export function ClientDocumentUploadPage() {
               <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-rose-50 text-rose-600">
                 <AlertCircle className="size-6" />
               </div>
-              <h1 className="mt-4 text-xl font-semibold text-ink">Verification Link Missing</h1>
+              <h1 className="mt-4 text-xl font-semibold text-ink">Verification link missing</h1>
               <p className="mt-2 text-sm text-ink-secondary">
                 No verification token was found in your link. Please use the personalized magic link provided in your invitation email, or
                 reach out to your relationship agent.
@@ -154,26 +154,27 @@ export function ClientDocumentUploadPage() {
           ) : infoQuery.isPending ? (
             <Card className="p-12 text-center">
               <Loader2 className="mx-auto size-8 animate-spin text-ink-secondary" />
-              <p className="mt-3 text-sm text-ink-secondary">Validating verification link...</p>
+              <p className="mt-3 text-sm text-ink-secondary">Validating verification link…</p>
             </Card>
           ) : infoQuery.isError ? (
             <Card className="p-6 sm:p-8 text-center">
               <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-amber-50 text-amber-600">
                 <AlertCircle className="size-6" />
               </div>
-              <h1 className="mt-4 text-xl font-semibold text-ink">Invalid or Expired Link</h1>
+              <h1 className="mt-4 text-xl font-semibold text-ink">Invalid or expired link</h1>
               <p className="mt-2 text-sm text-ink-secondary">
                 This verification link has expired or has already been used. Please contact your Scrooge CRM agent to request a new document
                 submission link.
               </p>
             </Card>
           ) : submitted ? (
-            <Card className="p-6 sm:p-8">
+            // Sending documents is a once-only moment, so the confirmation rises in and its tick pops a beat later.
+            <Card className="animate-[rise-in_260ms_var(--ease-out)] p-6 sm:p-8">
               <div className="text-center">
-                <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                <div className="mx-auto flex size-12 animate-[pop-in_240ms_var(--ease-out)_80ms_both] items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
                   <CheckCircle2 className="size-6" />
                 </div>
-                <h1 className="mt-4 text-2xl font-semibold text-ink">Documents Submitted Successfully</h1>
+                <h1 className="mt-4 text-2xl font-semibold text-ink">Documents submitted</h1>
                 <p className="mt-2 text-sm text-ink-secondary">
                   Thank you, <span className="font-medium text-ink">{clientFirstName}</span>. We have received your documents and initiated
                   automated verification.
@@ -182,21 +183,21 @@ export function ClientDocumentUploadPage() {
 
               <div className="mt-6 rounded-lg border border-line bg-slate-50 p-4">
                 <div className="flex items-center justify-between pb-3 border-b border-line">
-                  <span className="text-xs font-medium uppercase tracking-wider text-ink-secondary">Status</span>
+                  <span className="eyebrow">Status</span>
                   <Pill tone="sky">Processing automated checks</Pill>
                 </div>
                 <dl className="mt-3 space-y-2 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-ink-secondary">Identity Document:</span>
-                    <span className="font-mono font-medium text-ink">
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="shrink-0 text-ink-secondary">Identity document</dt>
+                    <dd className="truncate font-mono font-medium text-ink">
                       {idFile?.name} ({idFile ? formatFileSize(idFile.size) : ''})
-                    </span>
+                    </dd>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-ink-secondary">Proof of Address:</span>
-                    <span className="font-mono font-medium text-ink">
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="shrink-0 text-ink-secondary">Proof of address</dt>
+                    <dd className="truncate font-mono font-medium text-ink">
                       {addressFile?.name} ({addressFile ? formatFileSize(addressFile.size) : ''})
-                    </span>
+                    </dd>
                   </div>
                 </dl>
               </div>
@@ -212,10 +213,8 @@ export function ClientDocumentUploadPage() {
             <Card className="p-6 sm:p-8">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="rounded bg-sky-50 px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-sky-700">
-                    Step 1 of 1
-                  </span>
-                  <span className="text-xs text-ink-secondary">Identity Verification</span>
+                  <span className="rounded-md bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700">Step 1 of 1</span>
+                  <span className="text-xs text-ink-secondary">Identity verification</span>
                 </div>
                 <h1 className="mt-2 text-2xl font-semibold text-ink">Welcome, {clientFirstName}</h1>
                 <p className="mt-1 text-sm text-ink-secondary">
@@ -236,16 +235,16 @@ export function ClientDocumentUploadPage() {
                   <div className="flex items-start justify-between">
                     <div>
                       <label htmlFor="idDocument" className="text-sm font-semibold text-ink">
-                        1. Identity Document (NRIC or Passport) <span className="text-rose-600">*</span>
+                        1. Identity document (NRIC or passport) <span className="text-rose-600">*</span>
                       </label>
                       <p className="mt-0.5 text-xs text-ink-secondary">
-                        Color scan or clear photograph of the front and back of your Singapore NRIC, or your Passport biodata page.
+                        Color scan or clear photograph of the front and back of your Singapore NRIC, or your passport biodata page.
                       </p>
                     </div>
                   </div>
 
                   {idFile ? (
-                    <div className="mt-3 flex items-center justify-between rounded-md border border-line bg-slate-50 px-3 py-2">
+                    <div className="mt-3 flex animate-[fade-in_200ms_var(--ease-out)] items-center justify-between rounded-md border border-line bg-slate-50 px-3 py-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <FileText className="size-4 shrink-0 text-ink-secondary" />
                         <span className="truncate text-xs font-medium text-ink">{idFile.name}</span>
@@ -258,8 +257,8 @@ export function ClientDocumentUploadPage() {
                           setIdError(null);
                           if (idInputRef.current) idInputRef.current.value = '';
                         }}
-                        className="ml-2 rounded p-1 text-ink-secondary hover:bg-slate-200 hover:text-ink"
-                        title="Remove file"
+                        className="-my-1 -mr-1.5 ml-2 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-slate-200 hover:text-ink transition-colors"
+                        aria-label={`Remove ${idFile.name}`}
                       >
                         <X className="size-3.5" />
                       </button>
@@ -271,13 +270,13 @@ export function ClientDocumentUploadPage() {
                       accept=".pdf,.png,.jpg,.jpeg,.webp,.gif"
                       promptText="Click or drag and drop identity document"
                       activePromptText="Drop identity document here"
-                      subtext="PDF up to 4.5MB, Images up to 3.75MB"
+                      subtext="PDF up to 4.5MB, images up to 3.75MB"
                       onFileSelected={handleIdSelect}
                     />
                   )}
 
                   {idError && (
-                    <p className="mt-2 flex items-center gap-1.5 text-xs text-rose-600">
+                    <p className="mt-2 flex animate-[fade-in_150ms_var(--ease-out)] items-center gap-1.5 text-xs text-rose-600">
                       <AlertCircle className="size-3.5 shrink-0" />
                       <span>{idError}</span>
                     </p>
@@ -289,7 +288,7 @@ export function ClientDocumentUploadPage() {
                   <div className="flex items-start justify-between">
                     <div>
                       <label htmlFor="addressDocument" className="text-sm font-semibold text-ink">
-                        2. Proof of Address <span className="text-rose-600">*</span>
+                        2. Proof of address <span className="text-rose-600">*</span>
                       </label>
                       <p className="mt-0.5 text-xs text-ink-secondary">
                         Utility bill, telecommunications bill, or bank statement issued within the past 3 months showing your full name and
@@ -299,7 +298,7 @@ export function ClientDocumentUploadPage() {
                   </div>
 
                   {addressFile ? (
-                    <div className="mt-3 flex items-center justify-between rounded-md border border-line bg-slate-50 px-3 py-2">
+                    <div className="mt-3 flex animate-[fade-in_200ms_var(--ease-out)] items-center justify-between rounded-md border border-line bg-slate-50 px-3 py-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <FileText className="size-4 shrink-0 text-ink-secondary" />
                         <span className="truncate text-xs font-medium text-ink">{addressFile.name}</span>
@@ -312,8 +311,8 @@ export function ClientDocumentUploadPage() {
                           setAddressError(null);
                           if (addressInputRef.current) addressInputRef.current.value = '';
                         }}
-                        className="ml-2 rounded p-1 text-ink-secondary hover:bg-slate-200 hover:text-ink"
-                        title="Remove file"
+                        className="-my-1 -mr-1.5 ml-2 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-slate-200 hover:text-ink transition-colors"
+                        aria-label={`Remove ${addressFile.name}`}
                       >
                         <X className="size-3.5" />
                       </button>
@@ -325,13 +324,13 @@ export function ClientDocumentUploadPage() {
                       accept=".pdf,.png,.jpg,.jpeg,.webp,.gif"
                       promptText="Click or drag and drop proof of address"
                       activePromptText="Drop proof of address here"
-                      subtext="PDF up to 4.5MB, Images up to 3.75MB"
+                      subtext="PDF up to 4.5MB, images up to 3.75MB"
                       onFileSelected={handleAddressSelect}
                     />
                   )}
 
                   {addressError && (
-                    <p className="mt-2 flex items-center gap-1.5 text-xs text-rose-600">
+                    <p className="mt-2 flex animate-[fade-in_150ms_var(--ease-out)] items-center gap-1.5 text-xs text-rose-600">
                       <AlertCircle className="size-3.5 shrink-0" />
                       <span>{addressError}</span>
                     </p>
@@ -355,7 +354,7 @@ export function ClientDocumentUploadPage() {
                     disabled={!idFile || !addressFile || Boolean(idError) || Boolean(addressError)}
                     icon={<ShieldCheck className="size-4" />}
                   >
-                    {uploadMutation.isPending ? 'Submitting and Validating...' : 'Submit Documents for Verification'}
+                    {uploadMutation.isPending ? 'Submitting and validating…' : 'Submit documents for verification'}
                   </Button>
                 </div>
               </form>

@@ -3,10 +3,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Flag, FlagOff, Pencil } from 'lucide-react';
 import { CasePageFrame } from '../components/layout/AppShell';
 import { Card, DataRow, PageHeader } from '../components/ui/Card';
-import { Button } from '../components/ui/Button';
+import { Button, IconSwap } from '../components/ui/Button';
 import { CaseStatusBadge } from '../components/ui/CaseStatusBadge';
 import { Dialog } from '../components/ui/Dialog';
 import { ErrorPanel } from '../components/ui/misc';
+import { useArrivals } from '../components/ui/useArrivals';
 import { Badge } from '../components/ui/Badge';
 import { CaseForm } from '../components/cases/CaseForm';
 import { ClientContextCard } from '../components/cases/ClientContextCard';
@@ -24,7 +25,7 @@ import {
   ReplyCard,
   RequirementsCard,
 } from '../components/cases/CaseWorkspace';
-import { useToast } from '../api';
+import { useToast } from '../components/ui/Toast';
 import {
   CATEGORY_LABEL,
   REASON_REQUIRED,
@@ -43,6 +44,8 @@ const ACTION_VARIANT: Partial<Record<CaseStatus, 'primary' | 'danger'>> = {
   COMPLETED: 'primary',
   REJECTED: 'danger',
 };
+
+const eventKey = (event: CaseEvent) => `${event.type}-${event.occurredAt}`;
 
 function describe(event: CaseEvent) {
   switch (event.type) {
@@ -94,6 +97,7 @@ export function CaseWorkPage() {
   const [completing, setCompleting] = useState(false);
   const [reason, setReason] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
+  const arrived = useArrivals(detail?.timeline.map(eventKey), detail?.requestCase.caseNumber ?? '');
 
   const load = useCallback(() => {
     setError(null);
@@ -135,7 +139,7 @@ export function CaseWorkPage() {
     setActionError(null);
     try {
       setDetail(await action());
-      toast.show(message);
+      toast(message);
       return true;
     } catch (e) {
       setActionError(e instanceof Error ? e.message : 'Action failed');
@@ -158,14 +162,14 @@ export function CaseWorkPage() {
 
   if (error) {
     return (
-      <CasePageFrame breadcrumb={`Smart Case Desk / ${caseId}`}>
+      <CasePageFrame page={caseId}>
         <ErrorPanel error={error} onRetry={load} />
       </CasePageFrame>
     );
   }
   if (!detail) {
     return (
-      <CasePageFrame breadcrumb={`Smart Case Desk / ${caseId}`}>
+      <CasePageFrame page={caseId}>
         <p className="text-sm text-slate-400">Loading case…</p>
       </CasePageFrame>
     );
@@ -175,7 +179,7 @@ export function CaseWorkPage() {
   const closed = c.nextStatuses.length === 0;
 
   return (
-    <CasePageFrame breadcrumb={`Smart Case Desk / Inbox / ${c.caseNumber}`}>
+    <CasePageFrame page={c.caseNumber}>
       <PageHeader
         title={c.caseNumber}
         description={`${CATEGORY_LABEL[c.category]} · ${c.clientName}`}
@@ -195,7 +199,7 @@ export function CaseWorkPage() {
               }
               disabled={busy}
             >
-              {c.flaggedByMe ? <FlagOff size={14} /> : <Flag size={14} />}
+              <IconSwap swapped={c.flaggedByMe} from={Flag} to={FlagOff} className="size-3.5" />
               {c.flaggedByMe ? 'Remove flag' : 'Flag'}
             </Button>
             <Button variant="secondary" onClick={() => setEditing(true)} disabled={busy || closed}>
@@ -276,7 +280,10 @@ export function CaseWorkPage() {
             <h2 className="text-sm font-semibold text-ink">Timeline</h2>
             <ol className="mt-3 space-y-3">
               {[...detail.timeline].reverse().map((event) => (
-                <li key={`${event.type}-${event.occurredAt}`} className="border-l-2 border-line pl-3">
+                <li
+                  key={eventKey(event)}
+                  className={`border-l-2 border-line pl-3 ${arrived(eventKey(event)) ? 'animate-[rise-in_220ms_var(--ease-out)]' : ''}`}
+                >
                   <div className="text-sm font-medium text-ink">{describe(event)}</div>
                   {event.note && <div className="text-xs text-slate-600">“{event.note}”</div>}
                   <div className="text-[11px] text-slate-400">{formatCaseDate(event.occurredAt)}</div>
@@ -342,7 +349,7 @@ export function CaseWorkPage() {
               if (value[key] !== c[key]) Object.assign(changes, { [key]: value[key] });
             });
             setDetail(await api.edit(caseId, changes));
-            toast.show(changes.category ? 'Category changed; the checklist was replaced' : 'Case updated');
+            toast(changes.category ? 'Category changed; the checklist was replaced' : 'Case updated');
             setEditing(false);
           }}
         />
@@ -382,7 +389,7 @@ export function CaseWorkPage() {
           rows={4}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
-          className="w-full rounded-md border border-line px-3 py-2 text-[13px] focus:outline-none focus:ring-1 focus:ring-slate-900"
+          className="w-full rounded-md border border-line px-3 py-2 text-base focus:outline-none focus:ring-1 focus:ring-slate-900 sm:text-[13px]"
         />
       </Dialog>
     </CasePageFrame>

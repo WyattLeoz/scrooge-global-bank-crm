@@ -17,7 +17,7 @@ export function AccountCount({ clientId }: { clientId: string }) {
     return <span className="inline-block h-3 w-8 animate-pulse rounded bg-slate-100" role="status" aria-label="Loading" />;
   return (
     <span className="font-mono text-xs whitespace-nowrap text-ink-secondary tnum">
-      {data} {data === 1 ? 'Account' : 'Accounts'}
+      {data} {data === 1 ? 'account' : 'accounts'}
     </span>
   );
 }

@@ -11,7 +11,7 @@ import { MeetingBriefsCard } from '@/components/memory/MeetingBrief';
 import { useCurrentUser } from '@/auth/session';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { LifecycleStatus, OutcomePill, Pill, UserStatusPill, VerificationPill } from '@/components/ui/Badge';
-import { ButtonLink } from '@/components/ui/Button';
+import { arrowNudge, ButtonLink } from '@/components/ui/Button';
 import { Card, PageHeader } from '@/components/ui/Card';
 import { type Column, DataTable } from '@/components/ui/DataTable';
 import { EmptyState, ErrorPanel, Monogram } from '@/components/ui/misc';
@@ -42,7 +42,7 @@ export function OverviewPage() {
 
 function Stat({ label, value, to, icon }: { label: string; value?: number; to: string; icon: ReactNode }) {
   return (
-    <Link to={to} className="group border-b border-line bg-white py-5 transition-colors hover:border-slate-400">
+    <Link to={to} className="group group/arrow border-b border-line bg-white py-5 transition-colors hover:border-slate-400">
       <div className="flex items-center justify-between">
         <p className="eyebrow">{label}</p>
         <span className="text-ink-muted" aria-hidden>
@@ -50,8 +50,8 @@ function Stat({ label, value, to, icon }: { label: string; value?: number; to: s
         </span>
       </div>
       <p className="mt-3 text-3xl font-medium tracking-tight text-ink tnum">{value ?? '–'}</p>
-      <p className="mt-1 flex items-center gap-1 text-xs text-ink-secondary group-hover:text-ink">
-        Open <ArrowRight className="size-3" aria-hidden />
+      <p className="mt-1 flex items-center gap-1 text-xs text-ink-secondary transition-colors group-hover:text-ink">
+        Open <ArrowRight className={`size-3 ${arrowNudge}`} aria-hidden />
       </p>
     </Link>
   );
@@ -216,9 +216,9 @@ function AgentOverview() {
             <h2 className="text-sm font-semibold text-ink">Your clients</h2>
             <p className="text-[13px] text-ink-muted">Verification problems first, then the most recently updated</p>
           </div>
-          <ButtonLink to="/app/clients" size="sm" variant="ghost">
+          <ButtonLink to="/app/clients" size="sm" variant="ghost" className="group/arrow">
             {total.data !== undefined ? `All ${total.data} clients` : 'All clients'}
-            <ArrowRight className="size-3.5" aria-hidden />
+            <ArrowRight className={`size-3.5 ${arrowNudge}`} aria-hidden />
           </ButtonLink>
         </div>
         {clients.isError ? (
@@ -271,7 +271,7 @@ function AdminOverview() {
           <div className="flex items-center justify-between border-b border-line px-5 py-4">
             <h2 className="text-sm font-semibold text-ink">Pending onboarding</h2>
             <ButtonLink to="/app/team/invite" size="sm" variant="primary" icon={<UserPlus className="size-3" />}>
-              Invite User
+              Invite user
             </ButtonLink>
           </div>
           {users.isError ? (
@@ -282,7 +282,7 @@ function AdminOverview() {
             <ul className="divide-y divide-line-subtle">
               {pendingUsers.slice(0, 6).map((u) => (
                 <li key={u.id}>
-                  <Link to={`/app/team/${u.id}`} className="flex items-center gap-3 px-5 py-3 hover:bg-slate-50/70">
+                  <Link to={`/app/team/${u.id}`} className="flex items-center gap-3 px-5 py-3 hover:bg-slate-50/70 transition-colors">
                     <Monogram text={initials(u.firstName, u.lastName)} tone="amber" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] font-semibold text-ink">
@@ -311,7 +311,10 @@ function AdminOverview() {
             <ul className="divide-y divide-line-subtle">
               {audit.data?.items.map((e) => (
                 <li key={e.eventId}>
-                  <Link to={`/app/audit/${e.eventId}`} className="flex flex-wrap items-center gap-3 px-5 py-3 hover:bg-slate-50/70">
+                  <Link
+                    to={`/app/audit/${e.eventId}`}
+                    className="flex flex-wrap items-center gap-3 px-5 py-3 hover:bg-slate-50/70 transition-colors"
+                  >
                     <span className="w-36 font-mono text-[11px] text-ink-muted tnum">{formatDateTime(e.occurredAt)}</span>
                     <ServiceChip service={e.sourceService} />
                     <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold text-ink">{e.action}</span>

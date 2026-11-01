@@ -248,9 +248,13 @@ function Summary({ data, root }: { data: LakeReviews; root: boolean }) {
                   <BarChart data={chart} margin={{ top: 4, right: 4, bottom: 0, left: -24 }}>
                     <XAxis dataKey="night" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
                     <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} tickLine={false} axisLine={false} unit="%" />
-                    <Tooltip formatter={(value, _name, item) => [`${value}% of ${item.payload.sampled}`, 'Passed']} />
+                    <Tooltip
+                      isAnimationActive={false}
+                      formatter={(value, _name, item) => [`${value}% of ${item.payload.sampled}`, 'Passed']}
+                    />
                     <ReferenceLine y={70} stroke="var(--color-amber-500)" strokeDasharray="3 3" />
-                    <Bar dataKey="rate" fill="var(--color-accent)" radius={[3, 3, 0, 0]} maxBarSize={28} />
+                    {/* Recharts grows bars for 1.5s on load by default; the figures are simply there when the page opens. */}
+                    <Bar dataKey="rate" fill="var(--color-accent)" radius={[3, 3, 0, 0]} maxBarSize={28} isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

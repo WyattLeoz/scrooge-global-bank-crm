@@ -60,7 +60,7 @@ export function CaseForm({ initial = EMPTY, submitLabel, onSubmit, onCancel }: P
           rows={5}
           value={value.details}
           onChange={(e) => setValue({ ...value, details: e.target.value })}
-          className="w-full rounded-md border border-line bg-white px-3 py-2 text-[13px] text-ink focus:outline-none focus:ring-1 focus:ring-slate-900"
+          className="w-full rounded-md border border-line bg-white px-3 py-2 text-base text-ink focus:outline-none focus:ring-1 focus:ring-slate-900 sm:text-[13px]"
           required
         />
         {fieldError('details') && <p className="mt-1 text-[11px] font-medium text-rose-600">{fieldError('details')}</p>}
@@ -182,7 +182,7 @@ function ClientPicker({
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         placeholder="Search your clients by name or email"
-        className="h-9 w-full rounded-md border border-line bg-white px-3 text-[13px] text-ink focus:outline-none focus:ring-1 focus:ring-slate-900"
+        className="h-9 w-full rounded-md border border-line bg-white px-3 text-base text-ink focus:outline-none focus:ring-1 focus:ring-slate-900 sm:text-[13px]"
       />
       <ul className="mt-1 max-h-56 divide-y divide-line overflow-y-auto rounded-md border border-line" aria-label="Your clients">
         {loading && results.length === 0 && <li className="px-3 py-2 text-xs text-slate-500">Loading your clients…</li>}
@@ -194,7 +194,7 @@ function ClientPicker({
           <li key={client.clientId}>
             <button
               type="button"
-              className="w-full px-3 py-2 text-left hover:bg-slate-50"
+              className="w-full px-3 py-2 text-left hover:bg-slate-50 transition-colors"
               onClick={() => {
                 onChange(`${client.firstName} ${client.lastName}`.trim(), client.clientId);
                 setPicking(false);

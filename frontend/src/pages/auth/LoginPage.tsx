@@ -108,7 +108,7 @@ export function LoginPage() {
     ) : undefined;
 
   return (
-    <AuthLayout title={title} subtitle={subtitle} aside={aside}>
+    <AuthLayout title={title} subtitle={subtitle} aside={aside} step={step.kind}>
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         {reason && step.kind === 'credentials' && <Notice icon={<Info className="size-4" />}>{reasonText[reason]}</Notice>}
         {error != null && <AuthErrorPanel error={error} />}
@@ -187,7 +187,10 @@ export function LoginPage() {
 
         <div className="flex items-center justify-between text-xs">
           {step.kind === 'credentials' ? (
-            <Link to="/forgot-password" className="font-medium text-ink-secondary underline-offset-2 hover:text-ink hover:underline">
+            <Link
+              to="/forgot-password"
+              className="font-medium text-ink-secondary underline-offset-2 hover:text-ink hover:underline transition-colors"
+            >
               Forgot password?
             </Link>
           ) : (
@@ -197,7 +200,7 @@ export function LoginPage() {
                 setStep({ kind: 'credentials' });
                 setError(null);
               }}
-              className="font-medium text-ink-secondary hover:text-ink"
+              className="font-medium text-ink-secondary hover:text-ink transition-colors"
             >
               Start over
             </button>
@@ -212,7 +215,10 @@ export function LoginPage() {
 function AuthErrorPanel({ error }: { error: unknown }) {
   if (error instanceof AuthError) {
     return (
-      <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700">
+      <div
+        role="alert"
+        className="animate-[fade-in_150ms_var(--ease-out)] rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700"
+      >
         {error.message}
       </div>
     );
@@ -232,7 +238,7 @@ function DemoPanel({ onPick }: { onPick: (email: string) => void }) {
             <button
               type="button"
               onClick={() => onPick(a.email)}
-              className="flex w-full items-center justify-between rounded-lg border border-line px-3 py-2 text-left hover:bg-slate-50"
+              className="flex w-full items-center justify-between rounded-lg border border-line px-3 py-2 text-left hover:bg-slate-50 transition-colors"
             >
               <span className="text-[13px] font-medium text-ink">{a.label}</span>
               <span className="text-[11px] text-ink-secondary">{a.role}</span>

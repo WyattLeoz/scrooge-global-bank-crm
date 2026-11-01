@@ -20,6 +20,12 @@ const PILL_TONE: Record<ConnectorPill, 'emerald' | 'slate' | 'amber'> = {
   RECONNECT: 'amber',
 };
 
+const PILL_LABEL: Record<ConnectorPill, string> = {
+  CONNECTED: 'Connected',
+  'NOT CONNECTED': 'Not connected',
+  RECONNECT: 'Reconnect needed',
+};
+
 function ConnectorIcon({ id }: { id: ConnectorId }) {
   if (id === 'fireflies') {
     return (
@@ -112,7 +118,7 @@ export function ConnectorList({
                 <div className="min-w-0 flex-1 basis-56">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-sm font-semibold text-ink">{row.name}</h3>
-                    <Pill tone={PILL_TONE[row.pill]}>{row.pill}</Pill>
+                    <Pill tone={PILL_TONE[row.pill]}>{PILL_LABEL[row.pill]}</Pill>
                   </div>
                   <p className="mt-1 text-[13px] text-ink-secondary">{row.description}</p>
                   <p className="mt-1 text-xs text-ink-muted">Used by: {row.usedBy}</p>
@@ -143,7 +149,7 @@ export function ConnectorList({
                   <input
                     type="password"
                     autoComplete="off"
-                    className="h-9 min-w-0 flex-1 basis-56 rounded-md border border-line px-3 text-sm"
+                    className="h-9 min-w-0 flex-1 basis-56 rounded-md border border-line px-3 text-base sm:text-sm"
                     placeholder="Fireflies API key"
                     aria-label="Fireflies API key"
                     value={key}

@@ -33,7 +33,7 @@ export function ConnectedAppsPage() {
 
   return (
     <>
-      <TopBar crumbs={[{ label: 'My Account' }, { label: 'Connected apps' }]} />
+      <TopBar crumbs={[{ label: 'Personal' }, { label: 'Connected apps' }]} />
       <PageHeader
         title="Connected apps"
         description="Accounts the CRM uses on your behalf. Only relevant client context is gathered from them."

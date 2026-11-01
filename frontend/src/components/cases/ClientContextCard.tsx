@@ -5,6 +5,7 @@ import { Card, DataRow } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { Notice } from '../ui/misc';
+import { useSpinToRest } from '../ui/useSpinToRest';
 import { ApiError } from '../../api/http';
 import { CATEGORY_LABEL, STATUS_LABEL, type CaseClientContext } from '../../api/clientRequests';
 import { formatCaseDate, useCasesApi } from '../../api/useCasesApi';
@@ -26,6 +27,7 @@ export function ClientContextCard({ caseNumber }: { caseNumber: string }) {
   const [context, setContext] = useState<CaseClientContext | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const refreshSpin = useSpinToRest(loading);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -48,7 +50,7 @@ export function ClientContextCard({ caseNumber }: { caseNumber: string }) {
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold text-ink">Client</h2>
         <Button size="sm" variant="ghost" onClick={() => void load()} disabled={loading} aria-label="Refresh client records">
-          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+          <RefreshCw size={13} {...refreshSpin} />
         </Button>
       </div>
 

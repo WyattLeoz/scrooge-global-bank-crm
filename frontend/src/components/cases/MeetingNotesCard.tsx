@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, ExternalLink, Search, Trash2 } from 'lucide-react';
+import { ChevronRight, ExternalLink, Search, Trash2 } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -164,10 +164,10 @@ export function MeetingNotesCard({
                   type="button"
                   aria-expanded={open}
                   onClick={() => setToggled((t) => ({ ...t, [note.id]: !open }))}
-                  className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-slate-50/70"
+                  className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-slate-50/70 transition-colors"
                 >
                   <span className="mt-0.5 shrink-0 text-ink-muted" aria-hidden>
-                    {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                    <ChevronRight size={14} className={`transition-[rotate] duration-200 ease-out ${open ? 'rotate-90' : ''}`} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-baseline justify-between gap-x-2">
@@ -182,7 +182,10 @@ export function MeetingNotesCard({
                   </span>
                 </button>
                 {open && (
-                  <div className="space-y-2 px-3 pb-3 pl-8 text-xs text-slate-600">
+                  <div
+                    // A lone note starts open and stays still; one someone opens fades in.
+                    className={`space-y-2 px-3 pb-3 pl-8 text-xs text-slate-600 ${note.id in toggled ? 'animate-[fade-in_180ms_var(--ease-out)]' : ''}`}
+                  >
                     <p className="text-sm text-slate-700">{note.summary}</p>
                     {note.statements.length > 0 && (
                       <ul className="space-y-1.5">

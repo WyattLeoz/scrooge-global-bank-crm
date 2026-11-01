@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { transactionManagement } from '@/api/transaction-management';
 import { TopBar } from '@/components/layout/TopBarSlot';
-import { Chip, Pill, transactionStatusTone } from '@/components/ui/Badge';
+import { Chip, Pill, statusLabel, transactionStatusTone } from '@/components/ui/Badge';
 import { Card, DataRow, PageHeader } from '@/components/ui/Card';
 import { CopyId, ErrorPanel, PageSkeleton } from '@/components/ui/misc';
 import { formatAmount, formatDateTime } from '@/lib/format';
@@ -36,23 +36,23 @@ export function TransactionDetailPage() {
             ) : (
               <ArrowUpRight className="size-5 text-rose-600" aria-hidden />
             )}
-            {t.type}
+            {statusLabel(t.type)}
           </span>
         }
         badges={
           <>
-            <Pill tone={transactionStatusTone(t.status)}>{t.status}</Pill>
+            <Pill tone={transactionStatusTone(t.status)}>{statusLabel(t.status)}</Pill>
             <Chip>{t.sourceSystem}</Chip>
           </>
         }
         description={
           <span className="flex items-center gap-1">
-            Transaction UUID: <CopyId id={t.transactionId} chip={false} />
+            Transaction ID <CopyId id={t.transactionId} chip={false} />
           </span>
         }
       />
 
-      <div className="grid max-w-4xl gap-4 md:grid-cols-2">
+      <div className="grid max-w-4xl grid-cols-1 gap-4 md:grid-cols-2">
         <Card className="p-5">
           <h2 className="eyebrow mb-3">Amount</h2>
           <p className="font-mono text-2xl font-semibold text-ink tnum">

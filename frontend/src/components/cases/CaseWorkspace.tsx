@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Circle, Download, FileSearch, Loader2, Mail, MinusCircle, Paperclip, PenLine, Send, Sparkles } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
@@ -240,7 +240,7 @@ export function RequirementsCard({
     <Card className="p-5">
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold text-ink">Requirements</h2>
-        <span className="text-xs text-slate-500">
+        <span className="text-xs text-slate-500 tnum">
           {done} of {detail.requirements.length} done
         </span>
       </div>
@@ -293,14 +293,20 @@ function RequirementRow({
   }, [requirement]);
   const changed = status !== requirement.status || attachmentId !== (requirement.attachmentId ?? '') || note !== (requirement.note ?? '');
   const Icon = STATUS_ICON[requirement.status];
+  // The icon pops in when the agent's saved change swaps it, never when a case opens: the row is reused when another
+  // case of the same category opens, so only a change within the same case counts.
+  const shown = useRef({ caseNumber, status: requirement.status, swapped: false });
+  if (shown.current.caseNumber !== caseNumber) shown.current = { caseNumber, status: requirement.status, swapped: false };
+  else if (shown.current.status !== requirement.status) shown.current = { caseNumber, status: requirement.status, swapped: true };
   const linked = attachments.find((a) => a.id === requirement.attachmentId);
 
   return (
     <li className="py-3">
       <div className="flex items-start gap-2">
         <Icon
+          key={requirement.status}
           size={16}
-          className={`mt-0.5 shrink-0 ${requirement.status === 'RECEIVED' ? 'text-emerald-600' : requirement.status === 'PENDING' ? 'text-amber-600' : 'text-slate-400'}`}
+          className={`mt-0.5 shrink-0 ${requirement.status === 'RECEIVED' ? 'text-emerald-600' : requirement.status === 'PENDING' ? 'text-amber-600' : 'text-slate-400'} ${shown.current.swapped ? 'animate-[pop-in_200ms_var(--ease-out)]' : ''}`}
           aria-label={STATUS_TEXT[requirement.status]}
         />
         <div className="min-w-0 flex-1">
@@ -344,7 +350,7 @@ function RequirementRow({
               value={status}
               disabled={locked}
               onChange={(e) => setStatus(e.target.value as RequirementStatus)}
-              className="h-8 rounded-md border border-line bg-white px-2 text-[13px]"
+              className="h-8 rounded-md border border-line bg-white px-2 text-base sm:text-[13px]"
             >
               {(Object.keys(STATUS_TEXT) as RequirementStatus[]).map((value) => (
                 <option key={value} value={value}>
@@ -358,7 +364,7 @@ function RequirementRow({
                 value={attachmentId}
                 disabled={locked}
                 onChange={(e) => setAttachmentId(e.target.value)}
-                className="h-8 rounded-md border border-line bg-white px-2 text-[13px]"
+                className="h-8 rounded-md border border-line bg-white px-2 text-base sm:text-[13px]"
               >
                 <option value="">No attachment (stated in the email)</option>
                 {attachments.map((a) => (
@@ -378,7 +384,7 @@ function RequirementRow({
             maxLength={1000}
             disabled={locked}
             onChange={(e) => setNote(e.target.value)}
-            className="mt-2 h-8 w-full rounded-md border border-line px-2 text-[13px]"
+            className="mt-2 h-8 w-full rounded-md border border-line px-2 text-base sm:text-[13px]"
           />
           {changed && (
             <div className="mt-2 flex gap-2">
@@ -713,7 +719,7 @@ export function ReplyCard({ detail, busy, run }: { detail: CaseDetail; busy: boo
         value={body}
         onChange={(e) => setBody(e.target.value)}
         placeholder="Write your reply…"
-        className="mt-3 w-full rounded-md border border-line px-3 py-2 text-[13px] focus:outline-none focus:ring-1 focus:ring-slate-900"
+        className="mt-3 w-full rounded-md border border-line px-3 py-2 text-base focus:outline-none focus:ring-1 focus:ring-slate-900 sm:text-[13px]"
       />
       {canSend && canMarkNeedsInfo && (
         <label className="mt-2 flex items-center gap-2 text-xs text-slate-600">

@@ -54,7 +54,7 @@ test('outreach audit events show their service boundary in the overview, audit l
   const row = page.getByRole('row').filter({ hasText: 'OUTREACH_ATTEMPT_LOGGED' });
   await expect(row.getByText('engagement-outreach')).toBeVisible();
   await row.getByRole('link').first().click();
-  await expect(page.getByRole('heading', { name: 'OUTREACH_ATTEMPT_LOGGED', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Outreach attempt logged', exact: true })).toBeVisible();
   await expect(page.getByText('engagement-outreach', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Client audit log entry' })).toHaveCount(0);
 });

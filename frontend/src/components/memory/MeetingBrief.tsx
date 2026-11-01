@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bot, CalendarClock, ChevronDown, ChevronRight, FileText, Mic } from 'lucide-react';
+import { Bot, CalendarClock, ChevronRight, FileText, Mic } from 'lucide-react';
 import { clientManagement } from '@/api/clientManagement';
 import type { ClientAgenda, ClientMeeting, NotetakerTranscript } from '@/api/clientRequests';
 import { ApiError } from '@/api/http';
@@ -94,7 +94,7 @@ export function MeetingBriefsCard() {
                     type="button"
                     aria-expanded={expanded}
                     onClick={() => setOpen(expanded ? '' : key(m))}
-                    className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-slate-50"
+                    className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-slate-50"
                   >
                     <Monogram text={initialsOf(m.clientName)} />
                     <span className="min-w-0 flex-1">
@@ -112,14 +112,13 @@ export function MeetingBriefsCard() {
                       </span>
                     )}
                     <span className="shrink-0 text-xs font-medium text-ink-secondary tnum">{meetingWhen(m, new Date())}</span>
-                    {expanded ? (
-                      <ChevronDown className="size-4 shrink-0 text-ink-muted" aria-hidden />
-                    ) : (
-                      <ChevronRight className="size-4 shrink-0 text-ink-muted" aria-hidden />
-                    )}
+                    <ChevronRight
+                      className={`size-4 shrink-0 text-ink-muted transition-[rotate] duration-200 ease-out ${expanded ? 'rotate-90' : ''}`}
+                      aria-hidden
+                    />
                   </button>
                   {expanded && (
-                    <div className="border-t border-line-subtle bg-slate-50/60 px-3 py-3">
+                    <div className="animate-[fade-in_200ms_var(--ease-out)] border-t border-line-subtle bg-slate-50/60 px-3 py-3">
                       {agenda.data.notetaker && <NotetakerControl meeting={m} clients={clientsAt(m.eventId)} />}
                       <ClientBrief clientId={m.clientId} meetingDay={sgDate(m.startsAt)} />
                       <Link
@@ -420,7 +419,7 @@ export function ClientBrief({ clientId, meetingDay, showPinned = true }: { clien
 function Part({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>
-      <h3 className="mb-1 text-[11px] font-semibold tracking-wide text-ink-muted uppercase">{title}</h3>
+      <h3 className="eyebrow mb-1">{title}</h3>
       {children}
     </section>
   );

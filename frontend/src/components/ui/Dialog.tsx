@@ -1,5 +1,9 @@
 import { useEffect, useRef, useId, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { useLingering } from './useLingering';
+
+/** How long `.motion-dialog` takes to fade out in index.css. */
+const EXIT_MS = 150;
 
 interface DialogProps {
   open: boolean;
@@ -43,6 +47,37 @@ export function Dialog({
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
+  const content = useLingering(
+    open,
+    open && (
+      <div className={scrollable ? 'flex max-h-[calc(100dvh-2rem)] flex-col' : undefined}>
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-4">
+          <div className={icon ? 'flex items-start gap-3' : undefined}>
+            {/* Sits on the title's line, not centred against a description that can wrap. */}
+            {icon && <span className="mt-0.5 shrink-0">{icon}</span>}
+            <div>
+              <h2 id={titleId} className={`text-base font-semibold ${tone === 'danger' ? 'text-rose-600' : 'text-ink'}`}>
+                {title}
+              </h2>
+              {description && <div className="mt-1 text-[13px] text-ink-secondary">{description}</div>}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="-mr-2 inline-flex size-8 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink transition-colors"
+            aria-label="Close dialog"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+        {children && <div className={`px-6 py-5 ${scrollable ? 'min-h-0 overflow-y-auto' : ''}`}>{children}</div>}
+        {footer && <div className="flex shrink-0 justify-end gap-2 border-t border-line bg-canvas px-6 py-3">{footer}</div>}
+      </div>
+    ),
+    EXIT_MS,
+  );
+
   return (
     <dialog
       ref={ref}
@@ -52,33 +87,9 @@ export function Dialog({
         onClose();
       }}
       aria-labelledby={titleId}
-      className={`m-auto ${size === 'wide' ? 'w-[min(760px,calc(100vw-2rem))]' : 'w-[min(520px,calc(100vw-2rem))]'} rounded-lg border border-line bg-white p-0 text-ink shadow-xl`}
+      className={`motion-dialog m-auto ${size === 'wide' ? 'w-[min(760px,calc(100vw-2rem))]' : 'w-[min(520px,calc(100vw-2rem))]'} rounded-lg border border-line bg-white p-0 text-ink shadow-xl`}
     >
-      {open && (
-        <div className={scrollable ? 'flex max-h-[calc(100dvh-2rem)] flex-col' : undefined}>
-          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-6 py-4">
-            <div className={icon ? 'flex items-center gap-3' : undefined}>
-              {icon}
-              <div>
-                <h2 id={titleId} className={`text-base font-semibold ${tone === 'danger' ? 'text-rose-600' : 'text-ink'}`}>
-                  {title}
-                </h2>
-                {description && <div className="mt-1 text-[13px] text-ink-secondary">{description}</div>}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="-mr-2 inline-flex size-8 items-center justify-center rounded-lg text-ink-muted hover:bg-slate-100 hover:text-ink"
-              aria-label="Close dialog"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-          {children && <div className={`px-6 py-5 ${scrollable ? 'min-h-0 overflow-y-auto' : ''}`}>{children}</div>}
-          {footer && <div className="flex shrink-0 justify-end gap-2 border-t border-line bg-canvas px-6 py-3">{footer}</div>}
-        </div>
-      )}
+      {content}
     </dialog>
   );
 }

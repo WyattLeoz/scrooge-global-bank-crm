@@ -31,6 +31,11 @@
   --color-slate-800: oklch(0.279 0.016 265);
   --color-slate-900: oklch(0.21 0.014 265);
   --color-slate-950: oklch(0.13 0.012 265);
+
+  /* Motion (see docs/frontend/design-rule.md): a strong ease-out for things that arrive or answer a press, and a softer
+     curve for the side panel's longer travel. Tailwind's `ease-out` utility uses the first. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-panel: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 @layer base {
@@ -51,6 +56,12 @@
     outline-offset: 2px;
   }
 
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
   dialog::backdrop {
     background: rgb(15 23 42 / 0.4);
   }
@@ -60,8 +71,144 @@
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
+      /* One pass, so a looping spinner or ring ends at rest instead of freezing part-way through a turn. */
+      animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
+  }
+}
+
+/* Dialogs settle in from 97% and the side panel slides from its edge; their backdrops fade with them. Closing is quicker
+   and, where the browser can keep a closing dialog on top (`overlay`), fades out instead of vanishing. Dialog.tsx and
+   Drawer.tsx keep the content for the exit times below. */
+@layer components {
+  .motion-dialog[open] {
+    animation: dialog-in 200ms var(--ease-out);
+  }
+  .motion-dialog[open]::backdrop {
+    animation: fade-in 200ms var(--ease-out);
+  }
+  .motion-drawer[open] {
+    animation: panel-in 280ms var(--ease-panel);
+  }
+  .motion-drawer[open]::backdrop {
+    animation: fade-in 280ms var(--ease-panel);
+  }
+
+  @supports (overlay: auto) {
+    .motion-dialog,
+    .motion-dialog::backdrop {
+      transition:
+        opacity 150ms ease-in,
+        scale 150ms ease-in,
+        display 150ms allow-discrete,
+        overlay 150ms allow-discrete;
+    }
+    .motion-drawer,
+    .motion-drawer::backdrop {
+      transition:
+        opacity 180ms ease-in,
+        translate 180ms ease-in,
+        display 180ms allow-discrete,
+        overlay 180ms allow-discrete;
+    }
+    .motion-dialog:not([open]) {
+      opacity: 0;
+      scale: 0.97;
+    }
+    .motion-drawer:not([open]) {
+      translate: 100% 0;
+    }
+    :is(.motion-dialog, .motion-drawer):not([open])::backdrop {
+      opacity: 0;
+    }
+  }
+
+  /* An opened <details> fades its content in, and fades it out a little quicker as it closes. A transition, not a
+     keyframe, so one that starts open stays still and a quick re-click reverses smoothly. Browsers without
+     `::details-content` drop the rule and open as before. */
+  @media (prefers-reduced-motion: no-preference) {
+    details::details-content {
+      opacity: 0;
+      transition:
+        opacity 120ms ease-in,
+        content-visibility 120ms allow-discrete;
+    }
+    details[open]::details-content {
+      opacity: 1;
+      transition-duration: 180ms;
+      transition-timing-function: var(--ease-out);
+    }
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+@keyframes panel-in {
+  from {
+    translate: 100% 0;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Something new in a list or a conversation: up 6px as it fades in. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+/* A chip someone just added, such as a pinned fact. */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.95;
+  }
+}
+
+/* While the microphone is on, a soft ring breathes out from the button. It scales and fades a pseudo-element only, kept
+   inside the button's own stacking context so the panel behind can't cover it. */
+.motion-listening {
+  isolation: isolate;
+}
+.motion-listening::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  pointer-events: none;
+  z-index: -1;
+  animation: listening 1.6s cubic-bezier(0.25, 0.1, 0.25, 1) infinite;
+}
+
+@keyframes listening {
+  from {
+    opacity: 0.45;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 1.5;
+  }
+}
+
+/* A toast rises 16px from the bottom edge as it fades in. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    translate: 0 16px;
   }
 }
 

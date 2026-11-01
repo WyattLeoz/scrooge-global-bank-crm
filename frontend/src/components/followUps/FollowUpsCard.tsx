@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Pill, type Tone } from '@/components/ui/Badge';
-import { ButtonLink } from '@/components/ui/Button';
+import { arrowNudge, ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ErrorPanel, Monogram } from '@/components/ui/misc';
 import { Segmented } from '@/components/ui/Tabs';
@@ -99,7 +99,7 @@ function FollowUpItem({ followUp, today, onOpen }: { followUp: ClientFollowUp; t
     <button
       type="button"
       onClick={onOpen}
-      className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-slate-900"
+      className="group/arrow flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-slate-900"
     >
       <Monogram text={initialsOf(followUp.clientName)} />
       <span className="min-w-0 flex-1">
@@ -119,7 +119,7 @@ function FollowUpItem({ followUp, today, onOpen }: { followUp: ClientFollowUp; t
       <span className="hidden sm:inline-flex">
         <Pill tone={TONE[followUp.column]}>{when.charAt(0).toUpperCase() + when.slice(1)}</Pill>
       </span>
-      <ChevronRight className="size-4 shrink-0 text-ink-muted" aria-hidden />
+      <ChevronRight className={`size-4 shrink-0 text-ink-muted ${arrowNudge}`} aria-hidden />
     </button>
   );
 }

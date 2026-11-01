@@ -7,7 +7,7 @@ import { clientManagement } from '@/api/clientManagement';
 import { userManagement } from '@/api/userManagement';
 import { AuditRecordTable } from '@/components/audit/AuditRecord';
 import { TopBar } from '@/components/layout/TopBarSlot';
-import { OutcomePill } from '@/components/ui/Badge';
+import { OutcomePill, statusLabel } from '@/components/ui/Badge';
 import { Card, PageHeader } from '@/components/ui/Card';
 import { CopyId, ErrorPanel, Notice, PageSkeleton } from '@/components/ui/misc';
 import { formatDateTime } from '@/lib/format';
@@ -61,9 +61,9 @@ export function AuditEventPage() {
 
   return (
     <>
-      <TopBar crumbs={[{ label: 'Audit log', to: '/app/audit' }, { label: e.action }]} />
+      <TopBar crumbs={[{ label: 'Audit log', to: '/app/audit' }, { label: statusLabel(e.action) }]} />
       <PageHeader
-        title={e.action}
+        title={statusLabel(e.action)}
         badges={<OutcomePill outcome={e.outcome} />}
         description={`Recorded by ${e.sourceService.toLowerCase().replace('_', ' ')}`}
       />
@@ -72,7 +72,7 @@ export function AuditEventPage() {
           <dl className="divide-y divide-line-subtle">
             {rows.map(([label, value]) => (
               <div key={label} className="flex items-center justify-between gap-4 px-5 py-3 text-[13px]">
-                <dt className="text-ink-secondary">{label}</dt>
+                <dt className="shrink-0 text-ink-secondary">{label}</dt>
                 <dd className="min-w-0 text-right text-ink">{value}</dd>
               </div>
             ))}

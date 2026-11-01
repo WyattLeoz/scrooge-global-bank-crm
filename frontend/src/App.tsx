@@ -31,7 +31,6 @@ const AuditEventPage = lazy(() => import('@/pages/audit/AuditEventPage').then((m
 const ProfilePage = lazy(() => import('@/pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })));
 const SecurityPage = lazy(() => import('@/pages/profile/SecurityPage').then((module) => ({ default: module.SecurityPage })));
 const ConnectedAppsPage = lazy(() => import('@/pages/profile/ConnectedAppsPage').then((module) => ({ default: module.ConnectedAppsPage })));
-import { ToastProvider as CaseToastProvider } from './api';
 const CaseInboxPage = lazy(() => import('@/pages/CaseInboxPage').then((module) => ({ default: module.CaseInboxPage })));
 const CaseWorkPage = lazy(() => import('@/pages/CaseWorkPage').then((module) => ({ default: module.CaseWorkPage })));
 const NewCasePage = lazy(() => import('@/pages/NewCasePage').then((module) => ({ default: module.NewCasePage })));
@@ -191,226 +190,221 @@ const admin: UserRole[] = ['ADMIN', 'ROOT_ADMIN'];
 
 export function App() {
   return (
-    <CaseToastProvider>
-      <Suspense
-        fallback={
-          <div className="flex min-h-64 items-center justify-center text-ink-secondary">
-            <Loader2 className="size-5 animate-spin" aria-label="Loading page" />
-          </div>
-        }
-      >
-        <Routes>
-          <Route path="/login" element={<AuthFlowRoute provider={<Navigate to="/sign-in" replace />} legacy={<LoginPage />} />} />
-          <Route path="/sign-in" element={<AuthFlowRoute provider={<SignInPage />} legacy={<Navigate to="/login" replace />} />} />
-          <Route path="/sign-in/callback" element={<SignInCallbackPage />} />
-          <Route path="/signed-out" element={<SignedOutPage />} />
-          <Route path="/email-change" element={<EmailChangePage />} />
-          <Route path="/mfa-recovery" element={<MfaRecoveryPage />} />
-          <Route path="/credential-transition" element={<CredentialTransitionPage />} />
-          <Route path="/onboarding" element={<AuthFlowRoute provider={<OnboardingPage />} legacy={<Navigate to="/login" replace />} />} />
+    <Suspense
+      fallback={
+        <div className="flex min-h-64 items-center justify-center text-ink-secondary">
+          <Loader2 className="size-5 animate-spin" aria-label="Loading page" />
+        </div>
+      }
+    >
+      <Routes>
+        <Route path="/login" element={<AuthFlowRoute provider={<Navigate to="/sign-in" replace />} legacy={<LoginPage />} />} />
+        <Route path="/sign-in" element={<AuthFlowRoute provider={<SignInPage />} legacy={<Navigate to="/login" replace />} />} />
+        <Route path="/sign-in/callback" element={<SignInCallbackPage />} />
+        <Route path="/signed-out" element={<SignedOutPage />} />
+        <Route path="/email-change" element={<EmailChangePage />} />
+        <Route path="/mfa-recovery" element={<MfaRecoveryPage />} />
+        <Route path="/credential-transition" element={<CredentialTransitionPage />} />
+        <Route path="/onboarding" element={<AuthFlowRoute provider={<OnboardingPage />} legacy={<Navigate to="/login" replace />} />} />
+        <Route
+          path="/forgot-password"
+          element={<AuthFlowRoute provider={<ProviderForgotPasswordPage />} legacy={<ForgotPasswordPage />} />}
+        />
+        <Route path="/reset-password" element={<AuthFlowRoute provider={<ProviderResetPasswordPage />} legacy={<ResetPasswordPage />} />} />
+        <Route path="/onboard/verify" element={<ClientDocumentUploadPage />} />
+        <Route path="/onboard/verify/:token" element={<ClientDocumentUploadPage />} />
+        <Route
+          path="/app"
+          element={
+            <RequireSession>
+              <AppShell />
+            </RequireSession>
+          }
+        >
+          <Route index element={<OverviewPage />} />
           <Route
-            path="/forgot-password"
-            element={<AuthFlowRoute provider={<ProviderForgotPasswordPage />} legacy={<ForgotPasswordPage />} />}
-          />
-          <Route
-            path="/reset-password"
-            element={<AuthFlowRoute provider={<ProviderResetPasswordPage />} legacy={<ResetPasswordPage />} />}
-          />
-          <Route path="/onboard/verify" element={<ClientDocumentUploadPage />} />
-          <Route path="/onboard/verify/:token" element={<ClientDocumentUploadPage />} />
-          <Route
-            path="/app"
+            path="calendar"
             element={
-              <RequireSession>
-                <AppShell />
-              </RequireSession>
+              <RequireRole roles={agent}>
+                <CalendarPage />
+              </RequireRole>
             }
-          >
-            <Route index element={<OverviewPage />} />
-            <Route
-              path="calendar"
-              element={
-                <RequireRole roles={agent}>
-                  <CalendarPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="cases/inbox"
-              element={
-                <RequireRole roles={clientReaders}>
-                  <StaffWorkspace agentPage={<CaseInboxPage />} adminPage={<AdminCaseInboxPage />} />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="cases/new"
-              element={
-                <RequireRole roles={agent}>
-                  <NewCasePage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="cases/priority-rules"
-              element={
-                <RequireRole roles={agent}>
-                  <PriorityRulesPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="cases/:caseId"
-              element={
-                <RequireRole roles={clientReaders}>
-                  <StaffWorkspace agentPage={<CaseWorkPage />} adminPage={<AdminCaseDetailPage />} />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="clients"
-              element={
-                <RequireRole roles={clientReaders}>
-                  <ClientRegistryPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="clients/transfers"
-              element={
-                <RequireRole roles={admin}>
-                  <ClientTransferPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="clients/new"
-              element={
-                <RequireRole roles={agent}>
-                  <ClientFormPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="clients/:clientId"
-              element={
-                <RequireRole roles={clientReaders}>
-                  <ClientDetailPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="clients/:clientId/edit"
-              element={
-                <RequireRole roles={agent}>
-                  <ClientFormPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="clients/:clientId/accounts/new"
-              element={
-                <RequireRole roles={agent}>
-                  <OpenAccountPage />
-                </RequireRole>
-              }
-            />
+          />
+          <Route
+            path="cases/inbox"
+            element={
+              <RequireRole roles={clientReaders}>
+                <StaffWorkspace agentPage={<CaseInboxPage />} adminPage={<AdminCaseInboxPage />} />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="cases/new"
+            element={
+              <RequireRole roles={agent}>
+                <NewCasePage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="cases/priority-rules"
+            element={
+              <RequireRole roles={agent}>
+                <PriorityRulesPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="cases/:caseId"
+            element={
+              <RequireRole roles={clientReaders}>
+                <StaffWorkspace agentPage={<CaseWorkPage />} adminPage={<AdminCaseDetailPage />} />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="clients"
+            element={
+              <RequireRole roles={clientReaders}>
+                <ClientRegistryPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="clients/transfers"
+            element={
+              <RequireRole roles={admin}>
+                <ClientTransferPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="clients/new"
+            element={
+              <RequireRole roles={agent}>
+                <ClientFormPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="clients/:clientId"
+            element={
+              <RequireRole roles={clientReaders}>
+                <ClientDetailPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="clients/:clientId/edit"
+            element={
+              <RequireRole roles={agent}>
+                <ClientFormPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="clients/:clientId/accounts/new"
+            element={
+              <RequireRole roles={agent}>
+                <OpenAccountPage />
+              </RequireRole>
+            }
+          />
 
-            <Route
-              path="accounts/:accountId"
-              element={
-                <RequireRole roles={clientReaders}>
-                  <AccountDetailPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="team"
-              element={
-                <RequireRole roles={admin}>
-                  <TeamDirectoryPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="lake"
-              element={
-                <RequireRole roles={admin}>
-                  <AskLakePage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="lake/reviews"
-              element={
-                <RequireRole roles={admin}>
-                  <LakeReviewsPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="team/invite"
-              element={
-                <RequireRole roles={admin}>
-                  <InviteUserPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="team/:userId"
-              element={
-                <RequireRole roles={admin}>
-                  <UserDetailPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="audit"
-              element={
-                <RequireRole roles={admin}>
-                  <AuditLogPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="audit/:eventId"
-              element={
-                <RequireRole roles={admin}>
-                  <AuditEventPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="transactions/:transactionId"
-              element={
-                <RequireRole roles={clientReaders}>
-                  <TransactionDetailPage />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="follow-ups"
-              element={
-                <RequireRole roles={agent}>
-                  <FollowUpsPage />
-                </RequireRole>
-              }
-            />
-            <Route path="security" element={<AuthFlowRoute provider={<ProviderSecurityPage />} legacy={<SecurityPage />} />} />
-            <Route path="profile" element={<ProfilePage />} />
-            <Route
-              path="profile/connected-apps"
-              element={
-                <RequireRole roles={agent}>
-                  <ConnectedAppsPage />
-                </RequireRole>
-              }
-            />
-            <Route path="profile/security" element={<AuthFlowRoute provider={<ProviderSecurityPage />} legacy={<SecurityPage />} />} />
-          </Route>
-          <Route path="*" element={<Navigate to="/app" replace />} />
-        </Routes>
-      </Suspense>
-    </CaseToastProvider>
+          <Route
+            path="accounts/:accountId"
+            element={
+              <RequireRole roles={clientReaders}>
+                <AccountDetailPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="team"
+            element={
+              <RequireRole roles={admin}>
+                <TeamDirectoryPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="lake"
+            element={
+              <RequireRole roles={admin}>
+                <AskLakePage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="lake/reviews"
+            element={
+              <RequireRole roles={admin}>
+                <LakeReviewsPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="team/invite"
+            element={
+              <RequireRole roles={admin}>
+                <InviteUserPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="team/:userId"
+            element={
+              <RequireRole roles={admin}>
+                <UserDetailPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="audit"
+            element={
+              <RequireRole roles={admin}>
+                <AuditLogPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="audit/:eventId"
+            element={
+              <RequireRole roles={admin}>
+                <AuditEventPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="transactions/:transactionId"
+            element={
+              <RequireRole roles={clientReaders}>
+                <TransactionDetailPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="follow-ups"
+            element={
+              <RequireRole roles={agent}>
+                <FollowUpsPage />
+              </RequireRole>
+            }
+          />
+          <Route path="security" element={<AuthFlowRoute provider={<ProviderSecurityPage />} legacy={<SecurityPage />} />} />
+          <Route path="profile" element={<ProfilePage />} />
+          <Route
+            path="profile/connected-apps"
+            element={
+              <RequireRole roles={agent}>
+                <ConnectedAppsPage />
+              </RequireRole>
+            }
+          />
+          <Route path="profile/security" element={<AuthFlowRoute provider={<ProviderSecurityPage />} legacy={<SecurityPage />} />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/app" replace />} />
+      </Routes>
+    </Suspense>
   );
 }

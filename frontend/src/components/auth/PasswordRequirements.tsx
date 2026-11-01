@@ -1,4 +1,5 @@
 import { Check, X } from 'lucide-react';
+import { iconSwap, iconSwapHidden } from '@/components/ui/Button';
 import { PASSWORD_RULES } from '@/auth/passwordPolicy';
 
 /** Live checklist of the password rules, ticked as the person types. */
@@ -13,7 +14,10 @@ export function PasswordRequirements({ value, confirm }: { value: string; confir
       <ul className="mt-1.5 space-y-1">
         {rows.map((row) => (
           <li key={row.id} className={`flex items-center gap-2 text-[12px] ${row.met ? 'text-emerald-700' : 'text-ink-secondary'}`}>
-            {row.met ? <Check className="size-3.5 shrink-0" aria-hidden /> : <X className="size-3.5 shrink-0 text-slate-400" aria-hidden />}
+            <span className="grid shrink-0 *:col-start-1 *:row-start-1" aria-hidden>
+              <X className={`size-3.5 text-slate-400 ${iconSwap} ${row.met ? iconSwapHidden : ''}`} />
+              <Check className={`size-3.5 ${iconSwap} ${row.met ? '' : iconSwapHidden}`} />
+            </span>
             <span>
               {row.label}
               <span className="sr-only">{row.met ? ' (met)' : ' (not met)'}</span>

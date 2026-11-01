@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowDownLeft, ArrowUpRight, Search } from 'lucide-react';
 import { transactionManagement, type TransactionQuery } from '@/api/transaction-management';
 import type { TransactionResponse, TransactionStatus, TransactionType } from '@/api/schema';
-import { Chip, Pill, transactionStatusTone } from '@/components/ui/Badge';
+import { Chip, Pill, statusLabel, transactionStatusTone } from '@/components/ui/Badge';
 import { ButtonLink } from '@/components/ui/Button';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { SelectField, TextField } from '@/components/ui/Field';
@@ -77,7 +77,7 @@ export function TransactionPanel({ scope }: { scope: TransactionScope }) {
           </span>
           <span className="min-w-0">
             <span className="block font-mono text-xs font-semibold text-ink group-hover:underline">{t.transactionId.slice(0, 8)}…</span>
-            <span className="block font-mono text-[11px] text-ink-muted">{t.type}</span>
+            <span className="block text-[11px] text-ink-muted">{statusLabel(t.type)}</span>
           </span>
         </Link>
       ),
@@ -93,7 +93,7 @@ export function TransactionPanel({ scope }: { scope: TransactionScope }) {
         </span>
       ),
     },
-    { key: 'status', header: 'Status', cell: (t) => <Pill tone={transactionStatusTone(t.status)}>{t.status}</Pill> },
+    { key: 'status', header: 'Status', cell: (t) => <Pill tone={transactionStatusTone(t.status)}>{statusLabel(t.status)}</Pill> },
     { key: 'occurred', header: 'Occurred', cell: (t) => <span className="font-mono text-xs tnum">{formatDateTime(t.occurredAt)}</span> },
     {
       key: 'source',

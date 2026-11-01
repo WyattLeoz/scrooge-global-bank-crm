@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { CasePageFrame } from '../components/layout/AppShell';
-import { Card } from '../components/ui/Card';
+import { Card, PageHeader } from '../components/ui/Card';
 import { Button, ButtonLink } from '../components/ui/Button';
 import { ErrorPanel, Notice } from '../components/ui/misc';
 import { SelectField, TextAreaField, TextField } from '../components/ui/Field';
+import { useReorderMotion } from '../components/ui/useReorderMotion';
 import { describeRule, moveRule, tidyRule } from '../components/cases/priorityRules';
 import { ApiError } from '../api/http';
-import { useToast } from '../api';
+import { useToast } from '../components/ui/Toast';
 import {
   CATEGORY_LABEL,
   OPEN_STATUSES,
@@ -65,7 +66,7 @@ function ConditionsForm({ rule, onChange }: { rule: PriorityRule; onChange: (rul
   const w = rule.when;
   const set = (patch: Partial<PriorityConditions>) => onChange({ ...rule, when: { ...w, ...patch } });
   return (
-    <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 md:grid-cols-2">
+    <div className="mt-4 grid animate-[fade-in_180ms_var(--ease-out)] gap-4 border-t border-slate-100 pt-4 md:grid-cols-2">
       <TextField
         label="Rule name"
         value={rule.name}
@@ -176,18 +177,19 @@ function RuleCard({
 }) {
   return (
     <Card className="p-4">
-      <div className="flex items-start gap-3">
+      {/* Where the rule's words would be squeezed beside the buttons, as on a phone, the buttons drop to their own line. */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-ink text-sm font-semibold text-white">
           {index + 1}
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-56">
           <div className="text-sm font-semibold text-ink">{rule.name.trim() || 'Unnamed rule'}</div>
           <p className="mt-0.5 text-sm text-slate-600">
             <span className="text-slate-500">Matches when </span>
             {describeRule(rule)}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <Button size="sm" variant="secondary" aria-expanded={open} onClick={onToggle}>
             {open ? 'Done' : 'Edit'}
           </Button>
@@ -233,6 +235,13 @@ export function PriorityRulesPage() {
   const [busy, setBusy] = useState(false);
   const [instruction, setInstruction] = useState('');
   const [draftNotes, setDraftNotes] = useState<string | null>(null);
+  // The rule just added rises in; a list from the service has fresh ids, so it never matches.
+  const [addedId, setAddedId] = useState<number | null>(null);
+  const list = useRef<HTMLOListElement>(null);
+  useReorderMotion(
+    list,
+    (rows ?? []).map((row) => String(row.id)),
+  );
 
   const asRows = (rules: PriorityRule[]) => rules.map((rule) => ({ id: nextId.current++, rule }));
   const rules = () => (rows ?? []).map((row) => row.rule);
@@ -287,7 +296,7 @@ export function PriorityRulesPage() {
       setCustom(true);
       setDirty(false);
       setDraftNotes(null);
-      toast.show('Priority rules saved');
+      toast('Priority rules saved');
     });
 
   const reset = () =>
@@ -297,19 +306,23 @@ export function PriorityRulesPage() {
       setCustom(false);
       setDirty(false);
       setDraftNotes(null);
-      toast.show('Back to the default rules');
+      toast('Back to the default rules');
     });
 
   return (
-    <CasePageFrame breadcrumb="Smart Case Desk / Inbox / Priority rules">
-      <h1 className="text-2xl font-semibold tracking-[-0.035em] text-ink">Priority rules</h1>
-      <p className="mt-1 max-w-3xl text-sm text-slate-500">
-        Your open cases are checked against these rules from the top. A case gets the number of the first rule it matches, and cases that
-        match none come after. The same case always gets the same priority, and the Inbox shows which rule it matched and why. These rules
-        are yours alone.
-      </p>
+    <CasePageFrame page="Priority rules">
+      <PageHeader
+        title="Priority rules"
+        description={
+          <p className="max-w-3xl">
+            Your open cases are checked against these rules from the top. A case gets the number of the first rule it matches, and cases
+            that match none come after. The same case always gets the same priority, and the Inbox shows which rule it matched and why.
+            These rules are yours alone.
+          </p>
+        }
+      />
 
-      <Card className="mt-6 p-5">
+      <Card className="p-5">
         <div className="flex items-start gap-3">
           <Sparkles size={16} className="mt-0.5 shrink-0 text-slate-500" aria-hidden />
           <div className="min-w-0 flex-1 space-y-3">
@@ -351,9 +364,17 @@ export function PriorityRulesPage() {
             {custom ? 'Your own rules' : 'The default rules: change any of them to make them yours'}
             {dirty && ' · unsaved changes'}
           </p>
-          <ol className="mt-2 space-y-2">
+          <ol ref={list} className="mt-2 space-y-2">
             {rows.map((row, index) => (
-              <li key={row.id}>
+              <li
+                key={row.id}
+                data-key={row.id}
+                className={`relative ${row.id === addedId ? 'animate-[rise-in_220ms_var(--ease-out)]' : ''}`}
+                // Moving a node restarts its CSS animation, so the entrance is dropped once it has played.
+                onAnimationEnd={(e) => {
+                  if (row.id === addedId && e.target === e.currentTarget) setAddedId(null);
+                }}
+              >
                 <RuleCard
                   rule={row.rule}
                   index={index}
@@ -377,6 +398,7 @@ export function PriorityRulesPage() {
                 const added = { id: nextId.current++, rule: { name: 'New rule', when: {} } };
                 change([...rows, added]);
                 setOpenId(added.id);
+                setAddedId(added.id);
               }}
             >
               Add rule

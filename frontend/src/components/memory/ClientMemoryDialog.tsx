@@ -7,7 +7,7 @@ import { CATEGORY_LABEL, type MemoryReading, type MemorySource } from '@/api/cli
 import type { AddClientNoteRequest } from '@/api/schema';
 import { useCasesApi, useMailboxApi } from '@/api/useCasesApi';
 import { useCurrentUser } from '@/auth/session';
-import { Button } from '@/components/ui/Button';
+import { Button, iconSwap, iconSwapHidden } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { SelectField, TextAreaField, TextField } from '@/components/ui/Field';
 import { Notice } from '@/components/ui/misc';
@@ -234,7 +234,13 @@ export function ClientMemoryDialog({
                 Done
               </Button>
             ) : (
-              <Button variant="primary" disabled={kept.length === 0} loading={save.isPending} onClick={() => save.mutate(kept)}>
+              <Button
+                variant="primary"
+                className="tnum"
+                disabled={kept.length === 0}
+                loading={save.isPending}
+                onClick={() => save.mutate(kept)}
+              >
                 {kept.length === 0 ? 'Nothing to save' : `Save ${kept.length} to memory`}
               </Button>
             )}
@@ -592,11 +598,12 @@ function SpeakPanel({ clientId, onHeard }: { clientId: string | null; onHeard: (
         aria-pressed={listening}
         disabled={!clientId || state === 'starting' || state === 'finishing'}
         onClick={() => void (listening ? finish() : begin())}
-        className={`grid size-16 place-items-center rounded-full text-white transition-colors disabled:opacity-50 ${
-          listening ? 'animate-pulse bg-rose-600 hover:bg-rose-700' : 'bg-slate-900 hover:bg-slate-700'
+        className={`relative grid size-16 place-items-center rounded-full text-white transition-[background-color,scale] duration-150 ease-out *:col-start-1 *:row-start-1 active:scale-[0.97] disabled:opacity-50 ${
+          listening ? 'motion-listening bg-rose-600 hover:bg-rose-700' : 'bg-slate-900 hover:bg-slate-700'
         }`}
       >
-        {listening ? <Square className="size-5" aria-hidden /> : <Mic className="size-6" aria-hidden />}
+        <Mic className={`size-6 ${iconSwap} ${listening ? iconSwapHidden : ''}`} aria-hidden />
+        <Square className={`size-5 ${iconSwap} ${listening ? '' : iconSwapHidden}`} aria-hidden />
       </button>
       <p className="text-[13px] text-ink-secondary tnum">{status}</p>
       {(live.settled || live.speaking) && (

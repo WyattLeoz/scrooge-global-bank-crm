@@ -48,11 +48,8 @@ export function SecurityPage() {
 
   return (
     <>
-      <TopBar crumbs={[{ label: 'My Account' }, { label: 'Security & Password' }]} />
-      <PageHeader
-        title="Security & Password"
-        description="Credentials are held by Cognito. Changing your password ends every CRM session."
-      />
+      <TopBar crumbs={[{ label: 'Personal' }, { label: 'Security' }]} />
+      <PageHeader title="Security" description="Credentials are held by Cognito. Changing your password ends every CRM session." />
 
       <div className="grid max-w-4xl gap-4 md:grid-cols-[1.4fr_1fr]">
         <Card className="p-5">

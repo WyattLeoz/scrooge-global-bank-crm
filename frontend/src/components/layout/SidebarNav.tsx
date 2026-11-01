@@ -129,7 +129,7 @@ export function SidebarNav({ groups, collapsed, onNavigate }: { groups: NavGroup
         <button
           type="button"
           onClick={() => save({})}
-          className={`px-2.5 text-xs text-ink-muted hover:text-ink ${railOnly(collapsed, 'lg:hidden')}`}
+          className={`px-2.5 text-xs text-ink-muted transition-colors hover:text-ink ${railOnly(collapsed, 'lg:hidden')}`}
         >
           Reset tab order
         </button>
