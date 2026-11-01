@@ -66,6 +66,7 @@ Client Memory keeps what clients share and brings it back at the right time.
 - **Calendar:** the same birthdays, milestones, anniversaries, callbacks and note reminders by day.
 - **Before a meeting:** Overview lists the Agent's meetings with their clients in the next 7 days, read from their own Google Calendar, each with a brief: pinned facts, notes and promises due by the meeting day, open cases, and the last contact. The client's page shows the same brief before their next meeting. The brief is put together by fixed rules, with no AI, and nothing from the calendar is stored.
 - **After a meeting:** for 48 hours after a meeting with a client ends, Overview asks the Agent to debrief it while it's fresh. **Debrief** opens Add to memory for that client and day; **Nothing to add** puts it away. Each meeting is asked about once.
+- **AI notetaker (preview, not deployed):** for a Google Meet call with one client, from 15 minutes before it starts, the Agent ticks that the client agreed and sends a bot named "Scrooge notetaker" that someone in the call lets in. Its audio is transcribed by Amazon Transcribe in Singapore through the [notetaker transcription service](services/notetaker-transcription), and none is kept. After the meeting, the debrief prompt offers **Read the transcript**, which opens Add to memory with it ready to read. The transcript is deleted once the meeting is debriefed, or at most 48 hours after it. Who confirmed consent, and when, is audited. It needs a self-hosted [Vexa](https://github.com/Vexa-ai/vexa) that no environment runs yet; it can be tried in the mock workspace.
 
 ### Getting around
 
@@ -112,6 +113,7 @@ Every dev Start, Resume and Deploy tops up demo data for each Agent: 25 clients 
 - [Client Management](docs/services/client-management/README.md) — clients, their bank accounts, and transactions imported from core banking.
 - [Client Request & Case Management](services/client-request-case-management) — Smart Case Desk, and Client Memory's reading and speech: Gmail intake, classification, checklists, client context, Draft reply, priority rules.
 - [Lake exporter](services/lake-exporter) — the de-identified data lake and the Ask the Lake agent (Python).
+- [Notetaker transcription](services/notetaker-transcription) — speech to text for the AI notetaker's meeting bot, in front of Amazon Transcribe in Singapore (preview, not deployed).
 - [Document reader](lambdas/document-reader) — a Lambda that reads documents clients send into set fields with Bedrock (Python).
 - [Audit ingestion](lambdas/audit-ingestion) — a Lambda that appends queued audit metadata to DynamoDB (Python).
 - [Engagement & Outreach](services/engagement-outreach) — contact history, callbacks and contact rules behind Client Memory's follow-ups.

@@ -1,0 +1,251 @@
+package com.scrooge.crm.clientrequest.domain.notetaker;
+
+import com.scrooge.crm.clientrequest.domain.AuditOutbox;
+import com.scrooge.crm.clientrequest.domain.AuditOutboxRepository;
+import com.scrooge.crm.clientrequest.domain.CaseAccessDeniedException;
+import com.scrooge.crm.clientrequest.domain.CaseValidationException;
+import com.scrooge.crm.clientrequest.domain.ClientContact;
+import com.scrooge.crm.clientrequest.domain.mailbox.ClientDirectoryPort;
+import com.scrooge.crm.clientrequest.domain.memory.ClientAgendaService;
+import com.scrooge.crm.clientrequest.domain.memory.ClientAgendaService.Joinable;
+import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerPort.Line;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Limit;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionOperations;
+
+/**
+ * The AI notetaker for client meetings on Google Meet. The agent confirms the client agreed, and a bot joins the call as a
+ * named participant; the call's audio is transcribed in AWS Singapore and no audio is kept. After the meeting the agent
+ * reads the transcript into client memory. The transcript stays in the notetaker only until the agent answers the debrief
+ * prompt, or at most 48 hours after the meeting, and never in this service's tables. Who confirmed consent, and when, is
+ * audited; never anything said.
+ */
+@Service
+public class NotetakerService {
+
+    /** The bot joins straight away, so it is sent only shortly before the meeting starts, or during it. */
+    public static final Duration JOINS_FROM = Duration.ofMinutes(15);
+    /** As long as the prompt to debrief a meeting stays. */
+    static final Duration KEPT_FOR = Duration.ofHours(48);
+    /** Bots asked about each time the agent's meetings are read. */
+    static final int REFRESH_AT_MOST = 10;
+    static final int PURGE_AT_MOST = 50;
+    private static final Logger log = LoggerFactory.getLogger(NotetakerService.class);
+
+    private final NotetakerPort notetaker;
+    private final MeetingNotetakerRepository notetakers;
+    private final ClientAgendaService agenda;
+    private final ClientDirectoryPort directory;
+    private final AuditOutboxRepository audits;
+    private final TransactionOperations transactions;
+    private final Clock clock;
+
+    public NotetakerService(NotetakerPort notetaker, MeetingNotetakerRepository notetakers, ClientAgendaService agenda,
+                            ClientDirectoryPort directory, AuditOutboxRepository audits, TransactionOperations transactions,
+                            Clock clock) {
+        this.notetaker = notetaker;
+        this.notetakers = notetakers;
+        this.agenda = agenda;
+        this.directory = directory;
+        this.audits = audits;
+        this.transactions = transactions;
+        this.clock = clock;
+    }
+
+    /** The transcript to read into client memory, and the speaker taken to be the agent when that is clear. */
+    public record Transcript(UUID notetakerId, String clientId, String text, List<String> speakers, String agentSpeaker) {
+
+        public Transcript {
+            speakers = List.copyOf(speakers);
+        }
+    }
+
+    /**
+     * Sends a bot into the agent's upcoming Google Meet call with one of their clients, once the agent confirms the
+     * client agreed. Audited with who confirmed and when.
+     */
+    public NotetakerView send(String agentId, String eventId, String clientId, boolean clientAgreed) {
+        if (!notetaker.isEnabled()) {
+            throw new NotetakerException.Off();
+        }
+        if (!clientAgreed) {
+            throw new CaseValidationException("clientAgreed", "Confirm the client agreed to the notetaker first");
+        }
+        Joinable meeting = agenda.joinable(agentId, eventId, clientId)
+            .orElseThrow(() -> new NotetakerException.NotOffered("That meeting is not coming up in your calendar."));
+        Instant now = clock.instant();
+        if (meeting.meetUrl() == null) {
+            throw new NotetakerException.NotOffered("The notetaker joins Google Meet calls, and this meeting has no Meet link.");
+        }
+        if (meeting.clients() > 1) {
+            throw new NotetakerException.NotOffered("The notetaker joins meetings with one of your clients, and this one has "
+                + meeting.clients() + ".");
+        }
+        if (now.isBefore(meeting.meeting().startsAt().minus(JOINS_FROM))) {
+            throw new NotetakerException.NotOffered("The notetaker can be sent from " + JOINS_FROM.toMinutes()
+                + " minutes before the meeting starts.");
+        }
+        MeetingNotetaker existing = notetakers.findByAgentIdAndEventId(agentId, eventId).orElse(null);
+        if (existing != null && (MeetingNotetaker.Status.LIVE.contains(existing.status()) || existing.status() == MeetingNotetaker.Status.ENDED)) {
+            return NotetakerView.of(existing);
+        }
+        if (existing != null && existing.purgedAt() == null && !purge(existing, now)) {
+            throw new NotetakerException.Busy("The last notetaker is still leaving the call. Try again in a minute.");
+        }
+
+        String botId = notetaker.send(meeting.meetUrl());
+        try {
+            MeetingNotetaker sent = transactions.execute(status -> {
+                MeetingNotetaker row = existing == null
+                    ? new MeetingNotetaker(agentId, eventId, clientId, botId, now)
+                    : notetakers.findById(existing.id()).orElseThrow();
+                if (existing != null) {
+                    row.sent(clientId, botId, now);
+                }
+                audits.save(AuditOutbox.clientMemoryNotetakerSent(clientId, agentId, now));
+                return notetakers.saveAndFlush(row);
+            });
+            return NotetakerView.of(sent);
+        } catch (RuntimeException e) {
+            // Not recorded, so not audited: the bot must not stay in the call.
+            stopQuietly(botId);
+            throw e;
+        }
+    }
+
+    /** The agent takes the bot out of the call, as when the client changed their mind. Its transcript is not offered. */
+    public void stop(String agentId, UUID notetakerId) {
+        MeetingNotetaker row = own(agentId, notetakerId);
+        if (row.status() == MeetingNotetaker.Status.STOPPED) {
+            return;
+        }
+        if (MeetingNotetaker.Status.LIVE.contains(row.status())) {
+            notetaker.stop(row.botId());
+        }
+        Instant now = clock.instant();
+        transactions.executeWithoutResult(status -> {
+            row.stopped(now);
+            notetakers.save(row);
+            audits.save(AuditOutbox.clientMemoryNotetakerStopped(row.clientId(), agentId, now));
+        });
+    }
+
+    /** Asks the notetaker how the agent's live bots are doing. A notetaker that can't be reached leaves them as they were. */
+    public void refresh(String agentId) {
+        if (!notetaker.isEnabled()) {
+            return;
+        }
+        Instant now = clock.instant();
+        for (MeetingNotetaker row : notetakers.findByAgentIdAndStatusInAndSentAtAfterOrderBySentAtDesc(agentId,
+                MeetingNotetaker.Status.LIVE, now.minus(Duration.ofDays(1)), Limit.of(REFRESH_AT_MOST))) {
+            try {
+                row.seen(notetaker.status(row.botId()), now);
+                notetakers.save(row);
+            } catch (NotetakerException.Unavailable e) {
+                log.warn("Notetaker status could not be read: {}", e.getCause() == null ? "" : e.getCause().getClass().getSimpleName());
+                return;
+            }
+        }
+    }
+
+    /** What the bot heard in a meeting that has ended, for the agent to read into client memory. Nothing is kept here. */
+    public Transcript transcript(String agentId, UUID notetakerId) {
+        MeetingNotetaker row = own(agentId, notetakerId);
+        if (row.purgedAt() != null) {
+            throw new NotetakerException.NoTranscript("The notetaker's transcript has been deleted.");
+        }
+        if (MeetingNotetaker.Status.LIVE.contains(row.status())) {
+            row.seen(notetaker.status(row.botId()), clock.instant());
+            notetakers.save(row);
+        }
+        if (row.status() != MeetingNotetaker.Status.ENDED) {
+            throw new NotetakerException.NoTranscript(MeetingNotetaker.Status.LIVE.contains(row.status())
+                ? "The transcript is ready once the notetaker has left the call."
+                : "There is no transcript from this notetaker.");
+        }
+        ClientContact client = directory.myClient(row.clientId()).orElseThrow(() -> new CaseAccessDeniedException(agentId, row.clientId()));
+        List<Line> lines = notetaker.transcript(row.botId());
+        List<String> speakers = NotetakerTranscripts.speakers(lines);
+        if (speakers.isEmpty()) {
+            throw new NotetakerException.NoTranscript("The notetaker heard nothing in this meeting.");
+        }
+        return new Transcript(row.id(), row.clientId(), NotetakerTranscripts.webVtt(lines), speakers,
+            NotetakerTranscripts.agentSpeaker(speakers, client.name()));
+    }
+
+    /** The agent answered the debrief prompt for this meeting, so the transcript is deleted now rather than in 48 hours. */
+    public void release(String agentId, String eventId) {
+        if (!notetaker.isEnabled()) {
+            return;
+        }
+        notetakers.findByAgentIdAndEventId(agentId, eventId)
+            .filter(row -> row.purgedAt() == null && !MeetingNotetaker.Status.LIVE.contains(row.status()))
+            .ifPresent(row -> purge(row, clock.instant()));
+    }
+
+    /**
+     * Deletes transcripts that are due: bots the agent took out, and meetings that ended (or bots sent) over 48 hours ago.
+     * A bot still in a call by then is taken out first. Returns how many were deleted.
+     */
+    public int purgeDue() {
+        if (!notetaker.isEnabled()) {
+            return 0;
+        }
+        Instant now = clock.instant();
+        int purged = 0;
+        for (MeetingNotetaker row : notetakers.findToPurge(now.minus(KEPT_FOR), Limit.of(PURGE_AT_MOST))) {
+            try {
+                if (MeetingNotetaker.Status.LIVE.contains(row.status())) {
+                    row.seen(notetaker.status(row.botId()), now);
+                    if (MeetingNotetaker.Status.LIVE.contains(row.status())) {
+                        notetaker.stop(row.botId());
+                    }
+                    notetakers.save(row);
+                }
+                if (purge(row, now)) {
+                    purged++;
+                }
+            } catch (NotetakerException.Unavailable e) {
+                log.warn("Notetaker transcripts could not be deleted now; trying again later");
+                break;
+            }
+        }
+        return purged;
+    }
+
+    private boolean purge(MeetingNotetaker row, Instant now) {
+        try {
+            if (!notetaker.purge(row.botId())) {
+                return false;
+            }
+        } catch (NotetakerException.Unavailable e) {
+            log.warn("A notetaker transcript could not be deleted now; the sweep tries again");
+            return false;
+        }
+        row.purged(now);
+        notetakers.save(row);
+        return true;
+    }
+
+    private void stopQuietly(String botId) {
+        try {
+            notetaker.stop(botId);
+        } catch (RuntimeException e) {
+            log.error("A notetaker that could not be recorded could not be taken out of its call: {}", e.getClass().getSimpleName());
+        }
+    }
+
+    private MeetingNotetaker own(String agentId, UUID notetakerId) {
+        if (!notetaker.isEnabled()) {
+            throw new NotetakerException.Off();
+        }
+        return notetakers.findByIdAndAgentId(notetakerId, agentId).orElseThrow(NotetakerException.NotFound::new);
+    }
+}

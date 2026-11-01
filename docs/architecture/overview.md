@@ -12,6 +12,8 @@ The document reader is an asynchronous Lambda: S3 document events/read requests 
 
 The Python lake exporter produces a de-identified data lake every 15 minutes. Administrators use Ask the lake for read-only questions with visible SQL and checked numeric answers. See its [guide](../services/lake-exporter/README.md) for data minimisation and limitations.
 
+The AI notetaker is a preview that is not deployed. The case service asks a self-hosted Vexa, inside the VPC, to send a bot into an Agent's Google Meet call once the Agent confirms the client agreed. Vexa sends the call's audio to the notetaker transcription service, which streams it to Amazon Transcribe in ap-southeast-1. Recording is off and no audio is kept. The transcript stays in Vexa's database until the meeting is debriefed, and at most 48 hours; the case service never stores it. See the [case service guide](../services/client-request-case-management/README.md#notetaker) and the [transcription service](../services/notetaker-transcription/README.md).
+
 Engagement & Outreach synchronizes client/account facts from Client Management for contact history, callbacks and deterministic campaign targeting. Its application is implemented; live deployment acceptance is tracked separately from local verification.
 
 ## Access and ownership

@@ -1,4 +1,4 @@
-import { CATEGORY_LABEL, type ClientMeeting, type OpenClientCase, STATUS_LABEL } from '@/api/clientRequests';
+import { CATEGORY_LABEL, type ClientMeeting, type MeetingNotetaker, type OpenClientCase, STATUS_LABEL } from '@/api/clientRequests';
 import type { Attempt } from '@/api/outreachTypes';
 import type { ClientNoteResponse } from '@/api/schema';
 import { sgDate } from '@/lib/clientCalendar';
@@ -37,6 +37,45 @@ export function meetingWhen(meeting: Pick<ClientMeeting, 'startsAt' | 'endsAt'>,
   const day = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : shortDay(sgDate(meeting.startsAt));
   return `${day}, ${time(meeting.startsAt)}`;
 }
+
+/** The notetaker joins straight away, so the case service sends it only from this long before the start. */
+export const NOTETAKER_JOINS_FROM_MINUTES = 15;
+
+/**
+ * What a meeting offers for the AI notetaker: nothing (not on Google Meet), a reason it can't be sent, the consent tick to
+ * send it (again, after one failed or was taken out), or the one already sent. The case service checks the same rules.
+ */
+export type NotetakerOffer =
+  | { kind: 'none' }
+  | { kind: 'not-one-client'; clients: number }
+  | { kind: 'too-early'; from: string }
+  | { kind: 'send'; again: MeetingNotetaker['status'] | null }
+  | { kind: 'sent'; notetaker: MeetingNotetaker };
+
+/** @param clients how many of the Agent's clients are at this event, as the agenda lists it once per client */
+export function notetakerOffer(
+  meeting: Pick<ClientMeeting, 'startsAt' | 'endsAt' | 'googleMeet' | 'notetaker'>,
+  clients: number,
+  now: Date,
+): NotetakerOffer {
+  const sent = meeting.notetaker ?? null;
+  if (sent && sent.status !== 'FAILED' && sent.status !== 'STOPPED') return { kind: 'sent', notetaker: sent };
+  if (!meeting.googleMeet) return { kind: 'none' };
+  if (clients > 1) return { kind: 'not-one-client', clients };
+  const from = Date.parse(meeting.startsAt) - NOTETAKER_JOINS_FROM_MINUTES * 60_000;
+  if (now.getTime() < from) return { kind: 'too-early', from: meetingWhen({ startsAt: new Date(from).toISOString(), endsAt: null }, now) };
+  return { kind: 'send', again: sent?.status ?? null };
+}
+
+/** The notetaker's state in a few words. */
+export const NOTETAKER_STATUS: Record<MeetingNotetaker['status'], string> = {
+  JOINING: 'The notetaker is joining the call.',
+  WAITING: 'The notetaker is waiting to be let in. Admit "Scrooge notetaker" in Meet.',
+  IN_CALL: 'The notetaker is in the call.',
+  ENDED: 'The notetaker has left. Its transcript is offered when you debrief.',
+  FAILED: "The notetaker couldn't join.",
+  STOPPED: 'You took the notetaker out of the call.',
+};
 
 /** "ended 20 minutes ago", "ended 3 hours ago", or "ended yesterday at 15:00" for a meeting on an earlier day. */
 export function endedAgo(meeting: Pick<ClientMeeting, 'startsAt' | 'endsAt'>, now: Date): string {

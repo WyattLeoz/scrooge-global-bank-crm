@@ -1,0 +1,35 @@
+spring:
+  application:
+    name: notetaker-transcription
+  servlet:
+    multipart:
+      # A bot window is at most 30 seconds: under 1 MB of 16 kHz mono 16-bit PCM.
+      max-file-size: 4MB
+      max-request-size: 4MB
+      # Parts are kept in memory, never written to a temporary file.
+      file-size-threshold: 4MB
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+notetaker-transcription:
+  # Shared with the meeting bot as its TRANSCRIPTION_SERVICE_TOKEN. Required.
+  token: ${TRANSCRIPTION_TOKEN:}
+  # Client audio stays in AWS Singapore; any other region refuses to start.
+  region: ${TRANSCRIBE_REGION:ap-southeast-1}
+  default-language: ${TRANSCRIBE_DEFAULT_LANGUAGE:en-GB}
+  languages:
+    en: en-GB
+    zh: zh-CN
+  timeout: 25s

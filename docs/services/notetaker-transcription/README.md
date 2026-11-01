@@ -1,0 +1,80 @@
+# Notetaker transcription
+
+Java/Spring Boot service that turns the meeting notetaker bot's audio into words with Amazon Transcribe in Singapore (`ap-southeast-1`). The bot is a self-hosted [Vexa](https://github.com/Vexa-ai/vexa) bot. It expects an OpenAI-compatible (Whisper-style) transcription server, so this service speaks that interface and forwards each request to Transcribe. Vexa's hosted transcription and any speech service outside Singapore are never used.
+
+**Status:** built and tested locally against fakes only. It is not deployed, and it has not yet transcribed a real meeting. The infrastructure for it is drafted and awaiting approval (see [Client Memory's notetaker](../client-request-case-management/README.md#notetaker)).
+
+## How a request flows
+
+1. For each speaker in a Google Meet call, the bot collects that speaker's audio. Every 2 seconds it sends the part that isn't settled yet (2 to 30 seconds) as `POST /v1/audio/transcriptions`.
+2. The service checks the bearer token, reads the WAV (mono, 16-bit PCM, 8–48 kHz, at most 2 minutes) and maps the language: the bot's `en` becomes Transcribe's `en-GB`, as for Debrief: Transcribe has no Singapore English.
+3. It opens one Transcribe streaming session for that window and sends the samples in 100 ms chunks, without waiting for real time. Transcribe's guide asks for real-time pacing only because of signing on streams over 5 minutes, and the bot waits at most 30 seconds.
+4. It keeps Transcribe's final results only and answers in Whisper's `verbose_json` shape: segments with word times and confidences.
+
+Nothing is written to disk. Multipart parts stay in memory, and the audio and words are dropped when the answer is sent. Logs carry only error types, durations and how many seconds of audio were sent, never words.
+
+## API
+
+`POST /v1/audio/transcriptions`, `multipart/form-data`, with `Authorization: Bearer <TRANSCRIPTION_TOKEN>`.
+
+| Part | Use |
+|---|---|
+| `file` | WAV: mono 16-bit PCM, 8000–48000 Hz, up to 120 seconds (4 MB). Required. |
+| `response_format` | `json` (the default, `{"text": …}`), `verbose_json` or `text`. Others are refused with a 400 that names the format. |
+| `language` | A two-letter code listed in `notetaker-transcription.languages` (`en`, `zh`), or a Transcribe code listed there. Blank uses the default. |
+| `model`, `prompt`, `timestamp_granularities`, `max_speech_duration_s`, `min_silence_duration_ms` | Accepted and not used. Transcribe picks its own model and always gives word times. |
+
+`verbose_json`:
+
+```json
+{"task":"transcribe","language":"en","duration":2.0,"text":"See you Friday.",
+ "segments":[{"id":0,"start":0.3,"end":1.1,"text":"See you Friday.",
+   "words":[{"word":"See","start":0.3,"end":0.5,"probability":0.99}]}]}
+```
+
+There are no Whisper scores (`avg_logprob`, `no_speech_prob`, `compression_ratio`), so the bot's low-confidence filter keeps every segment.
+
+Errors use OpenAI's shape, `{"error":{"message":…,"type":…}}`. The bot retries 429 and 5xx and gives up on other 4xx:
+
+| Status | When |
+|---|---|
+| 400 | Not a WAV, the wrong encoding, too long, a language not offered, or Transcribe refused the audio |
+| 401 | Missing or wrong token |
+| 413 | Over 4 MB |
+| 429 | Transcribe's stream limit was reached (`LimitExceededException`) |
+| 503 | Transcribe failed, could not be reached, or took over 25 seconds |
+
+`GET /actuator/health` (and `/liveness`, `/readiness`) needs no token.
+
+## Settings
+
+| Property | Environment | Default | Notes |
+|---|---|---|---|
+| `notetaker-transcription.token` | `TRANSCRIPTION_TOKEN` | none | Required. The same value is the bot's `TRANSCRIPTION_SERVICE_TOKEN`. |
+| `notetaker-transcription.region` | `TRANSCRIBE_REGION` | `ap-southeast-1` | Any other region refuses to start. |
+| `notetaker-transcription.default-language` | `TRANSCRIBE_DEFAULT_LANGUAGE` | `en-GB` | Used when the bot sends no language. |
+| `notetaker-transcription.languages` | | `en: en-GB`, `zh: zh-CN` | The languages offered. |
+| `notetaker-transcription.timeout` | | `25s` | Under the bot's own 30 seconds. |
+
+AWS credentials come from the default chain: the ECS task role in AWS, or your own session locally. The role needs `transcribe:StartStreamTranscription` only.
+
+## Run locally
+
+From `services/notetaker-transcription/`, with Java 25 and an AWS session that may use Transcribe in Singapore:
+
+```bash
+TRANSCRIPTION_TOKEN=local-token mvn spring-boot:run
+```
+
+Then point a Vexa install at it: `TRANSCRIPTION_SERVICE_URL=http://host.docker.internal:8080` and `TRANSCRIPTION_SERVICE_TOKEN=local-token` in Vexa's `.env`. That sends real audio to Transcribe in Singapore under your session.
+
+## Tests
+
+From `services/notetaker-transcription/`:
+
+```bash
+mvn test      # unit and WebMvc tests
+mvn verify    # adds the integration tests: the whole app over HTTP, with the bot's exact multipart request
+```
+
+The integration tests replace Transcribe with a mock, so they need no AWS access and don't prove that Transcribe answers. A live check needs a Vexa install and a real call (see [Client Memory's notetaker](../client-request-case-management/README.md#notetaker)).

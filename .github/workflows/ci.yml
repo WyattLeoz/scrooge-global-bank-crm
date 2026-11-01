@@ -76,6 +76,8 @@ jobs:
               - 'services/engagement-outreach/**'
             lake-exporter:
               - 'services/lake-exporter/**'
+            notetaker-transcription:
+              - 'services/notetaker-transcription/**'
             frontend:
               - 'frontend/**'
               - '.github/workflows/ci.yml'
@@ -97,6 +99,7 @@ jobs:
             {"service":"client-request-case-management","java":true},
             {"service":"engagement-outreach","java":true},
             {"service":"lake-exporter","java":false},
+            {"service":"notetaker-transcription","java":true},
             {"service":"user-management","java":true}
           ]'
           if [ "$RUN_ALL" = "true" ]; then

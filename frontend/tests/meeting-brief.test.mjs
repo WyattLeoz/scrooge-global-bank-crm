@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildBrief, dueLabel, endedAgo, meetingWhen } from '../src/lib/meetingBrief.ts';
+import { buildBrief, dueLabel, endedAgo, meetingWhen, notetakerOffer } from '../src/lib/meetingBrief.ts';
 
 const NOW = new Date('2026-11-01T04:00:00Z'); // Sunday 1 Nov, 12:00 in Singapore
 
@@ -81,4 +81,26 @@ test('the brief has pinned facts, what is due by the meeting day, open cases and
 test('a reminder already past is overdue, anything else is due on its day', () => {
   assert.equal(dueLabel('2026-10-28', '2026-11-01'), 'overdue since 28 Oct');
   assert.equal(dueLabel('2026-11-06', '2026-11-01'), 'due Fri 6 Nov');
+});
+
+test('the notetaker is offered for a Google Meet call with one client, from 15 minutes before it starts', () => {
+  const meet = { startsAt: '2026-11-01T04:10:00Z', endsAt: '2026-11-01T04:40:00Z', googleMeet: true, notetaker: null };
+
+  assert.deepEqual(notetakerOffer(meet, 1, NOW), { kind: 'send', again: null });
+  assert.deepEqual(notetakerOffer({ ...meet, googleMeet: false }, 1, NOW), { kind: 'none' });
+  assert.deepEqual(notetakerOffer({ ...meet, googleMeet: undefined }, 1, NOW), { kind: 'none' });
+  assert.deepEqual(notetakerOffer(meet, 2, NOW), { kind: 'not-one-client', clients: 2 });
+  // 12:16 in Singapore is 15 minutes before 12:31.
+  assert.deepEqual(notetakerOffer({ ...meet, startsAt: '2026-11-01T04:31:00Z' }, 1, NOW), { kind: 'too-early', from: 'Today, 12:16' });
+  assert.deepEqual(notetakerOffer({ ...meet, startsAt: '2026-11-01T04:15:00Z' }, 1, NOW), { kind: 'send', again: null });
+});
+
+test('a notetaker already sent is shown, and one that failed or was taken out can be sent again', () => {
+  const meet = { startsAt: '2026-11-01T04:10:00Z', endsAt: '2026-11-01T04:40:00Z', googleMeet: true };
+  const bot = (status) => ({ id: 'n-1', status, transcript: status === 'ENDED' });
+
+  assert.equal(notetakerOffer({ ...meet, notetaker: bot('WAITING') }, 1, NOW).kind, 'sent');
+  assert.equal(notetakerOffer({ ...meet, notetaker: bot('ENDED') }, 1, NOW).kind, 'sent');
+  assert.deepEqual(notetakerOffer({ ...meet, notetaker: bot('FAILED') }, 1, NOW), { kind: 'send', again: 'FAILED' });
+  assert.deepEqual(notetakerOffer({ ...meet, notetaker: bot('STOPPED') }, 1, NOW), { kind: 'send', again: 'STOPPED' });
 });

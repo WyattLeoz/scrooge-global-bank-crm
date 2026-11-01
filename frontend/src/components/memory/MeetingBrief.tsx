@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, ChevronDown, ChevronRight, Mic } from 'lucide-react';
+import { Bot, CalendarClock, ChevronDown, ChevronRight, FileText, Mic } from 'lucide-react';
 import { clientManagement } from '@/api/clientManagement';
-import type { ClientMeeting } from '@/api/clientRequests';
+import type { ClientAgenda, ClientMeeting, NotetakerTranscript } from '@/api/clientRequests';
 import { ApiError } from '@/api/http';
 import { outreach } from '@/api/outreach';
 import type { Attempt } from '@/api/outreachTypes';
@@ -12,17 +12,31 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Monogram, Notice } from '@/components/ui/misc';
 import { sgDate } from '@/lib/clientCalendar';
-import { buildBrief, dueLabel, endedAgo, meetingWhen } from '@/lib/meetingBrief';
+import { describeError } from '@/lib/errors';
+import { buildBrief, dueLabel, endedAgo, meetingWhen, NOTETAKER_STATUS, notetakerOffer } from '@/lib/meetingBrief';
 import { reminderWindow } from '@/lib/reminders';
 import { notesKey } from '@/pages/clients/ClientNotes';
 import { ClientMemoryDialog } from './ClientMemoryDialog';
 
 const AGENDA_KEY = ['client-memory', 'agenda'];
 
-/** Shared by Overview and the client page, so both read the calendar once a minute at most. */
+const LIVE = new Set(['JOINING', 'WAITING', 'IN_CALL']);
+const notetakerLive = (agenda: ClientAgenda | undefined) =>
+  (agenda?.upcoming ?? []).some((m) => m.notetaker && LIVE.has(m.notetaker.status));
+
+/**
+ * Shared by Overview and the client page, so both read the calendar once a minute at most, or every 15 seconds while a
+ * notetaker is joining or in a call.
+ */
 export function useClientAgenda() {
   const mailbox = useMailboxApi();
-  return useQuery({ queryKey: AGENDA_KEY, queryFn: mailbox.agenda, staleTime: 60_000, retry: 1 });
+  return useQuery({
+    queryKey: AGENDA_KEY,
+    queryFn: mailbox.agenda,
+    staleTime: 60_000,
+    retry: 1,
+    refetchInterval: (query) => (notetakerLive(query.state.data) ? 15_000 : false),
+  });
 }
 
 function initialsOf(name: string) {
@@ -42,6 +56,7 @@ export function MeetingBriefsCard() {
   const [open, setOpen] = useState<string | null>(null);
   const meetings = agenda.data?.upcoming ?? [];
   const shown = open ?? (meetings[0] ? key(meetings[0]) : null);
+  const clientsAt = (eventId: string) => meetings.filter((m) => m.eventId === eventId).length;
 
   return (
     <Card>
@@ -86,6 +101,16 @@ export function MeetingBriefsCard() {
                       <span className="block truncate text-[13px] font-semibold text-ink">{m.clientName}</span>
                       <span className="block truncate text-xs text-ink-muted">{m.title}</span>
                     </span>
+                    {m.notetaker && LIVE.has(m.notetaker.status) && (
+                      <span
+                        className={`hidden shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium sm:inline-flex ${
+                          m.notetaker.status === 'WAITING' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-ink-secondary'
+                        }`}
+                      >
+                        <Bot className="size-3" aria-hidden />
+                        {m.notetaker.status === 'WAITING' ? 'Notetaker waiting' : 'Notetaker on'}
+                      </span>
+                    )}
                     <span className="shrink-0 text-xs font-medium text-ink-secondary tnum">{meetingWhen(m, new Date())}</span>
                     {expanded ? (
                       <ChevronDown className="size-4 shrink-0 text-ink-muted" aria-hidden />
@@ -95,6 +120,7 @@ export function MeetingBriefsCard() {
                   </button>
                   {expanded && (
                     <div className="border-t border-line-subtle bg-slate-50/60 px-3 py-3">
+                      {agenda.data.notetaker && <NotetakerControl meeting={m} clients={clientsAt(m.eventId)} />}
                       <ClientBrief clientId={m.clientId} meetingDay={sgDate(m.startsAt)} />
                       <Link
                         to={`/app/clients/${m.clientId}`}
@@ -116,19 +142,24 @@ export function MeetingBriefsCard() {
 
 /**
  * Meetings that just ended, each asking to be debriefed while it is fresh. Debrief opens client memory for that client and
- * day, and the prompt goes once what the Agent gave has been read; Nothing to add puts it away. Always mounted, so the
- * dialog stays open with what was found after its prompt has gone.
+ * day, and the prompt goes once what the Agent gave has been read; Nothing to add puts it away. A meeting the notetaker
+ * sat in also offers its transcript, opened in client memory ready to read; answering the prompt either way deletes it
+ * from the notetaker. Always mounted, so the dialog stays open with what was found after its prompt has gone.
  */
 function DebriefPrompts({ meetings }: { meetings: ClientMeeting[] }) {
   const mailbox = useMailboxApi();
   const queryClient = useQueryClient();
-  const [debriefing, setDebriefing] = useState<ClientMeeting | null>(null);
+  const [debriefing, setDebriefing] = useState<{ meeting: ClientMeeting; transcript?: NotetakerTranscript } | null>(null);
+  const transcript = useMutation({
+    mutationFn: (meeting: ClientMeeting) => mailbox.notetakerTranscript(meeting.notetaker?.id ?? ''),
+    onSuccess: (read, meeting) => setDebriefing({ meeting, transcript: read }),
+  });
   const answer = useMutation({
     mutationFn: ({ meeting, outcome }: { meeting: ClientMeeting; outcome: 'DEBRIEFED' | 'DISMISSED' }) =>
       mailbox.answerDebrief({ eventId: meeting.eventId, clientId: meeting.clientId, outcome }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: AGENDA_KEY }),
   });
-  const [firstName, ...rest] = (debriefing?.clientName ?? '').split(' ');
+  const [firstName, ...rest] = (debriefing?.meeting.clientName ?? '').split(' ');
 
   return (
     <>
@@ -136,6 +167,7 @@ function DebriefPrompts({ meetings }: { meetings: ClientMeeting[] }) {
         <section aria-label="Meetings to debrief" className="grid gap-2 px-4 pt-3">
           {meetings.map((m) => {
             const answering = answer.isPending && answer.variables.meeting === m;
+            const reading = transcript.isPending && transcript.variables === m;
             return (
               <div
                 key={key(m)}
@@ -158,30 +190,114 @@ function DebriefPrompts({ meetings }: { meetings: ClientMeeting[] }) {
                   </Button>
                   <Button
                     size="sm"
-                    variant="primary"
+                    variant={m.notetaker?.transcript ? 'secondary' : 'primary'}
                     disabled={answering}
                     aria-label={`Debrief ${m.title} with ${m.clientName}`}
-                    onClick={() => setDebriefing(m)}
+                    onClick={() => setDebriefing({ meeting: m })}
                   >
                     Debrief
                   </Button>
+                  {m.notetaker?.transcript && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<FileText className="size-3.5" />}
+                      disabled={answering || (transcript.isPending && !reading)}
+                      loading={reading}
+                      aria-label={`Read the notetaker's transcript of ${m.title} with ${m.clientName}`}
+                      onClick={() => transcript.mutate(m)}
+                    >
+                      Read the transcript
+                    </Button>
+                  )}
                 </span>
               </div>
             );
           })}
           {answer.isError && <p className="text-xs text-rose-700">That could not be saved. Try again.</p>}
+          {transcript.isError && <p className="text-xs text-rose-700">{describeError(transcript.error).message}</p>}
         </section>
       )}
       {debriefing && (
         <ClientMemoryDialog
           open
           onClose={() => setDebriefing(null)}
-          client={{ clientId: debriefing.clientId, firstName, lastName: rest.join(' ') }}
-          meetingDay={sgDate(debriefing.startsAt)}
-          onRead={() => answer.mutate({ meeting: debriefing, outcome: 'DEBRIEFED' })}
+          client={{ clientId: debriefing.meeting.clientId, firstName, lastName: rest.join(' ') }}
+          meetingDay={sgDate(debriefing.meeting.startsAt)}
+          transcript={debriefing.transcript}
+          onRead={() => answer.mutate({ meeting: debriefing.meeting, outcome: 'DEBRIEFED' })}
         />
       )}
     </>
+  );
+}
+
+/**
+ * The AI notetaker for one meeting on Google Meet. It is sent only once the Agent ticks that the client agreed, from 15
+ * minutes before the start, and can be taken out again if the client changes their mind. It joins as a guest someone in
+ * the call lets in; its audio is transcribed in AWS Singapore and none is kept.
+ */
+function NotetakerControl({ meeting, clients }: { meeting: ClientMeeting; clients: number }) {
+  const mailbox = useMailboxApi();
+  const queryClient = useQueryClient();
+  const [agreed, setAgreed] = useState(false);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: AGENDA_KEY });
+  const send = useMutation({
+    mutationFn: () => mailbox.sendNotetaker({ eventId: meeting.eventId, clientId: meeting.clientId, clientAgreed: agreed }),
+    onSuccess: () => {
+      setAgreed(false);
+      return refresh();
+    },
+  });
+  const stop = useMutation({ mutationFn: (id: string) => mailbox.stopNotetaker(id), onSuccess: refresh });
+  const offer = notetakerOffer(meeting, clients, new Date());
+  const firstName = meeting.clientName.split(' ')[0];
+  if (offer.kind === 'none') return null;
+
+  return (
+    <section aria-label="AI notetaker" className="mb-3 rounded-lg border border-line bg-white px-3 py-2.5 text-[13px]">
+      <h3 className="flex items-center gap-1.5 font-semibold text-ink">
+        <Bot className="size-4 text-ink-muted" aria-hidden /> AI notetaker
+      </h3>
+      {offer.kind === 'not-one-client' ? (
+        <p className="mt-1 text-ink-secondary">The notetaker joins calls with one client, and {offer.clients} of yours are in this one.</p>
+      ) : offer.kind === 'too-early' ? (
+        <p className="mt-1 text-ink-secondary">You can send it to this Google Meet call from 15 minutes before it starts ({offer.from}).</p>
+      ) : offer.kind === 'sent' ? (
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p role="status" className="min-w-48 flex-1 text-ink-secondary">
+            {NOTETAKER_STATUS[offer.notetaker.status]}
+          </p>
+          {LIVE.has(offer.notetaker.status) && (
+            <Button size="sm" variant="ghost" loading={stop.isPending} onClick={() => stop.mutate(offer.notetaker.id)}>
+              Take it out
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="mt-1 grid gap-2">
+          {offer.again && <p className="text-ink-secondary">{NOTETAKER_STATUS[offer.again]}</p>}
+          <label className="flex cursor-pointer items-start gap-2 text-ink">
+            <input
+              type="checkbox"
+              checked={agreed}
+              onChange={(e) => setAgreed(e.target.checked)}
+              className="mt-0.5 size-4 shrink-0 accent-slate-900"
+            />
+            <span>{firstName} agreed to the AI notetaker joining this call</span>
+          </label>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <Button size="sm" variant="primary" disabled={!agreed} loading={send.isPending} onClick={() => send.mutate()}>
+              {offer.again ? 'Send it again' : 'Send notetaker'}
+            </Button>
+            <p className="min-w-48 flex-1 text-xs text-ink-muted">
+              "Scrooge notetaker" asks to join the call. Its audio is transcribed in AWS Singapore and none is kept.
+            </p>
+          </div>
+        </div>
+      )}
+      {(send.isError || stop.isError) && <p className="mt-2 text-xs text-rose-700">{describeError(send.error ?? stop.error).message}</p>}
+    </section>
   );
 }
 

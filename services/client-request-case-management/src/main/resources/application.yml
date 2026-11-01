@@ -75,6 +75,18 @@ crm:
       provider: ${CRM_MEETINGS_PROVIDER:fireflies}
       fireflies-api-base-url: ${CRM_FIREFLIES_API_BASE_URL:https://api.fireflies.ai}
       calendar-api-base-url: ${CRM_GOOGLE_CALENDAR_API_BASE_URL:https://www.googleapis.com}
+    notetaker:
+      # off: no Send notetaker; vexa: a self-hosted Vexa inside the VPC, with the CRM's own Vexa key. Vexa's bots join Google
+      # Meet calls with recording off and transcribe through services/notetaker-transcription (Amazon Transcribe in Singapore).
+      provider: ${CRM_NOTETAKER_PROVIDER:off}
+      base-url: ${CRM_NOTETAKER_BASE_URL:}
+      api-key: ${CRM_NOTETAKER_API_KEY:}
+      bot-name: ${CRM_NOTETAKER_BOT_NAME:Scrooge notetaker}
+      language: ${CRM_NOTETAKER_LANGUAGE:en}
+      # How long a bot waits to be let in, and stays once everyone else has left.
+      lobby-wait: 15m
+      alone-wait: 2m
+      sweep-interval: 10m
     audit:
       enabled: ${CRM_AUDIT_PUBLISHING_ENABLED:false}
       event-bus-name: ${CRM_AUDIT_EVENT_BUS_NAME:}

@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -32,6 +33,7 @@ class GoogleCalendarAdapter implements CalendarPort {
     static final int MAX_EVENTS = 20;
     /** A week and a half of a busy agent's calendar. */
     static final int MAX_AGENDA_EVENTS = 100;
+    private static final Pattern MEET_LINK = Pattern.compile("https://meet\\.google\\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}");
 
     private final RestClient http;
     private final String base;
@@ -82,11 +84,31 @@ class GoogleCalendarAdapter implements CalendarPort {
                 .collect(Collectors.toSet());
             CalendarEvent timed = toEvent(event);
             if (!clients.isEmpty() && timed.start() != null) {
-                found.add(new AgendaEvent(timed.id(), timed.title(), timed.start(), timed.end(), clients));
+                found.add(new AgendaEvent(timed.id(), timed.title(), timed.start(), timed.end(), clients, meetUrl(event)));
             }
         }
         found.sort(Comparator.comparing(AgendaEvent::start));
         return found;
+    }
+
+    /**
+     * The event's Google Meet link: {@code hangoutLink}, or the video entry point of its conference data. Anything that is
+     * not a {@code https://meet.google.com/} address is left out, so the notetaker is never sent anywhere else.
+     */
+    private static String meetUrl(Event event) {
+        if (isMeet(event.hangoutLink())) {
+            return event.hangoutLink();
+        }
+        if (event.conferenceData() == null || event.conferenceData().entryPoints() == null) {
+            return null;
+        }
+        return event.conferenceData().entryPoints().stream()
+            .filter(e -> "video".equals(e.entryPointType()) && isMeet(e.uri()))
+            .map(EntryPoint::uri).findFirst().orElse(null);
+    }
+
+    private static boolean isMeet(String url) {
+        return url != null && MEET_LINK.matcher(url).matches();
     }
 
     /** Timed and all-day events in the window, cancelled ones left out. */
@@ -136,7 +158,16 @@ class GoogleCalendarAdapter implements CalendarPort {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record Event(String id, String status, String summary, When start, When end, List<Attendee> attendees) {
+    private record Event(String id, String status, String summary, When start, When end, List<Attendee> attendees, String hangoutLink,
+                 ConferenceData conferenceData) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record ConferenceData(List<EntryPoint> entryPoints) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record EntryPoint(String entryPointType, String uri) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

@@ -27,6 +27,11 @@ export interface MockDb {
   verificationTokens?: Record<string, { clientId: string; expiresAt: string; usedAt?: string }>;
   /** Each Agent's answer to a debrief prompt, keyed by "agentId|eventId|clientId". */
   meetingDebriefs?: Record<string, 'DEBRIEFED' | 'DISMISSED'>;
+  /** Each AI notetaker an Agent sent, keyed by "agentId|eventId"; its live status follows from when it was sent. */
+  meetingNotetakers?: Record<
+    string,
+    { id: string; clientId: string; sentAt: string; status: 'SENT' | 'FAILED' | 'STOPPED'; deleted?: boolean }
+  >;
 }
 
 export const LEGAL_ENTITY = 'SG';

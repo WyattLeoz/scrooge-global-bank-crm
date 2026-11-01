@@ -580,6 +580,21 @@ export function createMailboxApi(agentId: string) {
       API_MODE === 'mock'
         ? request<void>('/api/v1/mailbox/client-memory/meetings/debriefs', { method: 'POST', body, userInitiated: true })
         : call<void>(agentId, '/mailbox/client-memory/meetings/debriefs', { method: 'POST', body }),
+    /** Sends the AI notetaker into an upcoming Google Meet call with a client who agreed to it; the mock workspace answers it locally. */
+    sendNotetaker: (body: { eventId: string; clientId: string; clientAgreed: boolean }) =>
+      API_MODE === 'mock'
+        ? request<MeetingNotetaker>('/api/v1/mailbox/client-memory/notetakers', { method: 'POST', body, userInitiated: true })
+        : call<MeetingNotetaker>(agentId, '/mailbox/client-memory/notetakers', { method: 'POST', body }),
+    /** Takes the notetaker out of the call; its transcript is not offered. */
+    stopNotetaker: (id: string) =>
+      API_MODE === 'mock'
+        ? request<void>(`/api/v1/mailbox/client-memory/notetakers/${encodeURIComponent(id)}`, { method: 'DELETE', userInitiated: true })
+        : call<void>(agentId, `/mailbox/client-memory/notetakers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    /** What the notetaker heard, once its meeting has ended, to read into client memory. Nothing is kept by reading it. */
+    notetakerTranscript: (id: string) =>
+      API_MODE === 'mock'
+        ? request<NotetakerTranscript>(`/api/v1/mailbox/client-memory/notetakers/${encodeURIComponent(id)}/transcript`)
+        : call<NotetakerTranscript>(agentId, `/mailbox/client-memory/notetakers/${encodeURIComponent(id)}/transcript`),
     /** Whether reading and speaking client memory are switched on; the mock workspace answers it locally. */
     memoryOptions: () =>
       API_MODE === 'mock'
@@ -734,6 +749,25 @@ export interface CaseHandover {
   stayed: number;
 }
 
+/**
+ * The AI notetaker the Agent sent to a meeting. `WAITING` is in the call's lobby, or stuck and needing someone in the call
+ * to look; `STOPPED` is taken out by the Agent. `transcript` is true once it left on its own and its transcript is kept.
+ */
+export interface MeetingNotetaker {
+  id: string;
+  status: 'JOINING' | 'WAITING' | 'IN_CALL' | 'ENDED' | 'FAILED' | 'STOPPED';
+  transcript: boolean;
+}
+
+/** What the notetaker heard, as WebVTT, and the speaker taken to be the Agent when that is clear. */
+export interface NotetakerTranscript {
+  notetakerId: string;
+  clientId: string;
+  text: string;
+  speakers: string[];
+  agentSpeaker: string | null;
+}
+
 /** One of the Agent's clients at a meeting in their own Google Calendar. */
 export interface ClientMeeting {
   eventId: string;
@@ -742,6 +776,10 @@ export interface ClientMeeting {
   endsAt: string | null;
   clientId: string;
   clientName: string;
+  /** On Google Meet, so the notetaker can join. Absent from a case service older than the notetaker. */
+  googleMeet?: boolean;
+  /** The notetaker the Agent sent to this meeting for this client, if any. */
+  notetaker?: MeetingNotetaker | null;
 }
 
 /**
@@ -751,6 +789,8 @@ export interface ClientMeeting {
 export interface ClientAgenda {
   calendar: 'OK' | 'NOT_CONNECTED' | 'UNAVAILABLE';
   message: string | null;
+  /** The notetaker can be sent from here. Absent from a case service older than the notetaker. */
+  notetaker?: boolean;
   upcoming: ClientMeeting[];
   toDebrief: ClientMeeting[];
 }

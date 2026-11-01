@@ -37,7 +37,7 @@ Working directory for component commands and source paths: `services/client-requ
 - **Who:** Admins and Root Admins only (`403 handover-admins-only`); the staff guard lets them through for this one write.
 - **Errors:** `502 client-management-unavailable` when the clients' agents can't be read; nothing has moved, and the frontend offers **Move open cases** to try again.
 
-Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Google's redirect), `POST /disconnect`, `GET`/`PUT /preferences`, `POST /fetch`, `POST /messages`, `GET /client-memory`, `POST /client-memory/speech-sessions`, `POST /client-memory/readings`, `GET /client-memory/meetings`, `POST /client-memory/meetings/debriefs`.
+Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Google's redirect), `POST /disconnect`, `GET`/`PUT /preferences`, `POST /fetch`, `POST /messages`, `GET /client-memory`, `POST /client-memory/speech-sessions`, `POST /client-memory/readings`, `GET /client-memory/meetings`, `POST /client-memory/meetings/debriefs`, `POST /client-memory/notetakers`, `DELETE /client-memory/notetakers/{id}`, `GET /client-memory/notetakers/{id}/transcript`.
 
 **Emailing a client outside a case** (`POST /api/v1/mailbox/messages`, `{clientId, subject, body}`, `201` with `{messageId, to, sentAt}`). Reminders use it for a birthday or check-in email.
 
@@ -77,17 +77,46 @@ Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Goo
 
 **Meetings with clients** (`GET /api/v1/mailbox/client-memory/meetings`). The Agent's meetings with their own clients from their own Google Calendar: a brief before each one, and a prompt to debrief each one that just ended.
 
-- **Answer:** `200` with `{calendar, message, upcoming, toDebrief}`. `calendar` is `OK`, `NOT_CONNECTED` or `UNAVAILABLE`, and `message` says why when it isn't `OK`. Each meeting is `{eventId, title, startsAt, endsAt, clientId, clientName}`.
+- **Answer:** `200` with `{calendar, message, notetaker, upcoming, toDebrief}`. `calendar` is `OK`, `NOT_CONNECTED` or `UNAVAILABLE`, and `message` says why when it isn't `OK`. `notetaker` says whether the notetaker can be sent here. Each meeting is `{eventId, title, startsAt, endsAt, clientId, clientName, googleMeet, notetaker}`: `googleMeet` when the event has a Google Meet link, and `notetaker` the bot the Agent sent for this client, as `{id, status, transcript}` (see [Notetaker](#notetaker)), or null.
   - `upcoming` are under way or start in the next 7 days, soonest first, at most 10.
   - `toDebrief` ended in the last 48 hours and the Agent hasn't answered their prompt, latest first, at most 5.
 - **Which meetings:** one read of the calendar from 48 hours ago to 7 days ahead. An event counts when an attendee's email is the one Client Management holds for one of the Agent's clients. An address two clients share is left out, as in Gmail intake. An event with two of the Agent's clients is two meetings.
-- **Nothing from the calendar is stored:** only each event's id, title and times are passed on; attendees, descriptions and links are not. The brief itself is put together in the browser from the client's notes, Follow-ups, open cases and contact history, by fixed rules and no model.
-- **Who:** Agents only, with their own Calendar connection. With `CRM_MEETINGS_PROVIDER=seed` the seeded clients get their example meetings and the first three other clients get made-up ones (one ended an hour ago), so the brief and the prompt can be tried without Google.
+- **Nothing from the calendar is stored:** only each event's id, title, times and whether it is on Google Meet are passed on; attendees, descriptions and links are not. The Meet link is read again, server side, only when the Agent sends the notetaker. The brief itself is put together in the browser from the client's notes, Follow-ups, open cases and contact history, by fixed rules and no model.
+- **Who:** Agents only, with their own Calendar connection. With `CRM_MEETINGS_PROVIDER=seed` the seeded clients get their example meetings and the first three other clients get made-up ones (one ended an hour ago, and two are on Google Meet), so the brief, the prompt and the notetaker's checks can be tried without Google.
 
 **Answering a debrief prompt** (`POST /api/v1/mailbox/client-memory/meetings/debriefs`, `{eventId, clientId, outcome}`, `204`). `outcome` is `DEBRIEFED`, sent by the app once the Agent's notes from that meeting have been read, or `DISMISSED` for Nothing to add. The meeting then leaves `toDebrief`. The first answer stands, and a repeat is accepted and ignored.
 
 - **Stored:** the Agent, the event id, the client id, the outcome and when, in `client_meeting_debrief` (V18). Nothing else about the meeting.
 - **Who:** Agents only. An answer only hides the Agent's own prompt.
+- **Notetaker:** a notetaker transcript of that meeting is deleted from Vexa when the prompt is answered either way.
+
+## Notetaker
+
+The AI notetaker joins an Agent's Google Meet call with one of their clients, and its transcript can be read into client memory once the meeting ends. **Not deployed:** it needs a self-hosted Vexa and the [notetaker transcription service](../notetaker-transcription/README.md), and `CRM_NOTETAKER_PROVIDER=off`, the default, answers `409 notetaker-off`.
+
+**Sending it** (`POST /api/v1/mailbox/client-memory/notetakers`, `{eventId, clientId, clientAgreed}`, `201` with `{id, status, transcript}`).
+
+- **Consent:** `clientAgreed` must be `true`, or the answer is `400` on `clientAgreed` and nothing is sent. The Agent confirms it in the app for each meeting.
+- **Which meetings:** the event is read again from the Agent's own calendar. It must be on Google Meet, have exactly one of the Agent's clients (this one) and not have ended, and it is sent from 15 minutes before the start. Otherwise `422 notetaker-not-offered` says why.
+- **The bot:** Vexa sends a bot named "Scrooge notetaker" with recording off. Someone in the call lets it in; it gives up after 15 minutes in the lobby, and leaves 2 minutes after everyone else has. Its audio is transcribed by Amazon Transcribe in Singapore, through the transcription service, and no audio is kept.
+- **Once per meeting:** a bot already joining, in the call or done is returned as it is. One that failed or was stopped is deleted from Vexa and sent again, with consent confirmed again. `409 notetaker-busy` when Vexa says a bot is already in that call or none is free.
+- **Stored:** the Agent, the event id, the client id, Vexa's id for the bot, its status, who confirmed consent and when, and when it was sent, ended and deleted, in `client_meeting_notetaker` (V20). Never the Meet link, the title or anything said.
+- **Audit:** `CASE_CLIENT_MEMORY_NOTETAKER_SENT` with the client and the Agent who confirmed consent, at the time they did, and no case.
+
+**Status.** `status` is `JOINING`, `WAITING` (in the lobby, or stuck and needing someone in the call to look), `IN_CALL`, `ENDED`, `FAILED` or `STOPPED`. Reading the Agent's meetings asks Vexa about their bots still joining or in a call, at most 10. `transcript` is true once the bot has left on its own and its transcript has not been deleted.
+
+**Stopping it** (`DELETE /api/v1/mailbox/client-memory/notetakers/{id}`, `204`), as when the client changes their mind. The bot leaves the call, its transcript is not offered, and the sweep deletes it from Vexa. Audited as `CASE_CLIENT_MEMORY_NOTETAKER_STOPPED`.
+
+**The transcript** (`GET /api/v1/mailbox/client-memory/notetakers/{id}/transcript`, `200` with `{notetakerId, clientId, text, speakers, agentSpeaker}`).
+
+- **Text:** WebVTT, one cue per stretch of speech with the speaker's name from the call, as the readings endpoint already reads. Whole cues up to 200,000 characters.
+- **`agentSpeaker`:** when there are two speakers and exactly one has the client's name, the other; otherwise null, and the Agent picks. The app sends it on to `POST /client-memory/readings` with `source: TRANSCRIPT`.
+- **Errors:** `409 notetaker-no-transcript` while the bot is in the call, after it was stopped or deleted, or when it heard nothing. `403 client-access-denied` when the client is no longer the Agent's.
+- **Nothing is stored here:** the text is read from Vexa each time.
+
+**Deleting transcripts.** A transcript is deleted from Vexa when the Agent answers the debrief prompt, and a sweep every 10 minutes deletes those of stopped bots and of meetings that ended (or bots sent) over 48 hours ago, taking out a bot still in a call first. Deleting waits while Vexa is still finishing a bot.
+
+**Who:** Agents only, for their own bots (`404 notetaker-not-found` otherwise). `503 notetaker-unavailable` when Vexa can't be reached.
 
 Errors use RFC 9457 problem details.
 

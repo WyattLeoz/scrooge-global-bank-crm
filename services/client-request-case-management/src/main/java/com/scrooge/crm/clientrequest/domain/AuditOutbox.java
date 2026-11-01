@@ -92,6 +92,31 @@ public class AuditOutbox {
         return event;
     }
 
+    /**
+     * An agent confirmed one of their clients agreed to the AI notetaker, and sent it to their meeting. The actor is who
+     * confirmed and {@code occurredAt} when; nothing about the meeting or anything said is recorded.
+     */
+    public static AuditOutbox clientMemoryNotetakerSent(String clientId, String actorId, Instant occurredAt) {
+        return clientMemoryNotetaker("CASE_CLIENT_MEMORY_NOTETAKER_SENT", clientId, actorId, occurredAt);
+    }
+
+    /** An agent took the AI notetaker out of a meeting with one of their clients; its transcript is not offered. */
+    public static AuditOutbox clientMemoryNotetakerStopped(String clientId, String actorId, Instant occurredAt) {
+        return clientMemoryNotetaker("CASE_CLIENT_MEMORY_NOTETAKER_STOPPED", clientId, actorId, occurredAt);
+    }
+
+    private static AuditOutbox clientMemoryNotetaker(String action, String clientId, String actorId, Instant occurredAt) {
+        AuditOutbox event = new AuditOutbox();
+        event.eventId = UUID.randomUUID();
+        event.idempotencyKey = "client-memory-notetaker:" + event.eventId;
+        event.clientId = clientId;
+        event.action = action;
+        event.actorId = actorId;
+        event.occurredAt = occurredAt;
+        event.availableAt = occurredAt;
+        return event;
+    }
+
     public UUID eventId() {
         return eventId;
     }

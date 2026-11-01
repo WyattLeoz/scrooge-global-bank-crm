@@ -2,23 +2,32 @@ package com.scrooge.crm.clientrequest.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.clientrequest.api.error.GlobalExceptionHandler;
+import com.scrooge.crm.clientrequest.domain.CaseAccessDeniedException;
 import com.scrooge.crm.clientrequest.domain.memory.ClientAgendaService;
 import com.scrooge.crm.clientrequest.domain.memory.ClientMemoryChecks;
 import com.scrooge.crm.clientrequest.domain.memory.ClientMemoryException;
 import com.scrooge.crm.clientrequest.domain.memory.ClientMemoryService;
 import com.scrooge.crm.clientrequest.domain.memory.MeetingDebrief;
 import com.scrooge.crm.clientrequest.domain.memory.MemoryDates;
+import com.scrooge.crm.clientrequest.domain.notetaker.MeetingNotetaker;
+import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerException;
+import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerService;
+import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerView;
 import com.scrooge.crm.clientrequest.infrastructure.security.LocalSecurityConfig;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -39,6 +48,7 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 class ClientMemoryControllerTest {
 
     static final String URI = "/api/v1/mailbox/client-memory/readings";
+    static final String NOTETAKERS = "/api/v1/mailbox/client-memory/notetakers";
     static final String BODY = "{\"clientId\":\"c-1\",\"source\":\"DEBRIEF\",\"text\":\"Her son starts NS in January.\",\"meetingDate\":\"2026-10-30\"}";
 
     @MockitoBean
@@ -53,6 +63,9 @@ class ClientMemoryControllerTest {
     @MockitoBean
     ClientAgendaService agenda;
 
+    @MockitoBean
+    NotetakerService notetakers;
+
     @Test
     void needsAnAgent() {
         assertThat(mvc.post().uri(URI).contentType(MediaType.APPLICATION_JSON).content(BODY)).hasStatus(HttpStatus.UNAUTHORIZED);
@@ -61,11 +74,11 @@ class ClientMemoryControllerTest {
 
     @Test
     void theAgentsMeetingsWithTheirClientsComeFromTheirOwnCalendar() {
-        when(agenda.agenda("agent-1")).thenReturn(new ClientAgendaService.Agenda(ClientAgendaService.CalendarStatus.OK, null,
+        when(agenda.agenda("agent-1")).thenReturn(new ClientAgendaService.Agenda(ClientAgendaService.CalendarStatus.OK, null, false,
             List.of(new ClientAgendaService.Meeting("evt-1", "Portfolio review", Instant.parse("2026-11-02T02:00:00Z"),
-                Instant.parse("2026-11-02T02:45:00Z"), "c-1", "Amelia Tan")),
+                Instant.parse("2026-11-02T02:45:00Z"), "c-1", "Amelia Tan", false, null)),
             List.of(new ClientAgendaService.Meeting("evt-0", "Catch-up call", Instant.parse("2026-10-31T06:00:00Z"),
-                Instant.parse("2026-10-31T07:00:00Z"), "c-2", "Kenji Watanabe"))));
+                Instant.parse("2026-10-31T07:00:00Z"), "c-2", "Kenji Watanabe", false, null))));
 
         var response = mvc.get().uri("/api/v1/mailbox/client-memory/meetings").header("X-Agent-Id", "agent-1");
 
@@ -76,6 +89,86 @@ class ClientMemoryControllerTest {
         assertThat(response).bodyJson().extractingPath("$.toDebrief[0].eventId").isEqualTo("evt-0");
         assertThat(response).bodyJson().doesNotHavePath("$.upcoming[0].ends");
         assertThat(mvc.get().uri("/api/v1/mailbox/client-memory/meetings")).hasStatus(HttpStatus.UNAUTHORIZED);
+        verify(notetakers, atLeastOnce()).refresh("agent-1");
+    }
+
+    @Test
+    void theAgentSendsTheNotetakerOnceTheyConfirmTheClientAgreed() {
+        UUID id = UUID.randomUUID();
+        when(notetakers.send("agent-1", "evt-1", "c-1", true)).thenReturn(new NotetakerView(id, MeetingNotetaker.Status.JOINING, false));
+
+        var sent = mvc.post().uri(NOTETAKERS).header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"eventId\":\"evt-1\",\"clientId\":\" c-1 \",\"clientAgreed\":true}");
+
+        assertThat(sent).hasStatus(HttpStatus.CREATED);
+        assertThat(sent).bodyJson().extractingPath("$.id").isEqualTo(id.toString());
+        assertThat(sent).bodyJson().extractingPath("$.status").isEqualTo("JOINING");
+        assertThat(sent).bodyJson().extractingPath("$.transcript").isEqualTo(false);
+    }
+
+    @Test
+    void sendingTheNotetakerNeedsAnAgentAndAnAnswerAboutConsent() {
+        assertThat(mvc.post().uri(NOTETAKERS).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"eventId\":\"evt-1\",\"clientId\":\"c-1\",\"clientAgreed\":true}")).hasStatus(HttpStatus.UNAUTHORIZED);
+        assertThat(mvc.post().uri(NOTETAKERS).header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"eventId\":\"evt-1\",\"clientId\":\"c-1\"}")).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(mvc.post().uri(NOTETAKERS).header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"clientId\":\"c-1\",\"clientAgreed\":true}")).hasStatus(HttpStatus.BAD_REQUEST);
+        verifyNoInteractions(notetakers);
+    }
+
+    @Test
+    void whyTheNotetakerCannotBeSentIsSaid() {
+        String body = "{\"eventId\":\"evt-1\",\"clientId\":\"c-1\",\"clientAgreed\":true}";
+        when(notetakers.send(any(), any(), any(), anyBoolean()))
+            .thenThrow(new NotetakerException.NotOffered("The notetaker joins Google Meet calls, and this meeting has no Meet link."))
+            .thenThrow(new NotetakerException.Busy("A notetaker is already in this call."))
+            .thenThrow(new NotetakerException.Off())
+            .thenThrow(new NotetakerException.Unavailable(null));
+
+        assertThat(mvc.post().uri(NOTETAKERS).header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON).content(body))
+            .hasStatus(HttpStatus.UNPROCESSABLE_ENTITY).bodyJson().extractingPath("$.detail").asString().contains("no Meet link");
+        assertThat(mvc.post().uri(NOTETAKERS).header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON).content(body))
+            .hasStatus(HttpStatus.CONFLICT).bodyJson().extractingPath("$.type").asString().endsWith("notetaker-busy");
+        assertThat(mvc.post().uri(NOTETAKERS).header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON).content(body))
+            .hasStatus(HttpStatus.CONFLICT).bodyJson().extractingPath("$.type").asString().endsWith("notetaker-off");
+        assertThat(mvc.post().uri(NOTETAKERS).header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON).content(body))
+            .hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    @Test
+    void theAgentTakesTheNotetakerOutOfTheCall() {
+        UUID id = UUID.randomUUID();
+
+        assertThat(mvc.delete().uri(NOTETAKERS + "/" + id).header("X-Agent-Id", "agent-1")).hasStatus(HttpStatus.NO_CONTENT);
+        verify(notetakers).stop("agent-1", id);
+
+        doThrow(new NotetakerException.NotFound()).when(notetakers).stop("agent-2", id);
+        assertThat(mvc.delete().uri(NOTETAKERS + "/" + id).header("X-Agent-Id", "agent-2")).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(mvc.delete().uri(NOTETAKERS + "/not-a-uuid").header("X-Agent-Id", "agent-1")).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(mvc.delete().uri(NOTETAKERS + "/" + id)).hasStatus(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void theTranscriptComesWithItsSpeakersAndTheAgentWhenClear() {
+        UUID id = UUID.randomUUID();
+        when(notetakers.transcript("agent-1", id)).thenReturn(new NotetakerService.Transcript(id, "c-1",
+            "WEBVTT\n\n00:00:01.000 --> 00:00:03.500\n<v Wei Ming>Thanks for making time.\n", List.of("Wei Ming", "Amelia"), "Wei Ming"));
+
+        var transcript = mvc.get().uri(NOTETAKERS + "/" + id + "/transcript").header("X-Agent-Id", "agent-1");
+
+        assertThat(transcript).hasStatus(HttpStatus.OK);
+        assertThat(transcript).bodyJson().extractingPath("$.clientId").isEqualTo("c-1");
+        assertThat(transcript).bodyJson().extractingPath("$.text").asString().startsWith("WEBVTT");
+        assertThat(transcript).bodyJson().extractingPath("$.speakers[1]").isEqualTo("Amelia");
+        assertThat(transcript).bodyJson().extractingPath("$.agentSpeaker").isEqualTo("Wei Ming");
+
+        when(notetakers.transcript("agent-1", id)).thenThrow(new NotetakerException.NoTranscript("The notetaker's transcript has been deleted."));
+        assertThat(mvc.get().uri(NOTETAKERS + "/" + id + "/transcript").header("X-Agent-Id", "agent-1"))
+            .hasStatus(HttpStatus.CONFLICT).bodyJson().extractingPath("$.detail").asString().contains("deleted");
+        when(notetakers.transcript("agent-2", id)).thenThrow(new CaseAccessDeniedException("agent-2", "c-1"));
+        assertThat(mvc.get().uri(NOTETAKERS + "/" + id + "/transcript").header("X-Agent-Id", "agent-2"))
+            .hasStatus(HttpStatus.FORBIDDEN);
     }
 
     @Test
@@ -85,6 +178,7 @@ class ClientMemoryControllerTest {
         assertThat(mvc.post().uri(uri).header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON)
             .content("{\"eventId\":\"evt-0\",\"clientId\":\" c-2 \",\"outcome\":\"DISMISSED\"}")).hasStatus(HttpStatus.NO_CONTENT);
         verify(agenda).record("agent-1", "evt-0", "c-2", MeetingDebrief.Outcome.DISMISSED);
+        verify(notetakers).release("agent-1", "evt-0");
 
         assertThat(mvc.post().uri(uri).header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON)
             .content("{\"eventId\":\"evt-0\",\"clientId\":\"c-2\",\"outcome\":\"LATER\"}")).hasStatus(HttpStatus.BAD_REQUEST);

@@ -11,6 +11,7 @@ import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingNoteException;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceException;
 import com.scrooge.crm.clientrequest.domain.memory.ClientMemoryException;
+import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerException;
 import com.scrooge.crm.clientrequest.domain.CaseValidationException;
 import com.scrooge.crm.clientrequest.domain.IllegalCaseTransitionException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -155,6 +156,21 @@ public class GlobalExceptionHandler {
             return respond(HttpStatus.SERVICE_UNAVAILABLE, "client-memory-model-unavailable", "Model unavailable", exception.getMessage(), request);
         }
         return respond(HttpStatus.UNPROCESSABLE_ENTITY, "client-memory-unreadable", "Could not read", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(NotetakerException.class)
+    ResponseEntity<ProblemDetail> handleNotetaker(NotetakerException exception, HttpServletRequest request) {
+        return switch (exception) {
+            case NotetakerException.Off off -> respond(HttpStatus.CONFLICT, "notetaker-off", "The notetaker is off", off.getMessage(), request);
+            case NotetakerException.NotFound notFound ->
+                respond(HttpStatus.NOT_FOUND, "notetaker-not-found", "Notetaker not found", notFound.getMessage(), request);
+            case NotetakerException.Busy busy -> respond(HttpStatus.CONFLICT, "notetaker-busy", "Notetaker busy", busy.getMessage(), request);
+            case NotetakerException.Unavailable unavailable ->
+                respond(HttpStatus.SERVICE_UNAVAILABLE, "notetaker-unavailable", "Notetaker unavailable", unavailable.getMessage(), request);
+            case NotetakerException.NoTranscript none ->
+                respond(HttpStatus.CONFLICT, "notetaker-no-transcript", "No transcript", none.getMessage(), request);
+            default -> respond(HttpStatus.UNPROCESSABLE_ENTITY, "notetaker-not-offered", "Notetaker not offered", exception.getMessage(), request);
+        };
     }
 
     @ExceptionHandler(MeetingSourceException.class)

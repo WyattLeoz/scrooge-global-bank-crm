@@ -15,7 +15,7 @@ import type {
 } from '@/api/types';
 import { isNricFormat, maskNric, nricMismatch } from '@/lib/nric';
 import { clientRecord, updateRecord } from './auditRecords';
-import { mockMemoryReading } from './clientMemory';
+import { mockMemoryReading, mockNotetakerTranscript } from './clientMemory';
 import { sgDate } from '@/lib/clientCalendar';
 import { createSeed, LEGAL_ENTITY, type MockAccount, type MockDb } from './seed';
 
@@ -1156,33 +1156,78 @@ route('GET', '/api/v1/mailbox/client-memory', (req) => {
 });
 
 // No calendar here: like the case service's seed provider, the Agent's first three clients by email get a review tomorrow at
-// 10:00 Singapore time, a call that ended an hour ago, and a renewal in three days.
-route('GET', '/api/v1/mailbox/client-memory/meetings', (req) => {
-  const actor = authenticate(req);
-  requireAgent(actor);
+// 10:00 Singapore time, a call that ended an hour ago, and a renewal in three days. The first also has a check-in under way
+// on Google Meet, so the notetaker can be sent to it.
+function mockAgenda(actor: CrmUser) {
   const mine = db.clients
     .filter((c) => c.owningAgentId === actor.id && c.lifecycle !== 'DELETED' && c.email)
     .sort((a, b) => a.email.localeCompare(b.email))
     .slice(0, 3);
   const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+  const fiveMinutes = Math.floor(Date.now() / 300_000) * 300_000;
   const tenTomorrow = Date.parse(`${sgDate(new Date())}T10:00:00+08:00`) + 24 * 3_600_000;
   const made = [
-    { eventId: 'mock-agenda-review', title: 'Portfolio review', start: tenTomorrow, minutes: 45 },
-    { eventId: 'mock-agenda-call', title: 'Catch-up call', start: hour - 2 * 3_600_000, minutes: 60 },
-    { eventId: 'mock-agenda-renewal', title: 'Fixed deposit renewal', start: tenTomorrow + (2 * 24 + 5) * 3_600_000, minutes: 30 },
+    { eventId: 'mock-agenda-review', title: 'Portfolio review', start: tenTomorrow, minutes: 45, meet: true },
+    { eventId: 'mock-agenda-call', title: 'Catch-up call', start: hour - 2 * 3_600_000, minutes: 60, meet: true },
+    {
+      eventId: 'mock-agenda-renewal',
+      title: 'Fixed deposit renewal',
+      start: tenTomorrow + (2 * 24 + 5) * 3_600_000,
+      minutes: 30,
+      meet: false,
+    },
   ];
-  const meetings = mine.map((c, i) => ({
-    eventId: `${made[i].eventId}-${i}`,
-    title: made[i].title,
-    startsAt: new Date(made[i].start).toISOString(),
-    endsAt: new Date(made[i].start + made[i].minutes * 60_000).toISOString(),
-    clientId: c.clientId,
-    clientName: `${c.firstName} ${c.lastName}`,
-  }));
+  const meeting = (c: (typeof mine)[number], m: (typeof made)[number], id: string) => {
+    const startsAt = new Date(m.start).toISOString();
+    const endsAt = new Date(m.start + m.minutes * 60_000).toISOString();
+    return {
+      eventId: id,
+      title: m.title,
+      startsAt,
+      endsAt,
+      clientId: c.clientId,
+      clientName: `${c.firstName} ${c.lastName}`,
+      googleMeet: m.meet,
+      notetaker: mockNotetaker(actor, id, c.clientId, endsAt),
+    };
+  };
+  const meetings = mine.map((c, i) => meeting(c, made[i], `${made[i].eventId}-${i}`));
+  if (mine[0]) {
+    const checkIn = { eventId: 'mock-agenda-checkin', title: 'Card limit check-in', start: fiveMinutes - 300_000, minutes: 40, meet: true };
+    meetings.push(meeting(mine[0], checkIn, 'mock-agenda-checkin-0'));
+  }
+  return meetings;
+}
+
+// No bot joins anything here. One sent to a call moves from joining to the lobby to the call as seconds pass, and leaves
+// when the meeting ends. The call that ended an hour ago had one, as if the Agent had sent it; its transcript is scripted.
+function mockNotetaker(actor: CrmUser, eventId: string, clientId: string, endsAt: string) {
+  const sent =
+    db.meetingNotetakers?.[`${actor.id}|${eventId}`] ??
+    (eventId.startsWith('mock-agenda-call')
+      ? {
+          id: `mock-notetaker-${eventId}`,
+          clientId,
+          sentAt: new Date(Date.parse(endsAt) - 3_600_000).toISOString(),
+          status: 'SENT' as const,
+        }
+      : null);
+  if (!sent || sent.clientId !== clientId) return null;
+  if (sent.status !== 'SENT') return { id: sent.id, status: sent.status, transcript: false };
+  const seconds = (Date.now() - Date.parse(sent.sentAt)) / 1000;
+  const status = Date.parse(endsAt) <= Date.now() ? 'ENDED' : seconds < 8 ? 'JOINING' : seconds < 20 ? 'WAITING' : 'IN_CALL';
+  return { id: sent.id, status, transcript: status === 'ENDED' && !sent.deleted };
+}
+
+route('GET', '/api/v1/mailbox/client-memory/meetings', (req) => {
+  const actor = authenticate(req);
+  requireAgent(actor);
+  const meetings = mockAgenda(actor);
   const answered = db.meetingDebriefs ?? {};
   return ok({
     calendar: 'OK',
     message: null,
+    notetaker: true,
     upcoming: meetings.filter((m) => Date.parse(m.endsAt) > Date.now()).sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
     toDebrief: meetings.filter((m) => Date.parse(m.endsAt) <= Date.now() && !answered[`${actor.id}|${m.eventId}|${m.clientId}`]),
   });
@@ -1197,8 +1242,84 @@ route('POST', '/api/v1/mailbox/client-memory/meetings/debriefs', (req) => {
   }
   db.meetingDebriefs ??= {};
   db.meetingDebriefs[`${actor.id}|${eventId}|${clientId}`] ??= outcome;
+  // Answering either way deletes the notetaker's transcript of the meeting, as the case service does.
+  const notetaker = mockAgenda(actor).find((m) => m.eventId === eventId && m.clientId === clientId)?.notetaker;
+  if (notetaker?.status === 'ENDED') {
+    db.meetingNotetakers ??= {};
+    db.meetingNotetakers[`${actor.id}|${eventId}`] = {
+      id: notetaker.id,
+      clientId,
+      sentAt: db.meetingNotetakers[`${actor.id}|${eventId}`]?.sentAt ?? now(),
+      status: 'SENT',
+      deleted: true,
+    };
+  }
   persist();
   return noContent();
+});
+
+route('POST', '/api/v1/mailbox/client-memory/notetakers', (req) => {
+  const actor = authenticate(req);
+  requireAgent(actor);
+  const body = req.body as { eventId?: string; clientId?: string; clientAgreed?: boolean };
+  if (body.clientAgreed !== true) {
+    throw new Problem(400, 'validation-error', 'Request validation failed', undefined, [
+      { field: 'clientAgreed', message: 'Confirm the client agreed to the notetaker first' },
+    ]);
+  }
+  const meetings = mockAgenda(actor);
+  const meeting = meetings.find((m) => m.eventId === body.eventId && m.clientId === body.clientId && Date.parse(m.endsAt) > Date.now());
+  const notOffered = (detail: string) => new Problem(422, 'notetaker-not-offered', 'Notetaker not offered', detail);
+  if (!meeting) throw notOffered('That meeting is not coming up in your calendar.');
+  if (!meeting.googleMeet) throw notOffered('The notetaker joins Google Meet calls, and this meeting has no Meet link.');
+  if (meetings.filter((m) => m.eventId === meeting.eventId).length > 1) {
+    throw notOffered('The notetaker joins meetings with one of your clients.');
+  }
+  if (Date.now() < Date.parse(meeting.startsAt) - 15 * 60_000) {
+    throw notOffered('The notetaker can be sent from 15 minutes before the meeting starts.');
+  }
+  if (meeting.notetaker && meeting.notetaker.status !== 'FAILED' && meeting.notetaker.status !== 'STOPPED') {
+    return ok(meeting.notetaker, 201);
+  }
+  db.meetingNotetakers ??= {};
+  db.meetingNotetakers[`${actor.id}|${meeting.eventId}`] = {
+    id: crypto.randomUUID(),
+    clientId: meeting.clientId,
+    sentAt: now(),
+    status: 'SENT',
+  };
+  persist();
+  return ok(mockNotetaker(actor, meeting.eventId, meeting.clientId, meeting.endsAt), 201);
+});
+
+route('DELETE', '/api/v1/mailbox/client-memory/notetakers/:id', (req, [id]) => {
+  const actor = authenticate(req);
+  requireAgent(actor);
+  const meeting = mockAgenda(actor).find((m) => m.notetaker?.id === id);
+  if (!meeting?.notetaker) throw new Problem(404, 'notetaker-not-found', 'Notetaker not found', 'That notetaker was not found.');
+  db.meetingNotetakers ??= {};
+  const key = `${actor.id}|${meeting.eventId}`;
+  db.meetingNotetakers[key] = { id, clientId: meeting.clientId, sentAt: db.meetingNotetakers[key]?.sentAt ?? now(), status: 'STOPPED' };
+  persist();
+  return noContent();
+});
+
+route('GET', '/api/v1/mailbox/client-memory/notetakers/:id/transcript', (req, [id]) => {
+  const actor = authenticate(req);
+  requireAgent(actor);
+  const meeting = mockAgenda(actor).find((m) => m.notetaker?.id === id);
+  if (!meeting?.notetaker) throw new Problem(404, 'notetaker-not-found', 'Notetaker not found', 'That notetaker was not found.');
+  if (!meeting.notetaker.transcript) {
+    throw new Problem(409, 'notetaker-no-transcript', 'No transcript', 'There is no transcript from this notetaker.');
+  }
+  const agent = `${actor.firstName} ${actor.lastName}`;
+  return ok({
+    notetakerId: id,
+    clientId: meeting.clientId,
+    text: mockNotetakerTranscript(agent, meeting.clientName),
+    speakers: [agent, meeting.clientName],
+    agentSpeaker: agent,
+  });
 });
 
 // No speech service here: a "mock:" address makes the app play scripted words instead of using the microphone.

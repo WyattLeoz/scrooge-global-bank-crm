@@ -85,6 +85,28 @@ class GoogleCalendarAdapterTest {
     }
 
     @Test
+    void onlyAGoogleMeetLinkIsTakenFromAnEvent() {
+        server.expect(requestTo(startsWith("https://cal.test/"))).andRespond(withSuccess("""
+            {"items":[
+              {"id":"hangout","start":{"dateTime":"2026-10-03T02:00:00Z"},"attendees":[{"email":"jane.tan@example.com"}],
+               "hangoutLink":"https://meet.google.com/abc-defg-hij"},
+              {"id":"conference","start":{"dateTime":"2026-10-04T02:00:00Z"},"attendees":[{"email":"jane.tan@example.com"}],
+               "conferenceData":{"entryPoints":[{"entryPointType":"phone","uri":"tel:+65-6000-0000"},
+                 {"entryPointType":"video","uri":"https://meet.google.com/klm-nopq-rst"}]}},
+              {"id":"zoom","start":{"dateTime":"2026-10-05T02:00:00Z"},"attendees":[{"email":"jane.tan@example.com"}],
+               "conferenceData":{"entryPoints":[{"entryPointType":"video","uri":"https://zoom.us/j/123456789"}]}},
+              {"id":"lookalike","start":{"dateTime":"2026-10-06T02:00:00Z"},"attendees":[{"email":"jane.tan@example.com"}],
+               "hangoutLink":"https://meet.google.com.example.net/abc-defg-hij"},
+              {"id":"room","start":{"dateTime":"2026-10-07T02:00:00Z"},"attendees":[{"email":"jane.tan@example.com"}]}
+            ]}""", MediaType.APPLICATION_JSON));
+
+        List<AgendaEvent> agenda = adapter.agenda("token-1", Set.of(CLIENT), FROM, TO);
+
+        assertThat(agenda).extracting(AgendaEvent::meetUrl).containsExactly("https://meet.google.com/abc-defg-hij",
+            "https://meet.google.com/klm-nopq-rst", null, null, null);
+    }
+
+    @Test
     void anAllDayEventStartsAtMidnightUtc() {
         server.expect(requestTo(startsWith("https://cal.test/"))).andRespond(withSuccess("""
             {"items":[{"id":"day","summary":"Branch visit","start":{"date":"2026-10-12"},"attendees":[{"email":"jane.tan@example.com"}]}]}""",

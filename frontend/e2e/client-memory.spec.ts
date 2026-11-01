@@ -143,3 +143,53 @@ test('nothing to add puts a debrief prompt away for good', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Coming up with clients' })).toBeVisible();
   await expect(prompts).toHaveCount(0);
 });
+
+test('the agent sends the AI notetaker to a Google Meet call once the client agreed, and can take it out', async ({ page }) => {
+  await signIn(page, users.agent);
+  // The mock check-in started minutes ago on Google Meet, so it is the first meeting and opens with its brief.
+  const meeting = page.getByRole('listitem').filter({ hasText: 'Card limit check-in' });
+  const notetaker = meeting.getByRole('region', { name: 'AI notetaker' });
+  await expect(notetaker.getByRole('button', { name: 'Send notetaker' })).toBeDisabled();
+  await notetaker.getByRole('checkbox', { name: /agreed to the AI notetaker joining this call/ }).check();
+  await notetaker.getByRole('button', { name: 'Send notetaker' }).click();
+
+  await expect(notetaker.getByRole('status')).toHaveText('The notetaker is joining the call.');
+  await expect(meeting.getByText('Notetaker on')).toBeVisible();
+  await notetaker.getByRole('button', { name: 'Take it out' }).click();
+  await expect(notetaker).toContainText('You took the notetaker out of the call.');
+  await expect(notetaker.getByRole('checkbox', { name: /agreed to the AI notetaker/ })).not.toBeChecked();
+  await expect(notetaker.getByRole('button', { name: 'Send it again' })).toBeDisabled();
+});
+
+test('the notetaker is offered only for Google Meet calls, from 15 minutes before they start', async ({ page }) => {
+  await signIn(page, users.agent);
+  await page.getByRole('button', { name: /Portfolio review/ }).click();
+  const review = page.getByRole('listitem').filter({ hasText: 'Portfolio review' });
+  await expect(review.getByRole('region', { name: 'AI notetaker' })).toContainText(
+    'You can send it to this Google Meet call from 15 minutes before it starts (Tomorrow, 09:45).',
+  );
+  await page.getByRole('button', { name: /Fixed deposit renewal/ }).click();
+  const renewal = page.getByRole('listitem').filter({ hasText: 'Fixed deposit renewal' });
+  await expect(renewal.getByText('Due by then').or(renewal.getByText('Last contact'))).toBeVisible();
+  await expect(renewal.getByRole('region', { name: 'AI notetaker' })).toHaveCount(0);
+});
+
+test("the notetaker's transcript of a call that ended opens ready to read, and goes once debriefed", async ({ page }) => {
+  await signIn(page, users.agent);
+  const prompts = page.getByRole('region', { name: 'Meetings to debrief' });
+  await prompts.getByRole('button', { name: "Read the notetaker's transcript of Catch-up call with Amelia Tan" }).click();
+
+  const dialog = page.getByRole('dialog', { name: "Add to Amelia's memory" });
+  await expect(dialog.getByRole('radio', { name: 'Meeting transcript' })).toHaveAttribute('aria-checked', 'true');
+  await expect(dialog.getByText("The AI notetaker's transcript of this meeting.")).toBeVisible();
+  await expect(dialog.getByLabel('Transcript')).toHaveValue(/<v Amelia Tan>Lovely, thank you\. And my son Ethan starts university/);
+  await expect(dialog.getByLabel('Which speaker are you?')).toHaveValue('Maya Lim');
+  await dialog.getByRole('button', { name: 'Find what to remember' }).click();
+
+  await expect(dialog.getByRole('region', { name: "Moments in Amelia's life" }).getByRole('listitem')).toHaveCount(1);
+  await expect(dialog.getByRole('region', { name: 'Problems to open as cases' }).getByRole('listitem')).toHaveCount(1);
+  await expect(prompts).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Coming up with clients' })).toBeVisible();
+  await expect(prompts).toHaveCount(0);
+});

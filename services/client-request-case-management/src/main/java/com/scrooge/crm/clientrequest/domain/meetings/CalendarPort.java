@@ -27,11 +27,18 @@ public interface CalendarPort {
     record CalendarEvent(String id, String title, Instant start, Instant end) {
     }
 
-    /** {@code clientEmails} are the given client emails among the attendees, lower-cased. */
-    record AgendaEvent(String id, String title, Instant start, Instant end, Set<String> clientEmails) {
+    /**
+     * {@code clientEmails} are the given client emails among the attendees, lower-cased. {@code meetUrl} is the event's
+     * Google Meet link ({@code https://meet.google.com/...}), or null when it has none.
+     */
+    record AgendaEvent(String id, String title, Instant start, Instant end, Set<String> clientEmails, String meetUrl) {
 
         public AgendaEvent {
             clientEmails = Set.copyOf(clientEmails);
+        }
+
+        public AgendaEvent(String id, String title, Instant start, Instant end, Set<String> clientEmails) {
+            this(id, title, start, end, clientEmails, null);
         }
     }
 }

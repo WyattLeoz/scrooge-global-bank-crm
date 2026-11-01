@@ -38,6 +38,8 @@ const WRITE: Array<{ value: Mode; label: string }> = [
   { value: 'TRANSCRIPT', label: 'Meeting transcript' },
 ];
 
+const NOTETAKER_NOTE = "The AI notetaker's transcript of this meeting. It's deleted from the notetaker once you've debriefed.";
+
 /** One suggestion the Agent can keep, with the remind-me day they settle on. */
 interface Choice {
   key: string;
@@ -58,6 +60,7 @@ export function ClientMemoryDialog({
   onClose,
   client,
   meetingDay,
+  transcript,
   onRead,
 }: {
   open: boolean;
@@ -65,6 +68,8 @@ export function ClientMemoryDialog({
   client?: { clientId: string; firstName: string; lastName?: string };
   /** The day of the meeting being debriefed, when the Agent came from a calendar prompt; today otherwise. */
   meetingDay?: string;
+  /** The AI notetaker's transcript of the meeting being debriefed, opened ready to read with the Agent's speaker picked when clear. */
+  transcript?: { text: string; agentSpeaker: string | null };
   /** Called once what the Agent gave has been read, whatever was found in it. */
   onRead?: () => void;
 }) {
@@ -86,14 +91,14 @@ export function ClientMemoryDialog({
   const fullName = `${target?.firstName ?? ''} ${target?.lastName ?? ''}`.trim();
 
   const speaking = options.data?.speaking ?? false;
-  const [chosenMode, setChosenMode] = useState<Mode | null>(null);
+  const [chosenMode, setChosenMode] = useState<Mode | null>(transcript ? 'TRANSCRIPT' : null);
   const mode: Mode = chosenMode === 'SPEAK' && !speaking ? 'DEBRIEF' : (chosenMode ?? (speaking ? 'SPEAK' : 'DEBRIEF'));
   const source: MemorySource = mode === 'TRANSCRIPT' ? 'TRANSCRIPT' : 'DEBRIEF';
   const setSource = (value: Mode) => setChosenMode(value);
-  const [text, setText] = useState('');
-  const [chosenSpeaker, setChosenSpeaker] = useState<string | null>(null);
+  const [text, setText] = useState(transcript?.text ?? '');
+  const [chosenSpeaker, setChosenSpeaker] = useState<string | null>(transcript?.agentSpeaker ?? null);
   const [meetingDate, setMeetingDate] = useState(meetingDay ?? today);
-  const [fileNote, setFileNote] = useState<string | null>(null);
+  const [fileNote, setFileNote] = useState<string | null>(transcript ? NOTETAKER_NOTE : null);
   const [reading, setReading] = useState<MemoryReading | null>(null);
   const [choices, setChoices] = useState<Choice[]>([]);
   /** Case numbers of the proposed problems the Agent has opened, by their place in the reading. */

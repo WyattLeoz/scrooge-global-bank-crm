@@ -15,6 +15,7 @@
 - [Client Request & Case Management](services/client-request-case-management/README.md)
 - [Document reader](services/document-reader/README.md)
 - [Lake exporter](services/lake-exporter/README.md)
+- [Notetaker transcription](services/notetaker-transcription/README.md) (preview, not deployed)
 - [Engagement & Outreach](services/engagement-outreach/README.md)
 - [Frontend design rules](frontend/design-rule.md)
 

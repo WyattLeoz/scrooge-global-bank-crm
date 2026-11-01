@@ -33,3 +33,17 @@ mvn spring-boot:run "-Dspring-boot.run.profiles=local"
 | `CRM_GOOGLE_CALENDAR_API_BASE_URL` | `https://www.googleapis.com` | |
 
 **Local and demos.** Run with `CRM_MEETINGS_PROVIDER=seed` and a model (`CRM_CLASSIFICATION_PROVIDER=bedrock` with AWS credentials). Meetings from `src/main/resources/meetings/seed-meetings.json` then appear for the clients `jane.tan@example.com`, `bala.kumar@example.com` and `chen.wei@example.com` that Client Management's local seed creates. Open a case for one of them, press **Find meetings**, then **Add to case**.
+
+## Notetaker
+
+Off by default, and nothing below runs in any environment yet. With `CRM_NOTETAKER_PROVIDER=vexa` the service reaches a self-hosted Vexa inside the VPC with the CRM's own Vexa key, minted with Vexa's admin API (`POST /admin/users/{id}/tokens?scopes=bot,tx`). Vexa must be set up to send audio to the [notetaker transcription service](../notetaker-transcription/README.md), never to its hosted transcription.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `CRM_NOTETAKER_PROVIDER` | `off` | `off`, or `vexa` |
+| `CRM_NOTETAKER_BASE_URL` | | Vexa's API gateway, for example `http://vexa.internal:8056`; required for `vexa` |
+| `CRM_NOTETAKER_API_KEY` | | The CRM's Vexa key, from Secrets Manager; required for `vexa` |
+| `CRM_NOTETAKER_BOT_NAME` | `Scrooge notetaker` | The bot's name in the call |
+| `CRM_NOTETAKER_LANGUAGE` | `en` | The two-letter language the bot asks for; the transcription service maps it to a Transcribe language |
+
+The lobby wait (15 minutes), the time a bot stays alone (2 minutes) and the sweep interval (10 minutes) are `crm.client-request.notetaker.*` in `application.yml`.

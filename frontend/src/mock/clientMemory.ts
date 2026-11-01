@@ -156,3 +156,25 @@ function shortly(text: string) {
     .join(' ')
     .replace(/[.!,?]$/, '');
 }
+
+/**
+ * What the mock notetaker heard in a call between the Agent and their client, as the case service hands it over: WebVTT
+ * with each speaker's name from the call. Scripted so the mock reading finds a moment, a promise and a problem in it.
+ */
+export function mockNotetakerTranscript(agent: string, client: string): string {
+  const first = client.split(' ')[0];
+  return `WEBVTT
+
+00:00:02.000 --> 00:00:05.500
+<v ${agent}>Thanks for making time today, ${first}. How was the holiday?
+
+00:00:06.000 --> 00:00:11.000
+<v ${client}>Lovely, thank you. And my son Ethan starts university in August.
+
+00:01:20.000 --> 00:01:26.000
+<v ${client}>Also, I was charged twice for the same dinner last week. Can you look into it?
+
+00:01:27.000 --> 00:01:33.000
+<v ${agent}>Of course. I will raise it today and call you back by Friday.
+`;
+}

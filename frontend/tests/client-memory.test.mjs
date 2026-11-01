@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { atLabel, guessAgentSpeaker, issueCase, momentNote, promiseNote, speakersOf, whenLabel } from '../src/lib/clientMemory.ts';
-import { mockMemoryReading } from '../src/mock/clientMemory.ts';
+import { mockMemoryReading, mockNotetakerTranscript } from '../src/mock/clientMemory.ts';
 
 test('speakers are found the way the case service finds them, in order of first appearance', () => {
   const vtt =
@@ -122,5 +122,23 @@ test('the mock reading proposes problems the client raised, never the Agent', ()
   assert.deepEqual(
     mockMemoryReading('Amelia Tan: The cherry blossoms were lovely.', 'TRANSCRIPT', 'Maya Lim', '2026-10-31', '2026-10-31').issues,
     [],
+  );
+});
+
+test("the mock notetaker's transcript names both speakers and gives the reading a moment, a promise and a problem", () => {
+  const text = mockNotetakerTranscript('Maya Lim', 'Amelia Tan');
+  assert.deepEqual(speakersOf(text), ['Maya Lim', 'Amelia Tan']);
+  assert.equal(guessAgentSpeaker(speakersOf(text), { firstName: 'Maya', lastName: 'Lim' }), 'Maya Lim');
+
+  const reading = mockMemoryReading(text, 'TRANSCRIPT', 'Maya Lim', '2026-10-30', '2026-10-31');
+  assert.deepEqual(
+    reading.moments.map((m) => m.kind),
+    ['FAMILY'],
+  );
+  assert.equal(reading.promises.length, 1);
+  assert.equal(reading.promises[0].dueOn, '2026-11-06');
+  assert.deepEqual(
+    reading.issues.map((i) => i.category),
+    ['TRANSACTION_DISPUTE'],
   );
 });

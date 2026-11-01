@@ -16,6 +16,9 @@ import com.scrooge.crm.clientrequest.domain.meetings.CalendarPort;
 import com.scrooge.crm.clientrequest.domain.meetings.CalendarPort.AgendaEvent;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceException;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceService;
+import com.scrooge.crm.clientrequest.domain.notetaker.MeetingNotetaker;
+import com.scrooge.crm.clientrequest.domain.notetaker.MeetingNotetakerRepository;
+import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerPort;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -34,7 +37,10 @@ class ClientAgendaServiceTest {
     final MeetingSourceService sources = mock(MeetingSourceService.class);
     final CalendarPort calendar = mock(CalendarPort.class);
     final MeetingDebriefRepository debriefs = mock(MeetingDebriefRepository.class);
-    final ClientAgendaService service = new ClientAgendaService(directory, sources, calendar, debriefs, Clock.fixed(NOW, ZoneOffset.UTC));
+    final NotetakerPort notetaker = mock(NotetakerPort.class);
+    final MeetingNotetakerRepository notetakers = mock(MeetingNotetakerRepository.class);
+    final ClientAgendaService service = new ClientAgendaService(directory, sources, calendar, debriefs, notetaker, notetakers,
+        Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
     void meetingsWithTheAgentsClientsAreMatchedByEmailSoonestFirst() {
@@ -88,13 +94,13 @@ class ClientAgendaServiceTest {
 
         MeetingDebriefRepository answered = mock(MeetingDebriefRepository.class);
         when(answered.existsByAgentIdAndEventIdAndClientId("agent-1", "evt-1", "c-1")).thenReturn(true);
-        new ClientAgendaService(directory, sources, calendar, answered, Clock.fixed(NOW, ZoneOffset.UTC))
+        new ClientAgendaService(directory, sources, calendar, answered, notetaker, notetakers, Clock.fixed(NOW, ZoneOffset.UTC))
             .record("agent-1", "evt-1", "c-1", MeetingDebrief.Outcome.DISMISSED);
         verify(answered, never()).saveAndFlush(any());
 
         MeetingDebriefRepository racing = mock(MeetingDebriefRepository.class);
         when(racing.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("uq_client_meeting_debrief"));
-        new ClientAgendaService(directory, sources, calendar, racing, Clock.fixed(NOW, ZoneOffset.UTC))
+        new ClientAgendaService(directory, sources, calendar, racing, notetaker, notetakers, Clock.fixed(NOW, ZoneOffset.UTC))
             .record("agent-1", "evt-1", "c-1", MeetingDebrief.Outcome.DISMISSED);
     }
 
@@ -127,6 +133,61 @@ class ClientAgendaServiceTest {
 
         when(directory.myClients()).thenThrow(new MailboxException.DirectoryUnavailable("down", null));
         assertThat(service.agenda("agent-1").calendar()).isEqualTo(ClientAgendaService.CalendarStatus.UNAVAILABLE);
+    }
+
+    @Test
+    void aMeetingSaysWhetherItIsOnGoogleMeetAndShowsTheNotetakerSentForThatClientButNeverTheLink() {
+        when(notetaker.isEnabled()).thenReturn(true);
+        when(directory.myClients()).thenReturn(List.of(new ClientContact("c-1", "Amelia Tan", "amelia@example.com"),
+            new ClientContact("c-2", "Kenji Watanabe", "kenji@example.com")));
+        when(sources.calendarAccessToken("agent-1")).thenReturn(Optional.of("token"));
+        when(calendar.agenda(any(), any(), any(), any())).thenReturn(List.of(
+            new AgendaEvent("meet", "Portfolio review", NOW.plusSeconds(600), NOW.plusSeconds(3300), Set.of("amelia@example.com",
+                "kenji@example.com"), "https://meet.google.com/abc-defg-hij"),
+            event("room", NOW.plusSeconds(7200), NOW.plusSeconds(9000), "kenji@example.com")));
+        when(notetakers.findByAgentIdAndEventIdIn("agent-1", Set.of("meet", "room")))
+            .thenReturn(List.of(new MeetingNotetaker("agent-1", "meet", "c-1", "42", NOW)));
+
+        ClientAgendaService.Agenda agenda = service.agenda("agent-1");
+
+        assertThat(agenda.notetaker()).isTrue();
+        assertThat(agenda.upcoming()).extracting(m -> m.eventId() + "/" + m.clientId() + "/" + m.googleMeet() + "/"
+            + (m.notetaker() == null ? "-" : m.notetaker().status())).containsExactly("meet/c-1/true/JOINING", "meet/c-2/true/-",
+            "room/c-2/false/-");
+        assertThat(ClientAgendaService.Meeting.class.getRecordComponents()).extracting(c -> c.getName()).doesNotContain("meetUrl");
+    }
+
+    @Test
+    void theNotetakerSwitchedOffIsNotLookedUp() {
+        when(directory.myClients()).thenReturn(List.of(new ClientContact("c-1", "Amelia Tan", "amelia@example.com")));
+        when(sources.calendarAccessToken("agent-1")).thenReturn(Optional.of("token"));
+        when(calendar.agenda(any(), any(), any(), any())).thenReturn(List.of(event("room", NOW.plusSeconds(600), NOW.plusSeconds(900),
+            "amelia@example.com")));
+
+        assertThat(service.agenda("agent-1").notetaker()).isFalse();
+        verifyNoInteractions(notetakers);
+    }
+
+    @Test
+    void aMeetingIsJoinableWithItsMeetLinkUntilItEnds() {
+        when(directory.myClients()).thenReturn(List.of(new ClientContact("c-1", "Amelia Tan", "amelia@example.com"),
+            new ClientContact("c-2", "Kenji Watanabe", "kenji@example.com")));
+        when(sources.calendarAccessToken("agent-1")).thenReturn(Optional.of("token"));
+        when(calendar.agenda(eq("token"), any(), eq(NOW.minus(ClientAgendaService.BEHIND)), eq(NOW.plus(ClientAgendaService.AHEAD))))
+            .thenReturn(List.of(
+                new AgendaEvent("family", "Family review", NOW.minusSeconds(600), NOW.plusSeconds(1800),
+                    Set.of("amelia@example.com", "kenji@example.com"), "https://meet.google.com/abc-defg-hij"),
+                new AgendaEvent("ended", "Catch-up", NOW.minusSeconds(3600), NOW.minusSeconds(60), Set.of("amelia@example.com"),
+                    "https://meet.google.com/klm-nopq-rst")));
+
+        ClientAgendaService.Joinable family = service.joinable("agent-1", "family", "c-1").orElseThrow();
+        assertThat(family.meetUrl()).isEqualTo("https://meet.google.com/abc-defg-hij");
+        assertThat(family.clients()).isEqualTo(2);
+        assertThat(family.meeting().clientName()).isEqualTo("Amelia Tan");
+
+        assertThat(service.joinable("agent-1", "ended", "c-1")).isEmpty();
+        assertThat(service.joinable("agent-1", "family", "c-9")).isEmpty();
+        assertThat(service.joinable("agent-1", "unknown", "c-1")).isEmpty();
     }
 
     static AgendaEvent event(String id, Instant start, Instant end, String... clients) {

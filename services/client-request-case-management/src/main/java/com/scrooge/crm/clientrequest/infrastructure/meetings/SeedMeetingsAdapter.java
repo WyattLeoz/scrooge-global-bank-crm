@@ -111,7 +111,8 @@ class SeedMeetingsAdapter implements TranscriptPort, CalendarPort {
     /**
      * The seed clients' meetings, as {@link #events} gives them. Clients not in the seed file (such as the dev demo clients)
      * get made-up meetings instead, so the brief and the debrief prompt have something to show: the first three by email
-     * have a review tomorrow at 10:00 Singapore time, a call that ended an hour ago, and a renewal in three days.
+     * have a review tomorrow at 10:00 Singapore time, a call that ended an hour ago, and a renewal in three days. The review
+     * and the call have made-up Google Meet links, so the notetaker can be tried against a local notetaker.
      */
     @Override
     public List<AgendaEvent> agenda(String accessToken, Set<String> clientEmails, Instant from, Instant to) {
@@ -126,13 +127,14 @@ class SeedMeetingsAdapter implements TranscriptPort, CalendarPort {
         }
         Instant tenTomorrow = clock.instant().atZone(SINGAPORE).toLocalDate().plusDays(1).atTime(10, 0).atZone(SINGAPORE).toInstant();
         List<AgendaEvent> madeUp = List.of(
-            new AgendaEvent("seed-agenda-review", "Portfolio review", tenTomorrow, tenTomorrow.plus(Duration.ofMinutes(45)), Set.of()),
-            new AgendaEvent("seed-agenda-call", "Catch-up call", hourAgo(2), hourAgo(1), Set.of()),
+            new AgendaEvent("seed-agenda-review", "Portfolio review", tenTomorrow, tenTomorrow.plus(Duration.ofMinutes(45)), Set.of(),
+                "https://meet.google.com/abc-defg-hij"),
+            new AgendaEvent("seed-agenda-call", "Catch-up call", hourAgo(2), hourAgo(1), Set.of(), "https://meet.google.com/klm-nopq-rst"),
             new AgendaEvent("seed-agenda-renewal", "Fixed deposit renewal", tenTomorrow.plus(Duration.ofDays(2)).plus(Duration.ofHours(5)),
                 tenTomorrow.plus(Duration.ofDays(2)).plus(Duration.ofHours(5)).plus(Duration.ofMinutes(30)), Set.of()));
         for (int i = 0; i < Math.min(unseeded.size(), madeUp.size()); i++) {
             AgendaEvent e = madeUp.get(i);
-            agenda.add(new AgendaEvent(e.id() + "-" + i, e.title(), e.start(), e.end(), Set.of(unseeded.get(i))));
+            agenda.add(new AgendaEvent(e.id() + "-" + i, e.title(), e.start(), e.end(), Set.of(unseeded.get(i)), e.meetUrl()));
         }
         return agenda.stream().filter(e -> !e.start().isBefore(from) && !e.start().isAfter(to))
             .sorted(Comparator.comparing(AgendaEvent::start)).toList();
