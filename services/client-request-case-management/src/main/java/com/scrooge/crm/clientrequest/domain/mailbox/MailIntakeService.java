@@ -152,7 +152,7 @@ public class MailIntakeService {
     /**
      * Index by email. An address shared by two clients is left out: a case cannot say which of them wrote.
      */
-    static Map<String, ClientContact> clientsByEmail(List<ClientContact> clients) {
+    public static Map<String, ClientContact> clientsByEmail(List<ClientContact> clients) {
         Map<String, ClientContact> byEmail = new HashMap<>();
         Map<String, Boolean> ambiguous = new HashMap<>();
         for (ClientContact client : clients) {

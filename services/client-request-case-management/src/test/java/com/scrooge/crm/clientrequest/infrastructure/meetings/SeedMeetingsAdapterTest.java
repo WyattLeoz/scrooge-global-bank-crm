@@ -6,6 +6,7 @@ import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.Transcript;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class SeedMeetingsAdapterTest {
@@ -50,5 +51,20 @@ class SeedMeetingsAdapterTest {
 
         assertThat(events).hasSize(2);
         assertThat(events.getLast().start()).isAfter(NOW);
+    }
+
+    @Test
+    void theAgendaGivesSeedClientsTheirMeetingsAndMakesSomeUpForOthers() {
+        var agenda = seed.agenda(null, Set.of("jane.tan@example.com", "zed@example.com", "amy@example.com", "bob@example.com", "cat@example.com"),
+            NOW.minusSeconds(2L * 86400), NOW.plusSeconds(7L * 86400));
+
+        assertThat(agenda).filteredOn(e -> e.clientEmails().contains("jane.tan@example.com")).hasSize(1);
+        assertThat(agenda).filteredOn(e -> e.clientEmails().contains("amy@example.com")).singleElement()
+            .satisfies(e -> assertThat(e.start()).isEqualTo(Instant.parse("2026-10-11T02:00:00Z")));
+        assertThat(agenda).filteredOn(e -> e.clientEmails().contains("bob@example.com")).singleElement()
+            .satisfies(e -> assertThat(e.end()).isBefore(NOW));
+        assertThat(agenda).filteredOn(e -> e.clientEmails().contains("cat@example.com")).hasSize(1);
+        assertThat(agenda).filteredOn(e -> e.clientEmails().contains("zed@example.com")).isEmpty();
+        assertThat(agenda).extracting(e -> e.start()).isSorted();
     }
 }

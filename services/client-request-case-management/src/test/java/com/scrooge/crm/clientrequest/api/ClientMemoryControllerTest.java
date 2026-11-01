@@ -4,15 +4,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.clientrequest.api.error.GlobalExceptionHandler;
+import com.scrooge.crm.clientrequest.domain.memory.ClientAgendaService;
 import com.scrooge.crm.clientrequest.domain.memory.ClientMemoryChecks;
 import com.scrooge.crm.clientrequest.domain.memory.ClientMemoryException;
 import com.scrooge.crm.clientrequest.domain.memory.ClientMemoryService;
+import com.scrooge.crm.clientrequest.domain.memory.MeetingDebrief;
 import com.scrooge.crm.clientrequest.domain.memory.MemoryDates;
 import com.scrooge.crm.clientrequest.infrastructure.security.LocalSecurityConfig;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -46,10 +50,48 @@ class ClientMemoryControllerTest {
     @MockitoBean
     ClientMemoryService memory;
 
+    @MockitoBean
+    ClientAgendaService agenda;
+
     @Test
     void needsAnAgent() {
         assertThat(mvc.post().uri(URI).contentType(MediaType.APPLICATION_JSON).content(BODY)).hasStatus(HttpStatus.UNAUTHORIZED);
         verifyNoInteractions(memory);
+    }
+
+    @Test
+    void theAgentsMeetingsWithTheirClientsComeFromTheirOwnCalendar() {
+        when(agenda.agenda("agent-1")).thenReturn(new ClientAgendaService.Agenda(ClientAgendaService.CalendarStatus.OK, null,
+            List.of(new ClientAgendaService.Meeting("evt-1", "Portfolio review", Instant.parse("2026-11-02T02:00:00Z"),
+                Instant.parse("2026-11-02T02:45:00Z"), "c-1", "Amelia Tan")),
+            List.of(new ClientAgendaService.Meeting("evt-0", "Catch-up call", Instant.parse("2026-10-31T06:00:00Z"),
+                Instant.parse("2026-10-31T07:00:00Z"), "c-2", "Kenji Watanabe"))));
+
+        var response = mvc.get().uri("/api/v1/mailbox/client-memory/meetings").header("X-Agent-Id", "agent-1");
+
+        assertThat(response).hasStatus(HttpStatus.OK);
+        assertThat(response).bodyJson().extractingPath("$.calendar").isEqualTo("OK");
+        assertThat(response).bodyJson().extractingPath("$.upcoming[0].clientName").isEqualTo("Amelia Tan");
+        assertThat(response).bodyJson().extractingPath("$.upcoming[0].startsAt").isEqualTo("2026-11-02T02:00:00Z");
+        assertThat(response).bodyJson().extractingPath("$.toDebrief[0].eventId").isEqualTo("evt-0");
+        assertThat(response).bodyJson().doesNotHavePath("$.upcoming[0].ends");
+        assertThat(mvc.get().uri("/api/v1/mailbox/client-memory/meetings")).hasStatus(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void theAgentsAnswerToADebriefPromptIsRecorded() {
+        String uri = "/api/v1/mailbox/client-memory/meetings/debriefs";
+
+        assertThat(mvc.post().uri(uri).header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"eventId\":\"evt-0\",\"clientId\":\" c-2 \",\"outcome\":\"DISMISSED\"}")).hasStatus(HttpStatus.NO_CONTENT);
+        verify(agenda).record("agent-1", "evt-0", "c-2", MeetingDebrief.Outcome.DISMISSED);
+
+        assertThat(mvc.post().uri(uri).header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"eventId\":\"evt-0\",\"clientId\":\"c-2\",\"outcome\":\"LATER\"}")).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(mvc.post().uri(uri).header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"clientId\":\"c-2\",\"outcome\":\"DEBRIEFED\"}")).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(mvc.post().uri(uri).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"eventId\":\"evt-0\",\"clientId\":\"c-2\",\"outcome\":\"DEBRIEFED\"}")).hasStatus(HttpStatus.UNAUTHORIZED);
     }
 
     @Test

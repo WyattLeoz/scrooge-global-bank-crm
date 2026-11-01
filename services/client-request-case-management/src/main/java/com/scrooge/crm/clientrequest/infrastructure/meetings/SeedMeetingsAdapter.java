@@ -8,12 +8,14 @@ import java.io.InputStream;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
@@ -31,6 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
 class SeedMeetingsAdapter implements TranscriptPort, CalendarPort {
 
     private static final String RESOURCE = "meetings/seed-meetings.json";
+    private static final ZoneId SINGAPORE = ZoneId.of("Asia/Singapore");
 
     private final Clock clock;
     private final JsonNode seed;
@@ -103,6 +106,36 @@ class SeedMeetingsAdapter implements TranscriptPort, CalendarPort {
         });
         return events.stream().filter(e -> !e.start().isBefore(from) && !e.start().isAfter(to))
             .sorted(Comparator.comparing(CalendarEvent::start)).toList();
+    }
+
+    /**
+     * The seed clients' meetings, as {@link #events} gives them. Clients not in the seed file (such as the dev demo clients)
+     * get made-up meetings instead, so the brief and the debrief prompt have something to show: the first three by email
+     * have a review tomorrow at 10:00 Singapore time, a call that ended an hour ago, and a renewal in three days.
+     */
+    @Override
+    public List<AgendaEvent> agenda(String accessToken, Set<String> clientEmails, Instant from, Instant to) {
+        List<AgendaEvent> agenda = new ArrayList<>();
+        List<String> unseeded = new ArrayList<>();
+        for (String email : clientEmails.stream().sorted().toList()) {
+            if (client(email).isMissingNode()) {
+                unseeded.add(email);
+                continue;
+            }
+            events(accessToken, email, from, to).forEach(e -> agenda.add(new AgendaEvent(e.id(), e.title(), e.start(), e.end(), Set.of(email))));
+        }
+        Instant tenTomorrow = clock.instant().atZone(SINGAPORE).toLocalDate().plusDays(1).atTime(10, 0).atZone(SINGAPORE).toInstant();
+        List<AgendaEvent> madeUp = List.of(
+            new AgendaEvent("seed-agenda-review", "Portfolio review", tenTomorrow, tenTomorrow.plus(Duration.ofMinutes(45)), Set.of()),
+            new AgendaEvent("seed-agenda-call", "Catch-up call", hourAgo(2), hourAgo(1), Set.of()),
+            new AgendaEvent("seed-agenda-renewal", "Fixed deposit renewal", tenTomorrow.plus(Duration.ofDays(2)).plus(Duration.ofHours(5)),
+                tenTomorrow.plus(Duration.ofDays(2)).plus(Duration.ofHours(5)).plus(Duration.ofMinutes(30)), Set.of()));
+        for (int i = 0; i < Math.min(unseeded.size(), madeUp.size()); i++) {
+            AgendaEvent e = madeUp.get(i);
+            agenda.add(new AgendaEvent(e.id() + "-" + i, e.title(), e.start(), e.end(), Set.of(unseeded.get(i))));
+        }
+        return agenda.stream().filter(e -> !e.start().isBefore(from) && !e.start().isAfter(to))
+            .sorted(Comparator.comparing(AgendaEvent::start)).toList();
     }
 
     private TranscriptSummary summary(JsonNode t) {

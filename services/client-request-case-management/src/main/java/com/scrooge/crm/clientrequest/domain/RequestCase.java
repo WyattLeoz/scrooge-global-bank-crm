@@ -180,6 +180,12 @@ public class RequestCase {
         this.updatedAt = now;
     }
 
+    /** The client now has another agent, so the case goes with them. */
+    public void handOver(UUID userId, Instant now) {
+        this.assignedUserId = userId;
+        this.updatedAt = now;
+    }
+
     public void edit(String clientName, String clientRef, String details, Instant now) {
         if (clientName != null) {
             this.clientName = clientName;

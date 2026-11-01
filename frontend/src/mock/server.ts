@@ -683,6 +683,12 @@ route('POST', '/api/v1/client-reassignments', (req) => {
   });
 });
 
+// Cases live in the case service, which the mock workspace has no admin access to, so nothing moves here.
+route('POST', '/api/v1/cases/handovers', (req) => {
+  requireAdmin(authenticate(req));
+  return ok({ moved: [], stayed: 0 });
+});
+
 route('POST', '/api/v1/users/:id/promotion-transitions', (req, [id]) => {
   const actor = authenticate(req);
   requireRoot(actor);
@@ -1147,6 +1153,52 @@ route('POST', '/api/v1/mailbox/messages', (req) => {
 route('GET', '/api/v1/mailbox/client-memory', (req) => {
   requireAgent(authenticate(req));
   return ok({ reading: true, speaking: true });
+});
+
+// No calendar here: like the case service's seed provider, the Agent's first three clients by email get a review tomorrow at
+// 10:00 Singapore time, a call that ended an hour ago, and a renewal in three days.
+route('GET', '/api/v1/mailbox/client-memory/meetings', (req) => {
+  const actor = authenticate(req);
+  requireAgent(actor);
+  const mine = db.clients
+    .filter((c) => c.owningAgentId === actor.id && c.lifecycle !== 'DELETED' && c.email)
+    .sort((a, b) => a.email.localeCompare(b.email))
+    .slice(0, 3);
+  const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+  const tenTomorrow = Date.parse(`${sgDate(new Date())}T10:00:00+08:00`) + 24 * 3_600_000;
+  const made = [
+    { eventId: 'mock-agenda-review', title: 'Portfolio review', start: tenTomorrow, minutes: 45 },
+    { eventId: 'mock-agenda-call', title: 'Catch-up call', start: hour - 2 * 3_600_000, minutes: 60 },
+    { eventId: 'mock-agenda-renewal', title: 'Fixed deposit renewal', start: tenTomorrow + (2 * 24 + 5) * 3_600_000, minutes: 30 },
+  ];
+  const meetings = mine.map((c, i) => ({
+    eventId: `${made[i].eventId}-${i}`,
+    title: made[i].title,
+    startsAt: new Date(made[i].start).toISOString(),
+    endsAt: new Date(made[i].start + made[i].minutes * 60_000).toISOString(),
+    clientId: c.clientId,
+    clientName: `${c.firstName} ${c.lastName}`,
+  }));
+  const answered = db.meetingDebriefs ?? {};
+  return ok({
+    calendar: 'OK',
+    message: null,
+    upcoming: meetings.filter((m) => Date.parse(m.endsAt) > Date.now()).sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
+    toDebrief: meetings.filter((m) => Date.parse(m.endsAt) <= Date.now() && !answered[`${actor.id}|${m.eventId}|${m.clientId}`]),
+  });
+});
+
+route('POST', '/api/v1/mailbox/client-memory/meetings/debriefs', (req) => {
+  const actor = authenticate(req);
+  requireAgent(actor);
+  const { eventId, clientId, outcome } = req.body as { eventId?: string; clientId?: string; outcome?: string };
+  if (!eventId || !clientId || (outcome !== 'DEBRIEFED' && outcome !== 'DISMISSED')) {
+    throw new Problem(400, 'invalid-request', 'Invalid debrief', 'eventId, clientId and outcome are required.');
+  }
+  db.meetingDebriefs ??= {};
+  db.meetingDebriefs[`${actor.id}|${eventId}|${clientId}`] ??= outcome;
+  persist();
+  return noContent();
 });
 
 // No speech service here: a "mock:" address makes the app play scripted words instead of using the microphone.

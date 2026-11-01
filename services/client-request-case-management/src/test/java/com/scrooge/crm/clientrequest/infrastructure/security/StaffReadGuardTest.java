@@ -41,6 +41,13 @@ class StaffReadGuardTest {
                 assertThat(call("GET", path, role).getStatus()).isEqualTo(403);
         }
     }
+    @Test void bothAdministratorRolesCanMoveOpenCasesWithTransferredClientsAndNothingElse() throws Exception {
+        for (String role : new String[] {"ADMIN", "ROOT_ADMIN"}) {
+            assertThat(call("POST", "/api/v1/cases/handovers", role).getStatus()).as(role).isEqualTo(204);
+            assertThat(call("POST", "/api/v1/cases/handovers/extra", role).getStatus()).isEqualTo(403);
+            assertThat(call("POST", "/api/v1/cases", role).getStatus()).isEqualTo(403);
+        }
+    }
     @Test void anAgentRetainsTheirExistingActionsButUnknownRolesFailClosed() throws Exception {
         assertThat(call("PATCH", "/api/v1/cases/CASE-2026-1", "AGENT").getStatus()).isEqualTo(204);
         assertThat(call("POST", "/api/v1/cases", "AGENT").getStatus()).isEqualTo(204);

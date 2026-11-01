@@ -49,6 +49,7 @@ import { isNricFormat, normalizeNric } from '@/lib/nric';
 import { TransactionPanel } from '@/pages/transactions/TransactionPanel';
 import { NotesPanel, PinnedFacts, useClientNotes } from './ClientNotes';
 import { ClientMemoryDialog } from '@/components/memory/ClientMemoryDialog';
+import { NextMeetingBrief } from '@/components/memory/MeetingBrief';
 import { genderLabel } from './shared';
 import { ContactHistory } from './ContactHistory';
 
@@ -347,6 +348,7 @@ export function ClientDetailPage() {
         </MetricCard>
       </div>
 
+      {canWrite && <NextMeetingBrief clientId={c.clientId} firstName={c.firstName} />}
       <PinnedFacts clientId={c.clientId} firstName={c.firstName} canWrite={canWrite} />
 
       <Tabs

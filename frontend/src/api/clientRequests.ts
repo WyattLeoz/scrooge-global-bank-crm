@@ -495,6 +495,14 @@ export function createCasesApi(agentId: string) {
     },
     /** My open and recently completed cases, for warnings and check-ins on Follow-ups. */
     byClient: () => call<ClientCases>(agentId, '/cases/by-client'),
+    /**
+     * Admins, after a client transfer: each open case of the agent the clients came from goes to the agent Client
+     * Management now gives its client. The mock workspace has no admin case service, so nothing moves there.
+     */
+    handOver: (fromAgentId: string) =>
+      API_MODE === 'mock'
+        ? request<CaseHandover>('/api/v1/cases/handovers', { method: 'POST', body: { fromAgentId }, userInitiated: true })
+        : call<CaseHandover>(agentId, '/cases/handovers', { method: 'POST', body: { fromAgentId } }),
     priorityRules: () => call<AgentPriorityRules>(agentId, '/cases/priority-rules'),
     savePriorityRules: (rules: PriorityRule[]) =>
       call<AgentPriorityRules>(agentId, '/cases/priority-rules', { method: 'PUT', body: { rules } }),
@@ -562,6 +570,16 @@ export function createMailboxApi(agentId: string) {
       API_MODE === 'mock'
         ? request<MemoryReading>('/api/v1/mailbox/client-memory/readings', { method: 'POST', body, userInitiated: true })
         : call<MemoryReading>(agentId, '/mailbox/client-memory/readings', { method: 'POST', body }),
+    /** Meetings with the Agent's clients from their own calendar, for the brief; the mock workspace answers it locally. */
+    agenda: () =>
+      API_MODE === 'mock'
+        ? request<ClientAgenda>('/api/v1/mailbox/client-memory/meetings')
+        : call<ClientAgenda>(agentId, '/mailbox/client-memory/meetings'),
+    /** The Agent debriefed a meeting that ended, or had nothing to add, so it is not asked about again. */
+    answerDebrief: (body: { eventId: string; clientId: string; outcome: 'DEBRIEFED' | 'DISMISSED' }) =>
+      API_MODE === 'mock'
+        ? request<void>('/api/v1/mailbox/client-memory/meetings/debriefs', { method: 'POST', body, userInitiated: true })
+        : call<void>(agentId, '/mailbox/client-memory/meetings/debriefs', { method: 'POST', body }),
     /** Whether reading and speaking client memory are switched on; the mock workspace answers it locally. */
     memoryOptions: () =>
       API_MODE === 'mock'
@@ -708,6 +726,33 @@ export interface MemoryReading {
   /** Absent from a case service older than case proposals. */
   issues?: ProposedIssue[];
   modelId: string;
+}
+
+/** Case numbers that went with their clients to a new agent, and how many open cases stayed. */
+export interface CaseHandover {
+  moved: string[];
+  stayed: number;
+}
+
+/** One of the Agent's clients at a meeting in their own Google Calendar. */
+export interface ClientMeeting {
+  eventId: string;
+  title: string;
+  startsAt: string;
+  endsAt: string | null;
+  clientId: string;
+  clientName: string;
+}
+
+/**
+ * The Agent's meetings with their clients: `upcoming` in the next 7 days, and `toDebrief` ended in the last 48 hours and
+ * not yet debriefed or dismissed. `message` says why the calendar couldn't be read.
+ */
+export interface ClientAgenda {
+  calendar: 'OK' | 'NOT_CONNECTED' | 'UNAVAILABLE';
+  message: string | null;
+  upcoming: ClientMeeting[];
+  toDebrief: ClientMeeting[];
 }
 
 export interface ReadMemoryRequest {

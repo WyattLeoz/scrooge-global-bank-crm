@@ -25,6 +25,8 @@ export interface MockDb {
   /** The Gmail address each user has connected; absent means not connected. */
   gmail?: Record<string, string>;
   verificationTokens?: Record<string, { clientId: string; expiresAt: string; usedAt?: string }>;
+  /** Each Agent's answer to a debrief prompt, keyed by "agentId|eventId|clientId". */
+  meetingDebriefs?: Record<string, 'DEBRIEFED' | 'DISMISSED'>;
 }
 
 export const LEGAL_ENTITY = 'SG';

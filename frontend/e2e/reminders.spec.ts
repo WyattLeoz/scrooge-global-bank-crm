@@ -87,6 +87,7 @@ test('a note with a remind-me date for today shows on Overview and the calendar'
 
   await page.getByRole('navigation').getByRole('link', { name: 'Overview' }).click();
   await page
+    .getByRole('list', { name: / follow-ups$/ })
     .getByRole('button', { name: /Amelia Tan/ })
     .first()
     .click();

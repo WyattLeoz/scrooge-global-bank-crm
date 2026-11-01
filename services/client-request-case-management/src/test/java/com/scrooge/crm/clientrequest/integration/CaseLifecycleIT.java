@@ -2,6 +2,7 @@ package com.scrooge.crm.clientrequest.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 import com.scrooge.crm.clientrequest.domain.CaseAttachment;
 import com.scrooge.crm.clientrequest.domain.CaseDeadlines;
@@ -16,6 +17,7 @@ import com.scrooge.crm.clientrequest.domain.RequestCase;
 import com.scrooge.crm.clientrequest.domain.RequirementCode;
 import com.scrooge.crm.clientrequest.domain.RequirementStatus;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import com.scrooge.crm.clientrequest.domain.CaseEventType;
@@ -209,15 +211,18 @@ class CaseLifecycleIT {
         assertThat(opened.dueAt()).isEqualTo(CaseDeadlines.dueAt(RequestCategory.PERSONAL_DETAILS_CHANGE, opened.createdAt()));
 
         CaseDetail recategorised = service.edit(number, "agent-1", new UpdateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, null, null, null));
+        // The service works from the stored createdAt, which Postgres keeps to the microsecond.
         assertThat(recategorised.view().requestCase().dueAt())
-            .isEqualTo(CaseDeadlines.dueAt(RequestCategory.TRANSACTION_DISPUTE, opened.createdAt()));
+            .isCloseTo(CaseDeadlines.dueAt(RequestCategory.TRANSACTION_DISPUTE, opened.createdAt()), within(1, ChronoUnit.MICROS));
         assertThat(recategorised.view().deadline()).isEqualTo(CaseDeadlines.State.ON_TRACK);
 
         Instant agreed = opened.createdAt().plus(java.time.Duration.ofDays(10));
         CaseDetail moved = service.edit(number, "agent-1", new UpdateCaseCommand(null, null, null, null, agreed));
         assertThat(moved.view().requestCase().dueAt()).isEqualTo(agreed);
         assertThat(moved.timeline()).extracting(e -> e.note()).anyMatch(note -> note != null && note.startsWith("Due date changed from"));
-        assertThatThrownBy(() -> service.edit(number, "agent-1", new UpdateCaseCommand(null, null, null, null, opened.createdAt())))
+        // Before the case opened. Not the opening time itself: the stored one can be a fraction of a microsecond earlier.
+        assertThatThrownBy(() -> service.edit(number, "agent-1",
+            new UpdateCaseCommand(null, null, null, null, opened.createdAt().minusSeconds(1))))
             .isInstanceOf(CaseValidationException.class);
     }
 
@@ -277,7 +282,8 @@ class CaseLifecycleIT {
         jdbc.execute("set search_path to client_request; " + backfill + " WHERE id = '" + opened.id() + "'");
 
         Instant backfilled = jdbc.queryForObject("select due_at from client_request.request_case where id = ?", Instant.class, opened.id());
-        assertThat(backfilled).isEqualTo(CaseDeadlines.dueAt(opened.category(), opened.createdAt()).truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+        // Postgres rounds the stored createdAt to the microsecond, so the two can differ by one.
+        assertThat(backfilled).isCloseTo(CaseDeadlines.dueAt(opened.category(), opened.createdAt()), within(1, ChronoUnit.MICROS));
     }
 
     @Test

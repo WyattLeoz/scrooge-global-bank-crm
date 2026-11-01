@@ -9,8 +9,13 @@ import java.net.URI;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -25,6 +30,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 class GoogleCalendarAdapter implements CalendarPort {
 
     static final int MAX_EVENTS = 20;
+    /** A week and a half of a busy agent's calendar. */
+    static final int MAX_AGENDA_EVENTS = 100;
 
     private final RestClient http;
     private final String base;
@@ -51,13 +58,45 @@ class GoogleCalendarAdapter implements CalendarPort {
 
     @Override
     public List<CalendarEvent> events(String accessToken, String clientEmail, Instant from, Instant to) {
-        URI uri = UriComponentsBuilder.fromUriString(base + "/calendar/v3/calendars/primary/events")
-            .queryParam("q", clientEmail)
+        return list(accessToken, UriComponentsBuilder.fromUriString(base + "/calendar/v3/calendars/primary/events")
+            .queryParam("q", clientEmail), from, to, MAX_EVENTS).stream()
+            .filter(event -> event.attendees() != null && event.attendees().stream()
+                .anyMatch(attendee -> attendee.email() != null && attendee.email().equalsIgnoreCase(clientEmail)))
+            .map(GoogleCalendarAdapter::toEvent)
+            .filter(event -> event.start() != null)
+            .sorted(Comparator.comparing(CalendarEvent::start))
+            .toList();
+    }
+
+    /** One read of the whole window: searching once per client would cost a call each. */
+    @Override
+    public List<AgendaEvent> agenda(String accessToken, Set<String> clientEmails, Instant from, Instant to) {
+        List<AgendaEvent> found = new ArrayList<>();
+        for (Event event : list(accessToken, UriComponentsBuilder.fromUriString(base + "/calendar/v3/calendars/primary/events"),
+                from, to, MAX_AGENDA_EVENTS)) {
+            Set<String> clients = event.attendees() == null ? Set.of() : event.attendees().stream()
+                .map(Attendee::email)
+                .filter(Objects::nonNull)
+                .map(email -> email.strip().toLowerCase(Locale.ROOT))
+                .filter(clientEmails::contains)
+                .collect(Collectors.toSet());
+            CalendarEvent timed = toEvent(event);
+            if (!clients.isEmpty() && timed.start() != null) {
+                found.add(new AgendaEvent(timed.id(), timed.title(), timed.start(), timed.end(), clients));
+            }
+        }
+        found.sort(Comparator.comparing(AgendaEvent::start));
+        return found;
+    }
+
+    /** Timed and all-day events in the window, cancelled ones left out. */
+    private List<Event> list(String accessToken, UriComponentsBuilder query, Instant from, Instant to, int max) {
+        URI uri = query
             .queryParam("timeMin", from)
             .queryParam("timeMax", to)
             .queryParam("singleEvents", true)
             .queryParam("orderBy", "startTime")
-            .queryParam("maxResults", MAX_EVENTS)
+            .queryParam("maxResults", max)
             .build().encode().toUri();
         EventList list;
         try {
@@ -73,14 +112,7 @@ class GoogleCalendarAdapter implements CalendarPort {
         if (list == null || list.items() == null) {
             return List.of();
         }
-        return list.items().stream()
-            .filter(event -> !"cancelled".equals(event.status()))
-            .filter(event -> event.attendees() != null && event.attendees().stream()
-                .anyMatch(attendee -> attendee.email() != null && attendee.email().equalsIgnoreCase(clientEmail)))
-            .map(GoogleCalendarAdapter::toEvent)
-            .filter(event -> event.start() != null)
-            .sorted(Comparator.comparing(CalendarEvent::start))
-            .toList();
+        return list.items().stream().filter(event -> !"cancelled".equals(event.status())).toList();
     }
 
     private static CalendarEvent toEvent(Event event) {

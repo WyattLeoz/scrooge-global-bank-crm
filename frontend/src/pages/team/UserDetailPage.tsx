@@ -1,14 +1,26 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, KeyRound, Mail, MailPlus, PencilLine, Power, ShieldMinus, ShieldQuestion, Trash2, UserCheck } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  Ban,
+  KeyRound,
+  Mail,
+  MailPlus,
+  PencilLine,
+  Power,
+  ShieldMinus,
+  ShieldQuestion,
+  Trash2,
+  UserCheck,
+} from 'lucide-react';
 import { API_MODE } from '@/api/http';
 import type { CrmUser, EmailChangeRequest } from '@/api/types';
 import { userManagement } from '@/api/userManagement';
 import { useCurrentUser } from '@/auth/session';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { Chip, UserStatusPill } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
 import { Card, DataRow, MetricCard, PageHeader } from '@/components/ui/Card';
 import { TextField } from '@/components/ui/Field';
 import { CopyId, ErrorPanel, Notice, PageSkeleton } from '@/components/ui/misc';
@@ -276,6 +288,18 @@ function UserDetail({ user }: { user: CrmUser }) {
             <Card className="border-rose-200 lg:col-span-2">
               <div className="divide-y divide-line-subtle">
                 <h2 className="eyebrow px-5 pt-5 pb-3 text-rose-600!">Lifecycle</h2>
+                {user.role === 'AGENT' && (
+                  <ActionRow
+                    icon={<ArrowRightLeft className="size-4" />}
+                    title="Hand over clients"
+                    text="Move this agent's clients, with their open cases, to another agent. Do this before disabling them."
+                    action={
+                      <ButtonLink size="sm" to={`/app/clients/transfers?owner=${encodeURIComponent(user.id)}`}>
+                        Hand over
+                      </ButtonLink>
+                    }
+                  />
+                )}
                 {user.status === 'ACTIVE' && (
                   <ActionRow
                     icon={<Ban className="size-4" />}

@@ -114,11 +114,14 @@ def check_demo_seed(database, store):
     from datetime import datetime, timezone
     agents = ['3f2b8c1e-7a44-4c1d-9e0f-1a2b3c4d5e6f', '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d']
     now = datetime.now(timezone.utc)
+    expected = sum(len(seed_demo.agent_dataset(agent, index, now)[0]) for index, agent in enumerate(agents))
     with seed_demo.connect(database) as connection:
-        assert seed_demo.seed(connection, agents, 'sg', now) == 2, 'Demo seed did not seed both Agents'
+        added, _ = seed_demo.seed(connection, agents, 'sg', now)
+        assert added == expected, f'Demo seed added {added} clients, not {expected} for both Agents'
         counts = [connection.execute(f'SELECT count(*) FROM client_management.{table}').fetchone()[0]
                   for table in ('client', 'bank_account', 'bank_transaction')]
-        assert seed_demo.seed(connection, agents, 'sg', now) == 0, 'Repeat demo seed seeded again'
+        added, _ = seed_demo.seed(connection, agents, 'sg', now)
+        assert added == 0, 'Repeat demo seed seeded again'
         assert counts == [connection.execute(f'SELECT count(*) FROM client_management.{table}').fetchone()[0]
                           for table in ('client', 'bank_account', 'bank_transaction')], 'Repeat demo seed added rows'
     with psycopg.connect(host=os.environ['DB_HOST'], port=os.environ.get('PGPORT', '5432'), dbname=database,

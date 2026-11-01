@@ -70,6 +70,16 @@ class StaffReadScopeAdapterTest {
         var request = new MockHttpServletRequest("GET", "/api/v1/cases"); request.addHeader("X-Role", "ADMIN");
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         assertThat(scope.isAdministrator()).isFalse();
+        assertThat(scope.isAdministratorCaller()).isFalse();
         assertThat(scope.clientIds()).isEmpty();
+    }
+    @Test void anAdministratorCallerIsKnownFromTheLiveRoleWhateverTheMethod() {
+        for (String role : new String[] {"ADMIN", "ROOT_ADMIN", "AGENT"}) {
+            var request = new MockHttpServletRequest("POST", "/api/v1/cases/handovers");
+            request.setAttribute(StaffReadGuard.ROLE, role);
+            RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+            assertThat(scope.isAdministratorCaller()).as(role).isEqualTo(!"AGENT".equals(role));
+            assertThat(scope.isAdministrator()).as("reads stay GET-only").isFalse();
+        }
     }
 }

@@ -2,6 +2,7 @@ package com.scrooge.crm.clientrequest.domain.meetings;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 
 /** The agent's own Google Calendar, read with the access token minted from their Gmail connection. */
 public interface CalendarPort {
@@ -17,6 +18,20 @@ public interface CalendarPort {
     /** Events in the window that have the client among their attendees, earliest first. */
     List<CalendarEvent> events(String accessToken, String clientEmail, Instant from, Instant to);
 
+    /**
+     * Events in the window that have any of these clients (lower-cased emails) among their attendees, earliest first, each
+     * with the clients it has. For the pre-meeting brief and the prompt to debrief after a meeting.
+     */
+    List<AgendaEvent> agenda(String accessToken, Set<String> clientEmails, Instant from, Instant to);
+
     record CalendarEvent(String id, String title, Instant start, Instant end) {
+    }
+
+    /** {@code clientEmails} are the given client emails among the attendees, lower-cased. */
+    record AgendaEvent(String id, String title, Instant start, Instant end, Set<String> clientEmails) {
+
+        public AgendaEvent {
+            clientEmails = Set.copyOf(clientEmails);
+        }
     }
 }

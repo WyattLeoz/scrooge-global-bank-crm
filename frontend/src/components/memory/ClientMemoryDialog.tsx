@@ -57,10 +57,16 @@ export function ClientMemoryDialog({
   open,
   onClose,
   client,
+  meetingDay,
+  onRead,
 }: {
   open: boolean;
   onClose: () => void;
   client?: { clientId: string; firstName: string; lastName?: string };
+  /** The day of the meeting being debriefed, when the Agent came from a calendar prompt; today otherwise. */
+  meetingDay?: string;
+  /** Called once what the Agent gave has been read, whatever was found in it. */
+  onRead?: () => void;
 }) {
   const me = useCurrentUser();
   const mailbox = useMailboxApi();
@@ -86,7 +92,7 @@ export function ClientMemoryDialog({
   const setSource = (value: Mode) => setChosenMode(value);
   const [text, setText] = useState('');
   const [chosenSpeaker, setChosenSpeaker] = useState<string | null>(null);
-  const [meetingDate, setMeetingDate] = useState(today);
+  const [meetingDate, setMeetingDate] = useState(meetingDay ?? today);
   const [fileNote, setFileNote] = useState<string | null>(null);
   const [reading, setReading] = useState<MemoryReading | null>(null);
   const [choices, setChoices] = useState<Choice[]>([]);
@@ -122,6 +128,7 @@ export function ClientMemoryDialog({
           note: (remindOn: string | null) => promiseNote(p, result.meetingDate, remindOn),
         })),
       ]);
+      onRead?.();
     },
   });
 
@@ -167,7 +174,7 @@ export function ClientMemoryDialog({
     setPickedClient('');
     setText('');
     setChosenSpeaker(null);
-    setMeetingDate(today);
+    setMeetingDate(meetingDay ?? today);
     setFileNote(null);
     setReading(null);
     setChoices([]);

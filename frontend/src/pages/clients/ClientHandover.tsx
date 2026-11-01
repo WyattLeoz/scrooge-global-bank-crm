@@ -1,16 +1,17 @@
 import { useDeferredValue, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, ArrowRightLeft, Users } from 'lucide-react';
 import { clientManagement } from '@/api/clientManagement';
 import type { Client } from '@/api/types';
+import { useCasesApi } from '@/api/useCasesApi';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { LifecycleStatus } from '@/components/ui/Badge';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Card, PageHeader } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { SearchInput, SelectField } from '@/components/ui/Field';
-import { EmptyState, ErrorPanel, Monogram } from '@/components/ui/misc';
+import { EmptyState, ErrorPanel, Monogram, Notice } from '@/components/ui/misc';
 import { Pagination } from '@/components/ui/Pagination';
 import { useToast } from '@/components/ui/Toast';
 import { initials } from '@/lib/format';
@@ -52,6 +53,7 @@ export function ClientTransferPage() {
 function ClientTransferWorkspace({ owner, onOwnerChange }: { owner: string; onOwnerChange: (value: string) => void }) {
   const cache = useQueryClient();
   const toast = useToast();
+  const casesApi = useCasesApi();
   const directory = useAgentDirectory();
   const owners = useQuery({ queryKey: ['clients', 'owners'], queryFn: clientManagement.owners });
   const [search, setSearch] = useState('');
@@ -84,6 +86,16 @@ function ClientTransferWorkspace({ owner, onOwnerChange }: { owner: string; onOw
     const user = directory.data?.find((u) => u.id === id);
     return user ? `${user.firstName} ${user.lastName}` : `Agent ${id}`;
   };
+  // The clients' open cases follow them to their new agent, read back from Client Management by the case service.
+  const moveCases = useMutation({
+    mutationFn: (from: string) => casesApi.handOver(from),
+    onSuccess: (handover) => {
+      if (handover.moved.length > 0) {
+        toast(`${handover.moved.length} open ${handover.moved.length === 1 ? 'case' : 'cases'} moved with them.`);
+        void cache.invalidateQueries({ queryKey: ['cases'] });
+      }
+    },
+  });
   const source = directory.data?.find((u) => u.id === owner);
   const sourceIds = Array.from(new Set([...(owners.data ?? []), ...(owner ? [owner] : [])]));
   const receivers = (directory.data ?? []).filter((u) => u.role === 'AGENT' && u.status === 'ACTIVE' && u.id !== owner);
@@ -183,6 +195,20 @@ function ClientTransferWorkspace({ owner, onOwnerChange }: { owner: string; onOw
           </div>
         </div>
       </Card>
+      {moveCases.isError && moveCases.variables && (
+        <div className="mb-6">
+          <Notice tone="amber">
+            <span className="flex flex-wrap items-center justify-between gap-3">
+              <span>
+                The clients moved, but their open cases are still with {label(moveCases.variables)}. Their new agent can't see them yet.
+              </span>
+              <Button size="sm" onClick={() => moveCases.mutate(moveCases.variables)}>
+                Move open cases
+              </Button>
+            </span>
+          </Notice>
+        </div>
+      )}
       {owners.isError && <ErrorPanel error={owners.error} onRetry={() => void owners.refetch()} />}
       {directory.isError && <ErrorPanel error={directory.error} onRetry={() => void directory.refetch()} />}
       {total.isError && <ErrorPanel error={total.error} onRetry={() => void total.refetch()} />}
@@ -366,6 +392,7 @@ function ClientTransferWorkspace({ owner, onOwnerChange }: { owner: string; onOw
           setPage(0);
           toast(`${result.transferredCount} clients reassigned.`);
           void cache.invalidateQueries({ queryKey: ['clients'] });
+          moveCases.mutate(owner);
         }}
       />
     </>

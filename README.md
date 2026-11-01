@@ -22,6 +22,7 @@ Everything below runs on the shared dev environment unless it is marked as a pre
 
 - **Clients:** Agents create and edit their own clients, record a manual identity review, and soft-delete. Admins see all clients in their legal entity, read-only.
 - **Client notes:** Agents keep notes about each client and pin up to 8 short facts, such as "Best reached after 6pm", that stay in view on the client page. Admins read them. Every change is audited.
+- **Handing over clients:** Admins move an Agent's clients to another agent, from Clients or from the Agent's page in Team. The clients' open cases go with them, each with a timeline entry, so the new agent picks up where the old one left off.
 - **Bank accounts** for each client, with their lifecycle.
 - **Transactions** imported every hour from the core banking system, read-only.
 - Every change goes to the audit log, and each legal entity's data is kept apart.
@@ -49,7 +50,7 @@ Everything below runs on the shared dev environment unless it is marked as a pre
 - **Similar cases:** beside an open case, how the Agent's own closed cases in that category ended in the last year: completed or rejected, how long they took, which checklist items were needed, and the closest three to open. Only fixed fields are shown, never another case's emails or notes.
 - **On Follow-ups:** while a case is open, the client's follow-ups carry a warning, so no one pitches a product to a client waiting on a fix. Three days after a case is completed, a check-in is added.
 - **Cases from conversations:** when a client raises a problem in a meeting or a call, Client Memory proposes it as a case: a disputed charge, a change of details, or a question the Agent couldn't answer, with the client's words. The Agent opens it with one click, and its timeline says it was proposed by AI. A charge the client questions is always proposed as a dispute, checked in code. Nothing opens on its own.
-- **Who sees what:** Agents see only their own cases. Admins see all cases for clients in their legal entity, read-only.
+- **Who sees what:** Agents see only their own cases. Admins see all cases for clients in their legal entity, read-only; the one change they make is moving open cases along with clients they hand over.
 
 ### Client Memory (Agents)
 
@@ -63,6 +64,8 @@ Client Memory keeps what clients share and brings it back at the right time.
 - **Follow-ups board:** the clients to get back to, in Overdue, Today and This week columns. Reasons are birthdays, ages 55 and 65, years with the bank, notes and promises with a remind-me day, callbacks, and a check-in three days after one of their cases is completed. A client with an open case is marked, so the conversation starts there. Each client shows once with every reason; Overview shows the most pressing five.
 - **Following up:** a client's row opens a side panel with why now and their pinned facts. The Agent records how they reached them (call, email from their own Gmail, SMS or in person) and how it went. Saving adds it to the client's contact history, books any callback, and marks the reasons done; with no answer they stay. Reasons can also be snoozed.
 - **Calendar:** the same birthdays, milestones, anniversaries, callbacks and note reminders by day.
+- **Before a meeting:** Overview lists the Agent's meetings with their clients in the next 7 days, read from their own Google Calendar, each with a brief: pinned facts, notes and promises due by the meeting day, open cases, and the last contact. The client's page shows the same brief before their next meeting. The brief is put together by fixed rules, with no AI, and nothing from the calendar is stored.
+- **After a meeting:** for 48 hours after a meeting with a client ends, Overview asks the Agent to debrief it while it's fresh. **Debrief** opens Add to memory for that client and day; **Nothing to add** puts it away. Each meeting is asked about once.
 
 ### Getting around
 

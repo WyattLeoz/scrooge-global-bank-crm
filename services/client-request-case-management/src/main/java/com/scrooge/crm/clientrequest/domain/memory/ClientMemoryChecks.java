@@ -45,7 +45,7 @@ public final class ClientMemoryChecks {
         {"moments": [{"kind": "FAMILY", "about": "Daughter Rachel's wedding", "quote": "exact words",
           "when": {"year": null, "month": 3, "day": null, "weekday": null, "inDays": null, "inWeeks": null, "inMonths": null}}],
          "promises": [{"what": "Send the new fixed deposit rates", "quote": "exact words", "when": {"weekday": "FRIDAY"}}],
-         "issues": [{"category": "TRANSACTION_DISPUTE", "about": "Charged twice at Lazada", "quote": "exact words"}]}
+         "issues": [{"category": "TRANSACTION_DISPUTE", "about": "the problem in a few words", "quote": "exact words"}]}
         moments: things in the client's life worth remembering, at most 8. kind is FAMILY (family events and people),
         PERSONAL (their own milestones, health, travel, hobbies, worries), PREFERENCE (how they like to be contacted or
         served), or FOLLOW_UP (money matters and plans to come back to, such as a deposit maturing, a home or car purchase,
@@ -54,9 +54,10 @@ public final class ClientMemoryChecks {
         issues: problems the CLIENT raised that the bank has to act on, each a possible case, at most 3. category is
         TRANSACTION_DISPUTE (a charge they don't recognise, were charged twice or the wrong amount for, want refunded, or a
         lost or stolen card), PERSONAL_DETAILS_CHANGE (they moved, or changed their name, phone or email) or GENERAL_ENQUIRY
-        (a question about their own accounts the agent could not answer there and then). A charge the client questions is
-        always TRANSACTION_DISPUTE, never GENERAL_ENQUIRY. about is a short label of at most 10 words. Leave out anything
-        already sorted out in the conversation, and products the client asked about.
+        (a question about their own accounts the agent could not answer there and then, such as why a transfer was slow).
+        A charge the client questions is always TRANSACTION_DISPUTE, never GENERAL_ENQUIRY. about is a short label of at
+        most 10 words, in your own words about this conversation. Leave out problems the agent already explained and the
+        client accepted, and products the client asked about.
         quote must be exact words copied from one line, never reworded or joined across lines.
         when: only what the line says about time, counted by you from nothing: month and day as numbers when a date or
         month is said (year only if said), weekday in capitals for "on Friday" or "by Friday", inDays for "tomorrow" (1) or

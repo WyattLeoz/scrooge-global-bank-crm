@@ -65,7 +65,10 @@ class CaseProposalEvals {
                 Optional<ClientMemoryChecks.Found> checked = ClientMemoryChecks.check(answer, parsed, agent, MEETING, MEETING, timed);
                 if (checked.isEmpty()) {
                     unusable++;
-                    report.append("- ").append(id).append(" run ").append(run + 1).append(": unusable answer\n");
+                    // The conversations are synthetic, so the answer can go in the report to show what went wrong.
+                    String shown = answer == null ? "(none)" : answer.length() > 2_000 ? answer.substring(0, 2_000) + " …" : answer;
+                    report.append("- ").append(id).append(" run ").append(run + 1).append(": unusable answer\n\n```\n")
+                        .append(shown).append("\n```\n\n");
                     continue;
                 }
                 List<ClientMemoryChecks.Issue> issues = checked.get().issues();

@@ -1,7 +1,9 @@
 package com.scrooge.crm.clientrequest.api;
 
+import com.scrooge.crm.clientrequest.api.dto.MeetingDebriefRequest;
 import com.scrooge.crm.clientrequest.api.dto.ReadClientMemoryRequest;
 import com.scrooge.crm.clientrequest.api.dto.StartSpeechRequest;
+import com.scrooge.crm.clientrequest.domain.memory.ClientAgendaService;
 import com.scrooge.crm.clientrequest.domain.memory.ClientMemoryService;
 import com.scrooge.crm.clientrequest.domain.memory.SpeechToTextPort;
 import jakarta.validation.Valid;
@@ -24,15 +26,33 @@ import org.springframework.web.bind.annotation.RestController;
 public class ClientMemoryController {
 
     private final ClientMemoryService memory;
+    private final ClientAgendaService agenda;
 
-    public ClientMemoryController(ClientMemoryService memory) {
+    public ClientMemoryController(ClientMemoryService memory, ClientAgendaService agenda) {
         this.memory = memory;
+        this.agenda = agenda;
     }
 
     /** Whether reading and speaking are switched on here, so the app offers only what works. */
     @GetMapping
     ClientMemoryService.Options options() {
         return memory.options();
+    }
+
+    /**
+     * The agent's meetings with their own clients from their own calendar: the next 7 days, for a brief before each, and
+     * the last 48 hours, for a prompt to debrief each.
+     */
+    @GetMapping("/meetings")
+    ClientAgendaService.Agenda meetings(Authentication caller) {
+        return agenda.agenda(caller.getName());
+    }
+
+    /** The agent debriefed a meeting with a client or had nothing to add, so it is not asked about again. */
+    @PostMapping("/meetings/debriefs")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void debriefed(@Valid @RequestBody MeetingDebriefRequest request, Authentication caller) {
+        agenda.record(caller.getName(), request.eventId(), request.clientId().strip(), request.outcome());
     }
 
     /** A short-lived address the browser opens to stream the agent's spoken notes to speech to text; no audio comes here. */

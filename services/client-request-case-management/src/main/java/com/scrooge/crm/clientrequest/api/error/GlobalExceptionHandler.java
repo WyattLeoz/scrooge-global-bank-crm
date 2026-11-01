@@ -5,6 +5,8 @@ import com.scrooge.crm.clientrequest.domain.CaseLockedException;
 import com.scrooge.crm.clientrequest.domain.CaseNotFoundException;
 import com.scrooge.crm.clientrequest.domain.CaseNotRepliableException;
 import com.scrooge.crm.clientrequest.domain.context.ProfileUpdateException;
+import com.scrooge.crm.clientrequest.domain.handover.CaseHandoverService;
+import com.scrooge.crm.clientrequest.domain.handover.ClientOwnersPort;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingNoteException;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceException;
@@ -119,6 +121,18 @@ public class GlobalExceptionHandler {
                     "The client's profile could not be updated. Try again shortly." + unchanged, request);
             }
         };
+    }
+
+    @ExceptionHandler(CaseHandoverService.AdminsOnly.class)
+    ResponseEntity<ProblemDetail> handleHandoverAdminsOnly(CaseHandoverService.AdminsOnly exception, HttpServletRequest request) {
+        return respond(HttpStatus.FORBIDDEN, "handover-admins-only", "Admins only", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(ClientOwnersPort.Unavailable.class)
+    ResponseEntity<ProblemDetail> handleOwnersUnavailable(ClientOwnersPort.Unavailable exception, HttpServletRequest request) {
+        log.warn("client owners unavailable: {}", exception.getMessage());
+        return respond(HttpStatus.BAD_GATEWAY, "client-management-unavailable", "Client Management unavailable",
+            "The clients' agents could not be read, so no cases were moved. Try again shortly.", request);
     }
 
     @ExceptionHandler(MeetingNoteException.class)

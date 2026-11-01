@@ -9,11 +9,13 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import com.scrooge.crm.clientrequest.domain.meetings.CalendarPort.AgendaEvent;
 import com.scrooge.crm.clientrequest.domain.meetings.CalendarPort.CalendarEvent;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceException;
 import com.scrooge.crm.clientrequest.infrastructure.config.MeetingsProperties;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -55,6 +57,31 @@ class GoogleCalendarAdapterTest {
 
         assertThat(events).extracting(CalendarEvent::id).containsExactly("early", "late");
         assertThat(events.getFirst().start()).isEqualTo(Instant.parse("2026-10-03T02:00:00Z"));
+    }
+
+    @Test
+    void theAgendaIsOneReadOfTheWindowKeepingEventsWithAnyOfTheClients() {
+        server.expect(requestTo(startsWith("https://cal.test/calendar/v3/calendars/primary/events")))
+            .andExpect(request -> assertThat(request.getURI().getQuery()).doesNotContain("q="))
+            .andExpect(queryParam("maxResults", "100"))
+            .andExpect(header("Authorization", "Bearer token-1"))
+            .andRespond(withSuccess("""
+                {"items":[
+                  {"id":"both","summary":"Family review","start":{"dateTime":"2026-10-10T03:00:00Z"},"end":{"dateTime":"2026-10-10T04:00:00Z"},
+                   "attendees":[{"email":"Jane.Tan@Example.com"},{"email":"bala.kumar@example.com"},{"email":"rm@example.com"}]},
+                  {"id":"team","summary":"Team sync","start":{"dateTime":"2026-10-09T03:00:00Z"},
+                   "attendees":[{"email":"someone.else@example.com"}]},
+                  {"id":"cancelled","summary":"Dropped","status":"cancelled","start":{"dateTime":"2026-10-08T03:00:00Z"},
+                   "attendees":[{"email":"jane.tan@example.com"}]},
+                  {"id":"early","summary":"Card review","start":{"dateTime":"2026-10-03T10:00:00+08:00"},
+                   "attendees":[{"email":"bala.kumar@example.com"}]}
+                ]}""", MediaType.APPLICATION_JSON));
+
+        List<AgendaEvent> agenda = adapter.agenda("token-1", Set.of("jane.tan@example.com", "bala.kumar@example.com"), FROM, TO);
+
+        assertThat(agenda).extracting(AgendaEvent::id).containsExactly("early", "both");
+        assertThat(agenda.getLast().clientEmails()).containsExactlyInAnyOrder("jane.tan@example.com", "bala.kumar@example.com");
+        assertThat(agenda.getLast().title()).isEqualTo("Family review");
     }
 
     @Test

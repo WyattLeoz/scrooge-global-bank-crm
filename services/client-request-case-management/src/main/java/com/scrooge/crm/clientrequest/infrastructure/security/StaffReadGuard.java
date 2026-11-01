@@ -40,9 +40,12 @@ public class StaffReadGuard {
                     String role = staff.role();
                     request.setAttribute(ROLE, role);
                     if (staff.userId() != null) request.setAttribute(USER_ID, staff.userId());
-                    if (!"AGENT".equals(role) && !(("ADMIN".equals(role) || "ROOT_ADMIN".equals(role)) && "GET".equals(request.getMethod()) &&
-                        request.getRequestURI().substring(request.getContextPath().length()).matches(
-                            "/api/v1/cases(?:/[^/]+(?:/meetings)?)?"))) {
+                    String path = request.getRequestURI().substring(request.getContextPath().length());
+                    boolean admin = "ADMIN".equals(role) || "ROOT_ADMIN".equals(role);
+                    boolean read = "GET".equals(request.getMethod()) && path.matches("/api/v1/cases(?:/[^/]+(?:/meetings)?)?");
+                    // After a client transfer, an admin moves the clients' open cases to their new agents.
+                    boolean handover = "POST".equals(request.getMethod()) && path.equals("/api/v1/cases/handovers");
+                    if (!"AGENT".equals(role) && !(admin && (read || handover))) {
                         problem(response, 403); return;
                     }
                 } catch (org.springframework.web.client.RestClientResponseException e) {

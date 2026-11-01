@@ -7,6 +7,7 @@ import { outreach } from '@/api/outreach';
 import type { Client, VerificationStatus } from '@/api/types';
 import { userManagement } from '@/api/userManagement';
 import { FollowUpsCard } from '@/components/followUps/FollowUpsCard';
+import { MeetingBriefsCard } from '@/components/memory/MeetingBrief';
 import { useCurrentUser } from '@/auth/session';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { LifecycleStatus, OutcomePill, Pill, UserStatusPill, VerificationPill } from '@/components/ui/Badge';
@@ -206,6 +207,8 @@ function AgentOverview() {
           />
         </div>
       </div>
+
+      <MeetingBriefsCard />
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-start justify-between gap-3 px-4 pt-4 pb-3">

@@ -9,6 +9,7 @@ Working directory for component commands and source paths: `services/client-requ
 | POST | `/` | Create a case: `{category, clientName, clientRef, details, proposedFrom?}`. `proposedFrom` (`TRANSCRIPT` or `DEBRIEF`) when the agent opens a case Client Memory proposed; the timeline's first entry then says so |
 | GET | `/` | List my cases (`status`, `category`, `flagged`, `dueSoon` (open cases due within a day or overdue), `priority` (a rule number, or 0 for none), `sort` (`newest` or `priority`), `page`, `size` up to 100) |
 | GET | `/by-client` | My open cases (soonest due first) and those completed in the last 30 days, for Follow-ups: case number, client, category, status, deadline or completion time; no details or email text. Administrators get none |
+| POST | `/handovers` | Admins only: `{fromAgentId}`. Moves that agent's open cases to the agents their clients have now; see below |
 | GET / PUT / DELETE | `/priority-rules` | My priority rules; PUT `{rules}` replaces them in order, DELETE goes back to the defaults |
 | POST | `/priority-rules/draft` | `{instruction, current}`: rules the AI wrote from my words, for me to check; nothing is saved |
 | GET | `/{caseNumber}` | Case plus timeline; `repeatOf` (the earlier open case it looks like a repeat of, with reasons; only for its own agent) and `mergedInto` |
@@ -27,7 +28,16 @@ Working directory for component commands and source paths: `services/client-requ
 | GET | `/{caseNumber}/client-context` | The client's profile, accounts, last 90 days of transactions with rule-based findings, and their other cases |
 | POST | `/{caseNumber}/reply-draft` | A suggested reply for the agent to edit; nothing is sent or stored |
 
-Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Google's redirect), `POST /disconnect`, `GET`/`PUT /preferences`, `POST /fetch`, `POST /messages`, `GET /client-memory`, `POST /client-memory/speech-sessions`, `POST /client-memory/readings`.
+**Open cases follow handed-over clients** (`POST /api/v1/cases/handovers`). After an Admin transfers clients from one agent to another in Client Management, the frontend calls this so the clients' open cases go too.
+
+- **Request:** `{fromAgentId}`, the User Management id of the agent the clients came from. The Admin doesn't name where cases go.
+- **Where each case goes:** for each open case of that agent, the client's agent is read from Client Management with the Admin's own credentials. A case moves only when its client now has another agent; the rest stay. Clients the Admin can't see are left alone.
+- **Answer:** `200` with `{moved, stayed}`: the case numbers that moved, and how many open cases stayed. Calling it again moves nothing more.
+- **Timeline and audit:** each moved case gets an `EDITED` entry, "Moved with the client to their new agent", by the Admin, and an audit outbox row in the same transaction.
+- **Who:** Admins and Root Admins only (`403 handover-admins-only`); the staff guard lets them through for this one write.
+- **Errors:** `502 client-management-unavailable` when the clients' agents can't be read; nothing has moved, and the frontend offers **Move open cases** to try again.
+
+Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Google's redirect), `POST /disconnect`, `GET`/`PUT /preferences`, `POST /fetch`, `POST /messages`, `GET /client-memory`, `POST /client-memory/speech-sessions`, `POST /client-memory/readings`, `GET /client-memory/meetings`, `POST /client-memory/meetings/debriefs`.
 
 **Emailing a client outside a case** (`POST /api/v1/mailbox/messages`, `{clientId, subject, body}`, `201` with `{messageId, to, sentAt}`). Reminders use it for a birthday or check-in email.
 
@@ -64,6 +74,20 @@ Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Goo
 - **Who:** Agents only, for their own clients (`403 client-access-denied` otherwise). `409 client-memory-speech-off` when speaking is switched off, and `409 client-memory-needs-model` when the model is.
 - **Language:** `CRM_TRANSCRIPTION_LANGUAGE_CODE`, British English (`en-GB`) by default. Transcribe has no Singapore English.
 - **Permission:** the task role needs `transcribe:StartStreamTranscriptionWebSocket`.
+
+**Meetings with clients** (`GET /api/v1/mailbox/client-memory/meetings`). The Agent's meetings with their own clients from their own Google Calendar: a brief before each one, and a prompt to debrief each one that just ended.
+
+- **Answer:** `200` with `{calendar, message, upcoming, toDebrief}`. `calendar` is `OK`, `NOT_CONNECTED` or `UNAVAILABLE`, and `message` says why when it isn't `OK`. Each meeting is `{eventId, title, startsAt, endsAt, clientId, clientName}`.
+  - `upcoming` are under way or start in the next 7 days, soonest first, at most 10.
+  - `toDebrief` ended in the last 48 hours and the Agent hasn't answered their prompt, latest first, at most 5.
+- **Which meetings:** one read of the calendar from 48 hours ago to 7 days ahead. An event counts when an attendee's email is the one Client Management holds for one of the Agent's clients. An address two clients share is left out, as in Gmail intake. An event with two of the Agent's clients is two meetings.
+- **Nothing from the calendar is stored:** only each event's id, title and times are passed on; attendees, descriptions and links are not. The brief itself is put together in the browser from the client's notes, Follow-ups, open cases and contact history, by fixed rules and no model.
+- **Who:** Agents only, with their own Calendar connection. With `CRM_MEETINGS_PROVIDER=seed` the seeded clients get their example meetings and the first three other clients get made-up ones (one ended an hour ago), so the brief and the prompt can be tried without Google.
+
+**Answering a debrief prompt** (`POST /api/v1/mailbox/client-memory/meetings/debriefs`, `{eventId, clientId, outcome}`, `204`). `outcome` is `DEBRIEFED`, sent by the app once the Agent's notes from that meeting have been read, or `DISMISSED` for Nothing to add. The meeting then leaves `toDebrief`. The first answer stands, and a repeat is accepted and ignored.
+
+- **Stored:** the Agent, the event id, the client id, the outcome and when, in `client_meeting_debrief` (V18). Nothing else about the meeting.
+- **Who:** Agents only. An answer only hides the Agent's own prompt.
 
 Errors use RFC 9457 problem details.
 
@@ -167,7 +191,7 @@ The Agent's sentences are those whose speaker is the Agent's Fireflies account (
 
 ## Authentication
 
-* Deployed profiles require a Cognito access token and current authorization from User Management. Agents access their own cases; administrators have read-only case visibility within their legal entity.
+* Deployed profiles require a Cognito access token and current authorization from User Management. Agents access their own cases; administrators have read-only case visibility within their legal entity, plus `POST /handovers`.
 * `local` profile only: the agent id is read from the `X-Agent-Id` header. Never enable this profile in a deployed environment.
 
 **Which id names the agent.** A case belongs to its agent's User Management user id (`assignedUserId`), the id Client Management, Outreach and the staff directory use, and the Admin case pages look the agent's name up by it. The id comes from the same live User Management check that authorizes each request; a profile without one is refused.

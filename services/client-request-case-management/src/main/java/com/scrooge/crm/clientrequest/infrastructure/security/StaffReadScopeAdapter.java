@@ -71,6 +71,12 @@ public class StaffReadScopeAdapter implements StaffReadScope {
         return "GET".equals(attributes.getRequest().getMethod()) && ("ADMIN".equals(role) || "ROOT_ADMIN".equals(role));
     }
 
+    @Override public boolean isAdministratorCaller() {
+        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) return false;
+        Object role = attributes.getRequest().getAttribute(StaffReadGuard.ROLE);
+        return "ADMIN".equals(role) || "ROOT_ADMIN".equals(role);
+    }
+
     @Override public Set<String> clientIds() {
         if (!isAdministrator()) return Set.of();
         Set<String> ids = new HashSet<>();
