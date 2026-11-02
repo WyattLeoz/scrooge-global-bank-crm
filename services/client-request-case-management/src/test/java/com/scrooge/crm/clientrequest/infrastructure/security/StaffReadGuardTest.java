@@ -1,26 +1,36 @@
 package com.scrooge.crm.clientrequest.infrastructure.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import jakarta.servlet.FilterChain;
 
 class StaffReadGuardTest {
-    private final StaffReadScopeAdapter directory = mock(StaffReadScopeAdapter.class);
-    private final StaffReadGuard guard = new StaffReadGuard(directory);
+    private final UserManagementAuthorizationClient users = mock(UserManagementAuthorizationClient.class);
+    @SuppressWarnings("unchecked")
+    private final ObjectProvider<JwtDecoder> decoders = mock(ObjectProvider.class);
+    private final StaffReadGuard guard = new StaffReadGuard(users, decoders);
     @AfterEach void clear() { SecurityContextHolder.clearContext(); }
     private static final java.util.UUID USER = java.util.UUID.fromString("3f2b8c1e-7a44-4c1d-9e0f-1a2b3c4d5e6f");
+    private static final Jwt TOKEN = Jwt.withTokenValue("validated-bearer").header("alg", "RS256").subject("staff-sub").build();
     private MockHttpServletRequest last;
     private MockHttpServletResponse call(String method, String path, String role) throws Exception {
-        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(
-            Jwt.withTokenValue("validated-bearer").header("alg", "RS256").subject("staff-sub").build()));
-        when(directory.currentStaff()).thenReturn(new StaffReadScopeAdapter.Staff(role, USER));
+        when(users.check(any(), anyBoolean())).thenReturn(new UserManagementAuthorizationClient.Staff(role, USER));
+        return call(method, path);
+    }
+    private MockHttpServletResponse call(String method, String path) throws Exception {
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(TOKEN));
         var response = new MockHttpServletResponse();
         var request = new MockHttpServletRequest(method, path);
         last = request;
@@ -56,14 +66,44 @@ class StaffReadGuardTest {
     @Test void theCallersUserManagementIdComesFromTheSameLiveCheck() throws Exception {
         assertThat(call("GET", "/api/v1/cases", "AGENT").getStatus()).isEqualTo(204);
         assertThat(last.getAttribute(StaffReadGuard.USER_ID)).isEqualTo(USER);
+        verify(users).check(eq(TOKEN), eq(false));
+    }
+    @Test void aDeniedCheckIs403AndAnEndedSessionIs401() throws Exception {
+        when(users.check(any(), anyBoolean())).thenThrow(new UserManagementAuthorizationClient.StaffAccessDenied(403));
+        assertThat(call("GET", "/api/v1/cases").getStatus()).isEqualTo(403);
+        reset(users);
+        when(users.check(any(), anyBoolean())).thenThrow(new UserManagementAuthorizationClient.StaffAccessDenied(401));
+        assertThat(call("GET", "/api/v1/cases").getStatus()).isEqualTo(401);
     }
     @Test void aLiveLookupFailureDoesNotUseAnyPreviousRole() throws Exception {
         assertThat(call("GET", "/api/v1/cases", "ADMIN").getStatus()).isEqualTo(204);
-        when(directory.currentStaff()).thenThrow(new IllegalStateException("unavailable"));
+        when(users.check(any(), anyBoolean())).thenThrow(new IllegalStateException("unavailable"));
         var response = new MockHttpServletResponse();
         FilterChain chain = mock(FilterChain.class);
         guard.filter().doFilter(new MockHttpServletRequest("GET", "/api/v1/cases"), response, chain);
         assertThat(response.getStatus()).isEqualTo(503);
         verifyNoInteractions(chain);
+    }
+    @Test void aLocalProviderBearerWithoutADecoderIs503NotABypass() throws Exception {
+        when(decoders.getIfAvailable()).thenReturn(null);
+        var request = new MockHttpServletRequest("GET", "/api/v1/cases");
+        request.addHeader("Authorization", "Bearer a.b.c");
+        var response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+        guard.filter().doFilter(request, response, chain);
+        assertThat(response.getStatus()).isEqualTo(503);
+        verifyNoInteractions(chain, users);
+    }
+    @Test void aLocalProviderBearerIsCheckedWithTheDecodedToken() throws Exception {
+        JwtDecoder decoder = mock(JwtDecoder.class);
+        when(decoders.getIfAvailable()).thenReturn(decoder);
+        when(decoder.decode("a.b.c")).thenReturn(TOKEN);
+        when(users.check(TOKEN, true)).thenReturn(new UserManagementAuthorizationClient.Staff("AGENT", USER));
+        var request = new MockHttpServletRequest("GET", "/api/v1/cases");
+        request.addHeader("Authorization", "Bearer a.b.c");
+        request.addHeader("X-CRM-User-Initiated", "true");
+        var response = new MockHttpServletResponse();
+        guard.filter().doFilter(request, response, (req, res) -> ((jakarta.servlet.http.HttpServletResponse)res).setStatus(204));
+        assertThat(response.getStatus()).isEqualTo(204);
     }
 }

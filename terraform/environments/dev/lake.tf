@@ -421,6 +421,11 @@ resource "aws_ecs_task_definition" "lake_agent" {
       { name = "USER_MANAGEMENT_URL", value = "http://user-management.crm.local:8080" },
       { name = "COGNITO_ISSUER_URI", value = local.issuer },
       { name = "COGNITO_CLIENT_IDS", value = module.cognito.human_client.id },
+      { name = "COGNITO_TOKEN_URI", value = local.token_endpoint },
+      { name = "LAKE_MACHINE_CLIENT_ID", value = module.cognito.machine_client_ids["lake-agent"] },
+    ]
+    secrets = [
+      { name = "LAKE_MACHINE_CLIENT_SECRET", valueFrom = "${aws_secretsmanager_secret_version.machine["lake-machine"].arn}:client_secret::" },
     ]
     logConfiguration = {
       logDriver = "awslogs", options = {

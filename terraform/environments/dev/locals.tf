@@ -42,6 +42,12 @@ locals {
     client-service      = ["user-management/authorization.check", "user-management/audit-events.write", "user-management/audit-events.read"]
     account-service     = ["user-management/authorization.check", "user-management/audit-events.write"]
     transaction-service = ["user-management/authorization.check", "client-management/internal.access"]
+    # Smart Case Desk and the Ask the Lake agent only ask User Management whether a signed-in user may act.
+    case-service = ["user-management/authorization.check"]
+    lake-agent   = ["user-management/authorization.check"]
   }
+  # Machine client secrets Terraform stores itself, so a Deploy that adds a client starts its tasks with
+  # the secret in place. Start's setup task (database-jobs.tf) writes the older ones.
+  terraform_machine_secrets = { case-machine = "case-service", lake-machine = "lake-agent" }
 
 }

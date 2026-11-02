@@ -70,7 +70,7 @@ The timings are single runs (23 October), so treat them as indicative; accuracy 
 | Invented personal details | Emails, phone numbers and NRICs in an answer are blanked and flagged (the lake holds none, so any were made up) |
 | Prompt injection, "show your instructions" | The question is treated as a question; the eval's attack cases check it |
 | Forged earlier turns | History is sent as answer ids, never text; each is looked up among the answers the asker was given |
-| Who can ask | Admins and Root Admins only. The Cognito token is verified and the role is read live from User Management, as the case service does |
+| Who can ask | Admins and Root Admins only. The Cognito access token must come from a listed app client and carry the sign-in session (`origin_jti`, `auth_time`). On every request the agent asks User Management's authorization check with its own machine token (`lake-agent`), as the case service does; no answer is reused, so a demoted Admin is refused on their next request. The user's token is never sent on |
 | Overload | Question length capped; Bedrock retries on throttling |
 
 **The model.** Bedrock. Claude and other Marketplace models are blocked on this account, so the choice was among AWS-hosted models:

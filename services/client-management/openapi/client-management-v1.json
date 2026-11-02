@@ -10,9 +10,6 @@
     "description" : "Generated server url"
   } ],
   "tags" : [ {
-    "name" : "Promotion Transitions",
-    "description" : "Root-authorized Agent assignment-block handover"
-  }, {
     "name" : "Client Eligibility",
     "description" : "Internal service-to-service client eligibility verification"
   }, {
@@ -33,6 +30,9 @@
   }, {
     "name" : "Public Onboarding",
     "description" : "Public client onboarding magic link and document submission"
+  }, {
+    "name" : "Promotion Transitions",
+    "description" : "Root-authorized Agent assignment-block handover. Only a staff member's CRM access token is accepted (the Root's own, forwarded by User Management); machine tokens are refused."
   }, {
     "name" : "Client notes",
     "description" : "Agents' notes and pinned facts about a client"

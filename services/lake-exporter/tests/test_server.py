@@ -408,7 +408,9 @@ class OverHttp(unittest.TestCase):
         self.assertEqual([m["role"] for m in self.calls[0]["messages"]], ["user"])
 
     def test_off_the_local_profile_a_request_without_a_token_is_refused(self):
-        auth = server.Auth({"COGNITO_ISSUER_URI": "https://issuer.example"})
+        auth = server.Auth({"COGNITO_ISSUER_URI": "https://issuer.example", "COGNITO_CLIENT_IDS": "crm-web",
+                            "COGNITO_TOKEN_URI": "https://issuer.example/oauth2/token",
+                            "LAKE_MACHINE_CLIENT_ID": "lake", "LAKE_MACHINE_CLIENT_SECRET": "secret"})
         with self.assertRaises(server.Unauthorised):
             auth.staff({"X-Staff-Role": "ADMIN"})
         with self.assertRaises(server.Unauthorised):
@@ -421,23 +423,48 @@ class OverHttp(unittest.TestCase):
 
 
 class Identity(BaseHTTPRequestHandler):
-    """Cognito's key set and User Management's /api/v1/me, as the deployed agent sees them."""
-    jwks, profiles = {}, {}
+    """Cognito's key set and token endpoint, and User Management's authorization check, as the deployed agent
+    sees them. Answers by the session's subject; records what each check was sent."""
+    jwks, decisions, checks, token_requests = {}, {}, [], []
+    token_status = 200
 
     def log_message(self, *args):
         pass
 
     def do_GET(self):
-        if self.path == "/.well-known/jwks.json":
-            status, body = 200, self.jwks
-        else:
-            sub = jwt.decode(self.headers["Authorization"][7:], options={"verify_signature": False})["sub"]
-            status, body = self.profiles.get(sub, (401, {}))
+        self.reply(200, self.jwks) if self.path == "/.well-known/jwks.json" else self.reply(404, {})
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path == "/oauth2/token":
+            Identity.token_requests.append((self.headers.get("Authorization"), body.decode()))
+            if self.token_status != 200:
+                return self.reply(self.token_status, {"error": "server_error"})
+            return self.reply(200, {"access_token": "lake-machine-token", "token_type": "Bearer", "expires_in": 3600})
+        if self.path != "/internal/v1/authorization-checks":
+            return self.reply(404, {})
+        check = json.loads(body)
+        Identity.checks.append({"authorization": self.headers.get("Authorization"), **check})
+        if self.headers.get("Authorization") != "Bearer lake-machine-token":
+            return self.reply(401, {})
+        self.reply(*self.decisions.get(check["subject"], (200, denied("ACCOUNT_UNKNOWN"))))
+
+    def reply(self, status, body):
         data = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+
+def granted(user_id, role, status="ACTIVE"):
+    return 200, {"granted": True, "userId": user_id, "role": role, "accountStatus": status, "denialReason": None,
+                 "checkedAt": "2026-11-02T09:00:00Z"}
+
+
+def denied(reason):
+    return 200, {"granted": False, "userId": None, "role": None, "accountStatus": None, "denialReason": reason,
+                 "checkedAt": "2026-11-02T09:00:00Z"}
 
 
 class SignedInWithCognito(unittest.TestCase):
@@ -447,59 +474,111 @@ class SignedInWithCognito(unittest.TestCase):
         cls.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(cls.key.public_key()))
         Identity.jwks = {"keys": [{**public, "kid": "k1", "alg": "RS256", "use": "sig"}]}
-        Identity.profiles = {
-            "admin": (200, {"id": "crm-user-1", "role": "ADMIN", "status": "ACTIVE"}),
-            "root": (200, {"role": "ROOT_ADMIN", "status": "ACTIVE"}),
-            "agent": (200, {"role": "AGENT", "status": "ACTIVE"}),
-            "disabled-admin": (200, {"role": "ADMIN", "status": "DISABLED"}),
-            "signed-out": (401, {}),
-            "broken": (500, {}),
-        }
         cls.http = ThreadingHTTPServer(("127.0.0.1", 0), Identity)
         threading.Thread(target=cls.http.serve_forever, daemon=True).start()
         cls.issuer = f"http://127.0.0.1:{cls.http.server_address[1]}"
-        cls.auth = server.Auth({"COGNITO_ISSUER_URI": cls.issuer, "COGNITO_CLIENT_IDS": "crm-web", "USER_MANAGEMENT_URL": cls.issuer})
+        cls.env = {"COGNITO_ISSUER_URI": cls.issuer, "COGNITO_CLIENT_IDS": "crm-web", "USER_MANAGEMENT_URL": cls.issuer,
+                   "COGNITO_TOKEN_URI": f"{cls.issuer}/oauth2/token", "LAKE_MACHINE_CLIENT_ID": "lake-agent",
+                   "LAKE_MACHINE_CLIENT_SECRET": "lake-secret"}
 
     @classmethod
     def tearDownClass(cls):
         cls.http.shutdown()
 
+    def setUp(self):
+        Identity.decisions = {
+            "admin": granted("crm-user-1", "ADMIN"),
+            "root": granted("crm-user-2", "ROOT_ADMIN"),
+            "agent": granted("crm-user-3", "AGENT"),
+            "disabled-admin": denied("ACCOUNT_NOT_ACTIVE"),
+            "signed-out": denied("SESSION_EXPIRED_INACTIVITY"),
+            "broken": (500, {}),
+        }
+        Identity.checks, Identity.token_requests, Identity.token_status = [], [], 200
+        self.auth = server.Auth(self.env)
+
     def token(self, sub, **claims):
         body = {"sub": sub, "iss": self.issuer, "token_use": "access", "client_id": "crm-web",
-                "exp": int(time.time()) + 300, **claims}
-        return jwt.encode(body, self.key, algorithm="RS256", headers={"kid": "k1"})
+                "origin_jti": f"family-{sub}", "auth_time": 1793606400, "exp": int(time.time()) + 300, **claims}
+        return jwt.encode({k: v for k, v in body.items() if v is not None}, self.key, algorithm="RS256", headers={"kid": "k1"})
 
-    def staff(self, token):
-        return self.auth.staff({"Authorization": f"Bearer {token}"})
+    def staff(self, token, **headers):
+        return self.auth.staff({"Authorization": f"Bearer {token}", **headers})
 
-    def test_an_active_admin_gets_in_as_their_crm_user(self):
+    def test_active_admins_and_roots_get_in_as_their_crm_user(self):
         self.assertEqual(self.staff(self.token("admin")), ("crm-user-1", "ADMIN"))
-        self.assertEqual(self.staff(self.token("root")), ("root", "ROOT_ADMIN"))  # no CRM id given: the token's subject
+        self.assertEqual(self.staff(self.token("root")), ("crm-user-2", "ROOT_ADMIN"))
 
     def test_agents_and_disabled_admins_are_turned_away(self):
         for sub in ("agent", "disabled-admin"):
             with self.subTest(sub), self.assertRaises(server.Forbidden):
                 self.staff(self.token(sub))
 
-    def test_tokens_that_are_not_this_apps_access_tokens_are_refused(self):
+    def test_an_admin_demoted_between_two_requests_is_refused_on_the_second(self):
+        token = self.token("admin")
+        self.assertEqual(self.staff(token), ("crm-user-1", "ADMIN"))
+        Identity.decisions["admin"] = granted("crm-user-1", "AGENT")
+        with self.assertRaises(server.Forbidden):
+            self.staff(token)
+        self.assertEqual(len(Identity.checks), 2)
+
+    def test_the_check_carries_the_machine_token_and_the_session_never_the_users_bearer(self):
+        token = self.token("admin")
+        self.staff(token, **{"X-CRM-User-Initiated": "true"})
+        self.staff(token)
+        self.assertEqual({c["authorization"] for c in Identity.checks}, {"Bearer lake-machine-token"})
+        self.assertNotIn(token, json.dumps(Identity.checks))
+        self.assertEqual(Identity.checks[0] | {"authorization": None}, {
+            "authorization": None, "subject": "admin", "originJti": "family-admin", "authTime": "2026-11-02T08:00:00Z",
+            "activityEligible": True, "userInitiated": True})
+        self.assertFalse(Identity.checks[1]["userInitiated"])
+        self.assertEqual(len(Identity.token_requests), 1, "the machine token is reused until it nearly expires")
+        authorization, form = Identity.token_requests[0]
+        self.assertTrue(authorization.startswith("Basic "))
+        self.assertIn("grant_type=client_credentials", form)
+
+    def test_an_ended_session_is_a_sign_out(self):
+        with self.assertRaises(server.Unauthorised):
+            self.staff(self.token("signed-out"))
+
+    def test_tokens_that_are_not_this_apps_staff_access_tokens_are_refused(self):
         for claims in ({"token_use": "id"}, {"client_id": "another-app"}, {"iss": "https://elsewhere.example"},
-                       {"exp": int(time.time()) - 60}):
+                       {"exp": int(time.time()) - 60}, {"origin_jti": None}, {"auth_time": None}, {"origin_jti": " "}):
             with self.subTest(claims), self.assertRaises(server.Unauthorised):
                 self.staff(self.token("admin", **claims))
         other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         forged = jwt.encode({"sub": "admin", "iss": self.issuer, "token_use": "access", "client_id": "crm-web",
-                             "exp": int(time.time()) + 300}, other_key, algorithm="RS256", headers={"kid": "k1"})
+                             "origin_jti": "f", "auth_time": 1, "exp": int(time.time()) + 300}, other_key,
+                            algorithm="RS256", headers={"kid": "k1"})
         with self.assertRaises(server.Unauthorised):
             self.staff(forged)
+        self.assertEqual(Identity.checks, [])
 
-    def test_user_managements_answer_stands_and_its_outage_is_not_a_sign_out(self):
-        with self.assertRaises(server.Unauthorised):
-            self.staff(self.token("signed-out"))
+    def test_user_managements_outage_is_not_a_sign_out(self):
         with self.assertRaises(server.Unavailable):
             self.staff(self.token("broken"))
-        down = server.Auth({"COGNITO_ISSUER_URI": self.issuer, "USER_MANAGEMENT_URL": "http://127.0.0.1:9"})
+        down = server.Auth({**self.env, "USER_MANAGEMENT_URL": "http://127.0.0.1:9"})
         with self.assertRaises(server.Unavailable):
             down.staff({"Authorization": f"Bearer {self.token('admin')}"})
+
+    def test_a_token_endpoint_outage_is_unavailable_and_asks_nothing(self):
+        Identity.token_status = 500
+        with self.assertRaises(server.Unavailable):
+            self.staff(self.token("admin"))
+        self.assertEqual(Identity.checks, [])
+
+    def test_a_refused_machine_token_is_unavailable_and_fetched_again(self):
+        self.auth.machine = ("stale-token", time.monotonic() + 600)
+        with self.assertRaises(server.Unavailable):
+            self.staff(self.token("admin"))
+        self.assertEqual(self.staff(self.token("admin")), ("crm-user-1", "ADMIN"))
+
+    def test_it_will_not_start_without_its_client_ids_or_machine_credentials(self):
+        for name in ("COGNITO_CLIENT_IDS", "COGNITO_ISSUER_URI", "COGNITO_TOKEN_URI", "LAKE_MACHINE_CLIENT_ID",
+                     "LAKE_MACHINE_CLIENT_SECRET"):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, name):
+                server.Auth({**self.env, name: ""})
+        server.Auth({"LAKE_AGENT_AUTH": "local"})
 
 
 if __name__ == "__main__":

@@ -6,6 +6,6 @@ The human API covers current profile/security, invitations, account lifecycle, p
 
 Audit reads return a `reasonCode` for User Management's own `LOGIN_FAILED` and `SESSION_ENDED` events; see [failed sign-ins](audit.md#failed-sign-ins).
 
-Internal authorization checks evaluate the current caller/session, rather than trusting stale role claims. The internal audit-ingestion API authenticates its machine caller and validates its permitted source/actions. The frontend must not call internal machine endpoints.
+Internal authorization checks evaluate the current caller/session, rather than trusting stale role claims. Each calling service has its own Cognito machine client: Client Management, Outreach, Smart Case Desk (`case-service`) and the Ask the Lake agent (`lake-agent`); the last three are optional settings (`COGNITO_*_CLIENT_ID`), and an unset one is not admitted. The case service and the lake agent may only ask for authorization checks, never write audit or use `/api/**`. The internal audit-ingestion API authenticates its machine caller and validates its permitted source/actions. The frontend must not call internal machine endpoints.
 
 Canonical human and machine payloads are defined by the [OpenAPI contract](../../../services/user-management/openapi/user-management-v1.yaml). Internal endpoints are for authenticated service callers, not direct browser use.

@@ -20,6 +20,22 @@ Without Docker for the API itself (needs Java 25 and the database above running)
 mvn spring-boot:run "-Dspring-boot.run.profiles=local"
 ```
 
+## Sign-in and staff access
+
+Deployed profiles accept only this app's staff access tokens, and ask User Management about the caller on every request with Case Desk's own machine token. Without these settings the service does not start outside the `local` profile. Dev sets them from Terraform ([services.tf](../../../terraform/environments/dev/services.tf)); the client secret is the `case-machine` runtime secret, which Terraform writes.
+
+| Setting | Meaning |
+| --- | --- |
+| `CRM_COGNITO_ISSUER_URI` | The user pool issuer |
+| `CRM_COGNITO_JWK_SET_URI` | Optional; defaults to the issuer's `/.well-known/jwks.json` |
+| `CRM_COGNITO_ALLOWED_CLIENT_IDS` | The staff app client, comma-separated if more than one |
+| `USER_MANAGEMENT_URL` | User Management's base URL |
+| `CRM_USER_MANAGEMENT_CLIENT_ID`, `CRM_USER_MANAGEMENT_CLIENT_SECRET` | The `case-service` machine client |
+| `CRM_COGNITO_TOKEN_URI` | Cognito's `/oauth2/token` endpoint |
+| `CRM_USER_MANAGEMENT_SCOPE` | Defaults to `user-management/authorization.check` |
+
+Under `local`, the `X-Agent-Id` header still signs you in as a fake Agent. A real Cognito bearer under `local` is checked the same way as on dev, so it needs all of the settings above; without them it gets 503.
+
 ## Meeting notes
 
 **Team, once.** In the Google Cloud project used for Gmail intake, enable the **Google Calendar API**, add the scope `https://www.googleapis.com/auth/calendar.events.readonly` to the OAuth consent screen, and add `<redirect base URL>/api/v1/mailbox/meeting-sources/calendar/callback` to the OAuth client's authorised redirect URIs (Calendar is connected with its own consent, beside the existing Gmail callback). No new secret is needed: the Calendar refresh token is sealed with `CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY`, and the model is the same one as classification (`CRM_CLASSIFICATION_PROVIDER=bedrock`, `CRM_CLASSIFICATION_MODEL_ID`). Outbound HTTPS to `www.googleapis.com` goes through the existing NAT. The transcripts come from the [notetaker](#notetaker), so adding a meeting to a case needs it on.

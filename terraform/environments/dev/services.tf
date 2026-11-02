@@ -219,6 +219,8 @@ locals {
       COGNITO_ACCOUNT_SERVICE_CLIENT_ID     = module.cognito.machine_client_ids["account-service"]
       COGNITO_TRANSACTION_SERVICE_CLIENT_ID = module.cognito.machine_client_ids["transaction-service"]
       COGNITO_OUTREACH_SERVICE_CLIENT_ID    = module.cognito.machine_client_ids["outreach-service"]
+      COGNITO_CASE_SERVICE_CLIENT_ID        = module.cognito.machine_client_ids["case-service"]
+      COGNITO_LAKE_AGENT_CLIENT_ID          = module.cognito.machine_client_ids["lake-agent"]
       LEGAL_ENTITY_ID                       = "sg"
       VERIFICATION_SECRET_ID                = aws_secretsmanager_secret.runtime["verification"].arn
       ROOT_BOOTSTRAP_EMAIL_SECRET_ID        = data.aws_secretsmanager_secret.operator["root-email"].arn
@@ -236,7 +238,7 @@ locals {
       CRM_CRYPTO_KEY_ID                    = "dev-v1"
       CRM_COGNITO_ISSUER_URI               = local.issuer
       CRM_COGNITO_JWK_SET_URI              = "${local.issuer}/.well-known/jwks.json"
-      CRM_COGNITO_ALLOWED_CLIENT_IDS       = join(",", [module.cognito.human_client.id, module.cognito.machine_client_ids["transaction-service"]])
+      CRM_COGNITO_ALLOWED_CLIENT_IDS       = module.cognito.human_client.id
       CRM_COGNITO_OUTREACH_CLIENT_ID       = module.cognito.machine_client_ids["outreach-service"]
       CRM_USER_MANAGEMENT_BASE_URL         = "http://user-management.crm.local:8080"
       CRM_LEGAL_ENTITY_ID                  = "sg"
@@ -264,6 +266,11 @@ locals {
       USER_MANAGEMENT_URL            = "http://user-management.crm.local:8080"
       SPRING_DATASOURCE_URL          = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_request_case_management?${local.jdbc_tls}"
       CRM_COGNITO_ISSUER_URI         = local.issuer
+      CRM_COGNITO_JWK_SET_URI        = "${local.issuer}/.well-known/jwks.json"
+      CRM_COGNITO_ALLOWED_CLIENT_IDS = module.cognito.human_client.id
+      # The guard asks with Case Desk's own machine token; the staff member's token stays here.
+      CRM_USER_MANAGEMENT_CLIENT_ID  = module.cognito.machine_client_ids["case-service"]
+      CRM_COGNITO_TOKEN_URI          = local.token_endpoint
       CRM_CLIENT_MANAGEMENT_BASE_URL = "http://client-management.crm.local:8080"
       # Google must list {this}/api/v1/mailbox/callback as a redirect URI. The
       # CloudFront name changes when dev is recreated, so re-register it then.
@@ -333,6 +340,7 @@ locals {
 
     client-request-case-management = merge({
       CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY = aws_secretsmanager_secret.runtime["case-crypto"].arn
+      CRM_USER_MANAGEMENT_CLIENT_SECRET   = "${aws_secretsmanager_secret_version.machine["case-machine"].arn}:client_secret::"
       }, var.enable_case_gmail ? {
       CRM_GMAIL_GOOGLE_CLIENT_ID     = "${data.aws_secretsmanager_secret.operator["gmail"].arn}:google_client_id::"
       CRM_GMAIL_GOOGLE_CLIENT_SECRET = "${data.aws_secretsmanager_secret.operator["gmail"].arn}:google_client_secret::"

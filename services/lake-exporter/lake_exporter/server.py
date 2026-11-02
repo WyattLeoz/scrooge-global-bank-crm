@@ -518,16 +518,29 @@ class Forbidden(Exception):
 
 class Auth:
     """Who is asking. Locally (LAKE_AGENT_AUTH=local) the X-Staff-Role header is trusted, as the other
-    services' local profiles trust theirs. Otherwise the Cognito access token is verified and the caller's
-    role and status are read live from User Management, as the case service does."""
+    services' local profiles trust theirs. Otherwise the Cognito access token is verified here, and on every
+    request User Management's authorization check says whether this sign-in may act and in what role. The
+    agent asks with its own machine token (the lake-agent client), sends only the session's identifiers, and
+    reuses no answer, so a disabled or demoted Admin is refused on their next request."""
 
     def __init__(self, env):
         self.local = env.get("LAKE_AGENT_AUTH") == "local"
         self.users = env.get("USER_MANAGEMENT_URL", "http://localhost:8081").rstrip("/")
-        self.issuer = env.get("COGNITO_ISSUER_URI", "")
-        self.client_ids = {c for c in env.get("COGNITO_CLIENT_IDS", "").split(",") if c}
-        self.roles = Lru(1000)
+        self.issuer = env.get("COGNITO_ISSUER_URI", "").rstrip("/")
+        self.client_ids = {c.strip() for c in env.get("COGNITO_CLIENT_IDS", "").split(",") if c.strip()}
+        self.token_uri = env.get("COGNITO_TOKEN_URI", "")
+        self.machine_client = (env.get("LAKE_MACHINE_CLIENT_ID", ""), env.get("LAKE_MACHINE_CLIENT_SECRET", ""))
+        self.scope = env.get("LAKE_MACHINE_SCOPE", "user-management/authorization.check")
+        if not self.local:
+            missing = [name for name, value in (
+                ("COGNITO_ISSUER_URI", self.issuer), ("COGNITO_CLIENT_IDS", self.client_ids),
+                ("COGNITO_TOKEN_URI", self.token_uri), ("LAKE_MACHINE_CLIENT_ID", self.machine_client[0]),
+                ("LAKE_MACHINE_CLIENT_SECRET", self.machine_client[1])) if not value]
+            if missing:  # names only, never values
+                raise ValueError(f"Set {', '.join(missing)}, or LAKE_AGENT_AUTH=local for a local run.")
         self.jwks = None
+        self.machine = None  # (access token, monotonic time to fetch a new one)
+        self.machine_lock = threading.Lock()
 
     def staff(self, headers):
         """(who, role) for an Admin or Root Admin; anyone else is turned away."""
@@ -539,18 +552,8 @@ class Auth:
         authorization = headers.get("Authorization", "")
         if not authorization.startswith("Bearer "):
             raise Unauthorised("Sign in again.")
-        token = authorization[7:]
-        claims = self.verify(token)
-        digest = hashlib.sha256(token.encode()).hexdigest()
-        cached = self.roles.get_item(digest)
-        if cached is None or cached[1] < time.monotonic():
-            cached = (self.role(authorization), time.monotonic() + 60)
-            self.roles.put(digest, cached)
-        role, user_id = cached[0]
-        if role not in ADMIN_ROLES:
-            raise Forbidden("Only Admins and Root Admins can ask the lake.")
-        # The CRM user id, as the Team page knows them; the token's subject if User Management gave none.
-        return user_id or claims.get("sub", "unknown"), role
+        claims = self.verify(authorization[7:])
+        return self.check(claims, headers.get("X-CRM-User-Initiated", "").lower() == "true")
 
     def verify(self, token):
         import jwt
@@ -559,32 +562,71 @@ class Auth:
             self.jwks = jwt.PyJWKClient(f"{self.issuer}/.well-known/jwks.json", cache_keys=True)
         try:
             key = self.jwks.get_signing_key_from_jwt(token).key
-            claims = jwt.decode(token, key, algorithms=["RS256"], issuer=self.issuer, options={"verify_aud": False})
+            claims = jwt.decode(token, key, algorithms=["RS256"], issuer=self.issuer,
+                                options={"verify_aud": False, "require": ["exp", "sub", "origin_jti", "auth_time"]})
         except jwt.PyJWKClientConnectionError as error:
             raise Unavailable("Sign-in could not be checked. Try again shortly.") from error
         except jwt.PyJWTError as error:
             raise Unauthorised("Sign in again.") from error
-        if claims.get("token_use") != "access" or (self.client_ids and claims.get("client_id") not in self.client_ids):
+        # Only this app's staff access tokens: an ID token or a machine client's token has no sign-in session.
+        if (claims.get("token_use") != "access" or claims.get("client_id") not in self.client_ids
+                or not all(isinstance(claims.get(name), str) and claims[name].strip() for name in ("sub", "origin_jti"))
+                or not isinstance(claims.get("auth_time"), int) or isinstance(claims.get("auth_time"), bool)):
             raise Unauthorised("Sign in again.")
         return claims
 
-    def role(self, authorization):
+    def check(self, claims, user_initiated):
+        """User Management's current answer for this sign-in: (CRM user id, role)."""
         from urllib.error import HTTPError, URLError
         from urllib.request import Request, urlopen
 
-        request = Request(f"{self.users}/api/v1/me", headers={"Authorization": authorization})
+        body = json.dumps({"subject": claims["sub"], "originJti": claims["origin_jti"],
+                           "authTime": datetime.fromtimestamp(claims["auth_time"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                           "activityEligible": True, "userInitiated": user_initiated}).encode()
+        request = Request(f"{self.users}/internal/v1/authorization-checks", data=body, method="POST", headers={
+            "Authorization": f"Bearer {self.machine_token()}", "Content-Type": "application/json"})
         try:
             with urlopen(request, timeout=5) as response:
-                profile = json.loads(response.read())
-        except HTTPError as error:  # User Management's answer stands: signed out, or not allowed in
+                decision = json.loads(response.read())
+        except HTTPError as error:  # not an answer about the user: never a sign-out
             if error.code == 401:
-                raise Unauthorised("Sign in again.") from error
-            if error.code == 403:
-                raise Forbidden("Only Admins and Root Admins can ask the lake.") from error
+                with self.machine_lock:
+                    self.machine = None  # fetch a new machine token next time
             raise Unavailable("Your role could not be checked. Try again shortly.") from error
-        except (URLError, TimeoutError) as error:
+        except (URLError, TimeoutError, ValueError) as error:
             raise Unavailable("Your role could not be checked. Try again shortly.") from error
-        return (profile.get("role") if profile.get("status") == "ACTIVE" else None), profile.get("id")
+        if not isinstance(decision, dict):
+            raise Unavailable("Your role could not be checked. Try again shortly.")
+        if decision.get("granted") is not True:
+            if str(decision.get("denialReason") or "").startswith("SESSION_"):
+                raise Unauthorised("Sign in again.")
+            raise Forbidden("Only Admins and Root Admins can ask the lake.")
+        if decision.get("accountStatus") != "ACTIVE" or decision.get("role") not in ADMIN_ROLES or not decision.get("userId"):
+            raise Forbidden("Only Admins and Root Admins can ask the lake.")
+        return decision["userId"], decision["role"]
+
+    def machine_token(self):
+        """The agent's client-credentials token, kept until a minute before it expires. Never logged."""
+        import base64
+        from urllib.error import HTTPError, URLError
+        from urllib.parse import urlencode
+        from urllib.request import Request, urlopen
+
+        with self.machine_lock:
+            if self.machine and self.machine[1] > time.monotonic():
+                return self.machine[0]
+            basic = base64.b64encode(":".join(self.machine_client).encode()).decode()
+            request = Request(self.token_uri, method="POST",
+                              data=urlencode({"grant_type": "client_credentials", "scope": self.scope}).encode(),
+                              headers={"Authorization": f"Basic {basic}", "Content-Type": "application/x-www-form-urlencoded"})
+            try:
+                with urlopen(request, timeout=5) as response:
+                    answer = json.loads(response.read())
+                token, lifetime = answer["access_token"], int(answer.get("expires_in", 0))
+            except (HTTPError, URLError, TimeoutError, ValueError, KeyError, TypeError) as error:
+                raise Unavailable("Your role could not be checked. Try again shortly.") from error
+            self.machine = (token, time.monotonic() + max(0, lifetime - 60))
+            return token
 
 
 class Unauthorised(Exception):

@@ -12,5 +12,9 @@ public enum CallingService {
     CLIENT_SERVICE,
     ACCOUNT_SERVICE,
     TRANSACTION_SERVICE,
-    OUTREACH_SERVICE
+    OUTREACH_SERVICE,
+    /** Smart Case Desk; asks only whether a signed-in staff member may act. */
+    CASE_SERVICE,
+    /** The Ask the Lake agent; asks only whether a signed-in staff member may act. */
+    LAKE_AGENT
 }

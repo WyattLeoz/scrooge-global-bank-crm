@@ -163,7 +163,7 @@ resource "aws_dynamodb_table" "audit" {
 
 }
 
-# Runtime secret metadata; values are populated outside Terraform.
+# Runtime secret metadata. Values are populated outside Terraform, except the machine client secrets below.
 
 resource "aws_secretsmanager_secret" "database" {
   for_each = {
@@ -175,7 +175,7 @@ resource "aws_secretsmanager_secret" "database" {
 }
 
 resource "aws_secretsmanager_secret" "runtime" {
-  for_each                = toset(concat(["client-machine", "client-crypto", "client-nric-index", "verification", "case-crypto", "outreach-machine", "outreach-audit", "transaction-import-db"], var.enable_transaction_simulator ? ["core-banking-roster"] : [], var.enable_notetaker ? ["notetaker-transcription", "vexa-admin", "notetaker-vexa-key"] : []))
+  for_each                = toset(concat(["client-machine", "client-crypto", "client-nric-index", "verification", "case-crypto", "outreach-machine", "outreach-audit", "transaction-import-db", "case-machine", "lake-machine"], var.enable_transaction_simulator ? ["core-banking-roster"] : [], var.enable_notetaker ? ["notetaker-transcription", "vexa-admin", "notetaker-vexa-key"] : []))
   name                    = "${local.name}/runtime/${each.key}"
   recovery_window_in_days = 0
 }
@@ -184,6 +184,15 @@ resource "aws_secretsmanager_secret" "runtime" {
 # Deploy and Resume, so a key added in a release exists before any task that reads it starts).
 locals {
   generated_runtime_keys = ["client-crypto", "client-nric-index", "case-crypto", "verification", "outreach-audit"]
+}
+
+# The Cognito client secret, copied from state, where the client resource already keeps it. Task
+# definitions refer to this version, not the bare secret, so none starts before it exists. Replacing
+# the client rewrites it.
+resource "aws_secretsmanager_secret_version" "machine" {
+  for_each      = local.terraform_machine_secrets
+  secret_id     = aws_secretsmanager_secret.runtime[each.key].id
+  secret_string = jsonencode({ client_secret = module.cognito.machine_client_secrets[each.value] })
 }
 
 # A placeholder only, so the bank file producer runs before the seed task publishes the roster of

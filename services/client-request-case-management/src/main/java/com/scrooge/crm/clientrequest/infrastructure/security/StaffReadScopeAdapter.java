@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -21,21 +20,21 @@ import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
-/** All client visibility is delegated to Client Management with the original validated bearer. */
+/**
+ * All client visibility is delegated to Client Management with the original validated bearer, so it decides
+ * what this Agent or Admin may see and audits the read as them. The staff role comes from {@link StaffReadGuard}.
+ */
 @Component
 public class StaffReadScopeAdapter implements StaffReadScope {
     private final RestClient http;
-    private final String users;
     private final String clients;
     @org.springframework.beans.factory.annotation.Autowired
-    public StaffReadScopeAdapter(CrmProperties properties,
-        @Value("${crm.staff-access.user-management-base-url:${USER_MANAGEMENT_URL:http://localhost:8081}}") String users) {
-        this(createHttp(), users, properties.clientManagementBaseUrl());
+    public StaffReadScopeAdapter(CrmProperties properties) {
+        this(createHttp(), properties.clientManagementBaseUrl());
     }
 
-    StaffReadScopeAdapter(RestClient http, String users, String clients) {
+    StaffReadScopeAdapter(RestClient http, String clients) {
         this.http = http;
-        this.users = users;
         this.clients = clients;
     }
 
@@ -44,21 +43,6 @@ public class StaffReadScopeAdapter implements StaffReadScope {
         factory.setReadTimeout(Duration.ofSeconds(5));
         return RestClient.builder().requestFactory(factory).build();
     }
-
-    Staff currentStaff() { return currentStaff(bearer()); }
-
-    /** The caller's live role, and their User Management id: cases record it beside the Cognito subject. */
-    Staff currentStaff(String authorization) {
-        Profile profile = http.get().uri(users + "/api/v1/me").header(HttpHeaders.AUTHORIZATION, authorization)
-            .retrieve().body(Profile.class);
-        if (profile == null || profile.id() == null || !"ACTIVE".equals(profile.status()) ||
-            !Set.of("AGENT", "ADMIN", "ROOT_ADMIN").contains(profile.role() == null ? "" : profile.role())) {
-            throw new org.springframework.web.client.HttpClientErrorException(org.springframework.http.HttpStatus.FORBIDDEN);
-        }
-        return new Staff(profile.role(), profile.id());
-    }
-
-    String currentRole(String authorization) { return currentStaff(authorization).role(); }
 
     @Override public Optional<UUID> userId() {
         if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) return Optional.empty();
@@ -110,8 +94,6 @@ public class StaffReadScopeAdapter implements StaffReadScope {
         }
         throw new IllegalStateException("No validated staff bearer");
     }
-    @JsonIgnoreProperties(ignoreUnknown = true) record Profile(UUID id, String role, String status) {}
-    record Staff(String role, UUID userId) {}
     @JsonIgnoreProperties(ignoreUnknown = true) record Client(String clientId) {}
     @JsonIgnoreProperties(ignoreUnknown = true) record Page(int totalPages) {}
     @JsonIgnoreProperties(ignoreUnknown = true) record ClientPage(List<Client> items, Page page) {}

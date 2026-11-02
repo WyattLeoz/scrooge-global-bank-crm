@@ -134,6 +134,13 @@ class OutreachMachineSecurityTest {
         org.mockito.Mockito.verifyNoInteractions(decisions);
     }
 
+    @Test
+    void aTokenFromAnUnlistedMachineClientCannotReachPromotionTransitions() throws Exception {
+        String token = "Bearer " + token("transaction-service", "access", "client-management/internal.access", 300, KEY);
+        assertThat(mvc.post().uri("/internal/v1/promotion-transitions/test").header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content("{}").exchange()).hasStatus(HttpStatus.UNAUTHORIZED);
+    }
+
     private org.springframework.test.web.servlet.assertj.MvcTestResult post(String token, String action, String entity) {
         return mvc.post().uri("/internal/v1/client-access-decisions").header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON).content("""

@@ -65,4 +65,5 @@ docker run --rm --env-file /tmp/aws.env -v "$PWD/services/lake-exporter/.lake-lo
 | `LAKE_REVIEW_SHARE`, `LAKE_REVIEW_LIMIT`, `LAKE_REVIEW_ALERT`, `LAKE_JUDGE_MODEL` | `judge-online`: share of untroubled answers sampled (0.2), most answers a run (50), pass rate below which it warns (0.7), the judge model (Nova Pro) |
 | `TLS_PORT` | `serve`: also listen for HTTPS here (8443 on dev, for the load balancer), with a self-signed EC certificate made at start. Unset locally |
 | `LAKE_AGENT_AUTH=local` | Trust the `X-Staff-Role` and `X-Staff-Id` headers instead of Cognito. Local only; never set on dev |
-| `USER_MANAGEMENT_URL`, `COGNITO_ISSUER_URI`, `COGNITO_CLIENT_IDS` | `serve` on dev: where to read the caller's role, and which tokens to accept |
+| `USER_MANAGEMENT_URL`, `COGNITO_ISSUER_URI`, `COGNITO_CLIENT_IDS` | `serve` on dev: where to check the caller's role, and which app clients' tokens to accept. Required unless `LAKE_AGENT_AUTH=local` |
+| `COGNITO_TOKEN_URI`, `LAKE_MACHINE_CLIENT_ID`, `LAKE_MACHINE_CLIENT_SECRET`, `LAKE_MACHINE_SCOPE` | `serve` on dev: the `lake-agent` machine client the agent asks User Management with (scope defaults to `user-management/authorization.check`). Required unless `LAKE_AGENT_AUTH=local`; dev's secret is the `lake-machine` runtime secret, which Terraform writes |

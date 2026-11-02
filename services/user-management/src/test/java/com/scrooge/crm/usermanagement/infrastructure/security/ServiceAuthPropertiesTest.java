@@ -42,6 +42,27 @@ class ServiceAuthPropertiesTest {
     }
 
     @Test
+    void caseAndLakeAreOptionalAndNeedTheirOwnClients() {
+        var clients = new EnumMap<>(ServiceAuthFixtures.machineClients());
+        assertThat(withMachineClients(clients).machineClients())
+                .doesNotContainKeys(CallingService.CASE_SERVICE, CallingService.LAKE_AGENT);
+        clients.put(CallingService.CASE_SERVICE, " ");
+        clients.put(CallingService.LAKE_AGENT, "");
+        assertThat(withMachineClients(clients).machineClients())
+                .doesNotContainKeys(CallingService.CASE_SERVICE, CallingService.LAKE_AGENT);
+        clients.put(CallingService.CASE_SERVICE, "case");
+        clients.put(CallingService.LAKE_AGENT, "lake");
+        assertThat(withMachineClients(clients).callingServiceFor("case")).contains(CallingService.CASE_SERVICE);
+        assertThat(withMachineClients(clients).callingServiceFor("lake")).contains(CallingService.LAKE_AGENT);
+        clients.put(CallingService.LAKE_AGENT, "case");
+        assertThatIllegalArgumentException().isThrownBy(() -> withMachineClients(clients))
+                .withMessageContaining("share");
+        clients.put(CallingService.LAKE_AGENT, HUMAN_CLIENT);
+        assertThatIllegalArgumentException().isThrownBy(() -> withMachineClients(clients))
+                .withMessageContaining("human");
+    }
+
+    @Test
     void bindsFromKebabCaseConfigurationKeys() {
         Map<String, String> source = Map.of(
                 "crm.service-auth.issuer-uri", ISSUER,

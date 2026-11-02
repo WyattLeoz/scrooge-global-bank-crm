@@ -23,13 +23,24 @@ spring:
     # A session-level lock, so CREATE INDEX CONCURRENTLY (V19) doesn't wait forever on Flyway's own transaction.
     postgresql:
       transactional-lock: false
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          issuer-uri: ${CRM_COGNITO_ISSUER_URI:}
 
 crm:
+  cognito:
+    # Only this app's Cognito access tokens are accepted: the staff app client's, carrying a sign-in
+    # session (sub, origin_jti, auth_time). Outside the local profile the service refuses to start
+    # without the issuer and at least one client ID.
+    issuer-uri: ${CRM_COGNITO_ISSUER_URI:}
+    # Defaults to {issuer-uri}/.well-known/jwks.json.
+    jwk-set-uri: ${CRM_COGNITO_JWK_SET_URI:}
+    allowed-client-ids: ${CRM_COGNITO_ALLOWED_CLIENT_IDS:}
+  staff-access:
+    # Every /api/** request asks User Management whether the caller may act, with this service's own
+    # machine token. The staff member's token is never sent there.
+    user-management:
+      client-id: ${CRM_USER_MANAGEMENT_CLIENT_ID:}
+      client-secret: ${CRM_USER_MANAGEMENT_CLIENT_SECRET:}
+      token-uri: ${CRM_COGNITO_TOKEN_URI:}
+      scope: ${CRM_USER_MANAGEMENT_SCOPE:user-management/authorization.check}
   client-request:
     crm:
       # Client Management; the agent's own bearer token is forwarded to read their client list.

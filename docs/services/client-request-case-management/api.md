@@ -221,7 +221,9 @@ The client's sentences are those whose speaker goes by the client's name in Clie
 
 ## Authentication
 
-* Deployed profiles require a Cognito access token and current authorization from User Management. Agents access their own cases; administrators have read-only case visibility within their legal entity, plus `POST /handovers`.
+* Deployed profiles require a staff member's Cognito access token from this app: `token_use = access`, a `client_id` from `CRM_COGNITO_ALLOWED_CLIENT_IDS`, and the sign-in session claims (`sub`, `origin_jti`, `auth_time`). ID tokens and machine tokens are refused with 401.
+* Every `/api/**` request then asks User Management's `POST /internal/v1/authorization-checks` with this service's own machine token (the `case-service` Cognito client). Only the token's subject, `origin_jti` and `auth_time` are sent, never the staff member's token, and no answer is reused. A denial is 403, or 401 when the sign-in session is over; if User Management can't answer, the request gets 503, not a sign-out. Agents access their own cases; administrators have read-only case visibility within their legal entity, plus `POST /handovers`.
+* Calls to Client Management still carry the staff member's own token, so Client Management decides what that Agent or Admin may see and audits the read as them.
 * `local` profile only: the agent id is read from the `X-Agent-Id` header. Never enable this profile in a deployed environment.
 
 **Which id names the agent.** A case belongs to its agent's User Management user id (`assignedUserId`), the id Client Management, Outreach and the staff directory use, and the Admin case pages look the agent's name up by it. The id comes from the same live User Management check that authorizes each request; a profile without one is refused.

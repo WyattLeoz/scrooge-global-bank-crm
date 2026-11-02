@@ -22,6 +22,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityConfig;
 import com.scrooge.crm.clientmanagement.infrastructure.security.SecurityProblemHandler;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -37,12 +38,15 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 
 @WebMvcTest(SecurityProbeController.class)
 @Import({SecurityConfig.class, SecurityProblemHandler.class, CorrelationIdFilter.class})
 @ImportAutoConfiguration({SecurityAutoConfiguration.class, ServletWebSecurityAutoConfiguration.class})
 @EnableConfigurationProperties(CognitoProperties.class)
 @ActiveProfiles({"test", "security-probe"})
+// The test profile switches springdoc on for the contract tests; deployed profiles leave it off.
+@TestPropertySource(properties = "springdoc.api-docs.enabled=false")
 class SecurityConfigTest {
 
     @MockitoBean
@@ -203,13 +207,50 @@ class SecurityConfigTest {
     }
 
     @Test
-    void documentedOperationalRoutesAreNotBlockedByAuthentication() {
+    void onlyHealthIsAnonymous() {
         assertThat(mvc.get().uri("/actuator/health").exchange()).hasStatus(HttpStatus.NOT_FOUND);
         assertThat(mvc.get().uri("/actuator/health/liveness").exchange()).hasStatus(HttpStatus.NOT_FOUND);
         assertThat(mvc.get().uri("/actuator/health/readiness").exchange()).hasStatus(HttpStatus.NOT_FOUND);
-        assertThat(mvc.get().uri("/actuator/info").exchange()).hasStatus(HttpStatus.NOT_FOUND);
-        assertThat(mvc.get().uri("/actuator/metrics").exchange()).hasStatus(HttpStatus.NOT_FOUND);
-        assertThat(mvc.get().uri("/actuator/prometheus").exchange()).hasStatus(HttpStatus.NOT_FOUND);
+        for (String path : new String[] {"/actuator/info", "/actuator/metrics", "/actuator/prometheus", "/v3/api-docs",
+            "/v3/api-docs.yaml", "/swagger-ui.html", "/swagger-ui/index.html"}) {
+            assertThat(mvc.get().uri(path).exchange()).as(path).hasStatus(HttpStatus.UNAUTHORIZED);
+        }
+    }
+
+    @Test
+    void promotionTransitionsTakeOnlyAStaffMembersCrmToken() {
+        String path = "/internal/v1/promotion-transitions/" + UUID.randomUUID();
+        // 404: past security, and the security probe has no promotion controller.
+        assertThat(mvc.post().uri(path).with(authentication(staff("test-frontend-client"))).exchange())
+            .hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(mvc.post().uri(path).with(authentication(staff("unlisted-client"))).exchange())
+            .hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(mvc.post().uri(path).with(jwt().jwt(token -> token.subject("machine")
+            .claim("client_id", "account-service-client")
+            .claim("scope", "client-management/internal.access"))).exchange())
+            .hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(mvc.post().uri(path).exchange()).hasStatus(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Nested
+    @TestPropertySource(properties = "springdoc.api-docs.enabled=true")
+    class WhereSpringdocIsSwitchedOn {
+
+        @Test
+        void theApiDocsAnswerAnonymouslyAndMetricsStayClosed() {
+            assertThat(mvc.get().uri("/v3/api-docs").exchange()).hasStatus(HttpStatus.NOT_FOUND);
+            assertThat(mvc.get().uri("/swagger-ui.html").exchange()).hasStatus(HttpStatus.NOT_FOUND);
+            assertThat(mvc.get().uri("/actuator/metrics").exchange()).hasStatus(HttpStatus.UNAUTHORIZED);
+            assertThat(mvc.get().uri("/actuator/health/readiness").exchange()).hasStatus(HttpStatus.NOT_FOUND);
+        }
+    }
+
+    private static UsernamePasswordAuthenticationToken staff(String clientId) {
+        return UsernamePasswordAuthenticationToken.authenticated(
+            new AccessTokenIdentity("root-sub", "root-family", Instant.parse("2026-09-18T05:59:00Z"), clientId, Set.of()),
+            null,
+            Set.of()
+        );
     }
 
     private UsernamePasswordAuthenticationToken identityAuthentication() {

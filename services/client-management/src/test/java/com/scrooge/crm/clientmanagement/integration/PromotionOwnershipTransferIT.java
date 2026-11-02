@@ -70,7 +70,7 @@ class PromotionOwnershipTransferIT {
 
     private static final String ENTITY = "SG-TEST-ENTITY";
     private static final UUID ACTOR = UUID.fromString("00000000-0000-4000-8000-0000000000a1");
-    private static final AccessTokenIdentity ROOT = new AccessTokenIdentity("root-sub", "root-family", Instant.now(), "human-client", Set.of());
+    private static final AccessTokenIdentity ROOT = new AccessTokenIdentity("root-sub", "root-family", Instant.now(), "test-frontend-client", Set.of());
     private static final java.util.concurrent.atomic.AtomicInteger PHONE_SEQUENCE =
             new java.util.concurrent.atomic.AtomicInteger();
 

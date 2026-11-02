@@ -19,29 +19,8 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 class StaffReadScopeAdapterTest {
     private final RestClient.Builder builder = RestClient.builder();
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-    private final StaffReadScopeAdapter scope = new StaffReadScopeAdapter(builder.build(), "https://users.test", "https://clients.test");
+    private final StaffReadScopeAdapter scope = new StaffReadScopeAdapter(builder.build(), "https://clients.test");
     @AfterEach void clear() { SecurityContextHolder.clearContext(); RequestContextHolder.resetRequestAttributes(); }
-    @Test void liveRoleLookupForwardsTheBearerAndRejectsDisabledUnknownOrIdlessProfiles() {
-        String id = "\"id\":\"3f2b8c1e-7a44-4c1d-9e0f-1a2b3c4d5e6f\",";
-        // Disabled, an unknown role, and an active Agent with no id, which cases could not be assigned by.
-        for (String body : new String[] {"{" + id + "\"role\":\"ADMIN\",\"status\":\"DISABLED\"}",
-            "{" + id + "\"role\":\"UNKNOWN\",\"status\":\"ACTIVE\"}", "{\"role\":\"AGENT\",\"status\":\"ACTIVE\"}"}) {
-            server.expect(requestTo("https://users.test/api/v1/me")).andExpect(header("Authorization", "Bearer original"))
-                .andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
-        }
-        for (int i = 0; i < 3; i++) {
-            assertThatThrownBy(() -> scope.currentRole("Bearer original")).isInstanceOf(org.springframework.web.client.HttpClientErrorException.class);
-        }
-        server.verify();
-    }
-    @Test void currentAdministratorRoleIsReadFromUserManagement() {
-        server.expect(requestTo("https://users.test/api/v1/me")).andExpect(header("Authorization", "Bearer original"))
-            .andRespond(withSuccess("{\"id\":\"3f2b8c1e-7a44-4c1d-9e0f-1a2b3c4d5e6f\",\"role\":\"ROOT_ADMIN\",\"status\":\"ACTIVE\"}",
-                MediaType.APPLICATION_JSON));
-        assertThat(scope.currentStaff("Bearer original")).isEqualTo(new StaffReadScopeAdapter.Staff(
-            "ROOT_ADMIN", java.util.UUID.fromString("3f2b8c1e-7a44-4c1d-9e0f-1a2b3c4d5e6f")));
-        server.verify();
-    }
     @Test void theCallersUserIdIsReadFromTheCurrentRequestOnly() {
         assertThat(scope.userId()).isEmpty();
         var request = new MockHttpServletRequest("GET", "/api/v1/cases");

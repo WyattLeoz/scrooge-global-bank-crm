@@ -107,6 +107,49 @@ run "default_disposable_environment" {
   }
 }
 
+run "machine_clients_for_case_and_lake" {
+  command = plan
+  override_resource {
+    target          = module.cognito.aws_cognito_user_pool_client.human
+    override_during = plan
+    values          = { id = "human-client" }
+  }
+  override_resource {
+    target          = module.cognito.aws_cognito_user_pool_client.machine["case-service"]
+    override_during = plan
+    values          = { id = "case-client", client_secret = "case-secret" }
+  }
+  override_resource {
+    target          = module.cognito.aws_cognito_user_pool_client.machine["lake-agent"]
+    override_during = plan
+    values          = { id = "lake-client", client_secret = "lake-secret" }
+  }
+  override_resource {
+    target          = aws_secretsmanager_secret_version.machine["case-machine"]
+    override_during = plan
+    values          = { arn = "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:case-machine" }
+  }
+  assert {
+    condition     = local.machine_scopes["case-service"] == ["user-management/authorization.check"] && local.machine_scopes["lake-agent"] == ["user-management/authorization.check"]
+    error_message = "The case service and the lake agent may only ask for authorization checks."
+  }
+  assert {
+    condition = (local.service_environment["user-management"].COGNITO_CASE_SERVICE_CLIENT_ID == "case-client"
+      && local.service_environment["user-management"].COGNITO_LAKE_AGENT_CLIENT_ID == "lake-client"
+      && local.service_environment["client-request-case-management"].CRM_USER_MANAGEMENT_CLIENT_ID == "case-client"
+      && local.service_environment["client-request-case-management"].CRM_COGNITO_ALLOWED_CLIENT_IDS == "human-client"
+    && local.extra_secrets["client-request-case-management"].CRM_USER_MANAGEMENT_CLIENT_SECRET == "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:case-machine:client_secret::")
+    error_message = "Case Desk must accept only staff tokens and ask User Management with its own machine client, whose stored secret its tasks wait for."
+  }
+  assert {
+    condition     = jsondecode(aws_secretsmanager_secret_version.machine["case-machine"].secret_string).client_secret == "case-secret" && jsondecode(aws_secretsmanager_secret_version.machine["lake-machine"].secret_string).client_secret == "lake-secret"
+    error_message = "Terraform must store each new machine client's own secret."
+  }
+  assert {
+    condition     = local.service_environment["client-management"].CRM_COGNITO_ALLOWED_CLIENT_IDS == "human-client"
+    error_message = "Client Management's user-token list holds only the staff app client; Outreach has its own setting."
+  }
+}
 run "start_user_and_client_without_optional_images" {
   command = plan
   variables {
@@ -297,7 +340,7 @@ run "simulator_is_absent_by_default" {
       length(aws_s3_bucket.bank_files) == 1, length(aws_ecs_task_definition.transaction_import) == 1, length(aws_iam_role.transaction_import) == 1,
       length(aws_scheduler_schedule.transaction_import) == 1, aws_scheduler_schedule.transaction_import["enabled"].state == "DISABLED",
       length(aws_iam_role.seed_demo) == 1, contains(keys(aws_secretsmanager_secret.runtime), "transaction-import-db"),
-      length(aws_secretsmanager_secret.runtime) == 8,
+      length(aws_secretsmanager_secret.runtime) == 10,
     ])
     error_message = "The bank-files bucket, the import task and its schedule (off until services start) and the seed's role exist without the synthetic bank."
   }
@@ -425,7 +468,7 @@ run "bank_files_feed_the_scheduled_import" {
     error_message = "The import task must read files from the bucket with only its database login, and nothing may still point at the HTTP simulator."
   }
   assert {
-    condition     = length(aws_secretsmanager_secret.runtime) == 9 && !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-oauth") && toset(keys(aws_secretsmanager_secret_version.simulator)) == toset(["core-banking-roster"]) && !contains(keys(output.deployment), "simulator_service")
+    condition     = length(aws_secretsmanager_secret.runtime) == 11 && !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-oauth") && toset(keys(aws_secretsmanager_secret_version.simulator)) == toset(["core-banking-roster"]) && !contains(keys(output.deployment), "simulator_service")
     error_message = "The synthetic bank adds only the roster; there is no simulator OAuth secret and no simulator service."
   }
   assert {
@@ -504,7 +547,7 @@ run "notetaker_is_absent_by_default" {
     error_message = "Without enable_notetaker there is no Vexa, no EC2 host, no transcription service and no vexa database."
   }
   assert {
-    condition     = !contains(keys(local.service_environment["client-request-case-management"]), "CRM_NOTETAKER_PROVIDER") && !contains(keys(local.extra_secrets["client-request-case-management"]), "CRM_NOTETAKER_API_KEY") && length(aws_secretsmanager_secret.runtime) == 8
+    condition     = !contains(keys(local.service_environment["client-request-case-management"]), "CRM_NOTETAKER_PROVIDER") && !contains(keys(local.extra_secrets["client-request-case-management"]), "CRM_NOTETAKER_API_KEY") && length(aws_secretsmanager_secret.runtime) == 10
     error_message = "Without enable_notetaker the case service keeps its notetaker off and gets no Vexa key."
   }
 }
@@ -540,7 +583,7 @@ run "notetaker_runs_vexa_on_its_own_host_once_started" {
     error_message = "The case service reaches Vexa inside the VPC with its own key."
   }
   assert {
-    condition     = contains(local.boundaries, "vexa") && length(aws_secretsmanager_secret.runtime) == 11 && contains(keys(aws_secretsmanager_secret.database), "vexa/migrator")
+    condition     = contains(local.boundaries, "vexa") && length(aws_secretsmanager_secret.runtime) == 13 && contains(keys(aws_secretsmanager_secret.database), "vexa/migrator")
     error_message = "The setup task gives Vexa its own database, and the notetaker its three secrets."
   }
   assert {

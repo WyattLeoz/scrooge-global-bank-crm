@@ -28,6 +28,13 @@ output "machine_client_ids" {
 }
 
 
+output "machine_client_secrets" {
+  description = "Machine client secrets, for the root module to store in Secrets Manager. Already in state through the client resources."
+  value       = { for name, client in aws_cognito_user_pool_client.machine : name => client.client_secret }
+  sensitive   = true
+}
+
+
 output "pre_token_scopes" {
   description = "Scopes the pre token generation trigger adds to staff access tokens."
   value       = var.human_scopes

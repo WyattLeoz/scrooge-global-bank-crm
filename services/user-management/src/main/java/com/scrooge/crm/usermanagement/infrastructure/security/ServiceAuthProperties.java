@@ -3,6 +3,7 @@ package com.scrooge.crm.usermanagement.infrastructure.security;
 import com.scrooge.crm.usermanagement.domain.bootstrap.CallingService;
 import java.net.URI;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -36,6 +37,13 @@ public record ServiceAuthProperties(
         String internalScope,
         Map<CallingService, String> machineClients) {
 
+    /**
+     * Callers added after the original three. Optional so a User Management release can deploy
+     * before the environment passes their client IDs; an unset one is simply not admitted.
+     */
+    private static final Set<CallingService> OPTIONAL = EnumSet.of(
+            CallingService.OUTREACH_SERVICE, CallingService.CASE_SERVICE, CallingService.LAKE_AGENT);
+
     public ServiceAuthProperties {
         if (issuerUri == null) {
             throw new IllegalArgumentException("crm.service-auth.issuer-uri must be set");
@@ -61,7 +69,7 @@ public record ServiceAuthProperties(
         for (CallingService service : CallingService.values()) {
             String clientId = machineClients.get(service);
             // New integrations are opt-in. Keep the original three registrations mandatory.
-            if (service == CallingService.OUTREACH_SERVICE && (clientId == null || clientId.isBlank())) {
+            if (OPTIONAL.contains(service) && (clientId == null || clientId.isBlank())) {
                 continue;
             }
             requireText(clientId, "crm.service-auth.machine-clients for " + service);

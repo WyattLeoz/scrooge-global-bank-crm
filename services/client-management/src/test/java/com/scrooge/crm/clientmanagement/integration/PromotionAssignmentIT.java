@@ -43,7 +43,7 @@ class PromotionAssignmentIT {
     private final UUID id = UUID.randomUUID();
 
     private org.springframework.test.web.servlet.request.RequestPostProcessor caller() {
-        var identity = new AccessTokenIdentity("root-sub", "root-family", Instant.now(), "human-client", Set.of());
+        var identity = new AccessTokenIdentity("root-sub", "root-family", Instant.now(), "test-frontend-client", Set.of());
         return authentication(UsernamePasswordAuthenticationToken.authenticated(identity, null, List.of()));
     }
     private void intent(String status) {

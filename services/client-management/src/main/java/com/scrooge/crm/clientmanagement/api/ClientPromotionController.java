@@ -34,10 +34,15 @@ import org.springframework.web.bind.annotation.RestController;
  * Root-only Agent assignment-block handover, called by User Management with the Root administrator's
  * forwarded sign-in. Client Management independently validates the token, re-checks current Root
  * authorization, and validates the persisted promotion intent before touching the assignment guard.
+ *
+ * <p>Delegated on purpose: only a staff member's CRM access token from an allowed app client reaches
+ * these routes. A machine token, Outreach's included, is refused, so no service can act here on its
+ * own word about the user.
  */
 @RestController
 @RequestMapping("/internal/v1/promotion-transitions")
-@Tag(name = "Promotion Transitions", description = "Root-authorized Agent assignment-block handover")
+@Tag(name = "Promotion Transitions", description = "Root-authorized Agent assignment-block handover. "
+    + "Only a staff member's CRM access token is accepted (the Root's own, forwarded by User Management); machine tokens are refused.")
 public class ClientPromotionController {
 
     private static final String CORRELATION_ID = "X-Correlation-ID";

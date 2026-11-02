@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.infrastructure.security;
 
+import com.scrooge.crm.clientmanagement.domain.security.AccessTokenIdentity;
 import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
 import com.scrooge.crm.clientmanagement.domain.audit.TransactionReadAuditRecorder;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CognitoProperties;
@@ -8,8 +9,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 
@@ -25,7 +28,8 @@ public class SecurityConfig {
         SecurityProblemHandler problemHandler,
         ClientOperationAuthorizationService liveAuthorization,
         TransactionReadAuditRecorder transactionReadAudit,
-        @org.springframework.beans.factory.annotation.Value("${crm.user-management.legal-entity-id}") String legalEntityId
+        @org.springframework.beans.factory.annotation.Value("${crm.user-management.legal-entity-id}") String legalEntityId,
+        @org.springframework.beans.factory.annotation.Value("${springdoc.api-docs.enabled:false}") boolean apiDocsEnabled
     ) throws Exception {
         String readAuthority = "SCOPE_" + properties.scopes().clientsRead();
         String writeAuthority = "SCOPE_" + properties.scopes().clientsWrite();
@@ -40,21 +44,16 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(authorize -> authorize
+                // Only health is anonymous, as in the other services: the load balancer's readiness check.
+                .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                // The API docs answer anonymously only where springdoc is switched on (the local profiles).
                 .requestMatchers(
                     "/swagger-ui.html",
                     "/swagger-ui/**",
                     "/v3/api-docs",
                     "/v3/api-docs/**",
                     "/v3/api-docs.yaml"
-                ).permitAll()
-                .requestMatchers(
-                    "/actuator/health",
-                    "/actuator/health/**",
-                    "/actuator/info",
-                    "/actuator/metrics",
-                    "/actuator/metrics/**",
-                    "/actuator/prometheus"
-                ).permitAll()
+                ).access((authentication, context) -> new AuthorizationDecision(apiDocsEnabled))
                 // Transaction reads use the existing clients.read scope. These matchers must precede
                 // the Account matchers so `/api/v1/accounts/{id}/transactions` is not captured by
                 // the accounts.read route. No transaction write route exists.
@@ -71,7 +70,10 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/public/onboarding/*/documents").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/**").hasAuthority(readAuthority)
                 .requestMatchers("/api/**").hasAuthority(writeAuthority)
-                .requestMatchers("/internal/v1/promotion-transitions/**").authenticated()
+                // Delegated: User Management forwards the Root's own token, and ClientPromotionService checks
+                // live that they are an active Root. Only a staff member's CRM token, never a machine's.
+                .requestMatchers("/internal/v1/promotion-transitions/**")
+                .access((authentication, context) -> new AuthorizationDecision(isStaffToken(authentication.get(), properties)))
                 .requestMatchers("/internal/**").hasAuthority(internalAuthority)
                 .anyRequest().denyAll()
             )
@@ -90,5 +92,11 @@ public class SecurityConfig {
                 AuthorizationFilter.class
             )
             .build();
+    }
+
+    private static boolean isStaffToken(Authentication authentication, CognitoProperties properties) {
+        return authentication != null && authentication.isAuthenticated()
+            && authentication.getPrincipal() instanceof AccessTokenIdentity identity
+            && properties.allowedClientIds().contains(identity.clientId());
     }
 }

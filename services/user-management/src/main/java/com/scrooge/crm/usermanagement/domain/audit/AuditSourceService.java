@@ -17,7 +17,8 @@ public enum AuditSourceService {
             case OUTREACH_SERVICE -> ENGAGEMENT_OUTREACH;
             case CLIENT_SERVICE -> CLIENT_MANAGEMENT;
             case ACCOUNT_SERVICE -> ACCOUNT_MANAGEMENT;
-            case TRANSACTION_SERVICE -> throw new ProblemException(Problem.FORBIDDEN);
+            // Case Desk audits through EventBridge, and the lake agent writes no audit.
+            case TRANSACTION_SERVICE, CASE_SERVICE, LAKE_AGENT -> throw new ProblemException(Problem.FORBIDDEN);
         };
     }
 }
