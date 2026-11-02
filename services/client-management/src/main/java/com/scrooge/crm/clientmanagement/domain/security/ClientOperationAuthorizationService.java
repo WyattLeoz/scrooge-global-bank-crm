@@ -5,10 +5,15 @@ import com.scrooge.crm.clientmanagement.domain.audit.AuthorizationAuditRecorder;
 import com.scrooge.crm.clientmanagement.domain.client.ClientForbiddenException;
 import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
 import com.scrooge.crm.clientmanagement.domain.shared.LegalEntityContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.stereotype.Service;
 
 @Service
 public class ClientOperationAuthorizationService {
+
+    private static final Logger log = LoggerFactory.getLogger(ClientOperationAuthorizationService.class);
 
     private final CurrentUserAuthorizationPort authorization;
     private final AuthorizationAuditRecorder auditRecorder;
@@ -79,6 +84,9 @@ public class ClientOperationAuthorizationService {
         try {
             decision = authorization.check(AuthorizationCheck.forApiRequest(identity, userInitiated));
         } catch (AuthorizationDependencyException exception) {
+            // The caller only sees a 503, so say here why the request was refused.
+            log.warn("User Management did not confirm the caller, so the request is refused: {} ({})", exception.reason(),
+                NestedExceptionUtils.getMostSpecificCause(exception).getClass().getSimpleName());
             audit(identity.subject(), correlationId, AuthorizationAuditOutcome.FAILED, exception.reason().name());
             throw new DependencyUnavailableException("User Management");
         }

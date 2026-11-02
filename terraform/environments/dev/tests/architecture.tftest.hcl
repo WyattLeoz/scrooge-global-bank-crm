@@ -34,6 +34,11 @@ run "default_disposable_environment" {
     error_message = "Outreach must start integrated without demo data, runtime DDL or a client snapshot sync, and with capacity for its job locks."
   }
   assert {
+    condition = (local.service_environment["user-management"].DB_POOL_MIN == local.common_environment.DB_POOL_MAX
+    && local.service_environment["user-management"].SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE == local.common_environment.SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE)
+    error_message = "User Management must keep its whole pool open, or a page load's authorization checks wait for new Aurora connections longer than Client Management's 250 ms and are refused."
+  }
+  assert {
     condition     = toset(local.machine_scopes["outreach-service"]) == toset(["user-management/authorization.check", "user-management/audit-events.write", "client-management/internal.access"]) && alltrue([for scope in ["engagement-outreach/outreach.read", "engagement-outreach/outreach.write"] : contains(module.cognito.pre_token_scopes, scope)])
     error_message = "Outreach must use dedicated machine scopes and staff read/write scopes."
   }

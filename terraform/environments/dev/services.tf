@@ -193,14 +193,16 @@ locals {
       DB_URL = "jdbc:postgresql://${module.aurora.endpoint}:5432/user_management?${local.jdbc_tls}"
       # The service's 250 ms pool wait cannot open a first TLS + SCRAM connection to
       # a minimum-capacity Aurora, so startup schema validation failed. Allow 3 s to
-      # open one and keep two warm so requests reuse them; callers' 250 ms
-      # fail-closed timeout on User Management is unchanged.
+      # open one; callers' 250 ms fail-closed timeout on User Management is unchanged.
       # One word, not CONNECTION_TIMEOUT: that also binds a nested "connection", and
       # reading it calls getConnection(), which seals the pool before schema is set.
       SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT = "3000"
+      # Keep every connection open, not two. A page load sends several authorization
+      # checks at once; with two open, the rest waited for a new connection, longer
+      # than Client Management's 250 ms, so it refused those requests with 503.
       # Both names: the shared SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=0 otherwise wins.
-      DB_POOL_MIN                           = "2"
-      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE = "2"
+      DB_POOL_MIN                           = local.common_environment.DB_POOL_MAX
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE = local.common_environment.SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
       AUDIT_TABLE_NAME                      = aws_dynamodb_table.audit.name
       CRM_AUDIT_EVENT_BUS_NAME              = aws_cloudwatch_event_bus.main.name
       CRM_AUDIT_EVENT_BUS_REGION            = var.aws_region

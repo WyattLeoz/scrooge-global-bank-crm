@@ -119,6 +119,11 @@ publishes metadata to EventBridge (see [shared audit operations](../user-managem
 dispatcher delivers email; both provide retries and redrive, and the local outboxes
 guarantee durable local capture.
 
+A request whose User Management check fails, rather than being denied, gets `503`
+`dependency-unavailable`. The service also logs a warning with the failure reason
+(`DEPENDENCY_TIMEOUT`, `DEPENDENCY_UNAVAILABLE` or `INVALID_RESPONSE`) and the error
+type, under the request's correlation ID, never the token or the caller.
+
 ### Audit records (Admins)
 
 ```http

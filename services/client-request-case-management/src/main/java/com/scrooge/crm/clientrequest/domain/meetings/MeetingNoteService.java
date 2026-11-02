@@ -1,13 +1,14 @@
 package com.scrooge.crm.clientrequest.domain.meetings;
 
 import com.scrooge.crm.clientrequest.domain.CaseDetail;
+import com.scrooge.crm.clientrequest.domain.ClientContact;
 import com.scrooge.crm.clientrequest.domain.CaseRequirement;
 import com.scrooge.crm.clientrequest.domain.CaseService;
 import com.scrooge.crm.clientrequest.domain.RequestCase;
 import com.scrooge.crm.clientrequest.domain.RequirementCode;
 import com.scrooge.crm.clientrequest.domain.RequirementStatus;
-import com.scrooge.crm.clientrequest.domain.context.ClientRecordsException;
-import com.scrooge.crm.clientrequest.domain.context.ClientRecordsPort;
+import com.scrooge.crm.clientrequest.domain.mailbox.ClientDirectoryPort;
+import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
 import com.scrooge.crm.clientrequest.domain.meetings.CalendarPort.CalendarEvent;
 import com.scrooge.crm.clientrequest.domain.notetaker.MeetingNotetaker;
 import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerPort.Line;
@@ -42,7 +43,7 @@ public class MeetingNoteService {
     static final String UNTITLED = "Google Meet call";
 
     private final CaseService cases;
-    private final ClientRecordsPort records;
+    private final ClientDirectoryPort directory;
     private final MeetingSourceService sources;
     private final CalendarPort calendar;
     private final NotetakerService notetakers;
@@ -51,11 +52,11 @@ public class MeetingNoteService {
     private final CaseMeetingNoteRepository notes;
     private final Clock clock;
 
-    public MeetingNoteService(CaseService cases, ClientRecordsPort records, MeetingSourceService sources, CalendarPort calendar,
+    public MeetingNoteService(CaseService cases, ClientDirectoryPort directory, MeetingSourceService sources, CalendarPort calendar,
                               NotetakerService notetakers, MeetingFactExtractor extractor, MeetingNoteStore store,
                               CaseMeetingNoteRepository notes, Clock clock) {
         this.cases = cases;
-        this.records = records;
+        this.directory = directory;
         this.sources = sources;
         this.calendar = calendar;
         this.notetakers = notetakers;
@@ -219,12 +220,13 @@ public class MeetingNoteService {
         if (clientId == null) {
             return new ClientEmail(null, LookupStatus.NO_CLIENT_EMAIL, "This case has no client email, so its meetings cannot be matched.");
         }
+        // Only the profile: each Client Management read is authorized and audited on its own.
         try {
-            String email = records.load(clientId, clock.instant()).profile().email();
-            return email == null || email.isBlank()
-                ? new ClientEmail(null, LookupStatus.NO_CLIENT_EMAIL, "The client has no email on record, so their meetings cannot be matched.")
-                : new ClientEmail(email.strip(), null, null);
-        } catch (ClientRecordsException e) {
+            return directory.myClient(clientId.toString()).map(ClientContact::email)
+                .map(email -> new ClientEmail(email, null, null))
+                .orElseGet(() -> new ClientEmail(null, LookupStatus.NO_CLIENT_EMAIL,
+                    "Client Management shows no email for this client, so their meetings cannot be matched."));
+        } catch (MailboxException.DirectoryUnavailable e) {
             return new ClientEmail(null, LookupStatus.UNAVAILABLE, "The client's email could not be read from Client Management. Try again shortly.");
         }
     }

@@ -82,6 +82,7 @@ Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Goo
   - `upcoming` are under way or start in the next 7 days, soonest first, at most 10.
   - `toDebrief` ended in the last 48 hours and the Agent hasn't answered their prompt, latest first, at most 5.
 - **Which meetings:** one read of the calendar from 48 hours ago to 7 days ahead. An event counts when an attendee's email is the one Client Management holds for one of the Agent's clients. An address two clients share is left out, as in Gmail intake. An event with two of the Agent's clients is two meetings.
+- **When the clients can't be read:** if Client Management can't list the Agent's clients, `calendar` is `UNAVAILABLE` with "Your clients could not be read from Client Management. Try again shortly." The case service logs a warning with Client Management's status, or the kind of failure such as a timeout, and never the token or a client's details.
 - **Nothing from the calendar is stored:** only each event's id, title, times and whether it is on Google Meet are passed on; attendees, descriptions and links are not. The Meet link is read again, server side, only when the Agent sends the notetaker. The brief itself is put together in the browser from the client's notes, Follow-ups, open cases and contact history, by fixed rules and no model.
 - **Who:** Agents only, with their own Calendar connection. With `CRM_MEETINGS_PROVIDER=seed` the seeded clients get their example meetings and the first three other clients get made-up ones (one ended an hour ago, and two are on Google Meet), so the brief, the prompt and the notetaker's checks can be tried without Google.
 
@@ -190,7 +191,7 @@ The case page's **Client** card reads Client Management live, with the agent's o
 
 **Who:** only the case's own Agent can find, add or remove, and not on a closed case (`REJECTED`, `COMPLETED`). Admins can read the stored notes on a case in their legal entity (GET only, no lookup). `/mailbox/meeting-sources` is for Agents only.
 
-**Finding meetings** uses the client's email from the case, else from Client Management's profile. The window is 30 days before the case was created to 14 days after now.
+**Finding meetings** uses the client's email from the case, else from Client Management's profile. Only the profile is read, not the client's accounts or transactions. The window is 30 days before the case was created to 14 days after now.
 - **Google Calendar** is read with the Agent's own Calendar access token (`events?q=<email>`). Only events that list the client as an attendee are kept.
 - **The notetaker:** the Agent's meetings with the case's client (`clientRef`) that ended and whose transcript the [notetaker](#notetaker) still holds. The Agent's live bots are asked about first, so a meeting that just ended is listed. None while the notetaker is off.
 - A notetaker meeting takes its title, start and length from the Calendar event it was sent to; when the Calendar no longer shows it, it is listed as "Google Meet call" at the time the bot was sent.

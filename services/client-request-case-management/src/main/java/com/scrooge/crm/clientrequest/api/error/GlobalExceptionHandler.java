@@ -98,7 +98,7 @@ public class GlobalExceptionHandler {
             return respond(HttpStatus.CONFLICT, "gmail-needs-reconnect", "Gmail needs reconnecting", exception.getMessage(), request);
         }
         if (exception instanceof MailboxException.DirectoryUnavailable) {
-            log.warn("client directory unavailable: {}", exception.getMessage());
+            // Logged with its cause where Client Management was called.
             return respond(HttpStatus.BAD_GATEWAY, "client-directory-unavailable", "Client list unavailable",
                 "Your client list could not be read, so no emails were imported. Try again shortly.", request);
         }

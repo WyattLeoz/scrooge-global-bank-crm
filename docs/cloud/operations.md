@@ -54,6 +54,8 @@ There is no automatic full-release rollback. Container rollback does not undo mi
 
 For missing audit events, use [audit troubleshooting](../services/user-management/audit.md). For empty lake results, check setup/export tasks. For sign-in failures, check runtime configuration, onboarding and MFA.
 
+If a page shows that Client Management could not be read, search `/ecs/scrooge-crm-dev/client-management` for "User Management did not confirm the caller". Client Management gives each User Management check 250 ms and answers `503` when it runs out. User Management keeps all its database connections open on dev, because opening one takes longer than that.
+
 If Agents can't send the notetaker, check the `vexa` and `notetaker-transcription` ECS services and the `/ecs/scrooge-crm-dev/vexa` log group. Its `key/` streams show whether the case service's Vexa key was minted. A Vexa replacement ends any call a bot is in, and changes to `scripts/db` replace Vexa, since its key task uses the database-tools image.
 
 ## Teardown and retention

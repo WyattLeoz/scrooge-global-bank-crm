@@ -10,13 +10,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.clientrequest.domain.CaseDetail;
+import com.scrooge.crm.clientrequest.domain.ClientContact;
 import com.scrooge.crm.clientrequest.domain.CaseLockedException;
 import com.scrooge.crm.clientrequest.domain.CaseService;
 import com.scrooge.crm.clientrequest.domain.CaseStatus;
 import com.scrooge.crm.clientrequest.domain.CaseView;
 import com.scrooge.crm.clientrequest.domain.RequestCase;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
-import com.scrooge.crm.clientrequest.domain.context.ClientRecordsPort;
+import com.scrooge.crm.clientrequest.domain.mailbox.ClientDirectoryPort;
+import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
 import com.scrooge.crm.clientrequest.domain.meetings.CalendarPort.CalendarEvent;
 import com.scrooge.crm.clientrequest.domain.notetaker.MeetingNotetaker;
 import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerPort.Line;
@@ -44,7 +46,7 @@ class MeetingNoteServiceTest {
         Instant.parse("2026-10-08T02:30:00Z"));
 
     final CaseService cases = mock(CaseService.class);
-    final ClientRecordsPort records = mock(ClientRecordsPort.class);
+    final ClientDirectoryPort directory = mock(ClientDirectoryPort.class);
     final MeetingSourceService sources = mock(MeetingSourceService.class);
     final CalendarPort calendar = mock(CalendarPort.class);
     final NotetakerService notetakers = mock(NotetakerService.class);
@@ -53,7 +55,7 @@ class MeetingNoteServiceTest {
     final CaseMeetingNoteRepository notes = mock(CaseMeetingNoteRepository.class);
     final RequestCase requestCase = mock(RequestCase.class);
     final MeetingNotetaker heard = mock(MeetingNotetaker.class);
-    final MeetingNoteService service = new MeetingNoteService(cases, records, sources, calendar, notetakers, extractor, store, notes,
+    final MeetingNoteService service = new MeetingNoteService(cases, directory, sources, calendar, notetakers, extractor, store, notes,
         Clock.fixed(NOW, ZoneOffset.UTC));
 
     MeetingNoteServiceTest() {
@@ -102,6 +104,32 @@ class MeetingNoteServiceTest {
         assertThat(overview.nextMeeting().title()).isEqualTo("Follow-up");
         verify(notetakers).refresh("agent-1");
         verify(store, never()).add(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aCaseWithoutAnEmailIsMatchedByTheEmailOnTheClientsProfile() {
+        when(requestCase.clientEmail()).thenReturn(null);
+        when(directory.myClient(CLIENT_ID)).thenReturn(Optional.of(new ClientContact(CLIENT_ID, "Jane Tan", CLIENT)));
+        when(calendar.events("token", CLIENT, Instant.parse("2026-09-01T00:00:00Z"), NOW.plus(MeetingNoteService.LOOK_AHEAD)))
+            .thenReturn(List.of(CARD_CALL));
+
+        MeetingNoteService.Overview overview = service.overview("CASE-2026-1", "agent-1", true);
+
+        assertThat(overview.lookup().status()).isEqualTo(MeetingNoteService.LookupStatus.OK);
+        assertThat(overview.candidates()).extracting(MeetingNoteService.Candidate::title).containsExactly("Card call");
+    }
+
+    @Test
+    void whenClientManagementCannotAnswerTheLookupSaysSoAndWhenItShowsNoEmailItSaysThat() {
+        when(requestCase.clientEmail()).thenReturn(null);
+        when(directory.myClient(CLIENT_ID)).thenThrow(new MailboxException.DirectoryUnavailable("Client Management answered 503", null))
+            .thenReturn(Optional.empty());
+
+        assertThat(service.overview("CASE-2026-1", "agent-1", true).lookup()).isEqualTo(new MeetingNoteService.Lookup(
+            MeetingNoteService.LookupStatus.UNAVAILABLE, "The client's email could not be read from Client Management. Try again shortly."));
+        assertThat(service.overview("CASE-2026-1", "agent-1", true).lookup().status())
+            .isEqualTo(MeetingNoteService.LookupStatus.NO_CLIENT_EMAIL);
+        verify(calendar, never()).events(any(), any(), any(), any());
     }
 
     @Test

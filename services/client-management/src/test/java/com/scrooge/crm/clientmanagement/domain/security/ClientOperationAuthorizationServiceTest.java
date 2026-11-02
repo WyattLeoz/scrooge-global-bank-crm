@@ -27,7 +27,10 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -37,6 +40,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@ExtendWith(OutputCaptureExtension.class)
 class ClientOperationAuthorizationServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-09-18T06:00:00Z");
@@ -161,7 +165,7 @@ class ClientOperationAuthorizationServiceTest {
     }
 
     @Test
-    void timeoutFailsClosedAndCreatesFailedAuditIntent() {
+    void timeoutFailsClosedAndCreatesFailedAuditIntent(CapturedOutput output) {
         when(authorization.check(any())).thenThrow(new AuthorizationDependencyException(
             AuthorizationFailureReason.DEPENDENCY_TIMEOUT,
             new HttpTimeoutException("synthetic timeout")
@@ -173,6 +177,8 @@ class ClientOperationAuthorizationServiceTest {
         AuthorizationAuditEvent event = capturedAudit();
         assertThat(event.outcome()).isEqualTo(AuthorizationAuditOutcome.FAILED);
         assertThat(event.reason()).isEqualTo("DEPENDENCY_TIMEOUT");
+        assertThat(output).contains("User Management did not confirm the caller, so the request is refused: DEPENDENCY_TIMEOUT (HttpTimeoutException)")
+            .doesNotContain("cognito-sub").doesNotContain("refresh-family-id");
     }
 
     @Test

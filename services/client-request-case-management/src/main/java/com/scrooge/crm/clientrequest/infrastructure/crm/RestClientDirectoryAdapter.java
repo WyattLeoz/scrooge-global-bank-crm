@@ -10,7 +10,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -19,11 +22,12 @@ import org.springframework.web.client.RestClientResponseException;
 /**
  * The agent's clients, read from Client Management with the agent's own bearer token, so only clients
  * that service lets this agent see can ever match an email. There is no machine-to-machine client
- * listing yet.
+ * listing yet. Each failure is logged with its kind and status only, never the token or a client's details.
  */
 @Component
 class RestClientDirectoryAdapter implements ClientDirectoryPort {
 
+    private static final Logger log = LoggerFactory.getLogger(RestClientDirectoryAdapter.class);
     private static final int PAGE_SIZE = 100;
     /** 2,000 clients. An agent with more would need a by-email lookup endpoint instead of a listing. */
     private static final int MAX_PAGES = 20;
@@ -41,8 +45,7 @@ class RestClientDirectoryAdapter implements ClientDirectoryPort {
 
     @Override
     public List<ClientContact> myClients() {
-        var caller = credentials.forCaller().orElseThrow(() ->
-            new MailboxException.DirectoryUnavailable("Sign in again: no access token to read your clients with", null));
+        var caller = credentials.forCaller().orElseThrow(() -> noToken("the agent's clients"));
         List<ClientContact> clients = new ArrayList<>();
         for (int page = 0; page < MAX_PAGES; page++) {
             ClientPage result;
@@ -52,10 +55,8 @@ class RestClientDirectoryAdapter implements ClientDirectoryPort {
                     .headers(caller)
                     .header("X-CRM-User-Initiated", "true")
                     .retrieve().body(ClientPage.class);
-            } catch (RestClientResponseException e) {
-                throw new MailboxException.DirectoryUnavailable("Client Management answered " + e.getStatusCode().value(), e);
             } catch (RestClientException e) {
-                throw new MailboxException.DirectoryUnavailable("Client Management could not be reached", e);
+                throw unavailable("the agent's clients", e);
             }
             if (result == null || result.items() == null) {
                 break;
@@ -74,8 +75,7 @@ class RestClientDirectoryAdapter implements ClientDirectoryPort {
 
     @Override
     public Optional<ClientContact> myClient(String clientId) {
-        var caller = credentials.forCaller().orElseThrow(() ->
-            new MailboxException.DirectoryUnavailable("Sign in again: no access token to read your client with", null));
+        var caller = credentials.forCaller().orElseThrow(() -> noToken("one of the agent's clients"));
         ClientView client;
         try {
             client = http.get()
@@ -87,14 +87,30 @@ class RestClientDirectoryAdapter implements ClientDirectoryPort {
             if (e.getStatusCode().value() == 404 || e.getStatusCode().value() == 403) {
                 return Optional.empty();
             }
-            throw new MailboxException.DirectoryUnavailable("Client Management answered " + e.getStatusCode().value(), e);
+            throw unavailable("one of the agent's clients", e);
         } catch (RestClientException e) {
-            throw new MailboxException.DirectoryUnavailable("Client Management could not be reached", e);
+            throw unavailable("one of the agent's clients", e);
         }
         if (client == null || client.email() == null || client.email().isBlank()) {
             return Optional.empty();
         }
         return Optional.of(new ClientContact(client.clientId(), name(client), client.email().strip().toLowerCase(Locale.ROOT)));
+    }
+
+    private static MailboxException.DirectoryUnavailable noToken(String what) {
+        log.warn("Could not read {} from Client Management: the request carries no access token", what);
+        return new MailboxException.DirectoryUnavailable("Sign in again: no access token to read your clients with", null);
+    }
+
+    /** A status Client Management answered, or the kind of failure when it did not answer, such as a timeout. */
+    private static MailboxException.DirectoryUnavailable unavailable(String what, RestClientException e) {
+        if (e instanceof RestClientResponseException response) {
+            int status = response.getStatusCode().value();
+            log.warn("Could not read {} from Client Management: it answered {}", what, status);
+            return new MailboxException.DirectoryUnavailable("Client Management answered " + status, e);
+        }
+        log.warn("Could not read {} from Client Management: {}", what, NestedExceptionUtils.getMostSpecificCause(e).getClass().getSimpleName());
+        return new MailboxException.DirectoryUnavailable("Client Management could not be reached", e);
     }
 
     private static String name(ClientView client) {
