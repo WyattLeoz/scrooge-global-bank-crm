@@ -121,6 +121,19 @@ class HandlerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             handler._item_from(envelope(outcome="PARTIAL"))
 
+    def test_accepts_a_client_management_verification_link_event(self):
+        event = envelope(action="CLIENT_VERIFICATION_LINK_SENT", caseId=None)
+        del event["detail"]["caseId"]
+        event["source"] = "crm.client-management"
+
+        result = handler.handler({"Records": [{"messageId": "one", "body": json.dumps(event)}]}, None)
+
+        self.assertEqual({"batchItemFailures": []}, result)
+        item = next(iter(self.table.items.values()))
+        self.assertEqual("CLIENT_MANAGEMENT", item["source_service"])
+        self.assertEqual("CLIENT_VERIFICATION_LINK_SENT", item["action"])
+        self.assertEqual("NONE", item["payload_kind"])
+
     def test_identical_delivery_is_idempotent(self):
         record = {"messageId": "one", "body": json.dumps(envelope())}
         handler.handler({"Records": [record]}, None)

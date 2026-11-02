@@ -23,12 +23,31 @@ Existing Client and Account routes stay under `/api/v1`: `POST|GET /api/v1/clien
 `GET /api/v1/accounts/{accountId}`, `DELETE /api/v1/accounts/{accountId}`, and
 `GET /api/v1/clients/{clientId}/accounts`.
 
+### Client field rules
+
+The backend checks these itself; the frontend's checks are for convenience only. A breach gets `400 validation-error` naming the field.
+
+- **Phone number:** `+` and 10 to 15 digits, nothing else (`^\+\d{10,15}$`). `+6591234567` passes; `91234567`, `+65 9123 4567` and `+65-9123-4567` don't. Stored numbers already have this form, so existing rows are unaffected.
+- **Postal code:** checked against the format of the deployment's country (`crm.region.country`). `RegionPolicy.POSTAL_CODE_FORMATS` maps each country to its pattern, and the frontend's `src/lib/postalCodes.ts` holds the same map. Singapore (six digits) is the only enabled country; the service refuses to start with a country that has no format.
+- **Account type and status** (`POST /api/v1/accounts`): `accountType` is `Savings`, `Checking` or `Business`; `accountStatus` is `Active`, `Inactive` or `Pending`, exactly as written. Anything else gets `400 invalid-request`. The database has the same lists as `CHECK … NOT VALID` constraints (V35): new rows are checked, existing rows are not scanned. A later release runs `VALIDATE CONSTRAINT` once dev data has been checked.
+
 ### NRIC/FIN on clients
 
 - `POST /api/v1/clients` requires `nric`. Spaces and case don't matter. A missing value gets `400` with field error "nric is required"; a bad format or check letter gets "nric must be a valid NRIC or FIN".
 - `PUT /api/v1/clients/{clientId}` takes an optional `nric`. Absent or null keeps the recorded one, so an older frontend's edit can't wipe it. A different valid number replaces it and resets verification, like any profile change.
 - A number already held by a client in the legal entity, deleted clients included, gets `409` "a client with this NRIC/FIN already exists in this legal entity".
 - Client responses and lists carry `nricMasked`: `*****567D`, or `null` when none is recorded. No response, error or audit record carries the full number. See [NRIC/FIN handling](README.md#nricfin-handling).
+
+### Identity verification link
+
+```http
+POST /api/v1/clients/{clientId}/verification-link
+POST /api/v1/clients/{clientId}/verify
+```
+
+`/verify` is the brief's name for the same call and behaves identically; `/verification-link` stays for existing callers. Neither approves the client: approval comes from the automatic document checks or an Agent's manual review (`POST /api/v1/clients/{clientId}/verification-reviews`).
+
+The owning Agent sends the client a 48-hour link to upload their identity document and proof of address. Any earlier unused link stops working, earlier uploads are set aside, and the client becomes `PENDING_SUBMISSION`. The token, the client's status, the email and a `VERIFICATION_LINK_SENT` audit event (`CLIENT_VERIFICATION_LINK_SENT` in the shared log) commit together. The audit names the client only, never the token or the email address. Another Agent's client gets `404` and no audit. The emailed link always starts with the configured portal URL, which the service checks at start-up is public HTTPS ([onboarding link URL](setup.md#onboarding-link-url)).
 
 ### Client notes
 
@@ -217,14 +236,26 @@ GET /api/v1/audit-records/{eventId}
 ```
 
 The shared audit log keeps who did what and when, never field values. Client
-Management keeps each client create, update, delete and verification event's
-values encrypted in its own `audit_event` table: create records every profile
-field's value after, delete every value before, update each changed field before and
-after. This endpoint decrypts one event for an Admin or Root Admin in its legal
-entity, with the same `eventId` as the shared log, and records the look as a
-`CLIENT_READ`. Attribute names and values are `|`-joined lists with `\` and `|`
-backslash-escaped. Agents get `403`; account events, reads, notes and unknown IDs
-get `404`. Events recorded before values were kept return an empty `attributeName`.
+Management keeps each client event's values encrypted in its own `audit_event`
+table, under the same `eventId` as the shared log. This endpoint shows one event to
+an Admin or Root Admin in its legal entity, in the brief's Appendix 2 shape, and
+records the look as a `CLIENT_READ`:
+
+| Operation | `attributeName` | `beforeValue` | `afterValue` |
+| --- | --- | --- | --- |
+| `UPDATE` | each changed field's label, e.g. `First Name\|Address` | `LEE\|ABC` | `TAN\|XX` |
+| `VERIFY` | the review's fields, e.g. `Verification Status` | before, where known | after |
+| `CREATE` | `Client ID` | empty | the client ID |
+| `READ` | `Client ID` | the client ID | the client ID (a read changes nothing) |
+| `DELETE` | `Client ID` | the client ID | empty |
+
+Every record also has `operation`, `agentId`, `clientId` and `dateTime`.
+Attribute names and values are `|`-joined lists with `\` and `|` backslash-escaped.
+A create or delete still stores every profile field's value, encrypted, but the
+endpoint shows only the Client ID; this is a read-time view, so records written by
+earlier releases come out in the same shape and a previous release still reads
+what this one writes. Agents get `403`; account events, notes and unknown IDs get
+`404`. Updates recorded before values were kept return an empty `attributeName`.
 
 ## Authorization
 

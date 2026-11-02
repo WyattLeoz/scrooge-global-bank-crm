@@ -12,7 +12,7 @@ import type {
   ImportRunFile,
 } from '@/api/types';
 import { maskNric, nricCheckLetter } from '@/lib/nric';
-import { profileRecord, updateRecord } from './auditRecords';
+import { clientIdRecord, updateRecord } from './auditRecords';
 
 export interface MockAccount extends Account {
   deleted: boolean;
@@ -436,6 +436,17 @@ function seedAudit(): AuditEvent[] {
     reasonCode: 'NOT_OWNER',
     occurredAt: iso(0, 8, 41),
   });
+  push({
+    sourceService: 'CLIENT_MANAGEMENT',
+    actorId: clients[0].owningAgentId,
+    userId: null,
+    clientId: clients[0].clientId,
+    accountId: null,
+    action: 'CLIENT_READ',
+    outcome: 'SUCCEEDED',
+    reasonCode: null,
+    occurredAt: iso(0, 8, 37),
+  });
 
   return events.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
 }
@@ -445,7 +456,9 @@ function seedAuditRecords(events: AuditEvent[]): Record<string, ClientAuditRecor
   for (const e of events) {
     const client = clients.find((c) => c.clientId === e.clientId);
     if (e.sourceService !== 'CLIENT_MANAGEMENT' || !client || e.outcome !== 'SUCCEEDED') continue;
-    if (e.action === 'CLIENT_CREATED') records[e.eventId] = profileRecord('CREATE', client, e.actorId, e.occurredAt);
+    if (e.action === 'CLIENT_CREATED') records[e.eventId] = clientIdRecord('CREATE', client.clientId, e.actorId, e.occurredAt);
+    if (e.action === 'CLIENT_READ') records[e.eventId] = clientIdRecord('READ', client.clientId, e.actorId, e.occurredAt);
+    if (e.action === 'CLIENT_DELETED') records[e.eventId] = clientIdRecord('DELETE', client.clientId, e.actorId, e.occurredAt);
     if (e.action === 'CLIENT_VERIFIED')
       records[e.eventId] = updateRecord(
         [

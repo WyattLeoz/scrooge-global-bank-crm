@@ -14,7 +14,7 @@ import type {
   SourceService,
 } from '@/api/types';
 import { maskNric, normalizeNric, nricProblem } from '@/lib/nric';
-import { profileRecord, readRecord, updateRecord } from './auditRecords';
+import { clientIdRecord, updateRecord } from './auditRecords';
 import { mockMemoryReading, mockNotetakerTranscript } from './clientMemory';
 import { sgDate } from '@/lib/clientCalendar';
 import { createSeed, LEGAL_ENTITY, type MockAccount, type MockDb, nricFingerprint, seedImportRuns } from './seed';
@@ -846,7 +846,7 @@ route('POST', '/api/v1/clients', (req) => {
     'SUCCEEDED',
     { clientId: client.clientId },
     req.headers['X-Correlation-ID'],
-    profileRecord('CREATE', client, actor.id, now()),
+    clientIdRecord('CREATE', client.clientId, actor.id, now()),
   );
   return ok(client, 201);
 });
@@ -885,7 +885,7 @@ route('GET', '/api/v1/clients/:id', (req, [id]) => {
     'SUCCEEDED',
     { clientId: id },
     req.headers['X-Correlation-ID'],
-    readRecord(id, actor.id, now()),
+    clientIdRecord('READ', id, actor.id, now()),
   );
   return ok(client);
 });
@@ -989,6 +989,7 @@ route('POST', '/api/v1/clients/:id/verification-link', (req, [id]) => {
     verificationUrl: `${origin}/onboard/verify?token=${token}`,
     expiresAt,
   };
+  audit('CLIENT_MANAGEMENT', actor, 'CLIENT_VERIFICATION_LINK_SENT', 'SUCCEEDED', { clientId: id }, req.headers['X-Correlation-ID']);
   return ok(response);
 });
 
@@ -1596,7 +1597,7 @@ route('DELETE', '/api/v1/clients/:id', (req, [id]) => {
     'SUCCEEDED',
     { clientId: id },
     req.headers['X-Correlation-ID'],
-    profileRecord('DELETE', client, actor.id, now()),
+    clientIdRecord('DELETE', id, actor.id, now()),
   );
   return noContent();
 });
@@ -1610,6 +1611,7 @@ const activityAction: Record<string, string> = {
   CLIENT_NOTE_ADDED: 'NOTE_ADDED',
   CLIENT_NOTE_UPDATED: 'NOTE_UPDATED',
   CLIENT_NOTE_DELETED: 'NOTE_DELETED',
+  CLIENT_VERIFICATION_LINK_SENT: 'VERIFICATION_LINK_SENT',
 };
 const activityDescription: Record<string, string> = {
   CREATE: 'Created client profile',
@@ -1620,6 +1622,7 @@ const activityDescription: Record<string, string> = {
   NOTE_ADDED: 'Added a client note',
   NOTE_UPDATED: 'Edited a client note',
   NOTE_DELETED: 'Deleted a client note',
+  VERIFICATION_LINK_SENT: 'Sent an identity verification link',
 };
 
 route('GET', '/api/v1/clients/:id/activity', (req, [id], q) => {
@@ -1650,7 +1653,7 @@ route('GET', '/api/v1/clients/:id/activity', (req, [id], q) => {
 route('GET', '/api/v1/audit-records/:id', (req, [id]) => {
   requireAdmin(authenticate(req));
   const record = db.auditRecords[id];
-  if (!record || record.operation === 'READ') throw new Problem(404, 'audit-record-not-found', 'Not Found', 'Audit record was not found');
+  if (!record) throw new Problem(404, 'audit-record-not-found', 'Not Found', 'Audit record was not found');
   return ok(record);
 });
 

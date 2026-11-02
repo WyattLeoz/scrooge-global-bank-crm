@@ -212,3 +212,6 @@ crm:
     bucket: ${CRM_ONBOARDING_BUCKET:}
     reads-queue-url: ${CRM_ONBOARDING_READS_QUEUE_URL:}
     readings-queue-url: ${CRM_ONBOARDING_READINGS_QUEUE_URL:}
+    # The emailed upload link's base, e.g. https://<cloudfront>/onboard/verify. Required with the aws
+    # provider, which also refuses http and localhost or loopback hosts; only the local profiles default it.
+    portal-url: ${CRM_ONBOARDING_PORTAL_URL:}

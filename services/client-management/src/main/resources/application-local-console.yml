@@ -33,6 +33,10 @@ server:
   port: ${SERVER_PORT:8080}
 
 crm:
+  # Local runs email the upload link to the local frontend. The aws provider would refuse this URL.
+  onboarding:
+    provider: ${CRM_ONBOARDING_PROVIDER:local}
+    portal-url: ${CRM_ONBOARDING_PORTAL_URL:http://localhost:5173/onboard/verify}
   # One legal entity for the local deployment; fixtures and the simulator both use SG-TEST-ENTITY.
   user-management:
     base-url: ${CRM_USER_MANAGEMENT_BASE_URL:http://localhost:8081}

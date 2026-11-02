@@ -29,6 +29,10 @@ cp demo/transaction-scenarios/07-empty.csv target/local-bank-files/inbound/
 
 The local console's `POST /local-validation/v1/import-runs` runs one import with the `local-console` profile, which defaults the folder to `target/local-bank-files`. `bash bootstrap-transactions.sh` imports the 12 demo transactions into an existing local account without any of this; see [transaction scenarios](transaction-scenarios.md). Files the importer has finished with are under `processed/` or `failed/`, the latter with a `.result.json` saying why. Set `CRM_TRANSACTION_IMPORT_SOURCE=api` to read the HTTP simulator instead, with the `CRM_CORE_BANKING_*` settings.
 
+### Onboarding link URL
+
+The emailed upload link is `CRM_ONBOARDING_PORTAL_URL` plus `?token=…`. With `CRM_ONBOARDING_PROVIDER=aws`, the default and what dev sets, the service refuses to start unless that URL is set, uses `https`, and names a real host: not `localhost`, a `*.localhost` name, or a loopback or unspecified address (`127.0.0.0/8`, `::1`, `0.0.0.0`). Dev sets it to `https://<CloudFront domain>/onboard/verify` in `terraform/environments/dev/services.tf`. The `local` and `local-console` profiles (and the tests) select the `local` provider, which defaults the URL to `http://localhost:5173/onboard/verify`.
+
 ### Shared development dependency transport
 
 The `aws` profile explicitly permits `http://user-management.crm.local:8080` as the User Management

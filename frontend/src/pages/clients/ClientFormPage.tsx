@@ -12,6 +12,7 @@ import { ErrorPanel, Notice, PageSkeleton } from '@/components/ui/misc';
 import { useToast } from '@/components/ui/Toast';
 import { fieldErrorMap, isCode } from '@/lib/errors';
 import { normalizeNric, nricProblem } from '@/lib/nric';
+import { postalCodeProblem } from '@/lib/postalCodes';
 import { GENDERS } from './shared';
 
 const EMPTY: ClientProfile = {
@@ -74,7 +75,8 @@ function validate(p: ClientProfile): Record<string, string> {
     e.phoneNumber = 'Use country-code form with 10–15 digits, e.g. +6581234567.';
   if (p.state.trim() !== 'Singapore') e.state = 'State must be Singapore for this deployment.';
   if (p.country.trim() !== 'Singapore') e.country = 'Country must be Singapore for this deployment.';
-  if (!/^\d{6}$/.test(p.postalCode.trim())) e.postalCode = 'Singapore postal codes are six digits.';
+  const postalCode = postalCodeProblem(p.country, p.postalCode);
+  if (postalCode) e.postalCode = postalCode;
   return e;
 }
 

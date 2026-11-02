@@ -21,16 +21,20 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Shows an Admin what one client audit event changed. The shared audit log keeps only who did what
- * and when; the field values stay encrypted in this service's own audit table, and only an Admin in
- * the event's legal entity can have them decrypted. Each look is itself audited as a client read.
+ * Shows an Admin one client audit event in the Appendix 2 shape. The shared audit log keeps only who
+ * did what and when; the field values stay encrypted in this service's own audit table, and only an
+ * Admin in the event's legal entity can have them decrypted. An update or verification lists each
+ * changed field; a create, read or delete names the Client ID. Each look is itself audited as a client
+ * read.
  */
 @Service
 public class ClientAuditRecordService {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
-    private static final Set<AuditAction> RECORD_CHANGES =
-        Set.of(AuditAction.CREATE, AuditAction.UPDATE, AuditAction.DELETE, AuditAction.VERIFY);
+    private static final Set<AuditAction> RECORD_ACTIONS =
+        Set.of(AuditAction.CREATE, AuditAction.READ, AuditAction.UPDATE, AuditAction.DELETE, AuditAction.VERIFY);
+    /** Appendix 2: a create, read or delete names the client, not each field. */
+    static final String CLIENT_ID_ATTRIBUTE = "clientId";
 
     private final AuditRecordPort records;
     private final AuditOutboxPort audits;
@@ -57,10 +61,13 @@ public class ClientAuditRecordService {
             throw new ClientForbiddenException();
         }
         AuditEvent event = records.find(reader.legalEntityId(), eventId)
-            .filter(found -> RECORD_CHANGES.contains(found.action()))
+            .filter(found -> RECORD_ACTIONS.contains(found.action()))
             .orElseThrow(DomainException::auditRecordNotFound);
 
-        List<FieldChange> changes = changesOf(OBJECT_MAPPER.readTree(encryption.decrypt(event.changeData())));
+        List<FieldChange> changes = switch (event.action()) {
+            case CREATE, READ, DELETE -> List.of(clientIdChange(event.action(), event.clientId()));
+            default -> changesOf(OBJECT_MAPPER.readTree(encryption.decrypt(event.changeData())));
+        };
 
         Instant now = clock.instant();
         UUID readId = UUID.randomUUID();
@@ -71,6 +78,22 @@ public class ClientAuditRecordService {
 
         return new ClientAuditRecord(event.eventId(), event.action(), changes, event.actorId(),
             event.clientId(), event.occurredAt());
+    }
+
+    /**
+     * The Client ID as the one attribute, as Appendix 2 lays out a create, read or delete: empty before
+     * and the ID after for a create, the reverse for a delete, and the ID on both sides for a read, which
+     * changes nothing. The stored payload still holds every field a create or delete recorded; it stays
+     * encrypted and is not shown.
+     */
+    static FieldChange clientIdChange(AuditAction action, UUID clientId) {
+        String id = clientId.toString();
+        return switch (action) {
+            case CREATE -> new FieldChange(CLIENT_ID_ATTRIBUTE, null, id);
+            case DELETE -> new FieldChange(CLIENT_ID_ATTRIBUTE, id, null);
+            case READ -> new FieldChange(CLIENT_ID_ATTRIBUTE, id, id);
+            default -> throw new IllegalArgumentException("Only a create, read or delete names the client alone");
+        };
     }
 
     /**

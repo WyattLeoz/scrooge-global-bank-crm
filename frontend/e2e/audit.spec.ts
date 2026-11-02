@@ -26,15 +26,18 @@ test('an administrator sees the decrypted entry for a client audit event', async
   await expect(page.getByRole('rowheader', { name: 'Verification Status' })).toBeVisible();
 });
 
-test('a client creation entry lists each field with its value', async ({ page }) => {
-  await signIn(page, users.admin);
-  await page.goto('/app/audit');
-  await page.getByRole('row').filter({ hasText: 'CLIENT_CREATED' }).first().getByRole('link').first().click();
+for (const action of ['CLIENT_CREATED', 'CLIENT_READ']) {
+  test(`a ${action} entry names the Client ID, as in Appendix 2`, async ({ page }) => {
+    await signIn(page, users.admin);
+    await page.goto('/app/audit');
+    // Denied events carry no before-and-after record, so open a successful one.
+    await page.getByRole('row').filter({ hasText: action }).filter({ hasText: 'Success' }).first().getByRole('link').first().click();
 
-  await expect(page.getByRole('heading', { name: 'Client audit log entry' })).toBeVisible();
-  await expect(page.getByRole('rowheader', { name: 'First Name' })).toBeVisible();
-  await expect(page.getByRole('rowheader', { name: 'Email Address' })).toBeVisible();
-});
+    await expect(page.getByRole('heading', { name: 'Client audit log entry' })).toBeVisible();
+    await expect(page.getByRole('rowheader', { name: 'Client ID' })).toBeVisible();
+    await expect(page.getByRole('rowheader', { name: 'First Name' })).toHaveCount(0);
+  });
+}
 
 test('outreach audit events show their service boundary in the overview, audit list and detail', async ({ page }) => {
   await signIn(page, users.admin);

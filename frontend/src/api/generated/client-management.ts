@@ -277,6 +277,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/clients/{clientId}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start verifying a client's identity
+         * @description The brief's Verify Client Identity call. It does what POST /verification-link does: sends the client a 48-hour link to upload their identity document and proof of address, sets the client to PENDING_SUBMISSION and audits it as CLIENT_VERIFICATION_LINK_SENT. The uploaded documents are then read and checked automatically; an Agent records a manual review with POST /verification-reviews.
+         */
+        post: operations["verifyClient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/clients/{clientId}/verification-reviews": {
         parameters: {
             query?: never;
@@ -309,7 +329,7 @@ export interface paths {
         put?: never;
         /**
          * Generate and send onboarding magic link
-         * @description Generates a 48-hour onboarding verification magic link token, sets client status to PENDING_SUBMISSION, and dispatches magic link email notification.
+         * @description Generates a 48-hour onboarding verification magic link token, sets client status to PENDING_SUBMISSION, dispatches magic link email notification, and audits it as CLIENT_VERIFICATION_LINK_SENT.
          */
         post: operations["createVerificationLink"];
         delete?: never;
@@ -804,7 +824,7 @@ export interface components {
              */
             email: string;
             /**
-             * @description Client phone number with country code
+             * @description Client phone number: + and 10 to 15 digits, no spaces or separators
              * @example +6581234567
              */
             phoneNumber: string;
@@ -1196,7 +1216,7 @@ export interface components {
              */
             email: string;
             /**
-             * @description Client phone number with country code
+             * @description Client phone number: + and 10 to 15 digits, no spaces or separators
              * @example +6581234567
              */
             phoneNumber: string;
@@ -1230,6 +1250,10 @@ export interface components {
              * @example S1234567D
              */
             nric: string;
+        };
+        CreateVerificationLinkResponse: {
+            token?: string;
+            verificationUrl?: string;
         };
         SubmitVerificationReviewRequest: {
             /** Format: int64 */
@@ -1269,10 +1293,6 @@ export interface components {
             /** Format: date-time */
             reviewedAt?: string;
             approvedAtSubmission?: boolean;
-        };
-        CreateVerificationLinkResponse: {
-            token?: string;
-            verificationUrl?: string;
         };
         /** @description A new note, or a pinned fact when pinned is true */
         AddClientNoteRequest: {
@@ -1361,8 +1381,16 @@ export interface components {
         CreateAccountRequest: {
             /** Format: uuid */
             clientId: string;
-            accountType: string;
-            accountStatus: string;
+            /**
+             * @description Account type
+             * @enum {string}
+             */
+            accountType: "Savings" | "Checking" | "Business";
+            /**
+             * @description Account status
+             * @enum {string}
+             */
+            accountStatus: "Active" | "Inactive" | "Pending";
             /** Format: date */
             openingDate: string;
             initialDeposit: number;
@@ -1799,16 +1827,16 @@ export interface components {
             notes: components["schemas"]["NoteReminderResponse"][];
             states: components["schemas"]["ReminderStateResponse"][];
         };
-        /** @description One client audit event with the values it changed. Attribute names and values are "|"-joined lists aligned by position; a literal "|" or "\" in a value is backslash-escaped. */
+        /** @description One client audit event in the Appendix 2 shape. An update or verification lists each changed attribute; a create, read or delete has the one attribute "Client ID". Attribute names and values are "|"-joined lists aligned by position; a literal "|" or "\" in a value is backslash-escaped. */
         ClientAuditRecordResponse: {
             /**
              * @description What happened to the client record
              * @enum {string}
              */
-            operation: "CREATE" | "UPDATE" | "DELETE" | "VERIFY";
+            operation: "CREATE" | "READ" | "UPDATE" | "DELETE" | "VERIFY";
             /**
-             * @description Changed attributes, "|"-joined; empty for an event recorded before values were kept
-             * @example Email Address|Phone Number
+             * @description Changed attributes, "|"-joined; "Client ID" for a create, read or delete; empty for an update or verification recorded before values were kept
+             * @example First Name|Address
              */
             attributeName: string;
             /** @description Each attribute's value before, "|"-joined; empty where it had none */
@@ -2970,6 +2998,28 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    verifyClient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateVerificationLinkResponse"];
                 };
             };
         };

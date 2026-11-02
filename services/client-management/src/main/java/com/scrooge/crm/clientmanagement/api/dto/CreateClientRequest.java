@@ -31,7 +31,7 @@ public record CreateClientRequest(
     @NotBlank(message = "email is required")
     String email,
 
-    @Schema(description = "Client phone number with country code", example = "+6581234567")
+    @Schema(description = "Client phone number: + and 10 to 15 digits, no spaces or separators", example = "+6581234567", pattern = "^\\+\\d{10,15}$")
     @NotBlank(message = "phoneNumber is required")
     String phoneNumber,
 

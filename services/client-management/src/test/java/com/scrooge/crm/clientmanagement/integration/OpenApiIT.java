@@ -129,7 +129,9 @@ class OpenApiIT {
         assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}").has("get")).isTrue();
         assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}").has("put")).isTrue();
         assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}").has("delete")).isTrue();
-        assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}/verify")).isFalse();
+        // /verify sends the upload link; the standalone approval once at this path is gone.
+        assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}/verify").path("post")
+            .path("operationId").asString()).isEqualTo("verifyClient");
         assertThat(artifact.path("paths").has("/api/v1/clients/{clientId}/verification-evidence")).isFalse();
         assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}/verification-reviews").has("post")).isTrue();
         assertThat(artifact.path("paths").path("/api/v1/clients/{clientId}/verification-reviews").has("get")).isTrue();

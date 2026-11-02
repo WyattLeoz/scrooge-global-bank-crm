@@ -72,6 +72,39 @@ class AccountTest {
             .hasMessageContaining("timestamp");
     }
 
+    @Test
+    void takesEveryListedTypeAndStatus() {
+        for (AccountType type : AccountType.values()) {
+            for (AccountStatus status : AccountStatus.values()) {
+                Account account = new Account(UUID.randomUUID(), UUID.randomUUID(), "SG-TEST-ENTITY", type.label(),
+                    status.label(), LocalDate.parse("2026-09-12"), BigDecimal.ZERO, "SGD", "SG-01", NOW);
+                assertThat(account.accountType()).isEqualTo(type.label());
+                assertThat(account.accountStatus()).isEqualTo(status.label());
+            }
+        }
+    }
+
+    @Test
+    void refusesAnUnknownTypeOrStatus() {
+        assertThatThrownBy(() -> new Account(UUID.randomUUID(), UUID.randomUUID(), "SG-TEST-ENTITY", "Current",
+            "Active", LocalDate.now(), BigDecimal.ZERO, "SGD", "SG-01", NOW))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("account type must be one of [Savings, Checking, Business]");
+        assertThatThrownBy(() -> new Account(UUID.randomUUID(), UUID.randomUUID(), "SG-TEST-ENTITY", "Savings",
+            "ACTIVE", LocalDate.now(), BigDecimal.ZERO, "SGD", "SG-01", NOW))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("account status must be one of [Active, Inactive, Pending]");
+        assertThatThrownBy(() -> new Account(UUID.randomUUID(), UUID.randomUUID(), "SG-TEST-ENTITY", null,
+            "Active", LocalDate.now(), BigDecimal.ZERO, "SGD", "SG-01", NOW))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void theApiPatternsMatchTheLists() {
+        assertThat(String.join("|", AccountType.labels())).isEqualTo(AccountType.LABEL_PATTERN);
+        assertThat(String.join("|", AccountStatus.labels())).isEqualTo(AccountStatus.LABEL_PATTERN);
+    }
+
     private Account account() {
         return new Account(
             UUID.randomUUID(), UUID.randomUUID(), "SG-TEST-ENTITY", "Savings", "Active",

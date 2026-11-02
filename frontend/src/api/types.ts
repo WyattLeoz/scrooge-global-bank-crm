@@ -167,7 +167,7 @@ export interface ClientActivity {
   eventId: string;
   clientId: string;
   actorId: string;
-  action: 'CREATE' | 'READ' | 'UPDATE' | 'VERIFY' | 'DELETE' | 'NOTE_ADDED' | 'NOTE_UPDATED' | 'NOTE_DELETED';
+  action: 'CREATE' | 'READ' | 'UPDATE' | 'VERIFY' | 'DELETE' | 'NOTE_ADDED' | 'NOTE_UPDATED' | 'NOTE_DELETED' | 'VERIFICATION_LINK_SENT';
   outcome: string;
   description: string;
   occurredAt: string;
@@ -176,8 +176,9 @@ export interface ClientActivity {
 }
 
 /**
- * Attribute names and values are "|"-joined; a literal "|" or "\" in a value is backslash-escaped. A create has every
- * before value empty and a delete every after value. Events recorded before field values were kept have no attribute names.
+ * One client audit event in the Appendix 2 shape. Attribute names and values are "|"-joined; a literal "|" or "\" in a
+ * value is backslash-escaped. An update or verification lists each changed attribute; a create, read or delete has the
+ * one attribute "Client ID". Updates recorded before field values were kept have no attribute names.
  */
 export interface ClientAuditRecord {
   operation: 'CREATE' | 'READ' | 'UPDATE' | 'DELETE' | 'VERIFY';

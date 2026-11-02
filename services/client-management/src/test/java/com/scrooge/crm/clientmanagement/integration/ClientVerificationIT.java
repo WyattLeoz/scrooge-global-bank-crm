@@ -279,12 +279,25 @@ class ClientVerificationIT {
     }
 
     @Test
+    void verifyOnlySendsTheUploadLinkAndLegacyEvidenceStillCannotApprove() {
+        UUID id=create();
+        jdbc.update("INSERT INTO synthetic_identity_evidence "
+            + "(evidence_id,legal_entity_id,client_id,profile_version,outcome,reason_code,actor_id,checked_at) "
+            + "VALUES (?,?,?,0,'MATCHED','PROFILE_MATCH',?,NOW())", UUID.randomUUID(),LEGAL_ENTITY_ID,id,AGENT_USER_ID.toString());
+        assertThat(mvc.post().uri("/api/v1/clients/"+id+"/verify")
+            .with(agentAuth("agent-123","client-management/clients.write")).exchange()).hasStatusOk();
+        assertThat(clients.findByClientId(id).orElseThrow().verificationStatus())
+            .isEqualTo(VerificationStatus.PENDING_SUBMISSION);
+        assertThat(count("verification_review")).isZero();
+    }
+
+    @Test
     void storedHistoryCannotBeUpdatedOrDeletedAndLegacyRowsCannotApprove() {
         UUID id=create();
         jdbc.update("INSERT INTO synthetic_identity_evidence "
             + "(evidence_id,legal_entity_id,client_id,profile_version,outcome,reason_code,actor_id,checked_at) "
             + "VALUES (?,?,?,0,'MATCHED','PROFILE_MATCH',?,NOW())", UUID.randomUUID(),LEGAL_ENTITY_ID,id,AGENT_USER_ID.toString());
-        for (String suffix: new String[]{"/verify","/verification-evidence"}) {
+        for (String suffix: new String[]{"/verification-evidence"}) {
             assertThat(mvc.post().uri("/api/v1/clients/"+id+suffix)
                 .with(agentAuth("agent-123","client-management/clients.write")).exchange()).hasStatus(HttpStatus.NOT_FOUND);
         }

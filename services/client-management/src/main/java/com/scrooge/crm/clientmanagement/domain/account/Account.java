@@ -89,8 +89,10 @@ public class Account {
         this.accountId = accountId;
         this.clientId = clientId;
         this.legalEntityId = legalEntityId;
-        this.accountType = accountType;
-        this.accountStatus = accountStatus;
+        // A new account takes a known type and status. Rows written before these lists existed are
+        // read as they are, so this check runs only here, not on load.
+        this.accountType = AccountType.fromLabel(accountType).label();
+        this.accountStatus = AccountStatus.fromLabel(accountStatus).label();
         this.openingDate = openingDate;
         this.initialDeposit = initialDeposit;
         this.currency = currency;

@@ -159,7 +159,7 @@ class ClientOnboardingServiceTest {
             LEGAL_ENTITY_ID, AGENT_ID.toString(), clientId, ClientLifecycle.DELETED))
             .thenReturn(Optional.of(client));
 
-        String rawToken = service.createAndSendMagicLink(clientId, actor);
+        String rawToken = service.createAndSendMagicLink(clientId, actor, "corr-link");
 
         assertThat(rawToken).isNotBlank();
         assertThat(client.verificationStatus()).isEqualTo(VerificationStatus.PENDING_SUBMISSION);
@@ -176,6 +176,20 @@ class ClientOnboardingServiceTest {
         EmailEvent email = emailCaptor.getValue();
         assertThat(email.eventType()).isEqualTo(EmailEventType.ONBOARDING_MAGIC_LINK);
         assertThat(email.clientId()).isEqualTo(clientId);
+
+        ArgumentCaptor<AuditEvent> auditCaptor = ArgumentCaptor.forClass(AuditEvent.class);
+        verify(audits).append(auditCaptor.capture());
+        AuditEvent audit = auditCaptor.getValue();
+        assertThat(audit.action()).isEqualTo(AuditAction.VERIFICATION_LINK_SENT);
+        assertThat(audit.outcome()).isEqualTo(AuditOutcome.SUCCESS);
+        assertThat(audit.clientId()).isEqualTo(clientId);
+        assertThat(audit.actorId()).isEqualTo(AGENT_ID.toString());
+        assertThat(audit.correlationId()).isEqualTo("corr-link");
+        assertThat(audit.legalEntityId()).isEqualTo(LEGAL_ENTITY_ID);
+        assertThat(audit.occurredAt()).isEqualTo(NOW);
+        String payload = new String(audit.changeData().ciphertext());
+        assertThat(payload).isEqualTo("{\"clientId\":\"" + clientId + "\"}");
+        assertThat(payload).doesNotContain(rawToken, "alice.tan@example.com");
     }
 
     @Test
@@ -198,7 +212,7 @@ class ClientOnboardingServiceTest {
         when(tokens.findByClientIdAndUsedAtIsNull(clientId))
             .thenReturn(List.of(priorToken1, priorToken2));
 
-        service.createAndSendMagicLink(clientId, actor);
+        service.createAndSendMagicLink(clientId, actor, "corr-link");
 
         assertThat(priorToken1.isUsable(NOW)).isFalse();
         assertThat(priorToken2.isUsable(NOW)).isFalse();
@@ -232,7 +246,7 @@ class ClientOnboardingServiceTest {
         when(documents.findByClientIdOrderByUploadedAtDesc(clientId))
             .thenReturn(List.of(priorDoc1, priorDoc2, alreadyRejectedDoc));
 
-        service.createAndSendMagicLink(clientId, actor);
+        service.createAndSendMagicLink(clientId, actor, "corr-link");
 
         assertThat(priorDoc1.status()).isEqualTo("REJECTED");
         assertThat(priorDoc2.status()).isEqualTo("REJECTED");
@@ -250,7 +264,7 @@ class ClientOnboardingServiceTest {
             LEGAL_ENTITY_ID, AGENT_ID.toString(), clientId, ClientLifecycle.DELETED))
             .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.createAndSendMagicLink(clientId, actor))
+        assertThatThrownBy(() -> service.createAndSendMagicLink(clientId, actor, "corr-link"))
             .isInstanceOf(DomainException.class)
             .matches(ex -> ((DomainException) ex).kind() == DomainException.Kind.CLIENT_NOT_FOUND);
     }

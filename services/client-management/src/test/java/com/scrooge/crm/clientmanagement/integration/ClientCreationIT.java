@@ -28,6 +28,8 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -346,6 +348,37 @@ class ClientCreationIT {
 
         assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
         assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("validation-error");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"91234567", "+65 9123 4567", "+65-9123-4567", "6591234567"})
+    void phoneNumberOutsideInternationalFormReturns400(String phone) {
+        String payload = """
+            {
+              "firstName": "Jane",
+              "lastName": "Tan",
+              "dateOfBirth": "1990-01-15",
+              "gender": "Female",
+              "email": "jane.tan@example.com",
+              "phoneNumber": "%s",
+              "address": "10 Marina Boulevard",
+              "city": "Singapore",
+              "state": "Singapore",
+              "country": "Singapore",
+              "postalCode": "018983",
+              "nric": "S0001001D"
+            }
+            """.formatted(phone);
+
+        var result = mvc.post().uri("/api/v1/clients")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(payload)
+            .with(agentAuth("agent-123", "client-management/clients.write"))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("validation-error");
+        assertThat(count("client")).isZero();
     }
 
     @Test

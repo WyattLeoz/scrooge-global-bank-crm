@@ -31,7 +31,8 @@ export function splitRequestedAddress(requested: string): { address: string; pos
 export function changedFields(current: Values, confirmed: Values): ProfileChanges {
   const changes: ProfileChanges = {};
   for (const { key } of FIELDS) {
-    const next = confirmed[key].trim();
+    // Client Management takes a phone number as + and digits only, so spaces typed for readability go.
+    const next = key === 'phoneNumber' ? confirmed[key].replace(/\s+/g, '') : confirmed[key].trim();
     if (next && next !== current[key].trim()) changes[key] = next;
   }
   return changes;

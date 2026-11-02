@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
@@ -374,8 +375,9 @@ class ClientControllerTest {
     }
 
     @Test
-    void retiredSyntheticAndStandaloneApprovalRoutesAreUnavailable() {
-        for (String suffix : List.of("/verify", "/verification-evidence")) {
+    void retiredSyntheticEvidenceRouteIsUnavailable() {
+        // /verify was a standalone approval and is gone as such; it now only sends the upload link (below).
+        for (String suffix : List.of("/verification-evidence")) {
             var result = mvc.post().uri("/api/v1/clients/" + UUID.randomUUID() + suffix)
                 .with(jwt().jwt(token -> token.subject("agent-123")
                     .claim("client_id", "test-frontend-client")
@@ -720,7 +722,7 @@ class ClientControllerTest {
     @Test
     void createVerificationLinkSuccess() {
         UUID clientId = UUID.randomUUID();
-        when(onboardingService.createAndSendMagicLink(eq(clientId), any()))
+        when(onboardingService.createAndSendMagicLink(eq(clientId), any(), eq("test-corr-id")))
             .thenReturn("sample-raw-token-12345");
 
         var result = mvc.post().uri("/api/v1/clients/{clientId}/verification-link", clientId)
@@ -731,6 +733,33 @@ class ClientControllerTest {
         assertThat(result).hasStatusOk();
         assertThat(result).bodyJson().extractingPath("$.token").asString().isEqualTo("sample-raw-token-12345");
         assertThat(result).bodyJson().extractingPath("$.verificationUrl").asString().isEqualTo("/api/v1/public/onboarding/sample-raw-token-12345");
+    }
+
+    @Test
+    void verifyIsTheVerificationLinkUnderTheBriefsName() {
+        UUID clientId = UUID.randomUUID();
+        when(onboardingService.createAndSendMagicLink(eq(clientId), any(), eq("verify-corr-id")))
+            .thenReturn("sample-raw-token-67890");
+
+        var result = mvc.post().uri("/api/v1/clients/{clientId}/verify", clientId)
+            .with(agentJwt("client-management/clients.write"))
+            .header(CorrelationIdFilter.HEADER, "verify-corr-id")
+            .exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson().extractingPath("$.token").asString().isEqualTo("sample-raw-token-67890");
+        assertThat(result).bodyJson().extractingPath("$.verificationUrl").asString()
+            .isEqualTo("/api/v1/public/onboarding/sample-raw-token-67890");
+    }
+
+    @Test
+    void verifyNeedsTheWriteScope() {
+        var result = mvc.post().uri("/api/v1/clients/{clientId}/verify", UUID.randomUUID())
+            .with(agentJwt("client-management/clients.read"))
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+        verifyNoInteractions(onboardingService);
     }
 
     @Test

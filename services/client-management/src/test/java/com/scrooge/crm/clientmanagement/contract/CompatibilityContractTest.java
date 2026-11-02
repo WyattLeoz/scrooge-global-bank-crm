@@ -46,7 +46,12 @@ class CompatibilityContractTest {
         assertThat(generated.path("components").path("schemas").has("TransactionPageResponse")).isTrue();
         assertThat(generated.path("components").path("schemas").has("TransactionPageMetadata")).isTrue();
         assertThat(generated.path("paths").has("/api/v1/clients")).isTrue();
-        assertThat(generated.path("paths").has("/api/v1/clients/{clientId}/verify")).isFalse();
+        // /verify is the brief's name for sending the upload link. It is never the retired standalone approval.
+        var verifyPath = generated.path("paths").path("/api/v1/clients/{clientId}/verify");
+        assertThat(verifyPath.path("post").path("operationId").asText()).isEqualTo("verifyClient");
+        assertThat(verifyPath.path("post").path("requestBody").isMissingNode()).isTrue();
+        assertThat(verifyPath.path("post").path("security").get(0).path("bearerAuth").get(0).asText())
+            .isEqualTo("client-management/clients.write");
         assertThat(generated.path("paths").has("/api/v1/clients/{clientId}/verification-evidence")).isFalse();
         var reviewPath = generated.path("paths").path("/api/v1/clients/{clientId}/verification-reviews");
         assertThat(reviewPath.path("post").path("operationId").asText()).isEqualTo("submitVerificationReview");

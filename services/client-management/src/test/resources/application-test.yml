@@ -1,4 +1,8 @@
 crm:
+  # Local runs email the upload link to the local frontend. The aws provider would refuse this URL.
+  onboarding:
+    provider: ${CRM_ONBOARDING_PROVIDER:local}
+    portal-url: ${CRM_ONBOARDING_PORTAL_URL:http://localhost:5173/onboard/verify}
   crypto:
     key-id: synthetic-test-key
     secret-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=

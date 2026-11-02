@@ -43,6 +43,7 @@ public class CanonicalAuditPublisher {
                     case NOTE_ADDED -> "CLIENT_NOTE_ADDED";
                     case NOTE_UPDATED -> "CLIENT_NOTE_UPDATED";
                     case NOTE_DELETED -> "CLIENT_NOTE_DELETED";
+                    case VERIFICATION_LINK_SENT -> "CLIENT_VERIFICATION_LINK_SENT";
                 };
                 publish(event.eventId(), event.deduplicationKey(), event.legalEntityId(),
                         event.correlationId(), event.actorId(), event.clientId(), null, null,

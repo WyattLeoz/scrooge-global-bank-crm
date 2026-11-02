@@ -13,21 +13,21 @@ import { CopyId, ErrorPanel, Notice, PageSkeleton } from '@/components/ui/misc';
 import { formatDateTime } from '@/lib/format';
 import { Actor, ServiceChip, useActorDirectory } from './shared';
 
-/** Shared-log actions for which Client Management keeps the changed fields. */
-const CLIENT_CHANGE_ACTIONS = new Set(['CLIENT_CREATED', 'CLIENT_UPDATED', 'CLIENT_DELETED', 'CLIENT_VERIFIED']);
+/** Shared-log actions for which Client Management shows an Appendix 2 audit log entry. */
+const CLIENT_RECORD_ACTIONS = new Set(['CLIENT_CREATED', 'CLIENT_READ', 'CLIENT_UPDATED', 'CLIENT_DELETED', 'CLIENT_VERIFIED']);
 
 export function AuditEventPage() {
   const { eventId = '' } = useParams();
   const lookup = useActorDirectory();
   const event = useQuery({ queryKey: ['audit', 'event', eventId], queryFn: () => userManagement.getAuditEvent(eventId) });
-  const isClientChange =
-    event.data?.sourceService === 'CLIENT_MANAGEMENT' && event.data.clientId != null && CLIENT_CHANGE_ACTIONS.has(event.data.action);
+  const isClientRecord =
+    event.data?.sourceService === 'CLIENT_MANAGEMENT' && event.data.clientId != null && CLIENT_RECORD_ACTIONS.has(event.data.action);
   const record = useQuery({
     queryKey: ['audit', 'record', eventId],
     queryFn: () => clientManagement.auditRecord(eventId),
-    enabled: isClientChange,
+    enabled: isClientRecord,
   });
-  // Client Management keeps no entry for some change events, such as older ones; the shared event still shows.
+  // An older Client Management has no entry for a read, nor for some older events; the shared event still shows.
   const noRecord = record.error instanceof ApiError && record.error.status === 404;
 
   if (event.isPending) return <PageSkeleton />;
@@ -85,7 +85,7 @@ export function AuditEventPage() {
             ))}
           </dl>
         </Card>
-        {isClientChange && !noRecord && (
+        {isClientRecord && !noRecord && (
           <Card>
             <h2 className="border-b border-line px-5 py-3 text-sm font-semibold text-ink">Client audit log entry</h2>
             {record.isPending ? (

@@ -86,7 +86,7 @@ class AdminAuditAndImportApiIT {
     }
 
     @Test
-    void anAdminSeesWhatACreateAndADeleteChangedAndTheLookIsAudited() throws Exception {
+    void anAdminSeesEachEventInTheAppendixTwoShapeAndTheLookIsAudited() throws Exception {
         String email = "audit-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";
         String phone = "+658" + String.format("%07d", (int) (Math.random() * 10_000_000));
         var created = mvc.post().uri("/api/v1/clients")
@@ -98,41 +98,71 @@ class AdminAuditAndImportApiIT {
         assertThat(created).hasStatus(HttpStatus.CREATED);
         UUID clientId = UUID.fromString(new String(created.getResponse().getContentAsByteArray())
             .replaceAll("(?s).*\"clientId\"\\s*:\\s*\"([0-9a-f-]{36})\".*", "$1"));
+        assertThat(mvc.put().uri("/api/v1/clients/{id}", clientId)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(clientJson(email, phone).replace("\"firstName\": \"Lee\"", "\"recordVersion\": 0, \"firstName\": \"Tan\"")
+                .replace("10 Marina Boulevard, Tower 2", "12 Marina View"))
+            .header("X-CRM-User-Initiated", "true")
+            .with(auth("agent-user", WRITE))
+            .exchange()).hasStatusOk();
+        assertThat(mvc.get().uri("/api/v1/clients/{id}", clientId)
+            .with(auth("agent-user", READ))
+            .exchange()).hasStatusOk();
         when(activeAccountQuery.hasActiveAccounts(clientId)).thenReturn(false);
         assertThat(mvc.delete().uri("/api/v1/clients/{id}", clientId)
             .header("X-CRM-User-Initiated", "true")
             .with(auth("agent-user", WRITE))
             .exchange()).hasStatus(HttpStatus.NO_CONTENT);
 
-        UUID createEvent = eventId(clientId, "CREATE");
-        var create = mvc.get().uri("/api/v1/audit-records/{id}", createEvent)
+        // An update lists each changed field by its label, values aligned, as in Appendix 2.
+        var update = mvc.get().uri("/api/v1/audit-records/{id}", eventId(clientId, "UPDATE"))
+            .with(auth("admin-user", READ))
+            .exchange();
+        assertThat(update).hasStatusOk();
+        assertThat(update).bodyJson().extractingPath("$.operation").asString().isEqualTo("UPDATE");
+        assertThat(update).bodyJson().extractingPath("$.attributeName").asString().isEqualTo("First Name|Address");
+        assertThat(update).bodyJson().extractingPath("$.beforeValue").asString()
+            .isEqualTo("Lee|10 Marina Boulevard, Tower 2");
+        assertThat(update).bodyJson().extractingPath("$.afterValue").asString().isEqualTo("Tan|12 Marina View");
+
+        // A create, read or delete names the Client ID, not each field.
+        var create = mvc.get().uri("/api/v1/audit-records/{id}", eventId(clientId, "CREATE"))
             .header(CorrelationIdFilter.HEADER, "corr-audit-record-1")
             .with(auth("admin-user", READ))
             .exchange();
         assertThat(create).hasStatusOk();
         assertThat(create).bodyJson().extractingPath("$.operation").asString().isEqualTo("CREATE");
-        assertThat(create).bodyJson().extractingPath("$.attributeName").asString()
-            .startsWith("First Name|Last Name|Date of Birth|Gender|Email Address|Phone Number");
-        assertThat(create).bodyJson().extractingPath("$.afterValue").asString()
-            .isEqualTo("Jane|Tan|1990-01-15|FEMALE|" + email + "|" + phone
-                + "|10 Marina Boulevard, Tower 2|Singapore|Singapore|Singapore|018983|*****567D|UNVERIFIED");
-        assertThat(create).bodyJson().extractingPath("$.attributeName").asString().contains("|NRIC/FIN|");
-        assertThat(create.getResponse().getContentAsString()).doesNotContain("1234567D");
-        assertThat(create).bodyJson().extractingPath("$.beforeValue").asString().matches("\\|+");
+        assertThat(create).bodyJson().extractingPath("$.attributeName").asString().isEqualTo("Client ID");
+        assertThat(create).bodyJson().extractingPath("$.beforeValue").asString().isEmpty();
+        assertThat(create).bodyJson().extractingPath("$.afterValue").asString().isEqualTo(clientId.toString());
+        assertThat(create).bodyJson().extractingPath("$.clientId").asString().isEqualTo(clientId.toString());
         assertThat(create).bodyJson().extractingPath("$.agentId").asString().isEqualTo(AGENT_ID.toString());
+        assertThat(create.getResponse().getContentAsString()).doesNotContain(email, "1234567D");
+
+        UUID agentRead = jdbc.queryForObject(
+            "SELECT event_id FROM audit_event WHERE client_id = ? AND action = 'READ' AND actor_id = ?",
+            UUID.class, clientId, AGENT_ID.toString());
+        var read = mvc.get().uri("/api/v1/audit-records/{id}", agentRead)
+            .with(auth("admin-user", READ))
+            .exchange();
+        assertThat(read).hasStatusOk();
+        assertThat(read).bodyJson().extractingPath("$.operation").asString().isEqualTo("READ");
+        assertThat(read).bodyJson().extractingPath("$.attributeName").asString().isEqualTo("Client ID");
+        assertThat(read).bodyJson().extractingPath("$.beforeValue").asString().isEqualTo(clientId.toString());
+        assertThat(read).bodyJson().extractingPath("$.afterValue").asString().isEqualTo(clientId.toString());
 
         var delete = mvc.get().uri("/api/v1/audit-records/{id}", eventId(clientId, "DELETE"))
             .with(auth("admin-user", READ))
             .exchange();
         assertThat(delete).hasStatusOk();
-        assertThat(delete).bodyJson().extractingPath("$.beforeValue").asString().startsWith("Jane|Tan|");
-        assertThat(delete).bodyJson().extractingPath("$.beforeValue").asString().contains("|*****567D|");
-        assertThat(delete).bodyJson().extractingPath("$.afterValue").asString().matches("\\|+");
+        assertThat(delete).bodyJson().extractingPath("$.attributeName").asString().isEqualTo("Client ID");
+        assertThat(delete).bodyJson().extractingPath("$.beforeValue").asString().isEqualTo(clientId.toString());
+        assertThat(delete).bodyJson().extractingPath("$.afterValue").asString().isEmpty();
 
-        Integer reads = jdbc.queryForObject(
+        Integer looks = jdbc.queryForObject(
             "SELECT COUNT(*) FROM audit_event WHERE client_id = ? AND action = 'READ' AND actor_id = ?",
             Integer.class, clientId, ADMIN_ID.toString());
-        assertThat(reads).isEqualTo(2);
+        assertThat(looks).isEqualTo(4);
     }
 
     @Test
@@ -269,7 +299,7 @@ class AdminAuditAndImportApiIT {
     private static String clientJson(String email, String phone) {
         return """
             {
-              "firstName": "Jane",
+              "firstName": "Lee",
               "lastName": "Tan",
               "dateOfBirth": "1990-01-15",
               "gender": "Female",

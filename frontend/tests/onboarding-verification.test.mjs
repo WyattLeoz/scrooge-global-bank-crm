@@ -96,6 +96,16 @@ test('agent can issue verification link and client transitions to PENDING_SUBMIS
 
   assert.equal(updatedClientRes.status, 200);
   assert.equal(updatedClientRes.body.verificationStatus, 'PENDING_SUBMISSION');
+
+  const activityRes = await mockTransport({
+    method: 'GET',
+    path: `/api/v1/clients/${targetClient.clientId}/activity?page=0&size=20`,
+    headers: { Authorization: `Bearer ${agentSession}` },
+    body: undefined,
+  });
+  const sent = activityRes.body.items.find((a) => a.action === 'VERIFICATION_LINK_SENT');
+  assert.ok(sent, 'sending the link is audited');
+  assert.equal(sent.description, 'Sent an identity verification link');
 });
 
 test('resending verification link invalidates previous token', async () => {

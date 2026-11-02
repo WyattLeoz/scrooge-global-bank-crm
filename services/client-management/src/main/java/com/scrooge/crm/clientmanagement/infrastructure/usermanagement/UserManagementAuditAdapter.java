@@ -41,15 +41,16 @@ public class UserManagementAuditAdapter implements AuditStorePort, AuditAccessPo
     static final String SOURCE_SERVICE = "CLIENT_MANAGEMENT";
     static final String AUTHORIZATION_ACTION = "CLIENT_AUTHORIZATION_CHECKED";
     private static final int SCHEMA_VERSION = 1;
-    private static final Map<AuditAction, String> CANONICAL_ACTIONS = Map.of(
-        AuditAction.CREATE, "CLIENT_CREATED",
-        AuditAction.READ, "CLIENT_READ",
-        AuditAction.UPDATE, "CLIENT_UPDATED",
-        AuditAction.DELETE, "CLIENT_DELETED",
-        AuditAction.VERIFY, "CLIENT_VERIFIED",
-        AuditAction.NOTE_ADDED, "CLIENT_NOTE_ADDED",
-        AuditAction.NOTE_UPDATED, "CLIENT_NOTE_UPDATED",
-        AuditAction.NOTE_DELETED, "CLIENT_NOTE_DELETED"
+    private static final Map<AuditAction, String> CANONICAL_ACTIONS = Map.ofEntries(
+        Map.entry(AuditAction.CREATE, "CLIENT_CREATED"),
+        Map.entry(AuditAction.READ, "CLIENT_READ"),
+        Map.entry(AuditAction.UPDATE, "CLIENT_UPDATED"),
+        Map.entry(AuditAction.DELETE, "CLIENT_DELETED"),
+        Map.entry(AuditAction.VERIFY, "CLIENT_VERIFIED"),
+        Map.entry(AuditAction.NOTE_ADDED, "CLIENT_NOTE_ADDED"),
+        Map.entry(AuditAction.NOTE_UPDATED, "CLIENT_NOTE_UPDATED"),
+        Map.entry(AuditAction.NOTE_DELETED, "CLIENT_NOTE_DELETED"),
+        Map.entry(AuditAction.VERIFICATION_LINK_SENT, "CLIENT_VERIFICATION_LINK_SENT")
     );
     private static final Map<String, AuditAction> SUPPORTED_ACTIVITY_ACTIONS = Map.ofEntries(
         Map.entry("CLIENT_CREATED", AuditAction.CREATE),
@@ -60,6 +61,7 @@ public class UserManagementAuditAdapter implements AuditStorePort, AuditAccessPo
         Map.entry("CLIENT_NOTE_ADDED", AuditAction.NOTE_ADDED),
         Map.entry("CLIENT_NOTE_UPDATED", AuditAction.NOTE_UPDATED),
         Map.entry("CLIENT_NOTE_DELETED", AuditAction.NOTE_DELETED),
+        Map.entry("CLIENT_VERIFICATION_LINK_SENT", AuditAction.VERIFICATION_LINK_SENT),
         Map.entry("ACCOUNT_CREATED", AuditAction.CREATE),
         Map.entry("ACCOUNT_READ", AuditAction.READ),
         Map.entry("ACCOUNTS_LISTED", AuditAction.READ),

@@ -179,6 +179,20 @@ class UserManagementAuditAdapterTest {
     }
 
     @Test
+    void readsASentVerificationLinkAsClientActivity() {
+        var fixture = fixture();
+        fixture.server.expect(requestTo(activityUrl(0, 20)))
+            .andRespond(withSuccess(activityPage(item("CLIENT_MANAGEMENT", "SG", CLIENT_ID,
+                "CLIENT_VERIFICATION_LINK_SENT", "SUCCEEDED")), MediaType.APPLICATION_JSON));
+
+        Page<ClientActivitySummary> page = fixture.adapter.findClientActivity("SG", CLIENT_ID, PageRequest.of(0, 20));
+
+        assertThat(page.getContent()).singleElement()
+            .extracting(ClientActivitySummary::action)
+            .isEqualTo(AuditAction.VERIFICATION_LINK_SENT);
+    }
+
+    @Test
     void failsClosedWhenTheOwnerReturnsAnotherClientsEvent() {
         assertRejectedActivity(item("CLIENT_MANAGEMENT", "SG", UUID.randomUUID(), "CLIENT_UPDATED", "SUCCEEDED"));
     }

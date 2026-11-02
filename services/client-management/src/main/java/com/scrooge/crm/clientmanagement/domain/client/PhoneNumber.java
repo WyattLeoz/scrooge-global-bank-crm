@@ -2,19 +2,19 @@ package com.scrooge.crm.clientmanagement.domain.client;
 
 import java.util.regex.Pattern;
 
+/**
+ * A phone number in international form: "+", then 10 to 15 digits and nothing else. Spaces, dashes and
+ * brackets are rejected rather than stripped, so what is stored is what the caller sent.
+ */
 public record PhoneNumber(String value) {
 
-    private static final Pattern PRESENTATION = Pattern.compile("^\\+?[0-9 ()-]+$");
+    private static final Pattern INTERNATIONAL = Pattern.compile("^\\+\\d{10,15}$");
 
     public PhoneNumber {
-        if (value == null || !PRESENTATION.matcher(value.trim()).matches()) {
-            throw new ClientValidationException("phoneNumber", "phoneNumber must contain only digits and supported separators");
+        if (value == null || !INTERNATIONAL.matcher(value.strip()).matches()) {
+            throw new ClientValidationException("phoneNumber",
+                "phoneNumber must be + followed by 10 to 15 digits, with no spaces or separators");
         }
-        String digits = value.replaceAll("\\D", "");
-        if (digits.length() < 10 || digits.length() > 15) {
-            throw new ClientValidationException("phoneNumber", "phoneNumber must contain between 10 and 15 digits");
-        }
-        value = "+" + digits;
+        value = value.strip();
     }
 }
-

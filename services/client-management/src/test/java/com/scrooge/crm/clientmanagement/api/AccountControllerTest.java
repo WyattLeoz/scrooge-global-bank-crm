@@ -27,6 +27,8 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -214,6 +216,24 @@ class AccountControllerTest {
                  "accountStatus":"Active","openingDate":"2026-09-12","initialDeposit":10.0000,
                  "currency":"USD","branchId":"SG-CBD-01"}
                 """)
+            .with(accountWriteToken())
+            .exchange();
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("invalid-request");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Current,Active", "savings,Active", "Savings,ACTIVE", "Savings,Closed"})
+    void openAccountWithUnknownTypeOrStatusReturnsValidationProblem(String type, String status) {
+        var result = mvc.post().uri("/api/v1/accounts")
+            .header("Idempotency-Key", "open-1")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""
+                {"clientId":"f47ac10b-58cc-4372-a567-0e02b2c3d479","accountType":"%s",
+                 "accountStatus":"%s","openingDate":"2026-09-12","initialDeposit":10.0000,
+                 "currency":"SGD","branchId":"SG-CBD-01"}
+                """.formatted(type, status))
             .with(accountWriteToken())
             .exchange();
 

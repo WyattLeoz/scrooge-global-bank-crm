@@ -44,3 +44,9 @@ springdoc:
     enabled: true
   swagger-ui:
     enabled: true
+
+crm:
+  # Local runs email the upload link to the local frontend. The aws provider would refuse this URL.
+  onboarding:
+    provider: ${CRM_ONBOARDING_PROVIDER:local}
+    portal-url: ${CRM_ONBOARDING_PORTAL_URL:http://localhost:5173/onboard/verify}

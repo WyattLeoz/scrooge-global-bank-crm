@@ -9,15 +9,16 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 
-@Schema(description = "One client audit event with the values it changed. Attribute names and values are "
+@Schema(description = "One client audit event in the Appendix 2 shape. An update or verification lists each changed "
+    + "attribute; a create, read or delete has the one attribute \"Client ID\". Attribute names and values are "
     + "\"|\"-joined lists aligned by position; a literal \"|\" or \"\\\" in a value is backslash-escaped.",
     requiredProperties = {"operation", "attributeName", "beforeValue", "afterValue", "agentId", "clientId", "dateTime"})
 public record ClientAuditRecordResponse(
-    @Schema(description = "What happened to the client record", allowableValues = {"CREATE", "UPDATE", "DELETE", "VERIFY"})
+    @Schema(description = "What happened to the client record", allowableValues = {"CREATE", "READ", "UPDATE", "DELETE", "VERIFY"})
     String operation,
 
-    @Schema(description = "Changed attributes, \"|\"-joined; empty for an event recorded before values were kept",
-        example = "Email Address|Phone Number")
+    @Schema(description = "Changed attributes, \"|\"-joined; \"Client ID\" for a create, read or delete; empty for an "
+        + "update or verification recorded before values were kept", example = "First Name|Address")
     String attributeName,
 
     @Schema(description = "Each attribute's value before, \"|\"-joined; empty where it had none")
@@ -40,6 +41,7 @@ public record ClientAuditRecordResponse(
 ) {
 
     private static final Map<String, String> LABELS = Map.ofEntries(
+        Map.entry("clientId", "Client ID"),
         Map.entry("firstName", "First Name"),
         Map.entry("lastName", "Last Name"),
         Map.entry("dateOfBirth", "Date of Birth"),

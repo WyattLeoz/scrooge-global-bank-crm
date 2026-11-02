@@ -43,6 +43,7 @@ public record ClientActivityResponse(
             case NOTE_ADDED -> "Added a client note";
             case NOTE_UPDATED -> "Edited a client note";
             case NOTE_DELETED -> "Deleted a client note";
+            case VERIFICATION_LINK_SENT -> "Sent an identity verification link";
         };
         return new ClientActivityResponse(
             summary.eventId(),

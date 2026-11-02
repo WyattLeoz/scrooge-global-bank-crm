@@ -20,28 +20,24 @@ const LABELS: Record<AuditedField, string> = {
 
 const joined = (values: string[]) => values.map((v) => v.replace(/\\/g, '\\\\').replace(/\|/g, '\\|')).join('|');
 
-/** A read changes nothing, so Client Management keeps no field values for it. */
-export function readRecord(clientId: string, agentId: string, dateTime: string): ClientAuditRecord {
-  return { operation: 'READ', attributeName: '', beforeValue: '', afterValue: '', agentId, clientId, dateTime, reason: null };
-}
-
-/** A create carries every profile field with empty before values; a delete the same with empty after values. */
-export function profileRecord(
-  operation: 'CREATE' | 'DELETE',
-  client: ClientProfile & { clientId: string; nricMasked: string | null },
+/**
+ * Appendix 2: a create, read or delete names the Client ID as its one attribute. A create has it after, a delete before,
+ * and a read, which changes nothing, on both sides. Client Management keeps the create's and delete's field values
+ * encrypted but shows only this.
+ */
+export function clientIdRecord(
+  operation: 'CREATE' | 'READ' | 'DELETE',
+  clientId: string,
   agentId: string,
   dateTime: string,
 ): ClientAuditRecord {
-  const fields = Object.keys(LABELS) as Array<keyof typeof LABELS>;
-  const values = joined(fields.map((f) => (f === 'nric' ? (client.nricMasked ?? '') : client[f])));
-  const empty = fields.map(() => '').join('|');
   return {
     operation,
-    attributeName: fields.map((f) => LABELS[f]).join('|'),
-    beforeValue: operation === 'CREATE' ? empty : values,
-    afterValue: operation === 'CREATE' ? values : empty,
+    attributeName: 'Client ID',
+    beforeValue: operation === 'CREATE' ? '' : clientId,
+    afterValue: operation === 'DELETE' ? '' : clientId,
     agentId,
-    clientId: client.clientId,
+    clientId,
     dateTime,
     reason: null,
   };

@@ -1577,6 +1577,38 @@
         } ]
       }
     },
+    "/api/v1/clients/{clientId}/verify" : {
+      "post" : {
+        "tags" : [ "Clients" ],
+        "summary" : "Start verifying a client's identity",
+        "description" : "The brief's Verify Client Identity call. It does what POST /verification-link does: sends the client a 48-hour link to upload their identity document and proof of address, sets the client to PENDING_SUBMISSION and audits it as CLIENT_VERIFICATION_LINK_SENT. The uploaded documents are then read and checked automatically; an Agent records a manual review with POST /verification-reviews.",
+        "operationId" : "verifyClient",
+        "parameters" : [ {
+          "name" : "clientId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CreateVerificationLinkResponse"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.write" ]
+        } ]
+      }
+    },
     "/api/v1/clients/{clientId}/verification-reviews" : {
       "get" : {
         "tags" : [ "Clients" ],
@@ -1808,7 +1840,7 @@
       "post" : {
         "tags" : [ "Clients" ],
         "summary" : "Generate and send onboarding magic link",
-        "description" : "Generates a 48-hour onboarding verification magic link token, sets client status to PENDING_SUBMISSION, and dispatches magic link email notification.",
+        "description" : "Generates a 48-hour onboarding verification magic link token, sets client status to PENDING_SUBMISSION, dispatches magic link email notification, and audits it as CLIENT_VERIFICATION_LINK_SENT.",
         "operationId" : "createVerificationLink",
         "parameters" : [ {
           "name" : "clientId",
@@ -3875,9 +3907,10 @@
           },
           "phoneNumber" : {
             "type" : "string",
-            "description" : "Client phone number with country code",
+            "description" : "Client phone number: + and 10 to 15 digits, no spaces or separators",
             "example" : "+6581234567",
-            "minLength" : 1
+            "minLength" : 1,
+            "pattern" : "^\\+\\d{10,15}$"
           },
           "address" : {
             "type" : "string",
@@ -4424,9 +4457,10 @@
           },
           "phoneNumber" : {
             "type" : "string",
-            "description" : "Client phone number with country code",
+            "description" : "Client phone number: + and 10 to 15 digits, no spaces or separators",
             "example" : "+6581234567",
-            "minLength" : 1
+            "minLength" : 1,
+            "pattern" : "^\\+\\d{10,15}$"
           },
           "address" : {
             "type" : "string",
@@ -4472,6 +4506,17 @@
           }
         },
         "required" : [ "address", "city", "country", "dateOfBirth", "email", "firstName", "gender", "lastName", "nric", "phoneNumber", "postalCode", "state" ]
+      },
+      "CreateVerificationLinkResponse" : {
+        "type" : "object",
+        "properties" : {
+          "token" : {
+            "type" : "string"
+          },
+          "verificationUrl" : {
+            "type" : "string"
+          }
+        }
       },
       "SubmitVerificationReviewRequest" : {
         "type" : "object",
@@ -4566,17 +4611,6 @@
           },
           "approvedAtSubmission" : {
             "type" : "boolean"
-          }
-        }
-      },
-      "CreateVerificationLinkResponse" : {
-        "type" : "object",
-        "properties" : {
-          "token" : {
-            "type" : "string"
-          },
-          "verificationUrl" : {
-            "type" : "string"
           }
         }
       },
@@ -4707,15 +4741,17 @@
           },
           "accountType" : {
             "type" : "string",
-            "maxLength" : 40,
-            "minLength" : 0,
-            "pattern" : "[A-Za-z][A-Za-z -]*"
+            "description" : "Account type",
+            "enum" : [ "Savings", "Checking", "Business" ],
+            "minLength" : 1,
+            "pattern" : "Savings|Checking|Business"
           },
           "accountStatus" : {
             "type" : "string",
-            "maxLength" : 30,
-            "minLength" : 0,
-            "pattern" : "[A-Za-z][A-Za-z -]*"
+            "description" : "Account status",
+            "enum" : [ "Active", "Inactive", "Pending" ],
+            "minLength" : 1,
+            "pattern" : "Active|Inactive|Pending"
           },
           "openingDate" : {
             "type" : "string",
@@ -5393,17 +5429,17 @@
       },
       "ClientAuditRecordResponse" : {
         "type" : "object",
-        "description" : "One client audit event with the values it changed. Attribute names and values are \"|\"-joined lists aligned by position; a literal \"|\" or \"\\\" in a value is backslash-escaped.",
+        "description" : "One client audit event in the Appendix 2 shape. An update or verification lists each changed attribute; a create, read or delete has the one attribute \"Client ID\". Attribute names and values are \"|\"-joined lists aligned by position; a literal \"|\" or \"\\\" in a value is backslash-escaped.",
         "properties" : {
           "operation" : {
             "type" : "string",
             "description" : "What happened to the client record",
-            "enum" : [ "CREATE", "UPDATE", "DELETE", "VERIFY" ]
+            "enum" : [ "CREATE", "READ", "UPDATE", "DELETE", "VERIFY" ]
           },
           "attributeName" : {
             "type" : "string",
-            "description" : "Changed attributes, \"|\"-joined; empty for an event recorded before values were kept",
-            "example" : "Email Address|Phone Number"
+            "description" : "Changed attributes, \"|\"-joined; \"Client ID\" for a create, read or delete; empty for an update or verification recorded before values were kept",
+            "example" : "First Name|Address"
           },
           "beforeValue" : {
             "type" : "string",

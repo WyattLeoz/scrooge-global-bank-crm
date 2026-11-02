@@ -460,15 +460,31 @@ public class ClientController {
     @Operation(
         operationId = "createVerificationLink",
         summary = "Generate and send onboarding magic link",
-        description = "Generates a 48-hour onboarding verification magic link token, sets client status to PENDING_SUBMISSION, and dispatches magic link email notification.",
+        description = "Generates a 48-hour onboarding verification magic link token, sets client status to PENDING_SUBMISSION, dispatches magic link email notification, and audits it as CLIENT_VERIFICATION_LINK_SENT.",
         security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.write"})
     )
     public ResponseEntity<CreateVerificationLinkResponse> createVerificationLink(
         @PathVariable("clientId") UUID clientId,
-        @AuthenticationPrincipal Actor actor
+        @AuthenticationPrincipal Actor actor,
+        HttpServletRequest request
     ) {
-        String token = onboardingService.createAndSendMagicLink(clientId, actor);
+        String token = onboardingService.createAndSendMagicLink(clientId, actor, correlationId(request));
         return ResponseEntity.ok(new CreateVerificationLinkResponse(token));
+    }
+
+    @PostMapping(path = "/{clientId}/verify", produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(
+        operationId = "verifyClient",
+        summary = "Start verifying a client's identity",
+        description = "The brief's Verify Client Identity call. It does what POST /verification-link does: sends the client a 48-hour link to upload their identity document and proof of address, sets the client to PENDING_SUBMISSION and audits it as CLIENT_VERIFICATION_LINK_SENT. The uploaded documents are then read and checked automatically; an Agent records a manual review with POST /verification-reviews.",
+        security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.write"})
+    )
+    public ResponseEntity<CreateVerificationLinkResponse> verifyClient(
+        @PathVariable("clientId") UUID clientId,
+        @AuthenticationPrincipal Actor actor,
+        HttpServletRequest request
+    ) {
+        return createVerificationLink(clientId, actor, request);
     }
 
     @GetMapping(path = "/{clientId}/documents", produces = MediaType.APPLICATION_JSON_VALUE)

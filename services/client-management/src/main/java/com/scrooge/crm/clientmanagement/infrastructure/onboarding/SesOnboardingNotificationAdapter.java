@@ -1,11 +1,11 @@
 package com.scrooge.crm.clientmanagement.infrastructure.onboarding;
 
 import com.scrooge.crm.clientmanagement.domain.onboarding.OnboardingNotificationPort;
+import com.scrooge.crm.clientmanagement.infrastructure.config.OnboardingProperties;
 import com.scrooge.crm.clientmanagement.infrastructure.config.SesProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.sesv2.SesV2Client;
 import software.amazon.awssdk.services.sesv2.model.Body;
@@ -15,6 +15,11 @@ import software.amazon.awssdk.services.sesv2.model.EmailContent;
 import software.amazon.awssdk.services.sesv2.model.Message;
 import software.amazon.awssdk.services.sesv2.model.SendEmailRequest;
 
+/**
+ * Emails the client their upload link: the configured portal URL, which {@link OnboardingProperties}
+ * has already checked is public HTTPS under the aws provider, plus the token. Neither the link, the
+ * token nor the address is logged.
+ */
 @Component
 public class SesOnboardingNotificationAdapter implements OnboardingNotificationPort {
 
@@ -28,22 +33,21 @@ public class SesOnboardingNotificationAdapter implements OnboardingNotificationP
     public SesOnboardingNotificationAdapter(
         @Autowired(required = false) SesV2Client sesClient,
         @Autowired(required = false) SesProperties sesProperties,
-        @Value("${crm.onboarding.portal-url:http://localhost:5173/onboard/verify}") String portalUrl
+        OnboardingProperties onboarding
     ) {
         this.sesClient = sesClient;
         this.sesProperties = sesProperties;
-        this.portalUrl = portalUrl;
+        this.portalUrl = onboarding.portalUrl();
     }
 
     @Override
     public void sendDirectMagicLinkEmail(String recipientEmail, String firstName, String lastName, String rawToken) {
         if (sesClient == null || sesProperties == null) {
-            log.warn("SES client or properties not available; skipping direct magic link email to {}", recipientEmail);
+            log.warn("SES client or properties not available; the onboarding link email was not sent");
             return;
         }
         try {
-            String portalBase = (portalUrl != null && !portalUrl.isBlank()) ? portalUrl : "http://localhost:5173/onboard/verify";
-            String linkUrl = portalBase + "?token=" + rawToken;
+            String linkUrl = portalUrl + "?token=" + rawToken;
             String from = (sesProperties.fromAddress() != null && !sesProperties.fromAddress().isBlank())
                 ? sesProperties.fromAddress()
                 : "test.user@example.com";
@@ -61,8 +65,6 @@ public class SesOnboardingNotificationAdapter implements OnboardingNotificationP
                 Scrooge CRM Support
                 """.formatted(firstName, lastName, linkUrl);
 
-            log.info("Sending onboarding magic link email via SES from {} to {} with link {}", from, recipientEmail, linkUrl);
-
             SendEmailRequest request = SendEmailRequest.builder()
                 .fromEmailAddress(from)
                 .destination(Destination.builder().toAddresses(recipientEmail).build())
@@ -74,9 +76,9 @@ public class SesOnboardingNotificationAdapter implements OnboardingNotificationP
                     .build())
                 .build();
             sesClient.sendEmail(request);
-            log.info("Successfully dispatched onboarding magic link email via SES to {}", recipientEmail);
+            log.info("Sent the onboarding link email through SES");
         } catch (Exception e) {
-            log.error("Failed to send direct magic link email via SES to {}: {}", recipientEmail, e.getMessage(), e);
+            log.error("Failed to send the onboarding link email through SES: {}", e.getClass().getSimpleName());
         }
     }
 }

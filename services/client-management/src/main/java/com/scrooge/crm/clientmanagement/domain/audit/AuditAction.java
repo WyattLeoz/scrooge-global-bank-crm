@@ -8,5 +8,7 @@ public enum AuditAction {
     VERIFY,
     NOTE_ADDED,
     NOTE_UPDATED,
-    NOTE_DELETED
+    NOTE_DELETED,
+    /** An Agent sent the client an identity verification (upload) link. */
+    VERIFICATION_LINK_SENT
 }

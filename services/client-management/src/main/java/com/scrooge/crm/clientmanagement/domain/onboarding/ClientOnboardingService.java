@@ -121,7 +121,7 @@ public class ClientOnboardingService {
     }
 
     @Transactional
-    public String createAndSendMagicLink(UUID clientId, Actor actor) {
+    public String createAndSendMagicLink(UUID clientId, Actor actor, String correlationId) {
         if (clientId == null) {
             throw new IllegalArgumentException("Client ID is required");
         }
@@ -187,6 +187,20 @@ public class ClientOnboardingService {
             EmailEventType.ONBOARDING_MAGIC_LINK,
             now,
             List.of(recipient)
+        ));
+
+        // Who sent the client a link, and when. The payload names the client only: never the token or the address.
+        audits.append(new AuditEvent(
+            UUID.randomUUID(),
+            "audit:verification-link:" + clientId + ":" + tokenHash.substring(0, 16),
+            correlationId == null || correlationId.isBlank() ? "onboarding-" + clientId : correlationId,
+            client.legalEntityId(),
+            actor.userId().toString(),
+            clientId,
+            AuditAction.VERIFICATION_LINK_SENT,
+            AuditOutcome.SUCCESS,
+            now,
+            encryption.encrypt("{\"clientId\":\"" + clientId + "\"}")
         ));
 
         if (directNotifications != null) {
