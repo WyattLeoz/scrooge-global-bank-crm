@@ -286,11 +286,14 @@ function RequirementRow({
   const [status, setStatus] = useState<RequirementStatus>(requirement.status);
   const [attachmentId, setAttachmentId] = useState(requirement.attachmentId ?? '');
   const [note, setNote] = useState(requirement.note ?? '');
+  // Every save and background refresh brings new requirement objects, so reset only when this row's saved values or the
+  // case change; otherwise saving one row would throw away the agent's unsaved change on another.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: caseNumber resets a row reused for another case
   useEffect(() => {
     setStatus(requirement.status);
     setAttachmentId(requirement.attachmentId ?? '');
     setNote(requirement.note ?? '');
-  }, [requirement]);
+  }, [caseNumber, requirement.status, requirement.attachmentId, requirement.note]);
   const changed = status !== requirement.status || attachmentId !== (requirement.attachmentId ?? '') || note !== (requirement.note ?? '');
   const Icon = STATUS_ICON[requirement.status];
   // The icon pops in when the agent's saved change swaps it, never when a case opens: the row is reused when another
