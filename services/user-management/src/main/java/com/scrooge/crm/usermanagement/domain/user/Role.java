@@ -7,9 +7,10 @@ package com.scrooge.crm.usermanagement.domain.user;
  * <p>A user holds exactly one role; no account combines Admin and Agent.
  *
  * <p>{@link #ROOT_ADMIN} is a role like the others, but it is never assignable:
- * no API may create, promote to, or demote from it. Only the one-time bootstrap
- * process produces a Root Admin, and the database enforces that at most one
- * exists.
+ * no API may create, promote to, or demote from it. Only the private root
+ * bootstrap task produces Root Admins, from its configured email list. Several
+ * may exist (migration V11 removed the single-root rule), but one root cannot
+ * administer another; see {@code UserPermissionPolicy}.
  */
 public enum Role {
     ROOT_ADMIN,
