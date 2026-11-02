@@ -46,7 +46,7 @@ public class SesOnboardingNotificationAdapter implements OnboardingNotificationP
             String linkUrl = portalBase + "?token=" + rawToken;
             String from = (sesProperties.fromAddress() != null && !sesProperties.fromAddress().isBlank())
                 ? sesProperties.fromAddress()
-                : "no-reply@scrooge.stream";
+                : "test.user@example.com";
             String subject = "Scrooge CRM — Your Onboarding Verification Link";
             String body = """
                 Dear %s %s,

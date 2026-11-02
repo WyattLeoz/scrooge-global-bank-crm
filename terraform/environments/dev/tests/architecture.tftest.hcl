@@ -12,6 +12,10 @@ mock_provider "aws" {
 run "default_disposable_environment" {
   command = plan
   assert {
+    condition     = local.extra_secrets["client-management"].CRM_SES_FROM_ADDRESS == data.aws_secretsmanager_secret.operator["sender-address"].arn
+    error_message = "Client Management must use the existing operator sender-address secret for SES."
+  }
+  assert {
     condition     = local.implemented["engagement-outreach"].database == "engagement_outreach" && local.implemented["engagement-outreach"].schema == "engagement_outreach" && local.routes["engagement-outreach"].priority == 40 && toset(local.routes["engagement-outreach"].paths) == toset(["/api/v1/outreach", "/api/v1/outreach/*"])
     error_message = "Outreach needs its isolated Aurora database/schema and public-only ALB route."
   }

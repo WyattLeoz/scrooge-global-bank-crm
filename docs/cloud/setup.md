@@ -52,6 +52,8 @@ From GitHub Actions, open **Infrastructure Operations** on `main`:
 
 ### SES sender
 
+Dev injects the existing `scrooge-crm/operator/sender-address` secret into Client Management as `CRM_SES_FROM_ADDRESS` and User Management as `NOTIFICATION_SENDER_ADDRESS`. Client Management falls back to `test.user@example.com` when its sender setting is absent or blank. The chosen sender must be verified in SES Singapore. Secret updates require replacement ECS tasks; a missing secret reference requires a reviewed dev Terraform Plan/Apply to update the task definition.
+
 Foundation manages the `ses_sender_email` identity (default `demo.user@example.com`) in Singapore. It keeps feedback forwarding enabled, the default MAIL FROM behavior, and no configuration set or SNS notification topics. Email-address identities have no domain DKIM configuration; normal foundation tags apply. SES production access and sending quotas remain account-level settings and are not recreated.
 
 For the agreed delete-and-recreate migration:

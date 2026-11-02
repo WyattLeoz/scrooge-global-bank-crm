@@ -311,6 +311,7 @@ locals {
 
     # The bank credentials go only to the import task (transaction-import.tf).
     client-management = {
+      CRM_SES_FROM_ADDRESS              = data.aws_secretsmanager_secret.operator["sender-address"].arn
       CRM_CRYPTO_SECRET_KEY             = aws_secretsmanager_secret.runtime["client-crypto"].arn
       CRM_USER_MANAGEMENT_CLIENT_SECRET = "${aws_secretsmanager_secret.runtime["client-machine"].arn}:client_secret::"
     }

@@ -14,7 +14,7 @@ class SesPropertiesTest {
         );
 
         assertThat(properties.region()).isEqualTo("ap-southeast-1");
-        assertThat(properties.fromAddress()).isEqualTo("no-reply@scrooge.example");
+        assertThat(properties.fromAddress()).isEqualTo("test.user@example.com");
         assertThat(properties.maxDeliveryAttempts()).isEqualTo(3);
         assertThat(properties.backoffBaseMs()).isEqualTo(1000);
         assertThat(properties.batchSize()).isEqualTo(50);

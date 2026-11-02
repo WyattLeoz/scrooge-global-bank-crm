@@ -18,7 +18,7 @@ public record SesProperties(
             region = "ap-southeast-1";
         }
         if (fromAddress == null || fromAddress.isBlank()) {
-            fromAddress = "no-reply@scrooge.example";
+            fromAddress = "test.user@example.com";
         }
         if (maxDeliveryAttempts <= 0) {
             maxDeliveryAttempts = 3;
