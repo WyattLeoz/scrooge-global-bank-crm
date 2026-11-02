@@ -560,5 +560,8 @@ components:
         reasonCode: { type: [ string, 'null' ] }
         occurredAt: { type: string, format: date-time }
         correlationId: { type: string }
+        origin:
+          type: [ string, 'null' ]
+          description: Where the action came from when the actor alone does not say, such as AI_PROPOSED for a case an Agent opened from an AI proposal, or AI_MODEL and STANDARD_REPLY for a reply draft. Null for most events.
     AuditEventPage: { type: object, required: [ items, page, size, totalItems ], properties: { items: { type: array, items: { $ref: '#/components/schemas/AuditEventResponse' } }, page: { type: integer, minimum: 0 }, size: { type: integer, minimum: 1 }, totalItems: { type: integer, minimum: 0 } } }
     Problem: { type: object, required: [ type, title, status ], properties: { type: { type: string, format: uri-reference }, title: { type: string }, status: { type: integer }, detail: { type: string }, instance: { type: string, format: uri-reference }, code: { type: string } } }

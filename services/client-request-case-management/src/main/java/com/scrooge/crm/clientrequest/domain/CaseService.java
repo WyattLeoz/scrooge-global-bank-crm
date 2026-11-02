@@ -32,6 +32,18 @@ public class CaseService {
     /** Actor recorded for changes no person made: intake, classification, a client's reply. */
     public static final String SYSTEM_ACTOR = "system";
 
+    /*
+     * Audit actions for the kinds of edit that used to share CASE_EDITED. Editing the client or the details is still
+     * CASE_EDITED, and records already written as CASE_EDITED stay as they are.
+     */
+    public static final String DUE_DATE_CHANGED = "CASE_DUE_DATE_CHANGED";
+    public static final String CATEGORY_CHANGED = "CASE_CATEGORY_CHANGED";
+    public static final String CATEGORY_CONFIRMED = "CASE_CATEGORY_CONFIRMED";
+    public static final String MERGED = "CASE_MERGED";
+    public static final String MARKED_NOT_REPEAT = "CASE_MARKED_NOT_REPEAT";
+    public static final String HANDED_OVER = "CASE_HANDED_OVER";
+    public static final String CHECK_IN_HANDED_OVER = "CASE_CHECK_IN_HANDED_OVER";
+
     private static final Set<CaseStatus> CLOSED = EnumSet.of(CaseStatus.REJECTED, CaseStatus.COMPLETED);
     private static final int MAX_NOTE = 1000;
 
@@ -95,7 +107,9 @@ public class CaseService {
         Instant now = clock.instant();
         RequestCase created = cases.save(RequestCase.open(
             nextCaseNumber(now), command.category(), command.clientName(), command.clientRef(), command.details(), callerUserId(agentId), now));
-        record(created, new CaseEvent(created.id(), CaseEventType.CREATED, agentId, null, CaseStatus.NEW, proposedNote(command), now));
+        CaseEvent opened = new CaseEvent(created.id(), CaseEventType.CREATED, agentId, null, CaseStatus.NEW, proposedNote(command), now);
+        // The agent opened it; the audit record also says AI proposed it.
+        record(created, opened, "CASE_CREATED", command.proposedFrom() == null ? null : AuditTrail.AI_PROPOSED);
         addRequirements(created);
         return detail(created, agentId);
     }
@@ -114,11 +128,20 @@ public class CaseService {
     /** Opens a case from a client's email. Returns the new case number. */
     @Transactional
     public String openFromEmail(MailMessage mail, ClientContact client, Classification classification, String agentId) {
+        return openFromEmail(mail, client, classification, agentId, callerUserId(agentId));
+    }
+
+    /**
+     * Opens a case from a client's email for {@code assignee}, the agent's User Management id. Background intake has no
+     * request to read the id from, so it passes the one Fetch recorded.
+     */
+    @Transactional
+    public String openFromEmail(MailMessage mail, ClientContact client, Classification classification, String agentId, UUID assignee) {
         requireClientAccess(agentId, client.clientId());
         Instant now = clock.instant();
         RequestCase created = cases.save(RequestCase.fromEmail(
             nextCaseNumber(now), client.name(), client.clientId(), mail.fromAddress(), truncate(mail.subject(), 500),
-            caseDetails(mail), mail.id(), mail.threadId(), mail.receivedAt(), classification, callerUserId(agentId), now));
+            caseDetails(mail), mail.id(), mail.threadId(), mail.receivedAt(), classification, assignee, now));
         record(created, new CaseEvent(created.id(), CaseEventType.CREATED, SYSTEM_ACTOR, null, CaseStatus.NEW,
             "Opened from an email the client sent to " + Optional.ofNullable(mail.toAddress()).orElse("the agent's mailbox"), now));
         record(created, new CaseEvent(created.id(), CaseEventType.CLASSIFIED, SYSTEM_ACTOR, null, null, classificationNote(classification), now));
@@ -133,10 +156,15 @@ public class CaseService {
      */
     @Transactional(readOnly = true)
     public Optional<RequestCase> openCaseInThread(String agentId, String threadId) {
+        return openCaseInThread(callerUserId(agentId), threadId);
+    }
+
+    /** As above, for the agent with User Management id {@code userId}. */
+    @Transactional(readOnly = true)
+    public Optional<RequestCase> openCaseInThread(UUID userId, String threadId) {
         if (threadId == null) {
             return Optional.empty();
         }
-        UUID userId = callerUserId(agentId);
         Optional<RequestCase> open = cases.findFirstByAssignedUserIdAndSourceThreadIdAndStatusNotInOrderByCreatedAtDesc(userId, threadId, CLOSED);
         if (open.isPresent()) {
             return open;
@@ -346,7 +374,7 @@ public class CaseService {
             requirements.deleteByCaseId(requestCase.id());
             addRequirements(requestCase);
             record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null,
-                "Category changed from " + label(before) + " to " + label(requestCase.category()), now));
+                "Category changed from " + label(before) + " to " + label(requestCase.category()), now), CATEGORY_CHANGED, null);
         }
         if (command.clientName() != null || command.clientRef() != null || command.details() != null) {
             requestCase.edit(command.clientName(), command.clientRef(), command.details(), now);
@@ -359,7 +387,7 @@ public class CaseService {
             }
             if (requestCase.changeDueAt(command.dueAt(), now)) {
                 record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null,
-                    "Due date changed from " + day(dueBefore) + " to " + day(requestCase.dueAt()), now));
+                    "Due date changed from " + day(dueBefore) + " to " + day(requestCase.dueAt()), now), DUE_DATE_CHANGED, null);
             }
         }
         return detail(requestCase, agentId);
@@ -372,7 +400,7 @@ public class CaseService {
             Instant now = clock.instant();
             requestCase.confirmCategory(now);
             record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null,
-                "Category " + label(requestCase.category()) + " confirmed", now));
+                "Category " + label(requestCase.category()) + " confirmed", now), CATEGORY_CONFIRMED, null);
         }
         return detail(requestCase, agentId);
     }
@@ -433,7 +461,7 @@ public class CaseService {
         record(original, new CaseEvent(original.id(), CaseEventType.EDITED, agentId, null, null,
             repeat.caseNumber() + " merged into this case as a repeat"
                 + (moved.isEmpty() ? "" : "; moved " + String.join(", ", moved))
-                + (settled == 0 ? "" : "; " + count(settled, "checklist item") + " settled from it"), now));
+                + (settled == 0 ? "" : "; " + count(settled, "checklist item") + " settled from it"), now), MERGED, null);
         return detail(original, agentId);
     }
 
@@ -464,7 +492,7 @@ public class CaseService {
             dismissals.save(new RepeatDismissal(requestCase.id(), other.id(), agentId, now));
             requestCase.touch(now);
             record(requestCase, new CaseEvent(requestCase.id(), CaseEventType.EDITED, agentId, null, null,
-                "Marked as not a repeat of " + other.caseNumber(), now));
+                "Marked as not a repeat of " + other.caseNumber(), now), MARKED_NOT_REPEAT, null);
         }
         return detail(requestCase, agentId);
     }
@@ -514,6 +542,9 @@ public class CaseService {
                             String text) {
         RequestCase requestCase = load(caseNumber, agentId);
         draftUses.save(new ReplyDraftUse(requestCase.id(), agentId, generatedBy, model, fallback, warningCount, text, clock.instant()));
+        // Which wrote it and, for the standard reply, why; never the draft itself.
+        auditOutbox.save(AuditOutbox.action(AuditTrail.REPLY_DRAFTED, requestCase.id(), requestCase.clientRef(), agentId, clock.instant(),
+            "model".equals(generatedBy) ? AuditTrail.AI_MODEL : AuditTrail.STANDARD_REPLY, AuditTrail.code(fallback)));
     }
 
     /** Records a reply that has already been sent, and how much it changed the agent's latest unsent draft, if any. */
@@ -588,6 +619,15 @@ public class CaseService {
         auditOutbox.save(new AuditOutbox(saved, requestCase.clientRef()));
     }
 
+    /**
+     * A timeline entry audited as a specific action. The timeline keeps its event type, so the previous release still
+     * reads every entry; only the audit record says which kind of edit it was.
+     */
+    private void record(RequestCase requestCase, CaseEvent event, String action, String origin) {
+        CaseEvent saved = events.save(event);
+        auditOutbox.save(new AuditOutbox(saved, requestCase.clientRef(), action, origin));
+    }
+
     private void addRequirements(RequestCase requestCase) {
         List<RequirementCode> codes = RequirementCode.forCategory(requestCase.category());
         for (int i = 0; i < codes.size(); i++) {
@@ -601,6 +641,11 @@ public class CaseService {
      */
     private UUID callerUserId(String agentId) {
         return staffReads.userId().orElseGet(() -> UUID.nameUUIDFromBytes(("local-agent:" + agentId).getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** The calling agent's User Management id, read during their request for intake to use later. */
+    public UUID assigneeFor(String agentId) {
+        return callerUserId(agentId);
     }
 
     private String nextCaseNumber(Instant now) {

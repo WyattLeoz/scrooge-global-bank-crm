@@ -30,7 +30,7 @@ class ReadingsPoller {
         this.documents = documents;
     }
 
-    /** Each poll waits up to 10 s on the queue, so the next starts a moment after the last ends. */
+    /** Each poll waits up to 20 s on the queue (long polling), so the next starts a moment after the last ends. */
     @Scheduled(fixedDelayString = "${crm.client-request.documents.poll-millis:500}", initialDelay = 10_000)
     void poll() {
         try {

@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.clientrequest.domain.mailbox.CredentialCipherPort;
@@ -34,8 +35,9 @@ class MeetingSourceServiceTest {
     final CredentialCipherPort cipher = mock(CredentialCipherPort.class);
     final MeetingSourceConnectionRepository connections = mock(MeetingSourceConnectionRepository.class);
     final CalendarPort calendar = mock(CalendarPort.class);
+    final com.scrooge.crm.clientrequest.domain.AuditTrail audit = mock(com.scrooge.crm.clientrequest.domain.AuditTrail.class);
     final MeetingSourceService service = new MeetingSourceService(Clock.fixed(NOW, ZoneOffset.UTC), cipher, mailbox, authorization,
-        connections, calendar);
+        connections, calendar, audit);
 
     MeetingSourceServiceTest() {
         when(calendar.needsGoogleAccess()).thenReturn(true);
@@ -118,9 +120,9 @@ class MeetingSourceServiceTest {
             "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send", NOW)));
         when(authorization.isConfigured()).thenReturn(true);
         MailboxConnectionService realMailbox = new MailboxConnectionService(Clock.fixed(NOW, ZoneOffset.UTC), authorization, cipher,
-            stored, mock(MailboxOAuthStateRepository.class));
+            stored, mock(MailboxOAuthStateRepository.class), audit);
         MeetingSourceService real = new MeetingSourceService(Clock.fixed(NOW, ZoneOffset.UTC), cipher, realMailbox, authorization,
-            connections, calendar);
+            connections, calendar, audit);
 
         assertThat(real.sources("agent-1").calendar().state()).isEqualTo(CalendarState.NOT_CONNECTED);
         assertThatThrownBy(() -> real.calendarAccessToken("agent-1")).isInstanceOf(MeetingSourceException.NotConnected.class);
@@ -140,6 +142,7 @@ class MeetingSourceServiceTest {
         assertThat(saved.getValue().accountEmail()).isEqualTo("work@example.com");
         assertThat(saved.getValue().credentialEncrypted()).isEqualTo("sealed");
         verify(mailbox, never()).accessToken(any());
+        verify(audit).agentAction(com.scrooge.crm.clientrequest.domain.AuditTrail.CALENDAR_CONNECTED, "agent-1");
     }
 
     @Test
@@ -163,6 +166,7 @@ class MeetingSourceServiceTest {
         assertThat(service.completeCalendar("state", "binding", "code")).isFalse();
 
         verify(connections, never()).save(any());
+        verifyNoInteractions(audit);
     }
 
     @Test
@@ -173,6 +177,7 @@ class MeetingSourceServiceTest {
 
         assertThat(own.disconnectedAt()).isEqualTo(NOW);
         verify(authorization, never()).revoke(any());
+        verify(audit).agentAction(com.scrooge.crm.clientrequest.domain.AuditTrail.CALENDAR_DISCONNECTED, "agent-1");
     }
 
     @Test

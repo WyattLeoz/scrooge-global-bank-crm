@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientrequest.domain.meetings;
 
+import com.scrooge.crm.clientrequest.domain.AuditTrail;
 import com.scrooge.crm.clientrequest.domain.mailbox.CredentialCipherPort;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxAuthorizationPort;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxConnectionService;
@@ -24,10 +25,12 @@ public class MeetingSourceService {
     private final MailboxAuthorizationPort authorization;
     private final MeetingSourceConnectionRepository connections;
     private final CalendarPort calendar;
+    private final AuditTrail audit;
 
     public MeetingSourceService(Clock clock, CredentialCipherPort cipher, MailboxConnectionService mailbox,
                                 MailboxAuthorizationPort authorization, MeetingSourceConnectionRepository connections,
-                                CalendarPort calendar) {
+                                CalendarPort calendar, AuditTrail audit) {
+        this.audit = audit;
         this.clock = clock;
         this.cipher = cipher;
         this.mailbox = mailbox;
@@ -68,6 +71,7 @@ public class MeetingSourceService {
                 .ifPresentOrElse(existing -> existing.replace(sealed, email, now),
                     () -> connections.save(MeetingSourceConnection.connect(spent.agentId(), MeetingSourceConnection.GOOGLE_CALENDAR,
                         sealed, email, now)));
+            audit.agentAction(AuditTrail.CALENDAR_CONNECTED, spent.agentId());
             return true;
         }).orElse(false);
     }
@@ -83,7 +87,10 @@ public class MeetingSourceService {
     @Transactional
     public void disconnectCalendar(String agentId) {
         connections.findByAgentIdAndProviderAndDisconnectedAtIsNull(agentId, MeetingSourceConnection.GOOGLE_CALENDAR)
-            .ifPresent(connection -> connection.disconnect(clock.instant()));
+            .ifPresent(connection -> {
+                connection.disconnect(clock.instant());
+                audit.agentAction(AuditTrail.CALENDAR_DISCONNECTED, agentId);
+            });
     }
 
     /**

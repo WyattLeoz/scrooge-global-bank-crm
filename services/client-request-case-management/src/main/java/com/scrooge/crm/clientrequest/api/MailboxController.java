@@ -94,6 +94,7 @@ public class MailboxController {
     @PostMapping("/disconnect")
     MailboxStatusResponse disconnect(Authentication caller) {
         connections.disconnect(caller.getName());
+        intake.disconnected(caller.getName());
         return MailboxStatusResponse.from(connections.status(caller.getName()));
     }
 

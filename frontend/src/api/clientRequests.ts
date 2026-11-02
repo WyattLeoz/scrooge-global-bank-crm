@@ -425,6 +425,10 @@ export interface FetchResult {
   failed: number;
   createdCases: string[];
   updatedCases: string[];
+  /** New emails put on the intake queue; they are sorted into cases in the background. Absent from older services. */
+  queued?: number;
+  /** Emails already queued by an earlier sync, or already sorted without becoming a case. */
+  alreadyQueued?: number;
 }
 
 /**

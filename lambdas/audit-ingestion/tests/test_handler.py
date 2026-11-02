@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sys
 import types
@@ -179,6 +180,80 @@ class HandlerTest(unittest.TestCase):
             {"batchItemFailures": [{"itemIdentifier": "bad"}]}, result
         )
         self.assertEqual(1, len(self.table.items))
+
+    def test_accepts_every_case_desk_action_and_the_old_catch_all(self):
+        actions = [
+            "CASE_EDITED",
+            "CASE_PRIORITY_RULES_SAVED",
+            "CASE_PRIORITY_RULES_RESET",
+            "CASE_PRIORITY_RULES_DRAFTED_BY_AI",
+            "CASE_REPLY_DRAFTED",
+            "CASE_MAILBOX_CONNECTED",
+            "CASE_MAILBOX_DISCONNECTED",
+            "CASE_CALENDAR_CONNECTED",
+            "CASE_CALENDAR_DISCONNECTED",
+            "CASE_DOCUMENT_READ_REQUESTED",
+            "CASE_DOCUMENT_CHECKED",
+            "CASE_ATTACHMENT_DOWNLOADED",
+            "CASE_DUE_DATE_CHANGED",
+            "CASE_CATEGORY_CHANGED",
+            "CASE_CATEGORY_CONFIRMED",
+            "CASE_MERGED",
+            "CASE_MARKED_NOT_REPEAT",
+            "CASE_HANDED_OVER",
+            "CASE_CHECK_IN_HANDED_OVER",
+        ]
+        for action in actions:
+            with self.subTest(action=action):
+                item = handler._item_from(envelope(action=action))
+                self.assertEqual(action, item["action"])
+
+    def test_actions_without_a_case_or_client_are_kept(self):
+        item = handler._item_from(
+            envelope(action="CASE_PRIORITY_RULES_SAVED", clientId=None, caseId=None)
+        )
+        self.assertNotIn("source_resource_partition", item)
+        self.assertNotIn("case_id", item)
+
+    def test_stores_origin_and_covers_it_in_the_digest(self):
+        plain = handler._item_from(envelope(action="CASE_CREATED"))
+        proposed = handler._item_from(envelope(action="CASE_CREATED", origin="AI_PROPOSED"))
+
+        self.assertEqual("AI_PROPOSED", proposed["origin"])
+        self.assertNotIn("origin", plain)
+        self.assertNotEqual(plain["content_digest"], proposed["content_digest"])
+
+    def test_an_event_without_origin_keeps_its_old_digest(self):
+        # The digest an older producer computed, with no origin field.
+        detail = envelope()["detail"]
+        canonical = {
+            "schemaVersion": 1,
+            "eventId": detail["eventId"],
+            "idempotencyKey": detail["idempotencyKey"],
+            "sourceService": "CLIENT_REQUEST_CASE_MANAGEMENT",
+            "legalEntityId": "sg",
+            "correlationId": detail["correlationId"],
+            "actorId": detail["actorId"],
+            "userId": None,
+            "clientId": detail["clientId"],
+            "accountId": None,
+            "transactionId": None,
+            "caseId": detail["caseId"],
+            "action": detail["action"],
+            "outcome": "SUCCEEDED",
+            "reasonCode": None,
+            "occurredAt": "2026-10-27T07:44:19.089000000Z",
+        }
+        expected = hashlib.sha256(
+            json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        self.assertEqual(expected, handler._item_from(envelope())["content_digest"])
+
+    def test_rejects_an_origin_that_is_not_a_code(self):
+        for origin in ["ai proposed", "", 7, "A" * 41]:
+            with self.subTest(origin=origin):
+                with self.assertRaises(ValueError):
+                    handler._item_from(envelope(origin=origin))
 
 
 if __name__ == "__main__":

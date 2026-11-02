@@ -14,6 +14,15 @@ export function message(error: unknown) {
 }
 
 export function fetchSummary(result: FetchResult) {
+  // Intake runs in the background: Fetch only queues new emails, and they appear as cases moments later.
+  if (result.queued !== undefined) {
+    const queued = result.queued;
+    const parts = [queued ? `${queued} new ${queued === 1 ? 'email is' : 'emails are'} being sorted into cases` : 'No new client emails'];
+    if (result.alreadyImported) parts.push(`${result.alreadyImported} already imported`);
+    if (result.alreadyQueued) parts.push(`${result.alreadyQueued} already being sorted or skipped`);
+    if (result.failed) parts.push(`${result.failed} could not be queued`);
+    return `${parts.join(' · ')} (${result.scanned} emails checked)`;
+  }
   const parts = [`${result.createdCases.length} new ${result.createdCases.length === 1 ? 'case' : 'cases'}`];
   if (result.updatedCases.length)
     parts.push(`${result.updatedCases.length} client ${result.updatedCases.length === 1 ? 'reply' : 'replies'} added`);
@@ -41,13 +50,23 @@ export function GmailFetchActions({
   const api = useMailboxApi();
   const [busy, setBusy] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [sorting, setSorting] = useState(0);
+
+  // Queued emails become cases a few seconds after Fetch answers, so the list is read again once they are likely done.
+  useEffect(() => {
+    if (!sorting) return;
+    const timer = window.setTimeout(onFetched, 8000);
+    return () => window.clearTimeout(timer);
+  }, [sorting, onFetched]);
 
   async function fetchNow() {
     setBusy(true);
     onError(null);
     try {
-      onResult(await api.fetch());
+      const result = await api.fetch();
+      onResult(result);
       onFetched();
+      if (result.queued) setSorting((n) => n + 1);
     } catch (e) {
       onError(message(e));
     } finally {

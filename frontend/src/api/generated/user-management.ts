@@ -781,6 +781,8 @@ export interface components {
             /** Format: date-time */
             occurredAt: string;
             correlationId: string;
+            /** @description Where the action came from when the actor alone does not say, such as AI_PROPOSED for a case an Agent opened from an AI proposal, or AI_MODEL and STANDARD_REPLY for a reply draft. Null for most events. */
+            origin?: string | null;
         };
         AuditEventPage: {
             items: components["schemas"]["AuditEventResponse"][];

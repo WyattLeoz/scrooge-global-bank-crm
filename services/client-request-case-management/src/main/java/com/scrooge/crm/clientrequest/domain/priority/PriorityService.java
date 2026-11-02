@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientrequest.domain.priority;
 
+import com.scrooge.crm.clientrequest.domain.AuditTrail;
 import java.time.Clock;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -17,10 +18,12 @@ public class PriorityService {
     };
 
     private final PriorityRuleSetRepository saved;
+    private final AuditTrail audit;
     private final Clock clock;
 
-    public PriorityService(PriorityRuleSetRepository saved, Clock clock) {
+    public PriorityService(PriorityRuleSetRepository saved, AuditTrail audit, Clock clock) {
         this.saved = saved;
+        this.audit = audit;
         this.clock = clock;
     }
 
@@ -42,12 +45,14 @@ public class PriorityService {
         saved.findById(agentId).ifPresentOrElse(
             set -> set.replace(json, clock.instant()),
             () -> saved.save(new PriorityRuleSet(agentId, json, clock.instant())));
+        audit.agentAction(AuditTrail.PRIORITY_RULES_SAVED, agentId);
         return new AgentRules(valid, true);
     }
 
     @Transactional
     public AgentRules reset(String agentId) {
         saved.deleteById(agentId);
+        audit.agentAction(AuditTrail.PRIORITY_RULES_RESET, agentId);
         return new AgentRules(PriorityRules.DEFAULT, false);
     }
 

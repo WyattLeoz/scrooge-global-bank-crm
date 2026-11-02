@@ -45,6 +45,14 @@ public class MailboxConnection {
     @Column(name = "disconnected_at")
     private Instant disconnectedAt;
 
+    /** The agent's User Management id, kept by Fetch so background intake can assign the cases it opens. */
+    @Column(name = "user_id")
+    private UUID userId;
+
+    /** When Fetch last copied the agent's client contacts; the 5-minute sync skips an agent whose copy is too old. */
+    @Column(name = "clients_refreshed_at")
+    private Instant clientsRefreshedAt;
+
     protected MailboxConnection() {
     }
 
@@ -80,6 +88,19 @@ public class MailboxConnection {
 
     public void disconnect(Instant now) {
         this.disconnectedAt = now;
+    }
+
+    public void clientsRefreshed(UUID userId, Instant now) {
+        this.userId = userId;
+        this.clientsRefreshedAt = now;
+    }
+
+    public UUID userId() {
+        return userId;
+    }
+
+    public Instant clientsRefreshedAt() {
+        return clientsRefreshedAt;
     }
 
     public String agentId() {

@@ -23,6 +23,7 @@ function exportCsv(rows: AuditEvent[]) {
     'action',
     'outcome',
     'reasonCode',
+    'origin',
     'actorId',
     'userId',
     'clientId',

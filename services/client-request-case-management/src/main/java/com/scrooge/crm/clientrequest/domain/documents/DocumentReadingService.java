@@ -1,10 +1,13 @@
 package com.scrooge.crm.clientrequest.domain.documents;
 
+import com.scrooge.crm.clientrequest.domain.AuditTrail;
 import com.scrooge.crm.clientrequest.domain.CaseAttachment;
 import com.scrooge.crm.clientrequest.domain.CaseAttachmentRepository;
 import com.scrooge.crm.clientrequest.domain.CaseMessageRepository;
 import com.scrooge.crm.clientrequest.domain.RequestCase;
 import com.scrooge.crm.clientrequest.domain.RequestCaseRepository;
+import com.scrooge.crm.clientrequest.domain.CaseService;
+import com.scrooge.crm.clientrequest.domain.RequirementCode;
 import com.scrooge.crm.clientrequest.domain.context.TransactionInsights;
 import com.scrooge.crm.clientrequest.domain.mailbox.GmailPort;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
@@ -56,11 +59,13 @@ public class DocumentReadingService {
     private final RequestCaseRepository cases;
     private final CaseMessageRepository messages;
     private final RequestedChanges changes;
+    private final AuditTrail audit;
     private final Clock clock;
 
     public DocumentReadingService(DocumentPipelinePort pipeline, GmailPort gmail, AttachmentReadingRepository readings,
                                   CaseAttachmentRepository attachments, RequestCaseRepository cases, CaseMessageRepository messages,
-                                  RequestedChanges changes, Clock clock) {
+                                  RequestedChanges changes, AuditTrail audit, Clock clock) {
+        this.audit = audit;
         this.pipeline = pipeline;
         this.gmail = gmail;
         this.readings = readings;
@@ -82,6 +87,12 @@ public class DocumentReadingService {
      */
     @Transactional
     public AttachmentReading read(CaseAttachment attachment, Supplier<String> accessToken) {
+        return read(attachment, CaseService.SYSTEM_ACTOR, accessToken);
+    }
+
+    /** As {@link #read(CaseAttachment, Supplier)}, asked for by {@code actorId}: the agent, or the system during intake. */
+    @Transactional
+    public AttachmentReading read(CaseAttachment attachment, String actorId, Supplier<String> accessToken) {
         AttachmentReading reading = readings.findById(attachment.id()).orElseGet(() -> new AttachmentReading(attachment.id()));
         Instant now = clock.instant();
         String type = type(attachment);
@@ -102,6 +113,8 @@ public class DocumentReadingService {
                 attachments.save(attachment);
             }
             reading.reading(now);
+            // Only that it was sent for reading; the file and what is read from it stay out of the audit trail.
+            audit.caseAction(AuditTrail.DOCUMENT_READ_REQUESTED, attachment.caseId(), actorId, null, null);
         } catch (MailboxException.Revoked | MailboxException.NotConnected e) {
             throw e;
         } catch (RuntimeException e) {
@@ -126,6 +139,7 @@ public class DocumentReadingService {
         if (result.status() != ReadingStatus.READ) {
             reading.notRead(result.status(), result.detail(), now);
             readings.save(reading);
+            audit.caseAction(AuditTrail.DOCUMENT_CHECKED, requestCase, CaseService.SYSTEM_ACTOR, null, "NOT_READ_" + result.status().name());
             return;
         }
         String emailText = emailText(requestCase, attachment);
@@ -133,9 +147,24 @@ public class DocumentReadingService {
         var requirement = DocumentChecks.requirementFor(extraction.kind(), requestCase.category()).orElse(null);
         var facts = new DocumentChecks.Facts(requestCase.clientName(), TransactionInsights.amountsMentioned(emailText),
             now.atZone(DocumentCheckService.SINGAPORE).toLocalDate());
-        reading.read(extraction, requirement, requirement == null ? List.of() : DocumentChecks.check(requirement, extraction, facts),
-            result.model(), now);
+        List<DocumentChecks.Check> checks = requirement == null ? List.of() : DocumentChecks.check(requirement, extraction, facts);
+        reading.read(extraction, requirement, checks, result.model(), now);
         readings.save(reading);
+        audit.caseAction(AuditTrail.DOCUMENT_CHECKED, requestCase, CaseService.SYSTEM_ACTOR, null, checkOutcome(requirement, checks));
+    }
+
+    /** The checks' result as an audit code: the outcome only, never the evidence or what the document says. */
+    static String checkOutcome(RequirementCode requirement, List<DocumentChecks.Check> checks) {
+        if (requirement == null) {
+            return "NO_CHECKLIST_ITEM";
+        }
+        if (checks.stream().anyMatch(c -> c.outcome() == DocumentChecks.Outcome.FAIL)) {
+            return "CHECKS_FAILED";
+        }
+        if (checks.stream().anyMatch(c -> c.outcome() == DocumentChecks.Outcome.UNKNOWN)) {
+            return "CHECKS_INCOMPLETE";
+        }
+        return "CHECKS_PASSED";
     }
 
     /** Readings still waiting after {@link #STALE} are marked failed, so the agent can read them again. */

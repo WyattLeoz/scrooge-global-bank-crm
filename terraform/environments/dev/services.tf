@@ -293,7 +293,10 @@ locals {
       CRM_AUDIT_EVENT_BUS_NAME         = aws_cloudwatch_event_bus.main.name
       CRM_AUDIT_EVENT_BUS_REGION       = var.aws_region
       CRM_AUDIT_LEGAL_ENTITY_ID        = "sg"
-      }, var.enable_notetaker ? {
+      }, var.enable_case_gmail ? {
+      # Gmail intake: new emails are queued here and sorted into cases by a worker (case-intake.tf).
+      CRM_GMAIL_INTAKE_QUEUE_URL = module.case_intake_queue[0].queue.url
+      } : {}, var.enable_notetaker ? {
       # Client memory's notetaker: Vexa inside the VPC (notetaker.tf).
       CRM_NOTETAKER_PROVIDER = "vexa"
       CRM_NOTETAKER_BASE_URL = local.vexa_url

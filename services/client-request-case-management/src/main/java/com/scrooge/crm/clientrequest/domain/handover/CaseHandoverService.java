@@ -110,7 +110,7 @@ public class CaseHandoverService {
             requestCase.handOver(to, now);
             CaseEvent event = events.save(new CaseEvent(requestCase.id(), CaseEventType.EDITED, actorId, null, null,
                 "Moved with the client to their new agent", now));
-            auditOutbox.save(new AuditOutbox(event, requestCase.clientRef()));
+            auditOutbox.save(new AuditOutbox(event, requestCase.clientRef(), CaseService.HANDED_OVER, null));
             moved.add(requestCase.caseNumber());
         }
         return moved;
@@ -132,7 +132,7 @@ public class CaseHandoverService {
             requestCase.passCheckIn(to, now);
             CaseEvent event = events.save(new CaseEvent(requestCase.id(), CaseEventType.EDITED, actorId, null, null,
                 "Check-in passed to the client's new agent", now));
-            auditOutbox.save(new AuditOutbox(event, requestCase.clientRef()));
+            auditOutbox.save(new AuditOutbox(event, requestCase.clientRef(), CaseService.CHECK_IN_HANDED_OVER, null));
             passed.add(requestCase.caseNumber());
         }
         return passed;

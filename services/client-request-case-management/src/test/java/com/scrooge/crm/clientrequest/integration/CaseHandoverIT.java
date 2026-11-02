@@ -107,8 +107,8 @@ class CaseHandoverIT {
         assertThat(repository.findByCaseNumber(staying).orElseThrow().assignedUserId()).isEqualTo(from);
         assertThat(jdbc.queryForObject("select note from client_request.case_event where case_id = ? and actor_id = 'admin-1'",
             String.class, moved.id())).isEqualTo("Moved with the client to their new agent");
-        assertThat(jdbc.queryForObject("select count(*) from client_request.audit_outbox where case_id = ? and actor_id = 'admin-1'",
-            Integer.class, moved.id())).isEqualTo(1);
+        assertThat(jdbc.queryForList("select action from client_request.audit_outbox where case_id = ? and actor_id = 'admin-1'",
+            String.class, moved.id())).containsExactly("CASE_HANDED_OVER");
 
         assertThat(handovers(true).handOver(from, "admin-1").moved()).isEmpty();
     }
@@ -137,8 +137,8 @@ class CaseHandoverIT {
         });
         assertThat(jdbc.queryForObject("select count(*) from client_request.case_event where case_id = ? and note = ?",
             Integer.class, fixed.id(), "Check-in passed to the client's new agent")).isEqualTo(1);
-        assertThat(jdbc.queryForObject("select count(*) from client_request.audit_outbox where case_id = ? and actor_id = 'admin-1'",
-            Integer.class, fixed.id())).isEqualTo(1);
+        assertThat(jdbc.queryForList("select action from client_request.audit_outbox where case_id = ? and actor_id = 'admin-1'",
+            String.class, fixed.id())).containsExactly("CASE_CHECK_IN_HANDED_OVER");
         assertThat(handovers(true).handOver(from, "admin-1").checkIns()).isEmpty();
 
         // Handed back, the agent who completed it checks in as on any of their own cases.

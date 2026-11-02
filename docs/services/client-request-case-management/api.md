@@ -125,7 +125,9 @@ Errors use RFC 9457 problem details.
 
 ## Gmail intake
 
-Each agent connects their own Gmail (scopes `gmail.readonly` and `gmail.send`). A fetch reads mail matching the agent's fetch settings, turned into a Gmail search query (nothing is changed in Gmail). An email becomes a case only when its sender matches a client Client Management lists for that agent. A later email in the same thread from that client is added to the open case, and a case in NEEDS_INFORMATION returns to IN_REVIEW. Gmail message ids are unique, so fetching twice never duplicates a case. Attachments are not copied: only their description is stored and the file is streamed from Gmail on download.
+Each agent connects their own Gmail (scopes `gmail.readonly` and `gmail.send`). Intake is automatic: every agent's Gmail is synced every 5 minutes and on Fetch, and each new email is sorted in the background ([how](README.md#gmail-intake)). A sync reads mail matching the agent's fetch settings, turned into a Gmail search query (nothing is changed in Gmail). An email becomes a case only when its sender matches a client Client Management lists for that agent. A later email in the same thread from that client is added to the open case, and a case in NEEDS_INFORMATION returns to IN_REVIEW. Gmail message ids are unique, so syncing or delivering an email twice never duplicates a case.
+
+`POST /api/v1/mailbox/fetch` (`200`) refreshes the agent's client contacts, syncs, and answers without waiting for any email to be sorted: `{query, scanned, alreadyImported, queued, alreadyQueued, failed, ...}`. `queued` emails are being sorted now; `alreadyQueued` were queued by an earlier sync, or sorted without becoming a case; `failed` could not be queued and are queued again by a later sync. `skippedNotClient`, `skippedCalendar`, `createdCases` and `updatedCases` are always 0 or empty now, kept for the previous frontend. Attachments are not copied: only their description is stored and the file is streamed from Gmail on download.
 
 Setup: create a Google OAuth client (web application) with the Gmail API enabled, and register `{CRM_GMAIL_REDIRECT_BASE_URL}/api/v1/mailbox/callback` as a redirect URI (locally `http://localhost:5173/api/v1/mailbox/callback`, through the Vite proxy). Set `CRM_GMAIL_GOOGLE_CLIENT_ID`, `CRM_GMAIL_GOOGLE_CLIENT_SECRET`, `CRM_GMAIL_REDIRECT_BASE_URL`, `CRM_GMAIL_FRONTEND_BASE_URL` and `CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY` (`openssl rand -base64 32`). Without them Gmail is reported as not configured and everything else works.
 
@@ -134,7 +136,7 @@ Setup: create a Google OAuth client (web application) with the Gmail API enabled
 With `CRM_DOCUMENTS_PROVIDER=reader` (on in dev; `none`, the default, reads nothing and leaves files in Gmail), each attachment is read in the background when its email arrives, and again on **Read again**. The AI reads; rules in code decide.
 
 **1. The file is stored and read** ([`DocumentReadingService`](../../../services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/documents/DocumentReadingService.java)).
-- **Stored:** on Fetch, the file is copied from the agent's Gmail into the documents bucket under `cases/<case>/<attachment>` (KMS-encrypted, private, deleted after the retention period), and the reading shows "Reading the document…". Fetch does not wait for it. Agents download stored files from the bucket; once the retention period has deleted one, it comes from Gmail again and is copied back in on **Read again**.
+- **Stored:** when its email is sorted into a case, the file is copied from the agent's Gmail into the documents bucket under `cases/<case>/<attachment>` (KMS-encrypted, private, deleted after the retention period), and the reading shows "Reading the document…". Intake does not wait for it. Agents download stored files from the bucket; once the retention period has deleted one, it comes from Gmail again and is copied back in on **Read again**.
 - **Read by the document reader Lambda** ([`lambdas/document-reader`](../document-reader/api.md)): storing the file queues a read; the Lambda reads it with Nova Pro and sends back what is on it, in a fixed form: the kind of document, issuer, names, address, dates, statement period and transactions, and where on the page each was found. It reads PDFs (every page) and PNG, JPEG, WebP or GIF images within Bedrock's per-file limits, never an identity number (any the model writes anyway is masked), and decides nothing.
 - **Taken back:** a poller long-polls the readings queue and applies each result; one it cannot parse or apply is left for the queue's dead-letter queue. A reading with no result after 45 minutes (longer than the reader's retries) is marked failed, so it can be read again.
 - **The change the client asks for comes from their email, not the document** ([`RequestedChanges`](../../../services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/documents/RequestedChanges.java)):
@@ -218,6 +220,28 @@ The client's sentences are those whose speaker goes by the client's name in Clie
 - Adding and removing a note go on the case timeline and the audit outbox (`CASE_MEETING_NOTE_ADDED`, `CASE_MEETING_NOTE_REMOVED`) with the note id and meeting date only, never a quote.
 
 **Stored** in `case_meeting_note` (title, date, length, summary, the checked facts as JSON, model id, who and when). Its `provider` is `NOTETAKER`; a note added from Fireflies before that integration was removed keeps `FIREFLIES` and a link to the recording (V21). **Never stored:** the transcript, the prompt, the model's raw answer. V22 deleted the Fireflies keys that earlier releases saved; `meeting_source_connection` holds Google Calendar connections only. The tables are not exported to the lake.
+
+## Audit actions
+
+Every action below goes to the audit outbox in the same transaction as the change, with identifiers and codes only: never an email, a document, a prompt, a draft or a rule. The [centralized audit trail](../user-management/audit.md) receives them.
+
+| Action | When | Also carries |
+|---|---|---|
+| `CASE_CREATED` | A case is opened | `origin = AI_PROPOSED` when the Agent opened it from a Client Memory proposal |
+| `CASE_STATUS_CHANGED`, `CASE_FLAGGED`, `CASE_UNFLAGGED`, `CASE_CLASSIFIED`, `CASE_REQUIREMENT_UPDATED`, `CASE_REPLY_SENT`, `CASE_CLIENT_REPLIED`, `CASE_MEETING_NOTE_ADDED`, `CASE_MEETING_NOTE_REMOVED` | As named, one per timeline entry | |
+| `CASE_EDITED` | The client or the details are edited | Records written before the split below also use it, and stay as they are |
+| `CASE_CATEGORY_CHANGED`, `CASE_CATEGORY_CONFIRMED`, `CASE_DUE_DATE_CHANGED`, `CASE_MERGED`, `CASE_MARKED_NOT_REPEAT` | That kind of edit | The timeline entry is still `EDITED`, so the previous release reads it |
+| `CASE_HANDED_OVER`, `CASE_CHECK_IN_HANDED_OVER` | An Admin's handover moves an open case, or the check-in on a completed one | |
+| `CASE_REPLY_DRAFTED` | Draft reply returns a draft | `origin` `AI_MODEL` or `STANDARD_REPLY`; for the standard reply, why as the reason code (`MODEL_OFF`, `MODEL_FAILED`, `RECORDS_UNAVAILABLE`, `CLAIMED_OUTCOME`) |
+| `CASE_PRIORITY_RULES_SAVED`, `CASE_PRIORITY_RULES_RESET` | An Agent saves or resets their rules | No case or client |
+| `CASE_PRIORITY_RULES_DRAFTED_BY_AI` | The model drafts rules for the Agent to check | `origin = AI_MODEL`; no case or client |
+| `CASE_MAILBOX_CONNECTED`, `CASE_MAILBOX_DISCONNECTED`, `CASE_CALENDAR_CONNECTED`, `CASE_CALENDAR_DISCONNECTED` | The Agent connects or disconnects Gmail or Google Calendar | No case, client or address |
+| `CASE_DOCUMENT_READ_REQUESTED` | An attachment is sent to the document reader, by the Agent or by intake (`system`) | |
+| `CASE_DOCUMENT_CHECKED` | The reader's result is applied (`system`) | The outcome as the reason code: `CHECKS_PASSED`, `CHECKS_FAILED`, `CHECKS_INCOMPLETE`, `NO_CHECKLIST_ITEM` or `NOT_READ_<status>` |
+| `CASE_ATTACHMENT_DOWNLOADED` | The Agent downloads an attachment | |
+| `CASE_CLIENT_EMAIL_SENT`, `CASE_CLIENT_MEMORY_READ`, `CASE_CLIENT_MEMORY_NOTETAKER_SENT`, `CASE_CLIENT_MEMORY_NOTETAKER_STOPPED` | See the sections above | |
+
+`origin` and `reason_code` were added to `audit_outbox` in V24, both nullable.
 
 ## Authentication
 

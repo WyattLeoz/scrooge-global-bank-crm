@@ -43,6 +43,17 @@ class AuditEventResponseTest {
     }
 
     @Test
+    void aCaseDeskEventKeepsItsOrigin() {
+        UUID caseId = UUID.randomUUID();
+        var response = AuditEventResponse.from(new AuditReadRecord(UUID.randomUUID(),
+                AuditSourceService.CLIENT_REQUEST_CASE_MANAGEMENT, "sg", "agent-1", null, null, null, null, caseId,
+                "CASE_CREATED", AuditOutcome.SUCCEEDED, null, AT, "c4", "AI_PROPOSED"));
+
+        assertThat(response.origin()).isEqualTo("AI_PROPOSED");
+        assertThat(response.caseId()).isEqualTo(caseId);
+    }
+
+    @Test
     void responseShapeHasNoPayloadOrDigestField() {
         assertThat(Arrays.stream(AuditEventResponse.class.getRecordComponents()).map(c -> c.getName()))
                 .noneMatch(name -> name.toLowerCase().contains("payload") || name.toLowerCase().contains("digest")

@@ -61,6 +61,8 @@ export interface AuditEvent {
   reasonCode: string | null;
   occurredAt: string;
   correlationId: string;
+  /** Where the action came from when the actor alone does not say, such as AI_PROPOSED. */
+  origin?: string | null;
 }
 
 export interface AuditEventPage {

@@ -27,12 +27,15 @@ class AwsDocumentPipelineAdapter implements DocumentPipelinePort {
 
     /** Long enough to apply a batch of results; a result not done by then is delivered again. */
     static final int VISIBILITY_SECONDS = 120;
+    /** SQS's longest wait: an empty queue costs one request every 20 s per task, and a result still arrives at once. */
+    static final int WAIT_SECONDS = 20;
 
     private final DocumentReadingProperties properties;
     private final S3Client s3;
     private final SqsClient sqs;
     private final JsonMapper json = JsonMapper.builder().build();
 
+    @org.springframework.beans.factory.annotation.Autowired
     AwsDocumentPipelineAdapter(DocumentReadingProperties properties) {
         this.properties = properties;
         if (!properties.usesReader()) {
@@ -48,6 +51,13 @@ class AwsDocumentPipelineAdapter implements DocumentPipelinePort {
         }
         this.s3 = s3Builder.build();
         this.sqs = sqsBuilder.build();
+    }
+
+    /** With clients made elsewhere, for tests. */
+    AwsDocumentPipelineAdapter(DocumentReadingProperties properties, S3Client s3, SqsClient sqs) {
+        this.properties = properties;
+        this.s3 = s3;
+        this.sqs = sqs;
     }
 
     @Override
@@ -91,9 +101,9 @@ class AwsDocumentPipelineAdapter implements DocumentPipelinePort {
 
     @Override
     public List<Result> results() {
-        // Long polling: waits up to 10 s for a result, so one arrives at once and empty polls are rare.
+        // Long polling: waits up to 20 s for a result, so one arrives at once and empty polls are rare.
         return sqs.receiveMessage(request -> request.queueUrl(properties.readingsQueueUrl()).maxNumberOfMessages(10)
-                .waitTimeSeconds(10).visibilityTimeout(VISIBILITY_SECONDS))
+                .waitTimeSeconds(WAIT_SECONDS).visibilityTimeout(VISIBILITY_SECONDS))
             .messages().stream().map(message -> new Result(message.receiptHandle(), message.body())).toList();
     }
 

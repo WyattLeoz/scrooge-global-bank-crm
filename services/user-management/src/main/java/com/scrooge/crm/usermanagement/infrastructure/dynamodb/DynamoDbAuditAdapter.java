@@ -80,6 +80,8 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
     // Transaction read events identify the affected transaction in addition to the account.
     static final String TRANSACTION_ID = "transaction_id";
     static final String CASE_ID = "case_id";
+    // Written by the audit-ingestion Lambda for Case Desk events that say where they came from, such as AI_PROPOSED.
+    static final String ORIGIN = "origin";
     static final String REASON_CODE = "reason_code";
     static final String OCCURRED_AT = "occurred_at";
     static final String CORRELATION_ID = "correlation_id";
@@ -323,7 +325,8 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
                 com.scrooge.crm.usermanagement.domain.audit.AuditOutcome.valueOf(item.get(OUTCOME).s()),
                 item.containsKey(REASON_CODE) ? item.get(REASON_CODE).s() : null,
                 Instant.parse(item.get(OCCURRED_AT).s()),
-                item.get(CORRELATION_ID).s());
+                item.get(CORRELATION_ID).s(),
+                item.containsKey(ORIGIN) ? item.get(ORIGIN).s() : null);
     }
 
     private static UUID optionalUuid(Map<String, AttributeValue> item, String name) {

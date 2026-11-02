@@ -24,6 +24,9 @@ SOURCE_SERVICES = {
 OUTCOMES = {"SUCCEEDED", "DENIED", "FAILED", "PARTIALLY_SUCCESSFUL"}
 ACTION = re.compile(r"^[A-Z][A-Z0-9_]{2,79}$")
 REASON = re.compile(r"^[A-Z][A-Z0-9_]{1,79}$")
+# Where an action came from when that is not the actor alone, such as AI_PROPOSED for a
+# case an Agent opened from an AI proposal. Optional, and absent from older events.
+ORIGIN = re.compile(r"^[A-Z][A-Z0-9_]{1,39}$")
 ALLOWED_DETAIL_FIELDS = {
     "schemaVersion",
     "eventId",
@@ -39,6 +42,7 @@ ALLOWED_DETAIL_FIELDS = {
     "action",
     "outcome",
     "reasonCode",
+    "origin",
     "occurredAt",
     "contentDigest",
 }
@@ -105,6 +109,7 @@ def _item_from(envelope: dict[str, Any]) -> dict[str, Any]:
     action = _text(detail, "action", 80)
     outcome = _text(detail, "outcome", 32)
     reason_code = detail.get("reasonCode")
+    origin = detail.get("origin")
 
     if ACTION.fullmatch(action) is None:
         raise ValueError("invalid audit action")
@@ -114,6 +119,10 @@ def _item_from(envelope: dict[str, Any]) -> dict[str, Any]:
         not isinstance(reason_code, str) or REASON.fullmatch(reason_code) is None
     ):
         raise ValueError("invalid reason code")
+    if origin is not None and (
+        not isinstance(origin, str) or ORIGIN.fullmatch(origin) is None
+    ):
+        raise ValueError("invalid origin")
 
     occurred_at = _instant(detail.get("occurredAt"))
     canonical = {
@@ -134,6 +143,9 @@ def _item_from(envelope: dict[str, Any]) -> dict[str, Any]:
         "reasonCode": reason_code,
         "occurredAt": occurred_at,
     }
+    # Only when present, so the digest of every event without one is unchanged.
+    if origin is not None:
+        canonical["origin"] = origin
     digest = hashlib.sha256(
         json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     ).hexdigest()
@@ -165,6 +177,7 @@ def _item_from(envelope: dict[str, Any]) -> dict[str, Any]:
         "transaction_id": transaction_id,
         "case_id": case_id,
         "reason_code": reason_code,
+        "origin": origin,
     }
     item.update({key: value for key, value in optional.items() if value is not None})
 

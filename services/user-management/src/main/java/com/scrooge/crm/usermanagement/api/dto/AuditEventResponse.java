@@ -19,12 +19,13 @@ public record AuditEventResponse(
         String outcome,
         String reasonCode,
         Instant occurredAt,
-        String correlationId) {
+        String correlationId,
+        String origin) {
 
     public static AuditEventResponse from(AuditReadRecord event) {
         return new AuditEventResponse(event.eventId(), event.sourceService().name(), event.legalEntityId(),
                 event.actorId(), event.userId(), event.clientId(), event.accountId(), event.transactionId(),
                 event.caseId(), event.action(),
-                event.outcome().name(), event.reasonCode(), event.occurredAt(), event.correlationId());
+                event.outcome().name(), event.reasonCode(), event.occurredAt(), event.correlationId(), event.origin());
     }
 }

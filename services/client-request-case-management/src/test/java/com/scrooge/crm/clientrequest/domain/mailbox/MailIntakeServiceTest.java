@@ -1,134 +1,134 @@
 package com.scrooge.crm.clientrequest.domain.mailbox;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.clientrequest.domain.CaseService;
-import com.scrooge.crm.clientrequest.domain.Classification;
 import com.scrooge.crm.clientrequest.domain.ClientContact;
-import com.scrooge.crm.clientrequest.domain.MailMessage;
-import com.scrooge.crm.clientrequest.domain.RequestCase;
-import com.scrooge.crm.clientrequest.domain.RequestCategory;
-import com.scrooge.crm.clientrequest.domain.classification.RequestClassifier;
-import java.time.Instant;
+import java.time.Duration;
 import java.util.List;
-import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
 
+/** The sync only finds and queues; sorting is {@link MailIntakeWorkerTest}. */
 class MailIntakeServiceTest {
+
+    private static final UUID MAYA = UUID.fromString("7d1f8f2e-2b7e-4a51-9a35-1a4f0c8e9b11");
+    private static final ClientContact MEI = new ClientContact("client-7", "Lim Mei Ling", "mei@example.com");
 
     private final MailboxConnectionService connections = mock(MailboxConnectionService.class);
     private final MailboxPreferenceService preferences = mock(MailboxPreferenceService.class);
     private final GmailPort gmail = mock(GmailPort.class);
     private final ClientDirectoryPort directory = mock(ClientDirectoryPort.class);
-    private final RequestClassifier classifier = mock(RequestClassifier.class);
     private final CaseService cases = mock(CaseService.class);
-    private final com.scrooge.crm.clientrequest.domain.documents.DocumentReadingService documents =
-            mock(com.scrooge.crm.clientrequest.domain.documents.DocumentReadingService.class);
-    private final MailIntakeService intake = new MailIntakeService(connections, preferences, gmail, directory, classifier, cases, documents, 50);
-
-    private static final ClientContact MEI = new ClientContact("client-7", "Lim Mei Ling", "mei@example.com");
-    private static final Classification ADDRESS = new Classification(RequestCategory.PERSONAL_DETAILS_CHANGE, 0.9, "", "m", false);
+    private final MailIntakeStore store = mock(MailIntakeStore.class);
+    private final MailIntakeQueuePort queue = mock(MailIntakeQueuePort.class);
+    private final MailIntakeService intake = new MailIntakeService(connections, preferences, gmail, directory, cases, store, queue,
+        mock(PlatformTransactionManager.class), 50, 24);
 
     @BeforeEach
     void setUp() {
         when(connections.accessToken("agent-1")).thenReturn("token");
         when(preferences.forAgent("agent-1")).thenReturn(MailboxPreference.defaults("agent-1"));
         when(directory.myClients()).thenReturn(List.of(MEI));
-        when(classifier.classify(anyString(), anyString())).thenReturn(ADDRESS);
-    }
-
-    private static MailMessage mail(String id, String thread, String from) {
-        return new MailMessage(id, thread, null, from, null, null, "Subject", "Body", Instant.EPOCH, List.of());
+        when(store.clients("agent-1")).thenReturn(List.of(MEI));
+        when(cases.assigneeFor("agent-1")).thenReturn(MAYA);
     }
 
     @Test
-    void opensACaseOnlyForEmailsFromTheAgentsClients() {
+    void fetchCopiesTheAgentsClientsThenQueuesOnlyNewEmails() {
         when(gmail.searchMessageIds(eq("token"), anyString(), anyInt())).thenReturn(List.of("m1", "m2", "m3"));
         when(cases.isImported("m1")).thenReturn(true);
-        when(gmail.message("token", "m2")).thenReturn(mail("m2", "t2", "mei@example.com"));
-        when(gmail.message("token", "m3")).thenReturn(mail("m3", "t3", "stranger@example.com"));
-        when(cases.openCaseInThread(eq("agent-1"), anyString())).thenReturn(Optional.empty());
-        when(cases.openFromEmail(any(), eq(MEI), eq(ADDRESS), eq("agent-1"))).thenReturn("CASE-2026-1001");
+        when(store.claim("agent-1", "m2")).thenReturn(true);
+        when(store.claim("agent-1", "m3")).thenReturn(false);
 
         MailIntakeService.FetchResult result = intake.fetch("agent-1");
 
+        var order = inOrder(directory, store, gmail);
+        order.verify(directory).myClients();
+        order.verify(store).refreshClients("agent-1", MAYA, List.of(MEI));
+        order.verify(gmail).searchMessageIds(eq("token"), anyString(), anyInt());
         assertThat(result.scanned()).isEqualTo(3);
         assertThat(result.alreadyImported()).isEqualTo(1);
-        assertThat(result.skippedNotClient()).isEqualTo(1);
-        assertThat(result.createdCases()).containsExactly("CASE-2026-1001");
+        assertThat(result.queued()).isEqualTo(1);
+        assertThat(result.alreadyQueued()).isEqualTo(1);
         assertThat(result.query()).contains("from:(mei@example.com)");
-        verify(gmail, never()).message("token", "m1");
+        verify(queue).send("agent-1", "m2");
+        verify(queue, never()).send("agent-1", "m3");
+        verify(store, never()).claim("agent-1", "m1");
+        // Nothing is read or sorted in the request.
+        verify(gmail, never()).message(anyString(), anyString());
+        verify(cases, never()).openFromEmail(any(), any(), any(), anyString(), any());
         verify(connections).recordFetch("agent-1");
     }
 
     @Test
-    void calendarInvitationsNeverOpenACaseOrJoinOne() {
-        when(gmail.searchMessageIds(eq("token"), anyString(), anyInt())).thenReturn(List.of("inv", "part", "acc"));
-        when(gmail.message("token", "inv")).thenReturn(new MailMessage("inv", "t1", null, "mei@example.com", null, null,
-            "Invitation: Card review @ Thu 5 Nov", "Join with Google Meet", Instant.EPOCH, List.of()));
-        when(gmail.message("token", "part")).thenReturn(new MailMessage("part", "t2", null, "mei@example.com", null, null,
-            "Card review", "See attached", Instant.EPOCH, List.of(), true));
-        when(gmail.message("token", "acc")).thenReturn(new MailMessage("acc", "t3", null, "mei@example.com", null, null,
-            "Accepted: Card review @ Thu 5 Nov", "Mei has accepted", Instant.EPOCH, List.of()));
+    void fetchAsksTheAgentToConnectBeforeReadingTheirClients() {
+        when(connections.accessToken("agent-1")).thenThrow(new MailboxException.NotConnected());
 
-        MailIntakeService.FetchResult result = intake.fetch("agent-1");
+        assertThatThrownBy(() -> intake.fetch("agent-1")).isInstanceOf(MailboxException.NotConnected.class);
 
-        assertThat(result.skippedCalendar()).isEqualTo(3);
-        assertThat(result.skippedNotClient()).isZero();
-        assertThat(result.createdCases()).isEmpty();
-        assertThat(result.updatedCases()).isEmpty();
-        verify(cases, never()).openFromEmail(any(), any(), any(), any());
-        verify(cases, never()).recordClientReply(any(), any());
-        verify(classifier, never()).classify(anyString(), anyString());
+        verifyNoInteractions(directory, queue);
     }
 
     @Test
-    void anOrdinaryEmailThatMentionsAnInvitationIsStillACase() {
-        MailMessage mail = new MailMessage("m", "t", null, "mei@example.com", null, null, "Question about my invitation to the card event",
-            "Body", Instant.EPOCH, List.of());
+    void anAgentWithNoClientsIsNotSearched() {
+        when(store.clients("agent-1")).thenReturn(List.of());
 
-        assertThat(MailIntakeService.isCalendarInvitation(mail)).isFalse();
+        MailIntakeService.FetchResult result = intake.sync("agent-1");
+
+        assertThat(result.scanned()).isZero();
+        verify(gmail, never()).searchMessageIds(anyString(), anyString(), anyInt());
     }
 
     @Test
-    void aClientReplyInAnOpenThreadIsAddedToThatCase() {
-        RequestCase open = mock(RequestCase.class);
-        when(open.clientEmail()).thenReturn("mei@example.com");
-        when(open.caseNumber()).thenReturn("CASE-2026-1001");
-        when(gmail.searchMessageIds(eq("token"), anyString(), anyInt())).thenReturn(List.of("m4"));
-        MailMessage reply = mail("m4", "t1", "mei@example.com");
-        when(gmail.message("token", "m4")).thenReturn(reply);
-        when(cases.openCaseInThread("agent-1", "t1")).thenReturn(Optional.of(open));
+    void anEmailThatCannotBeQueuedIsCountedAndTheRestStillGo() {
+        when(gmail.searchMessageIds(eq("token"), anyString(), anyInt())).thenReturn(List.of("m1", "m2"));
+        when(store.claim(eq("agent-1"), anyString())).thenReturn(true);
+        doThrow(new IllegalStateException("queue down")).when(queue).send("agent-1", "m1");
 
-        MailIntakeService.FetchResult result = intake.fetch("agent-1");
-
-        assertThat(result.updatedCases()).containsExactly("CASE-2026-1001");
-        assertThat(result.createdCases()).isEmpty();
-        verify(cases).recordClientReply(open.id(), reply);
-        verify(classifier, never()).classify(anyString(), anyString());
-    }
-
-    @Test
-    void oneBrokenMessageDoesNotStopTheRest() {
-        when(gmail.searchMessageIds(eq("token"), anyString(), anyInt())).thenReturn(List.of("bad", "m2"));
-        when(gmail.message("token", "bad")).thenThrow(new IllegalStateException("unparseable"));
-        when(gmail.message("token", "m2")).thenReturn(mail("m2", "t2", "mei@example.com"));
-        when(cases.openCaseInThread(eq("agent-1"), anyString())).thenReturn(Optional.empty());
-        when(cases.openFromEmail(any(), any(), any(), any())).thenReturn("CASE-2026-1002");
-
-        MailIntakeService.FetchResult result = intake.fetch("agent-1");
+        MailIntakeService.FetchResult result = intake.sync("agent-1");
 
         assertThat(result.failed()).isEqualTo(1);
-        assertThat(result.createdCases()).containsExactly("CASE-2026-1002");
+        assertThat(result.queued()).isEqualTo(1);
+        verify(queue).send("agent-1", "m2");
+    }
+
+    @Test
+    void theFiveMinuteSyncSkipsWhenAnotherTaskHoldsTheLock() {
+        when(store.trySyncLock()).thenReturn(false);
+
+        assertThat(intake.syncAll()).isEqualTo(-1);
+
+        verify(store, never()).agentsToSync(any());
+        verifyNoInteractions(gmail, queue);
+    }
+
+    @Test
+    void theFiveMinuteSyncReadsEveryRecentAgentAndOneNeedingReconnectionDoesNotStopTheRest() {
+        when(store.trySyncLock()).thenReturn(true);
+        when(store.agentsToSync(Duration.ofHours(24))).thenReturn(List.of("agent-0", "agent-1"));
+        when(connections.accessToken("agent-0")).thenThrow(new MailboxException.Revoked(null));
+        when(gmail.searchMessageIds(eq("token"), anyString(), anyInt())).thenReturn(List.of("m2"));
+        when(store.claim("agent-1", "m2")).thenReturn(true);
+
+        assertThat(intake.syncAll()).isEqualTo(1);
+
+        verify(queue).send("agent-1", "m2");
+        verifyNoInteractions(directory);
     }
 
     @Test

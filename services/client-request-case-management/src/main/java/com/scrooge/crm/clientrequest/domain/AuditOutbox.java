@@ -37,6 +37,14 @@ public class AuditOutbox {
     @Column(name = "occurred_at", nullable = false, updatable = false)
     private Instant occurredAt;
 
+    /** Where the action came from when the actor alone does not say: AI_PROPOSED, AI_MODEL or STANDARD_REPLY. */
+    @Column(updatable = false, length = 40)
+    private String origin;
+
+    /** A short outcome code, such as a document check's result. Never content. */
+    @Column(name = "reason_code", updatable = false, length = 80)
+    private String reasonCode;
+
     @Column(nullable = false)
     private String status = "PENDING";
 
@@ -64,6 +72,36 @@ public class AuditOutbox {
         this.actorId = event.actorId();
         this.occurredAt = event.occurredAt();
         this.availableAt = event.occurredAt();
+    }
+
+    /**
+     * A case timeline event audited under a more specific action than {@code CASE_<event type>}, such as
+     * {@code CASE_DUE_DATE_CHANGED} for an {@link CaseEventType#EDITED} entry, or with its origin.
+     */
+    public AuditOutbox(CaseEvent event, String clientId, String action, String origin) {
+        this(event, clientId);
+        this.action = action;
+        this.origin = origin;
+    }
+
+    /**
+     * An audited action with no timeline entry: on a case, for a client, or for neither (an agent's own rules or
+     * connections). Only identifiers and codes are recorded, never text from an email, a document or a prompt.
+     */
+    public static AuditOutbox action(String action, UUID caseId, String clientId, String actorId, Instant occurredAt,
+                                     String origin, String reasonCode) {
+        AuditOutbox event = new AuditOutbox();
+        event.eventId = UUID.randomUUID();
+        event.idempotencyKey = "case-action:" + event.eventId;
+        event.caseId = caseId;
+        event.clientId = clientId;
+        event.action = action;
+        event.actorId = actorId;
+        event.occurredAt = occurredAt;
+        event.availableAt = occurredAt;
+        event.origin = origin;
+        event.reasonCode = reasonCode;
+        return event;
     }
 
     /** An agent emailed one of their clients from outside a case. Never records the subject or body. */
@@ -143,6 +181,14 @@ public class AuditOutbox {
 
     public Instant occurredAt() {
         return occurredAt;
+    }
+
+    public String origin() {
+        return origin;
+    }
+
+    public String reasonCode() {
+        return reasonCode;
     }
 
     public void delivered(Instant now) {

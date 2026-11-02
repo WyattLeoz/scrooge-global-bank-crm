@@ -47,12 +47,15 @@ public class MailboxConnectionService {
     private final CredentialCipherPort cipher;
     private final MailboxConnectionRepository connections;
     private final MailboxOAuthStateRepository states;
+    private final com.scrooge.crm.clientrequest.domain.AuditTrail audit;
     private final SecureRandom random = new SecureRandom();
     private final ConcurrentMap<String, CachedAccess> accessTokens = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Object> refreshLocks = new ConcurrentHashMap<>();
 
     public MailboxConnectionService(Clock clock, MailboxAuthorizationPort authorization, CredentialCipherPort cipher,
-                                    MailboxConnectionRepository connections, MailboxOAuthStateRepository states) {
+                                    MailboxConnectionRepository connections, MailboxOAuthStateRepository states,
+                                    com.scrooge.crm.clientrequest.domain.AuditTrail audit) {
+        this.audit = audit;
         this.clock = clock;
         this.authorization = authorization;
         this.cipher = cipher;
@@ -180,6 +183,7 @@ public class MailboxConnectionService {
             existing -> existing.reconnect(grant.emailAddress(), sealed, scopes, now),
             () -> connections.save(MailboxConnection.connect(agentId, grant.emailAddress(), sealed, scopes, now)));
         accessTokens.remove(agentId);
+        audit.agentAction(com.scrooge.crm.clientrequest.domain.AuditTrail.MAILBOX_CONNECTED, agentId);
     }
 
     @Transactional
@@ -195,6 +199,7 @@ public class MailboxConnectionService {
         }
         connection.disconnect(clock.instant());
         accessTokens.remove(agentId);
+        audit.agentAction(com.scrooge.crm.clientrequest.domain.AuditTrail.MAILBOX_DISCONNECTED, agentId);
     }
 
     @Transactional

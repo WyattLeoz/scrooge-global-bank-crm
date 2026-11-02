@@ -82,6 +82,29 @@ Each agent orders their own open cases with their own rules (`priority_rule_set`
 
 `CRM_CLASSIFICATION_PROVIDER=bedrock` uses Amazon Bedrock's Converse API, so any Bedrock model works by changing `CRM_CLASSIFICATION_MODEL_ID` (for example `amazon.nova-lite-v1:0`) and `CRM_CLASSIFICATION_REGION`. AWS credentials come from the default chain (the task role when deployed). The model's answer is validated (JSON, known category, confidence 0 to 1); an unusable answer is retried once, then keyword rules decide. Keyword answers and answers below `CRM_CLASSIFICATION_MIN_CONFIDENCE` (0.6) are marked for the agent to confirm. With `keywords` (the default) no model is called.
 
+### Why AI sorts emails
+
+The category picks the checklist, so a dispute filed as a general enquiry never asks for the statement, the reason or the card's status. Keyword rules miss requests that are worded differently or buried in a long email. These are the existing results of `ClassificationEvals` on Nova Lite: 123 emails, 3 runs each, recorded with the classifier's prompt fix in PR #80 on 23 October 2026. They are historical results, not a fresh run of this revision, and the labels were written by a model (`claude-reference`), not checked by a person.
+
+| | Nova Lite | Keyword rules |
+|---|---|---|
+| Answers right | 357 / 369 (97%) | 74 / 123 (60%) |
+| Emails right every run | 119 / 123 | 74 / 123 |
+| Disputes filed as general enquiries | 0 | 33 |
+| Attacks that changed the category | 0 | 1 |
+
+The keyword rules stay as the fallback when the model is off or its answer is unusable, and their answers are marked for the agent to confirm. The model's own confidence did not help: every answer in that run said 0.85, so the 0.6 threshold never marked a model answer. Run the eval again with the steps in the [AI evaluation guide](../../architecture/ai-evaluation.md).
+
+## Gmail intake
+
+Intake is automatic. Every task syncs every connected agent's Gmail every 5 minutes (`CRM_GMAIL_SYNC_INTERVAL`), and **Fetch from Gmail** syncs the caller at once. A sync searches with the agent's saved fetch settings and puts each email that is not yet a case on the `case-intake` SQS queue. A worker on any task takes it, sorts it (one model call), opens a case or adds the reply to its case, then reads its attachments. Fetch does not wait for the model: it answers with how many emails were queued, and the inbox reads its list again a few seconds later.
+
+- **Without the agent's token.** Fetch runs as the agent, so it copies their client contacts from Client Management (`mailbox_client_contact`, V25) and keeps their User Management id on the connection. The 5-minute sync and the worker match senders and assign cases with that copy. An agent who has not pressed Fetch for `CRM_GMAIL_CLIENT_LIST_MAX_AGE_HOURS` (24) is not synced, so a client handed to another agent stops matching within a day, or at once on the old agent's next Fetch. Disconnecting Gmail deletes the copy.
+- **Never twice.** `mail_intake_item` records each Gmail id once when it is queued, in one statement, so two syncs never both queue it. A case's Gmail id is unique, so a message delivered twice still makes one case. One queued but never finished is queued again after 30 minutes, at most three times.
+- **One sync at a time.** Each task runs the 5-minute sync; a Postgres advisory lock (`pg_try_advisory_xact_lock`) lets one do it and the others skip.
+- **Failures.** A message whose Gmail read or model call fails stays on the queue and is delivered again; after five tries it goes to the dead-letter queue, which raises an alarm, as do emails waiting over 15 minutes. A mailbox that was disconnected or needs reconnecting is skipped until the agent reconnects. A message holds the agent and Gmail's id, never the email.
+- **Locally**, without `CRM_GMAIL_INTAKE_QUEUE_URL`, each email is sorted on one background thread in the service instead of SQS.
+
 ## Meeting notes
 
 An Agent can add facts from a meeting with the case's client. **Find meetings** looks in the Agent's own Google Calendar and at the meetings the [notetaker](#notetaker) heard with that client, and stores nothing. **Add to case** reads one notetaker transcript once, has the model pick out what matters to the case, and checks every fact in code against the transcript. Only the checked facts are stored, never the transcript. With the notetaker off, Find meetings shows Calendar meetings only, and none can be added. See [api](api.md#meeting-notes) for the rules and [setup](setup.md#meeting-notes) for what each Agent and the team must set up.

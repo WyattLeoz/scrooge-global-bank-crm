@@ -70,8 +70,9 @@ class DocumentReadingServiceTest {
     private final CaseAttachmentRepository attachments = mock(CaseAttachmentRepository.class);
     private final RequestCaseRepository cases = mock(RequestCaseRepository.class);
     private final CaseMessageRepository messages = mock(CaseMessageRepository.class);
+    private final com.scrooge.crm.clientrequest.domain.AuditTrail audit = mock(com.scrooge.crm.clientrequest.domain.AuditTrail.class);
     private final DocumentReadingService service = new DocumentReadingService(pipeline, gmail, readings, attachments, cases, messages,
-        new RequestedChanges(null), Clock.fixed(NOW, ZoneOffset.UTC));
+        new RequestedChanges(null), audit, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private final RequestCase requestCase = RequestCase.fromEmail("CASE-2026-1", "Tan Wei Ming", "CLI-1", "wm@example.com", "New address",
         "Please update my address.", "gm-0", "t-1", NOW, new Classification(RequestCategory.PERSONAL_DETAILS_CHANGE, 0.9, "", "test", false),
@@ -108,6 +109,16 @@ class DocumentReadingServiceTest {
         assertThat(pipeline.types).containsExactly("image/jpeg");  // from the file name when Gmail does not say
         assertThat(pipeline.readAgain).isEmpty();  // storing it queues the read
         verify(attachments).save(passport);
+        verify(audit).caseAction(com.scrooge.crm.clientrequest.domain.AuditTrail.DOCUMENT_READ_REQUESTED, passport.caseId(), "system", null, null);
+    }
+
+    @Test
+    void aReadTheAgentAsksForIsAuditedAsTheirs() {
+        CaseAttachment bill = attachment("bill.pdf", "application/pdf", 2000);
+
+        service.read(bill, "agent-1", () -> "token");
+
+        verify(audit).caseAction(com.scrooge.crm.clientrequest.domain.AuditTrail.DOCUMENT_READ_REQUESTED, bill.caseId(), "agent-1", null, null);
     }
 
     @Test
@@ -136,6 +147,7 @@ class DocumentReadingServiceTest {
         assertThat(service.read(attachment("scan.pdf", "application/pdf", 50_000_000), () -> "token").detail()).startsWith("Too large to read");
         verify(gmail, never()).attachment(any(), any(), any());
         assertThat(pipeline.stored).isEmpty();
+        verifyNoInteractions(audit);  // nothing was sent for reading
     }
 
     @Test
@@ -168,6 +180,8 @@ class DocumentReadingServiceTest {
         assertThat(reading.extraction().orElseThrow().foundAt()).containsEntry("names", "top left");
         // What the lake gets: each rule's outcome, and no values.
         assertThat(reading.checkOutcomes()).isEqualTo("{\"kind\":\"PASS\",\"name\":\"PASS\",\"expiry\":\"PASS\"}");
+        // The audit record has the outcome only: no name, date or document text.
+        verify(audit).caseAction(com.scrooge.crm.clientrequest.domain.AuditTrail.DOCUMENT_CHECKED, requestCase, "system", null, "CHECKS_PASSED");
     }
 
     @Test
@@ -195,6 +209,7 @@ class DocumentReadingServiceTest {
         verify(readings).save(saved.capture());
         assertThat(saved.getValue().status()).isEqualTo(ReadingStatus.FAILED);
         assertThat(saved.getValue().detail()).contains("Try again shortly");
+        verify(audit).caseAction(com.scrooge.crm.clientrequest.domain.AuditTrail.DOCUMENT_CHECKED, requestCase, "system", null, "NOT_READ_FAILED");
 
         // Another case's id in the key, a key outside cases/, and a malformed key are all ignored.
         for (String key : List.of("cases/" + UUID.randomUUID() + "/" + zip.id(), "onboarding/" + zip.id(), "cases/nonsense")) {

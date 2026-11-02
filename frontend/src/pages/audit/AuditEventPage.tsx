@@ -50,6 +50,7 @@ export function AuditEventPage() {
     ['Action', <span className="font-mono text-xs font-semibold">{e.action}</span>],
     ['Outcome', <OutcomePill outcome={e.outcome} />],
     ['Reason code', e.reasonCode ? <span className="font-mono text-xs">{e.reasonCode}</span> : <span className="text-ink-muted">—</span>],
+    ['Origin', e.origin ? <span className="font-mono text-xs">{e.origin}</span> : <span className="text-ink-muted">—</span>],
     [
       'Actor',
       <span className="flex items-center justify-end gap-2">

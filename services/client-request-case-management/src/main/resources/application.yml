@@ -15,6 +15,13 @@ spring:
     properties:
       hibernate:
         default_schema: client_request
+  task:
+    scheduling:
+      pool:
+        # Queue polls wait up to 20 s for a message (SQS long polling). With Spring's one default thread, the audit
+        # dispatcher and the sweeps would wait behind them. Two polls (readings, case-intake), the audit dispatcher, the
+        # Gmail sync and two sweeps.
+        size: 6
   flyway:
     enabled: true
     default-schema: client_request
@@ -57,6 +64,13 @@ crm:
       client-id: ${CRM_GMAIL_GOOGLE_CLIENT_ID:}
       client-secret: ${CRM_GMAIL_GOOGLE_CLIENT_SECRET:}
       max-messages-per-fetch: ${CRM_GMAIL_MAX_MESSAGES_PER_FETCH:50}
+      # Intake is automatic: every connected agent's Gmail is synced this often, and on Fetch. Each new email goes on
+      # the case-intake SQS queue and is sorted in the background; empty, it is sorted on a thread in this process.
+      sync-interval: ${CRM_GMAIL_SYNC_INTERVAL:5m}
+      intake-queue-url: ${CRM_GMAIL_INTAKE_QUEUE_URL:}
+      intake-queue-region: ${AWS_REGION:}
+      # The sync uses the client contacts Fetch copied; an agent who has not pressed Fetch for this long is not synced.
+      client-list-max-age-hours: ${CRM_GMAIL_CLIENT_LIST_MAX_AGE_HOURS:24}
     documents:
       # reader: attachments are stored in the documents bucket and read by the document reader Lambda
       # (lambdas/document-reader); none: they stay in Gmail and are not read.

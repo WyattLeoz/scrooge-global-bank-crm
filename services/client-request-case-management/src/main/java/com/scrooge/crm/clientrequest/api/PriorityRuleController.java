@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientrequest.api;
 
+import com.scrooge.crm.clientrequest.domain.AuditTrail;
 import com.scrooge.crm.clientrequest.domain.priority.PriorityRule;
 import com.scrooge.crm.clientrequest.domain.CaseValidationException;
 import com.scrooge.crm.clientrequest.domain.priority.PriorityRuleDrafter;
@@ -25,10 +26,12 @@ public class PriorityRuleController {
 
     private final PriorityService priorities;
     private final PriorityRuleDrafter drafter;
+    private final AuditTrail audit;
 
-    public PriorityRuleController(PriorityService priorities, PriorityRuleDrafter drafter) {
+    public PriorityRuleController(PriorityService priorities, PriorityRuleDrafter drafter, AuditTrail audit) {
         this.priorities = priorities;
         this.drafter = drafter;
+        this.audit = audit;
     }
 
     public record RulesBody(List<PriorityRule> rules) {
@@ -61,6 +64,10 @@ public class PriorityRuleController {
         } catch (CaseValidationException e) {
             current = priorities.rulesFor(caller.getName()).rules();
         }
-        return drafter.draft(body.instruction(), current);
+        PriorityRuleDrafter.Draft draft = drafter.draft(body.instruction(), current);
+        // Only that a model drafted rules; the agent's instruction and the rules are not recorded. Saving them is audited
+        // separately, if the agent does.
+        audit.agentAction(AuditTrail.PRIORITY_RULES_DRAFTED_BY_AI, caller.getName(), AuditTrail.AI_MODEL);
+        return draft;
     }
 }

@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientrequest.domain.mailbox;
 
+import com.scrooge.crm.clientrequest.domain.AuditTrail;
 import com.scrooge.crm.clientrequest.domain.CaseAttachment;
 import com.scrooge.crm.clientrequest.domain.CaseDetail;
 import com.scrooge.crm.clientrequest.domain.CaseService;
@@ -17,9 +18,11 @@ public class CaseMailService {
     private final MailboxConnectionService connections;
     private final GmailPort gmail;
     private final com.scrooge.crm.clientrequest.domain.documents.DocumentReadingService documents;
+    private final AuditTrail audit;
 
     public CaseMailService(CaseService cases, MailboxConnectionService connections, GmailPort gmail,
-                           com.scrooge.crm.clientrequest.domain.documents.DocumentReadingService documents) {
+                           com.scrooge.crm.clientrequest.domain.documents.DocumentReadingService documents, AuditTrail audit) {
+        this.audit = audit;
         this.cases = cases;
         this.connections = connections;
         this.gmail = gmail;
@@ -33,7 +36,7 @@ public class CaseMailService {
         }
         CaseAttachment attachment = cases.attachment(caseNumber, agentId, attachmentId);
         // A file already in the documents bucket is read from there, so Gmail is only asked for one that is not.
-        documents.read(attachment, () -> connections.accessToken(agentId));
+        documents.read(attachment, agentId, () -> connections.accessToken(agentId));
         return cases.get(caseNumber, agentId);
     }
 
@@ -62,7 +65,8 @@ public class CaseMailService {
 
     public AttachmentContent attachment(String caseNumber, String agentId, UUID attachmentId) {
         CaseAttachment attachment = cases.attachment(caseNumber, agentId, attachmentId);
-        return new AttachmentContent(attachment.filename(), attachment.mimeType(),
-            documents.content(attachment, () -> connections.accessToken(agentId)));
+        byte[] bytes = documents.content(attachment, () -> connections.accessToken(agentId));
+        audit.caseAction(AuditTrail.ATTACHMENT_DOWNLOADED, attachment.caseId(), agentId, null, null);
+        return new AttachmentContent(attachment.filename(), attachment.mimeType(), bytes);
     }
 }

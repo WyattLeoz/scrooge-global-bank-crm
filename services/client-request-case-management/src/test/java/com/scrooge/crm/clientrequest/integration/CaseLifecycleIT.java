@@ -69,6 +69,60 @@ class CaseLifecycleIT {
         });
     }
 
+    /** Every audit row written for this case: action, origin, reason code, actor and client. */
+    private List<List<Object>> auditRows(UUID caseId) {
+        return jdbc.queryForList("select action, origin, reason_code, actor_id, client_id from client_request.audit_outbox "
+                + "where case_id = ?", caseId).stream()
+            .map(row -> java.util.Arrays.asList(row.get("action"), row.get("origin"), row.get("reason_code"), row.get("actor_id"),
+                row.get("client_id")))
+            .toList();
+    }
+
+    @Test
+    void eachKindOfEditIsAuditedAsItsOwnActionWithIdentifiersAndCodesOnly() {
+        String agent = "agent-audit-split";
+        String client = UUID.randomUUID().toString();
+        RequestCase requestCase = service.create(new CreateCaseCommand(RequestCategory.GENERAL_ENQUIRY, "Lim Mei Ling", client,
+            "Asked about a charge", com.scrooge.crm.clientrequest.domain.memory.ClientMemoryService.Source.TRANSCRIPT), agent)
+            .view().requestCase();
+        String number = requestCase.caseNumber();
+        String other = service.create(new CreateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, "Lim Mei Ling", client, "Charged twice"),
+            agent).view().requestCase().caseNumber();
+
+        service.edit(number, agent, new UpdateCaseCommand(RequestCategory.TRANSACTION_DISPUTE, null, null, null));
+        service.edit(number, agent, new UpdateCaseCommand(null, null, null, "Charged twice on 3 Nov"));
+        service.edit(number, agent, new UpdateCaseCommand(null, null, null, null, requestCase.createdAt().plus(17, ChronoUnit.DAYS)));
+        service.notARepeat(number, agent, other);
+        service.merge(other, agent, number);
+        service.recordDraft(number, agent, "model", "test-model", null, 0, "Dear Mei Ling, ...");
+        service.recordDraft(number, agent, "template", null, "records-unavailable", 1, "Dear client, ...");
+
+        assertThat(auditRows(requestCase.id())).containsExactlyInAnyOrder(
+            java.util.Arrays.asList("CASE_CREATED", "AI_PROPOSED", null, agent, client),
+            java.util.Arrays.asList("CASE_CATEGORY_CHANGED", null, null, agent, client),
+            java.util.Arrays.asList("CASE_EDITED", null, null, agent, client),
+            java.util.Arrays.asList("CASE_DUE_DATE_CHANGED", null, null, agent, client),
+            java.util.Arrays.asList("CASE_MARKED_NOT_REPEAT", null, null, agent, client),
+            java.util.Arrays.asList("CASE_MERGED", null, null, agent, client),
+            java.util.Arrays.asList("CASE_REPLY_DRAFTED", "AI_MODEL", null, agent, client),
+            java.util.Arrays.asList("CASE_REPLY_DRAFTED", "STANDARD_REPLY", "RECORDS_UNAVAILABLE", agent, client));
+        // The timeline keeps its event types, so the previous release still reads every entry.
+        assertThat(service.get(number, agent).timeline()).extracting(e -> e.eventType())
+            .containsOnly(CaseEventType.CREATED, CaseEventType.EDITED);
+    }
+
+    @Test
+    void anAgentsRulesBeingSavedAndResetAreAuditedWithoutTheRules() {
+        String agent = "agent-audit-rules";
+        priorities.save(agent, com.scrooge.crm.clientrequest.domain.priority.PriorityRules.DEFAULT);
+        priorities.reset(agent);
+
+        assertThat(jdbc.queryForList("select action, case_id, client_id from client_request.audit_outbox where actor_id = ?", agent))
+            .extracting(row -> row.get("action"), row -> row.get("case_id"), row -> row.get("client_id"))
+            .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple("CASE_PRIORITY_RULES_SAVED", null, null),
+                org.assertj.core.groups.Tuple.tuple("CASE_PRIORITY_RULES_RESET", null, null));
+    }
+
     private CaseDetail createCase(String agent) {
         return service.create(new CreateCaseCommand(RequestCategory.PERSONAL_DETAILS_CHANGE, "Tan Wei Ming", "CLI-1001", "Moved"), agent);
     }

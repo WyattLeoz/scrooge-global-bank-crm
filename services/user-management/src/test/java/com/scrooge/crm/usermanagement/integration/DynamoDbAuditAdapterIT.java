@@ -299,6 +299,45 @@ class DynamoDbAuditAdapterIT {
         assertThat(beyondEnd.getContent()).isEmpty();
     }
 
+    /** The shape the audit-ingestion Lambda stores for a Case Desk event, with and without an origin. */
+    private void putCaseDeskItem(UUID eventId, String action, String origin) {
+        Map<String, AttributeValue> item = new java.util.HashMap<>(Map.of(
+                "event_id", AttributeValue.fromS(eventId.toString()),
+                "source_service", AttributeValue.fromS("CLIENT_REQUEST_CASE_MANAGEMENT"),
+                "legal_entity_id", AttributeValue.fromS("sg"),
+                "actor_id", AttributeValue.fromS("agent-1"),
+                "action", AttributeValue.fromS(action),
+                "outcome", AttributeValue.fromS("SUCCEEDED"),
+                "occurred_at", AttributeValue.fromS("2026-11-03T02:00:00.000000000Z"),
+                "correlation_id", AttributeValue.fromS("case-event:" + eventId),
+                "audit_list_partition", AttributeValue.fromS("ALL"),
+                "audit_list_sort", AttributeValue.fromS("2026-11-03T02:00:00.000000000Z#" + eventId)));
+        item.put("case_id", AttributeValue.fromS(UUID.randomUUID().toString()));
+        if (origin != null) {
+            item.put("origin", AttributeValue.fromS(origin));
+        }
+        dynamoDb.putItem(put -> put.tableName(TABLE).item(item));
+    }
+
+    @Test
+    void readsACaseDeskEventsOriginAndEveryNewActionAsStored() {
+        UUID proposed = UUID.randomUUID();
+        putCaseDeskItem(proposed, "CASE_CREATED", "AI_PROPOSED");
+        UUID edited = UUID.randomUUID();
+        putCaseDeskItem(edited, "CASE_EDITED", null);
+        UUID downloaded = UUID.randomUUID();
+        putCaseDeskItem(downloaded, "CASE_ATTACHMENT_DOWNLOADED", null);
+
+        AuditReadRecord created = auditReadPort.findById(proposed).orElseThrow();
+        AuditReadRecord older = auditReadPort.findById(edited).orElseThrow();
+
+        assertThat(created.origin()).isEqualTo("AI_PROPOSED");
+        assertThat(created.action()).isEqualTo("CASE_CREATED");
+        assertThat(older.action()).isEqualTo("CASE_EDITED");
+        assertThat(older.origin()).isNull();
+        assertThat(auditReadPort.findById(downloaded).orElseThrow().action()).isEqualTo("CASE_ATTACHMENT_DOWNLOADED");
+    }
+
     @Test
     void aMissingAuditTableFailsClosedForReadOperations() {
         AuditProperties absentTable = new AuditProperties("crm-audit-event-absent", audit.region(),

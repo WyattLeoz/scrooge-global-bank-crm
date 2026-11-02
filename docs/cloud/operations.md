@@ -81,6 +81,10 @@ The Cognito user pool is on the Plus tier with threat protection in audit-only m
 
 If failed sign-ins are missing from the audit log, check in order: the user-activity log group has the event; the Lambda's log `/aws/lambda/scrooge-crm-dev-sign-in-events` has no errors; the queue and its DLQ are empty. The alarms `scrooge-crm-dev-sign-in-events-errors` and `scrooge-crm-dev-sign-in-events-dead-letter` fire on the last two.
 
+## Gmail intake queue
+
+With `enable_case_gmail` on, each new client email waits on `scrooge-crm-dev-case-intake` until the case service sorts it ([Gmail intake](../services/client-request-case-management/README.md#gmail-intake)). `scrooge-crm-dev-case-intake-age` fires when emails have waited over 15 minutes: no task is taking them, so check the case service is running and its log for `case-intake queue could not be read`. `scrooge-crm-dev-case-intake-dead-letter` fires when an email failed five times and no case was opened for it: read the case service log for `could not be sorted`, fix the cause, then redrive the dead-letter queue to the main queue in the SQS console. Redriving is safe; an email already made into a case is skipped. Messages hold only the agent and Gmail's message id.
+
 ## Load balancer to service HTTPS
 
 The internal ALB reaches each service over HTTPS on port 8443, using a self-signed certificate the task makes when it starts. Only the ALB's security group may reach 8443. The CRM services' target groups check readiness every 10 seconds with a 5-second timeout; two passes make a new task healthy (about 20 seconds) and three failures make it unhealthy. CloudFront still reaches the ALB over HTTP inside AWS. Each service has two target groups: the HTTP one on 8080 (`crm-*`, or `lake-*` for the lake agent) and the HTTPS one on 8443 (`crmt-*`, or `laket-*`). The listener rules forward to both by weight, and only one has weight.

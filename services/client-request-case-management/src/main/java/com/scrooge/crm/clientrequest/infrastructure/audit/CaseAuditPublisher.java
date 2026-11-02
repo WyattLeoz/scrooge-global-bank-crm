@@ -69,8 +69,12 @@ public class CaseAuditPublisher {
             canonical.put("caseId", event.caseId() == null ? null : event.caseId().toString());
             canonical.put("action", event.action());
             canonical.put("outcome", "SUCCEEDED");
-            canonical.put("reasonCode", null);
+            canonical.put("reasonCode", event.reasonCode());
             canonical.put("occurredAt", OCCURRED_AT.format(event.occurredAt()));
+            // Only when there is one, so every other event's detail and digest stay exactly as before.
+            if (event.origin() != null) {
+                canonical.put("origin", event.origin());
+            }
 
             String canonicalJson = json.writeValueAsString(canonical);
             Map<String, Object> detail = new TreeMap<>(canonical);

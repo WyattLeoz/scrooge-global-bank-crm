@@ -36,6 +36,18 @@ Deployed profiles accept only this app's staff access tokens, and ask User Manag
 
 Under `local`, the `X-Agent-Id` header still signs you in as a fake Agent. A real Cognito bearer under `local` is checked the same way as on dev, so it needs all of the settings above; without them it gets 503.
 
+## Gmail intake
+
+Gmail's own settings are in [API and integrations](api.md#gmail-intake). Background intake ([how it works](README.md#gmail-intake)) adds:
+
+| Variable | Purpose |
+|---|---|
+| `CRM_GMAIL_INTAKE_QUEUE_URL` | The `case-intake` SQS queue. Set by Terraform (`terraform/environments/dev/case-intake.tf`) when `enable_case_gmail` is on, with send and receive on the task role. Empty locally: emails are sorted on a thread in the service. |
+| `CRM_GMAIL_SYNC_INTERVAL` | How often every agent's Gmail is synced; `5m` by default |
+| `CRM_GMAIL_CLIENT_LIST_MAX_AGE_HOURS` | An agent whose client contacts Fetch has not refreshed for this long is not synced; `24` by default |
+
+The queue's region is `AWS_REGION`. Its dead-letter queue and an age alarm (emails waiting over 15 minutes) notify the alarms topic.
+
 ## Meeting notes
 
 **Team, once.** In the Google Cloud project used for Gmail intake, enable the **Google Calendar API**, add the scope `https://www.googleapis.com/auth/calendar.events.readonly` to the OAuth consent screen, and add `<redirect base URL>/api/v1/mailbox/meeting-sources/calendar/callback` to the OAuth client's authorised redirect URIs (Calendar is connected with its own consent, beside the existing Gmail callback). No new secret is needed: the Calendar refresh token is sealed with `CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY`, and the model is the same one as classification (`CRM_CLASSIFICATION_PROVIDER=bedrock`, `CRM_CLASSIFICATION_MODEL_ID`). Outbound HTTPS to `www.googleapis.com` goes through the existing NAT. The transcripts come from the [notetaker](#notetaker), so adding a meeting to a case needs it on.
