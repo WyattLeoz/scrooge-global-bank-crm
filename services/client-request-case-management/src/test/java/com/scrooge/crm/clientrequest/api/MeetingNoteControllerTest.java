@@ -15,6 +15,7 @@ import com.scrooge.crm.clientrequest.domain.meetings.CaseMeetingNote;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingFacts;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingNoteException;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingNoteService;
+import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerException;
 import com.scrooge.crm.clientrequest.infrastructure.security.LocalSecurityConfig;
 import java.time.Instant;
 import java.util.List;
@@ -47,7 +48,8 @@ class MeetingNoteControllerTest {
     @MockitoBean
     MeetingNoteService meetings;
 
-    static final String BODY = "{\"firefliesTranscriptId\":\"t1\"}";
+    static final UUID HEARD = UUID.fromString("0d6f8c1a-2b3e-4f5a-9c7d-1e2f3a4b5c6d");
+    static final String BODY = "{\"transcriptId\":\"" + HEARD + "\"}";
 
     private static CaseMeetingNote note() {
         return new CaseMeetingNote(UUID.randomUUID(), new CaseMeetingNote.Meeting("t1", null, "Card call", Instant.parse("2026-10-08T02:00:00Z"), 300, null),
@@ -73,8 +75,8 @@ class MeetingNoteControllerTest {
 
     @Test
     void aNewNoteIs201AndAnExistingOneIs200() {
-        when(meetings.add("CASE-1", "agent-1", "t1")).thenReturn(new MeetingNoteService.Added(note(), true));
-        when(meetings.add("CASE-2", "agent-1", "t1")).thenReturn(new MeetingNoteService.Added(note(), false));
+        when(meetings.add("CASE-1", "agent-1", HEARD)).thenReturn(new MeetingNoteService.Added(note(), true));
+        when(meetings.add("CASE-2", "agent-1", HEARD)).thenReturn(new MeetingNoteService.Added(note(), false));
 
         assertThat(mvc.post().uri("/api/v1/cases/CASE-1/meetings").header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON).content(BODY))
             .hasStatus(HttpStatus.CREATED);
@@ -84,7 +86,7 @@ class MeetingNoteControllerTest {
 
     @Test
     void aClosedCaseIs409() {
-        when(meetings.add(eq("CASE-1"), eq("agent-1"), eq("t1"))).thenThrow(new CaseLockedException("CASE-1", CaseStatus.COMPLETED));
+        when(meetings.add(eq("CASE-1"), eq("agent-1"), eq(HEARD))).thenThrow(new CaseLockedException("CASE-1", CaseStatus.COMPLETED));
 
         assertThat(mvc.post().uri("/api/v1/cases/CASE-1/meetings").header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON).content(BODY))
             .hasStatus(HttpStatus.CONFLICT);
@@ -92,8 +94,8 @@ class MeetingNoteControllerTest {
 
     @Test
     void theModelBeingOffIs409AndAnUnreadableMeetingIs422() {
-        when(meetings.add("CASE-1", "agent-1", "t1")).thenThrow(new MeetingNoteException.ModelOff());
-        when(meetings.add("CASE-2", "agent-1", "t1")).thenThrow(new MeetingNoteException.Unreadable());
+        when(meetings.add("CASE-1", "agent-1", HEARD)).thenThrow(new MeetingNoteException.ModelOff());
+        when(meetings.add("CASE-2", "agent-1", HEARD)).thenThrow(new MeetingNoteException.Unreadable());
 
         assertThat(mvc.post().uri("/api/v1/cases/CASE-1/meetings").header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON).content(BODY))
             .hasStatus(HttpStatus.CONFLICT);
@@ -102,8 +104,18 @@ class MeetingNoteControllerTest {
     }
 
     @Test
+    void aTranscriptTheNotetakerHasDeletedIs409AndAnIdThatIsNotOneIs400() {
+        when(meetings.add("CASE-1", "agent-1", HEARD)).thenThrow(new NotetakerException.NoTranscript("The notetaker's transcript has been deleted."));
+
+        assertThat(mvc.post().uri("/api/v1/cases/CASE-1/meetings").header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON).content(BODY))
+            .hasStatus(HttpStatus.CONFLICT);
+        assertThat(mvc.post().uri("/api/v1/cases/CASE-1/meetings").header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"transcriptId\":\"t1\"}")).hasStatus(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
     void anotherAgentsCaseIs404() {
-        when(meetings.add("CASE-9", "agent-2", "t1")).thenThrow(new CaseNotFoundException("CASE-9"));
+        when(meetings.add("CASE-9", "agent-2", HEARD)).thenThrow(new CaseNotFoundException("CASE-9"));
 
         assertThat(mvc.post().uri("/api/v1/cases/CASE-9/meetings").header("X-Agent-Id", "agent-2").contentType(MediaType.APPLICATION_JSON).content(BODY))
             .hasStatus(HttpStatus.NOT_FOUND);

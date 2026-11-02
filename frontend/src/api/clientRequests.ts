@@ -527,11 +527,11 @@ export function createCasesApi(agentId: string) {
     ) => call<CaseDetail>(agentId, `${cases(caseNumber)}/requirements/${encodeURIComponent(code)}`, { method: 'PUT', body }),
     clientContext: (caseNumber: string) => call<CaseClientContext>(agentId, `${cases(caseNumber)}/client-context`),
     documentChecks: (caseNumber: string) => call<{ documents: CheckedDocument[] }>(agentId, `${cases(caseNumber)}/document-checks`),
-    /** Stored meeting notes; with find, also the client's meetings from the agent's Calendar and Fireflies. Nothing is stored by looking. */
+    /** Stored meeting notes; with find, also the client's meetings from the agent's Calendar and notetaker. Nothing is stored by looking. */
     meetings: (caseNumber: string, find = false) =>
       call<MeetingOverview>(agentId, `${cases(caseNumber)}/meetings${find ? '?find=true' : ''}`),
-    addMeeting: (caseNumber: string, firefliesTranscriptId: string) =>
-      call<MeetingNote>(agentId, `${cases(caseNumber)}/meetings`, { method: 'POST', body: { firefliesTranscriptId } }),
+    addMeeting: (caseNumber: string, transcriptId: string) =>
+      call<MeetingNote>(agentId, `${cases(caseNumber)}/meetings`, { method: 'POST', body: { transcriptId } }),
     removeMeeting: (caseNumber: string, noteId: string) =>
       call<void>(agentId, `${cases(caseNumber)}/meetings/${encodeURIComponent(noteId)}`, { method: 'DELETE' }),
     replyDraft: (caseNumber: string) => call<ReplyDraft>(agentId, `${cases(caseNumber)}/reply-draft`, { method: 'POST' }),
@@ -632,10 +632,12 @@ export interface MeetingStatement {
 /** The checked facts of one meeting. The transcript is never stored. */
 export interface MeetingNote {
   id: string;
+  /** NOTETAKER, or FIREFLIES for a note added before Fireflies was removed. */
   provider: string;
   title: string;
   startedAt: string;
   durationSeconds: number | null;
+  /** The recording's page; only a note added from Fireflies has one. */
   sourceUrl: string | null;
   summary: string;
   statements: MeetingStatement[];
@@ -646,7 +648,7 @@ export interface MeetingNote {
   addedAt: string;
 }
 
-/** A past meeting with the client. transcriptId is null when only the Calendar knows of it. */
+/** A past meeting with the client. transcriptId, the notetaker's, is null when only the Calendar knows of it. */
 export interface MeetingCandidate {
   transcriptId: string | null;
   title: string;
@@ -671,7 +673,6 @@ export interface MeetingOverview {
 }
 
 export type CalendarState = 'NOT_CONFIGURED' | 'NOT_CONNECTED' | 'RECONNECT' | 'CONNECTED';
-export type FirefliesState = 'NOT_CONFIGURED' | 'NOT_CONNECTED' | 'CONNECTED';
 
 export interface MeetingSources {
   calendar: {
@@ -682,20 +683,16 @@ export interface MeetingSources {
     /** Connected through an older Gmail grant, so there is no separate Calendar connection to remove. */
     viaGmail: boolean;
   };
-  fireflies: { state: FirefliesState; accountEmail: string | null; connectedAt: string | null; lastUsedAt: string | null };
-  /** True when bundled example meetings stand in for both sources (CRM_MEETINGS_PROVIDER=seed). */
+  /** True when bundled example meetings stand in for Google Calendar (CRM_MEETINGS_PROVIDER=seed). */
   builtIn: boolean;
 }
 
-/** The agent's own meeting sources: Google Calendar has its own Google consent; the Fireflies key is saved here. */
+/** The agent's own meeting source: Google Calendar, with its own Google consent. */
 export function createMeetingSourcesApi(agentId: string) {
   return {
     status: () => call<MeetingSources>(agentId, '/mailbox/meeting-sources'),
     connectCalendar: () => call<{ authorizationUrl: string }>(agentId, '/mailbox/meeting-sources/calendar/connect', { method: 'POST' }),
     disconnectCalendar: () => call<void>(agentId, '/mailbox/meeting-sources/calendar', { method: 'DELETE' }),
-    saveFireflies: (apiKey: string) =>
-      call<MeetingSources['fireflies']>(agentId, '/mailbox/meeting-sources/fireflies', { method: 'PUT', body: { apiKey } }),
-    disconnectFireflies: () => call<void>(agentId, '/mailbox/meeting-sources/fireflies', { method: 'DELETE' }),
   };
 }
 

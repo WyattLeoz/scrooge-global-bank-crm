@@ -4,7 +4,7 @@ import com.scrooge.crm.clientrequest.domain.meetings.MeetingNoteService;
 import java.time.Instant;
 import java.util.List;
 
-/** A case's stored meeting notes and, when asked for, the client's meetings found in the agent's Calendar and Fireflies. */
+/** A case's stored meeting notes and, when asked for, the client's meetings found in the agent's Calendar and notetaker. */
 public record MeetingNotesResponse(List<MeetingNoteResponse> notes, List<Candidate> candidates, NextMeeting nextMeeting, Lookup lookup) {
 
     public record Candidate(String transcriptId, String title, Instant startedAt, Integer durationSeconds, boolean hasTranscript,

@@ -33,7 +33,7 @@ class GoogleOAuthAdapterTest {
     final GoogleOAuthAdapter adapter = new GoogleOAuthAdapter(builder.build(),
         new GmailProperties("https://app.test", "https://app.test", "", "k1", "client-id", "client-secret",
             null, "https://oauth.test/token", null, "https://gmail.test"),
-        new MeetingsProperties("fireflies", null, "https://calendar.test"),
+        new MeetingsProperties("google", "https://calendar.test"),
         Clock.fixed(Instant.parse("2026-10-01T00:00:00Z"), ZoneOffset.UTC));
 
     private void googleGrants(String scope) {

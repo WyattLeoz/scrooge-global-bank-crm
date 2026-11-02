@@ -1,6 +1,6 @@
 import type { MailboxStatus, MeetingSources } from '../../api/clientRequests';
 
-export type ConnectorId = 'gmail' | 'calendar' | 'fireflies';
+export type ConnectorId = 'gmail' | 'calendar';
 export type ConnectorPill = 'CONNECTED' | 'NOT CONNECTED' | 'RECONNECT';
 export type ConnectorAction = 'Connect' | 'Reconnect' | 'Disconnect';
 
@@ -21,23 +21,19 @@ export interface ConnectorRow {
   note: string | null;
 }
 
-export const FIREFLIES_KEY_HELP = 'Find your API key in Fireflies under Integrations, then Fireflies API.';
-
 /** Where an agent manages their connectors. */
 export const CONNECTED_APPS_PATH = '/app/profile/connected-apps';
 
 const DESCRIPTION: Record<ConnectorId, string> = {
   gmail: 'Client emails become cases.',
   calendar: 'Meetings with your clients.',
-  fireflies: 'Call transcripts; only checked facts are kept.',
 };
 
-const NAME: Record<ConnectorId, string> = { gmail: 'Gmail', calendar: 'Google Calendar', fireflies: 'Fireflies' };
+const NAME: Record<ConnectorId, string> = { gmail: 'Gmail', calendar: 'Google Calendar' };
 
 const USED_BY: Record<ConnectorId, string> = {
   gmail: 'Request inbox and replies to clients',
-  calendar: 'Meeting notes on cases',
-  fireflies: 'Meeting notes on cases',
+  calendar: 'Meeting briefs, the notetaker and meeting notes on cases',
 };
 
 function row(id: ConnectorId, rest: Partial<Omit<ConnectorRow, 'id' | 'name' | 'description' | 'usedBy'>>): ConnectorRow {
@@ -92,23 +88,9 @@ function calendarRow(sources: MeetingSources | null): ConnectorRow {
   }
 }
 
-function firefliesRow(sources: MeetingSources | null): ConnectorRow {
-  if (!sources) return row('fireflies', {});
-  const { fireflies } = sources;
-  if (sources.builtIn) return row('fireflies', { pill: 'CONNECTED', account: fireflies.accountEmail });
-  switch (fireflies.state) {
-    case 'CONNECTED':
-      return row('fireflies', { pill: 'CONNECTED', account: fireflies.accountEmail, syncedAt: fireflies.lastUsedAt, action: 'Disconnect' });
-    case 'NOT_CONNECTED':
-      return row('fireflies', { action: 'Connect' });
-    case 'NOT_CONFIGURED':
-      return row('fireflies', {});
-  }
-}
-
 /** One row per connector, in the order the panel lists them. */
 export function connectorRows(mailbox: MailboxStatus | null, sources: MeetingSources | null): ConnectorRow[] {
-  return [gmailRow(mailbox), calendarRow(sources), firefliesRow(sources)];
+  return [gmailRow(mailbox), calendarRow(sources)];
 }
 
 /** "Connected as a@x.com · Synced 5 min ago"; null when the row is not connected. The account may be unknown. */

@@ -3,7 +3,6 @@ package com.scrooge.crm.clientrequest.domain.meetings;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
 import com.scrooge.crm.clientrequest.domain.RequirementCode;
 import com.scrooge.crm.clientrequest.domain.classification.LanguageModelPort;
-import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.Sentence;
 import java.util.List;
 import java.util.Optional;
 import org.slf4j.Logger;

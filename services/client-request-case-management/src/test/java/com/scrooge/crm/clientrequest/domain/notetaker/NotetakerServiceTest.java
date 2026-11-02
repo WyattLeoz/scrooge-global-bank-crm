@@ -282,6 +282,19 @@ class NotetakerServiceTest {
     }
 
     @Test
+    void aCaseListsTheAgentsEndedMeetingsWithTheClientOnlyWhileTheNotetakerIsOn() {
+        MeetingNotetaker ended = row("41", BotStatus.ENDED);
+        when(notetakers.findByAgentIdAndClientIdAndStatusAndPurgedAtIsNullOrderBySentAtDesc("agent-1", "c-1", MeetingNotetaker.Status.ENDED))
+            .thenReturn(List.of(ended));
+
+        assertThat(service.transcripts("agent-1", "c-1")).containsExactly(ended);
+        assertThat(service.transcripts("agent-1", null)).isEmpty();
+
+        when(notetaker.isEnabled()).thenReturn(false);
+        assertThat(service.transcripts("agent-1", "c-1")).isEmpty();
+    }
+
+    @Test
     void answeringTheDebriefPromptDeletesTheTranscriptOfAMeetingThatEnded() {
         MeetingNotetaker ended = row("41", BotStatus.ENDED);
         when(notetakers.findByAgentIdAndEventId("agent-1", "evt-1")).thenReturn(Optional.of(ended));

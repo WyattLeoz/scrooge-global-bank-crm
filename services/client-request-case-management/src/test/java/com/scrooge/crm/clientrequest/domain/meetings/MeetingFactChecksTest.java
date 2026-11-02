@@ -3,14 +3,13 @@ package com.scrooge.crm.clientrequest.domain.meetings;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingFactChecks.Speakers;
-import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.Sentence;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class MeetingFactChecksTest {
 
-    static final Speakers SPEAKERS = new Speakers("Ryan Lim", "ryan.lim@bank.example", "ryan.lim@bank.example", "jane.tan@example.com");
+    static final Speakers SPEAKERS = new Speakers("Jane Tan");
     static final List<Sentence> MEETING = List.of(
         new Sentence("Ryan Lim", "I will email you the next steps by Friday.", 5),
         new Sentence("Jane Tan", "My card is still with me, I just don\u2019t recognise the charge of S$89.90.", 42),
@@ -102,12 +101,30 @@ class MeetingFactChecksTest {
     }
 
     @Test
-    void theOrganiserIsNotTheAgentWhenItIsTheClient() {
-        Speakers clientOrganised = new Speakers("Ryan Lim", null, "jane.tan@example.com", "jane.tan@example.com");
+    void theClientIsWhoeverSpeaksUnderTheirName() {
+        assertThat(SPEAKERS.isClient("Jane")).isTrue();
+        assertThat(SPEAKERS.isClient("jane tan")).isTrue();
+        assertThat(SPEAKERS.isClient("Ryan Lim")).isFalse();
+        assertThat(SPEAKERS.isClient("Unknown speaker")).isFalse();
+        assertThat(new Speakers(null).isClient("Jane Tan")).isFalse();
+    }
 
-        assertThat(clientOrganised.isAgent("Jane Tan")).isFalse();
-        assertThat(clientOrganised.isAgent("ryan lim")).isTrue();
-        assertThat(new Speakers(null, null, "jane.tan@example.com", "jane.tan@example.com").isKnown()).isFalse();
+    @Test
+    void someoneElseOnTheClientsSideIsNotQuotedAsTheClient() {
+        List<Sentence> meeting = List.of(new Sentence("Wei Ling Tan", "My card is still with me.", 7));
+
+        MeetingFacts facts = MeetingFactChecks.check(answer("[{\"type\":\"CARD_STATUS\",\"quote\":\"My card is still with me\"}]", "[]"),
+            meeting, SPEAKERS).orElseThrow();
+
+        assertThat(facts.statements()).isEmpty();
+    }
+
+    @Test
+    void thePromptMarksEachLineAsTheAgentsOrTheClients() {
+        String prompt = MeetingFactChecks.prompt(com.scrooge.crm.clientrequest.domain.RequestCategory.TRANSACTION_DISPUTE, List.of(), MEETING, SPEAKERS);
+
+        assertThat(prompt).contains("[00:05] Ryan Lim (agent): I will email").contains("[00:42] Jane Tan (client): My card")
+            .contains("[01:00] Jane Tan (client): [line removed]");
     }
 
     @Test

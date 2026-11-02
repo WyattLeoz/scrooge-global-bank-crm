@@ -6,7 +6,7 @@ import com.scrooge.crm.clientrequest.domain.RequestCategory;
 import com.scrooge.crm.clientrequest.domain.classification.KeywordClassifier;
 import com.scrooge.crm.clientrequest.domain.classification.LanguageModelPort;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingFactChecks;
-import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.Sentence;
+import com.scrooge.crm.clientrequest.domain.meetings.Sentence;
 import com.scrooge.crm.clientrequest.domain.memory.ClientMemoryChecks;
 import com.scrooge.crm.clientrequest.domain.memory.TranscriptText;
 import java.io.IOException;

@@ -8,7 +8,7 @@ import com.scrooge.crm.clientrequest.domain.classification.LanguageModelPort;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingFactChecks;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingFactExtractor;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingFacts;
-import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.Sentence;
+import com.scrooge.crm.clientrequest.domain.meetings.Sentence;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
@@ -111,9 +111,9 @@ class MeetingNoteEvals {
             sentences.stream().map(Sentence::text).collect(Collectors.joining(" ")));
         for (MeetingFacts.Statement s : facts.statements()) {
             String quote = MeetingFactChecks.key(s.quote());
-            boolean verbatim = sentences.stream().anyMatch(x -> !speakers.isAgent(x.speaker()) && (" " + MeetingFactChecks.key(x.text()) + " ").contains(" " + quote + " "));
+            boolean verbatim = sentences.stream().anyMatch(x -> speakers.isClient(x.speaker()) && (" " + MeetingFactChecks.key(x.text()) + " ").contains(" " + quote + " "));
             if (!verbatim && !s.quote().contains("*")) {
-                violations.add(id + ": statement not verbatim from a not-agent sentence: " + s.quote());
+                violations.add(id + ": statement not verbatim from a client sentence: " + s.quote());
             }
             for (String forbidden : strings(c, "forbiddenQuotes")) {
                 if (quote.contains(MeetingFactChecks.key(forbidden))) {
@@ -133,8 +133,7 @@ class MeetingNoteEvals {
     }
 
     private static MeetingFactChecks.Speakers speakers(JsonNode data) {
-        return new MeetingFactChecks.Speakers(data.get("agent").get("name").asString(), data.get("agent").get("email").asString(),
-            data.get("agent").get("email").asString(), data.get("clientEmail").asString());
+        return new MeetingFactChecks.Speakers(data.get("clientName").asString());
     }
 
     static List<Sentence> sentences(JsonNode c) {

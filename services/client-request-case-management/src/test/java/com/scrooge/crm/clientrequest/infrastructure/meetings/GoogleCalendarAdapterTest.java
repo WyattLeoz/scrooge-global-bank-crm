@@ -30,7 +30,7 @@ class GoogleCalendarAdapterTest {
 
     final RestClient.Builder builder = RestClient.builder();
     final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-    final GoogleCalendarAdapter adapter = new GoogleCalendarAdapter(builder.build(), new MeetingsProperties(null, null, "https://cal.test"));
+    final GoogleCalendarAdapter adapter = new GoogleCalendarAdapter(builder.build(), new MeetingsProperties(null, "https://cal.test"));
 
     @Test
     void onlyEventsThatListTheClientAsAnAttendeeAreKeptEarliestFirst() {

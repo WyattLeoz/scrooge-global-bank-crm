@@ -33,7 +33,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** V13 applies on top of V1 to V12, and a meeting note changes the timeline and audit outbox with it. */
+/** The meeting-note migrations apply in order, and a meeting note changes the timeline and audit outbox with it. */
 @SpringBootTest
 @ActiveProfiles("local")
 @Testcontainers(disabledWithoutDocker = true)
@@ -45,7 +45,7 @@ class MeetingNotesIT {
 
     static final String QUOTE = "my card is still with me, I just do not recognise the charge";
     static final CaseMeetingNote.Meeting MEETING = new CaseMeetingNote.Meeting(
-        "ff-1", null, "Call with Jane", Instant.parse("2026-10-03T02:00:00Z"), 600, "https://app.fireflies.ai/view/ff-1");
+        "0d6f8c1a-2b3e-4f5a-9c7d-1e2f3a4b5c6d", "evt-1", "Call with Jane", Instant.parse("2026-10-03T02:00:00Z"), 600, null);
     static final MeetingFacts FACTS = new MeetingFacts("Client does not recognise a charge.",
         List.of(new MeetingFacts.Statement(StatementType.CARD_STATUS, QUOTE, 42)), List.of("89.90"), List.of(), List.of());
 
@@ -80,6 +80,8 @@ class MeetingNotesIT {
 
         assertThat(saved.created()).isTrue();
         assertThat(saved.note().facts()).isEqualTo(FACTS);
+        assertThat(jdbc.queryForObject("select provider from client_request.case_meeting_note where id = ?", String.class,
+            saved.note().id())).isEqualTo("NOTETAKER");
         assertThat(jdbc.queryForList("select action from client_request.audit_outbox where case_id = ? order by action",
             String.class, saved.note().caseId())).contains("CASE_MEETING_NOTE_ADDED");
         assertThat(jdbc.queryForObject("select count(*) from client_request.case_event where case_id = ? and event_type = 'MEETING_NOTE_ADDED'",
@@ -119,11 +121,27 @@ class MeetingNotesIT {
     }
 
     @Test
-    void aCalendarConnectionIsStoredBesideAFirefliesKeyAndOnlyOnePerSource() {
+    void aNoteTheLastReleaseAddedFromFirefliesIsStillRead() {
+        String number = newCase("meet-agent-6");
+        CaseMeetingNote added = store.add(number, "meet-agent-6", MEETING, FACTS, "test-model").note();
+        jdbc.update("""
+            insert into client_request.case_meeting_note (id, case_id, provider, external_meeting_id, title, started_at, source_url,
+                summary, facts, model_id, added_by, added_at)
+            select gen_random_uuid(), case_id, 'FIREFLIES', 'ff-1', 'Fireflies call', started_at, 'https://app.fireflies.ai/view/ff-1',
+                summary, facts, model_id, added_by, added_at
+            from client_request.case_meeting_note where id = ?""", added.id());
+
+        assertThat(notes.findByCaseIdAndRemovedAtIsNullOrderByStartedAtDesc(added.caseId()))
+            .extracting(CaseMeetingNote::provider).containsExactlyInAnyOrder("NOTETAKER", "FIREFLIES");
+        assertThatThrownBy(() -> jdbc.update("update client_request.case_meeting_note set provider = 'ZOOM' where id = ?", added.id()))
+            .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aCalendarConnectionIsStoredOnlyOncePerAgent() {
         CredentialCipherPort.Encrypted sealed = new CredentialCipherPort.Encrypted("sealed", "k1");
         Instant now = Instant.parse("2026-10-03T02:00:00Z");
         connections.saveAndFlush(MeetingSourceConnection.connect("cal-agent-1", MeetingSourceConnection.GOOGLE_CALENDAR, sealed, "cal@example.com", null, now));
-        connections.saveAndFlush(MeetingSourceConnection.connect("cal-agent-1", sealed, "ff@example.com", "Ryan Lim", now));
 
         MeetingSourceConnection calendar = connections
             .findByAgentIdAndProviderAndDisconnectedAtIsNull("cal-agent-1", MeetingSourceConnection.GOOGLE_CALENDAR).orElseThrow();

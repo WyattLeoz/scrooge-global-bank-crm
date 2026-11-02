@@ -62,7 +62,7 @@ public final class NotetakerTranscripts {
     }
 
     /** "Amelia" and "Amelia Tan" are the same person in a call; every word of the shorter name is in the longer. */
-    static boolean sameName(String speaker, String name) {
+    public static boolean sameName(String speaker, String name) {
         Set<String> a = words(speaker);
         Set<String> b = words(name);
         if (a.isEmpty() || b.isEmpty()) {
@@ -77,7 +77,7 @@ public final class NotetakerTranscripts {
     }
 
     /** WebVTT voice names can't hold "&lt;" or "&gt;"; an unnamed speaker is still told apart from the rest. */
-    private static String speaker(Line line) {
+    public static String speaker(Line line) {
         String name = line.speaker() == null ? "" : line.speaker().replaceAll("[<>:]", " ").replaceAll("\\s+", " ").strip();
         return name.isEmpty() ? "Unknown speaker" : name;
     }

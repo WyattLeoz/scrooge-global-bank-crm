@@ -155,8 +155,37 @@ public class NotetakerService {
         }
     }
 
+    /** What the bot heard in a meeting that has ended, with the speakers in the order they first spoke and the client's name. */
+    public record Heard(MeetingNotetaker notetaker, List<Line> lines, List<String> speakers, String clientName) {
+
+        public Heard {
+            lines = List.copyOf(lines);
+            speakers = List.copyOf(speakers);
+        }
+    }
+
+    public boolean isEnabled() {
+        return notetaker.isEnabled();
+    }
+
+    /** The agent's meetings with this client whose transcript can still be read, latest first. None with the notetaker off. */
+    public List<MeetingNotetaker> transcripts(String agentId, String clientId) {
+        if (!notetaker.isEnabled() || clientId == null) {
+            return List.of();
+        }
+        return notetakers.findByAgentIdAndClientIdAndStatusAndPurgedAtIsNullOrderBySentAtDesc(agentId, clientId,
+            MeetingNotetaker.Status.ENDED);
+    }
+
     /** What the bot heard in a meeting that has ended, for the agent to read into client memory. Nothing is kept here. */
     public Transcript transcript(String agentId, UUID notetakerId) {
+        Heard heard = heard(agentId, notetakerId);
+        return new Transcript(heard.notetaker().id(), heard.notetaker().clientId(), NotetakerTranscripts.webVtt(heard.lines()),
+            heard.speakers(), NotetakerTranscripts.agentSpeaker(heard.speakers(), heard.clientName()));
+    }
+
+    /** What the bot heard in a meeting that has ended, for client memory or a case's meeting notes. Nothing is kept here. */
+    public Heard heard(String agentId, UUID notetakerId) {
         MeetingNotetaker row = own(agentId, notetakerId);
         if (row.purgedAt() != null) {
             throw new NotetakerException.NoTranscript("The notetaker's transcript has been deleted.");
@@ -176,8 +205,7 @@ public class NotetakerService {
         if (speakers.isEmpty()) {
             throw new NotetakerException.NoTranscript("The notetaker heard nothing in this meeting.");
         }
-        return new Transcript(row.id(), row.clientId(), NotetakerTranscripts.webVtt(lines), speakers,
-            NotetakerTranscripts.agentSpeaker(speakers, client.name()));
+        return new Heard(row, lines, speakers, client.name());
     }
 
     /** The agent answered the debrief prompt for this meeting, so the transcript is deleted now rather than in 48 hours. */

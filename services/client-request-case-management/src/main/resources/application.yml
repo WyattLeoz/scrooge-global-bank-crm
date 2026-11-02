@@ -70,10 +70,9 @@ crm:
       language-code: ${CRM_TRANSCRIPTION_LANGUAGE_CODE:en-GB}
       region: ${CRM_TRANSCRIPTION_REGION:${AWS_REGION:}}
     meetings:
-      # fireflies: each agent saves their own Fireflies key and connects Google Calendar through Gmail;
-      # seed: bundled synthetic meetings, no network, for local runs and demos.
-      provider: ${CRM_MEETINGS_PROVIDER:fireflies}
-      fireflies-api-base-url: ${CRM_FIREFLIES_API_BASE_URL:https://api.fireflies.ai}
+      # google: each agent connects their own Google Calendar; seed: bundled synthetic meetings, no network, for local
+      # runs and demos. A meeting's transcript comes from the notetaker either way.
+      provider: ${CRM_MEETINGS_PROVIDER:google}
       calendar-api-base-url: ${CRM_GOOGLE_CALENDAR_API_BASE_URL:https://www.googleapis.com}
     notetaker:
       # off: no Send notetaker; vexa: a self-hosted Vexa inside the VPC, with the CRM's own Vexa key. Vexa's bots join Google

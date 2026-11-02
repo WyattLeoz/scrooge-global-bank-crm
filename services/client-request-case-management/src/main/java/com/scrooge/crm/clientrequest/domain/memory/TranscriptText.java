@@ -1,6 +1,6 @@
 package com.scrooge.crm.clientrequest.domain.memory;
 
-import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.Sentence;
+import com.scrooge.crm.clientrequest.domain.meetings.Sentence;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;

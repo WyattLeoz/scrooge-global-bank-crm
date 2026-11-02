@@ -27,7 +27,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 /** Google Calendar API v3, read with the agent's own access token. Only events that list the client are kept. */
 @Component
-@ConditionalOnProperty(name = "crm.client-request.meetings.provider", havingValue = "fireflies", matchIfMissing = true)
+@ConditionalOnProperty(name = "crm.client-request.meetings.provider", havingValue = "google", matchIfMissing = true)
 class GoogleCalendarAdapter implements CalendarPort {
 
     static final int MAX_EVENTS = 20;

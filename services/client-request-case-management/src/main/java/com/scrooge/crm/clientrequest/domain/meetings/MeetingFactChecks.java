@@ -3,7 +3,7 @@ package com.scrooge.crm.clientrequest.domain.meetings;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
 import com.scrooge.crm.clientrequest.domain.RequirementCode;
 import com.scrooge.crm.clientrequest.domain.context.TransactionInsights;
-import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.Sentence;
+import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerTranscripts;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -70,35 +70,13 @@ public final class MeetingFactChecks {
     }
 
     /**
-     * Who in the recording is the agent. A sentence is the agent's when its speaker is the agent's Fireflies account, by name
-     * or address, or the meeting's organiser, unless the organiser is the client. Everyone else is treated as the client's side.
+     * Who in the call is the client: a sentence is the client's when its speaker goes by the client's name, as "Amelia" does
+     * for Amelia Tan. Everyone else is taken to be on the agent's side, so nobody else's words are kept as the client's.
      */
-    public record Speakers(String agentName, String agentEmail, String organizerEmail, String clientEmail) {
+    public record Speakers(String clientName) {
 
-        /** False when nothing says who the agent is; no sentence could then be told apart, so nothing may be kept. */
-        public boolean isKnown() {
-            return !blank(agentName) || !blank(agentEmail) || organizerIsAgent();
-        }
-
-        public boolean isAgent(String speaker) {
-            String key = key(speaker);
-            if (key.isEmpty()) {
-                return false;
-            }
-            return matches(key, agentName) || matches(key, agentEmail) || (organizerIsAgent() && matches(key, organizerEmail));
-        }
-
-        private boolean organizerIsAgent() {
-            return !blank(organizerEmail) && !organizerEmail.strip().equalsIgnoreCase(clientEmail == null ? "" : clientEmail.strip());
-        }
-
-        private static boolean matches(String speakerKey, String identity) {
-            if (blank(identity)) {
-                return false;
-            }
-            String text = identity.strip();
-            String local = text.contains("@") ? text.substring(0, text.indexOf('@')) : text;
-            return speakerKey.equals(key(text)) || speakerKey.equals(key(local));
+        public boolean isClient(String speaker) {
+            return !blank(speaker) && !blank(clientName) && NotetakerTranscripts.sameName(speaker, clientName);
         }
     }
 
@@ -136,7 +114,7 @@ public final class MeetingFactChecks {
             return Optional.empty();
         }
         List<Sentence> readable = sentences.stream().filter(s -> !INSTRUCTION.matcher(s.text()).find()).toList();
-        List<Sentence> clientSide = readable.stream().filter(s -> !speakers.isAgent(s.speaker())).toList();
+        List<Sentence> clientSide = readable.stream().filter(s -> speakers.isClient(s.speaker())).toList();
         return Optional.of(new MeetingFacts(shortSummary(summary), keptStatements(statements, clientSide),
             keptAmounts(amounts, readable), keptTexts(commitments), keptTexts(followUps)));
     }
@@ -227,7 +205,7 @@ public final class MeetingFactChecks {
         String time = "[%02d:%02d]".formatted(sentence.startSeconds() / 60, sentence.startSeconds() % 60);
         String who = sentence.speaker().replaceAll("\\s+", " ").strip();
         String text = INSTRUCTION.matcher(sentence.text()).find() ? REMOVED : sentence.text().replaceAll("\\s+", " ").strip();
-        return time + " " + who + (speakers.isAgent(sentence.speaker()) ? " (agent): " : " (client): ") + text;
+        return time + " " + who + (speakers.isClient(sentence.speaker()) ? " (client): " : " (agent): ") + text;
     }
 
     /** Keeps the start and the end of a long meeting: where it opens and where it is wrapped up. */

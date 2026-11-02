@@ -14,7 +14,7 @@ export function useMailboxApi() {
   return useMemo(() => createMailboxApi(id), [id]);
 }
 
-/** The signed-in agent's own Fireflies key and Calendar state. */
+/** The signed-in agent's own Calendar state. */
 export function useMeetingSourcesApi() {
   const { id } = useCurrentUser();
   return useMemo(() => createMeetingSourcesApi(id), [id]);

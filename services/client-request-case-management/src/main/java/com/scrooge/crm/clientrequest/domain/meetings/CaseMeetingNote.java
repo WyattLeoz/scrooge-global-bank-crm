@@ -10,12 +10,15 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import tools.jackson.databind.json.JsonMapper;
 
-/** The checked facts of one meeting, on one case. Soft deleted; holds no transcript. */
+/**
+ * The checked facts of one meeting, on one case. Soft deleted; holds no transcript. Notes are added from the AI notetaker;
+ * notes added from Fireflies before it was removed keep {@code FIREFLIES} as their provider.
+ */
 @Entity
 @Table(name = "case_meeting_note")
 public class CaseMeetingNote {
 
-    public static final String FIREFLIES = "FIREFLIES";
+    public static final String NOTETAKER = "NOTETAKER";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Id
@@ -70,7 +73,7 @@ public class CaseMeetingNote {
     public CaseMeetingNote(UUID caseId, Meeting meeting, MeetingFacts facts, String modelId, String addedBy, Instant now) {
         this.id = UUID.randomUUID();
         this.caseId = caseId;
-        this.provider = FIREFLIES;
+        this.provider = NOTETAKER;
         this.externalMeetingId = meeting.externalId();
         this.calendarEventId = meeting.calendarEventId();
         this.title = meeting.title();
@@ -84,7 +87,7 @@ public class CaseMeetingNote {
         this.addedAt = now;
     }
 
-    /** The meeting as the provider describes it: what a note remembers of it. */
+    /** The meeting as the notetaker and the agent's Calendar describe it: what a note remembers of it. */
     public record Meeting(String externalId, String calendarEventId, String title, Instant startedAt,
                           Integer durationSeconds, String sourceUrl) {
     }

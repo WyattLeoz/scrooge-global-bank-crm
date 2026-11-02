@@ -10,6 +10,7 @@ import { ApiError } from '../../api/http';
 import type { MeetingNote, MeetingOverview } from '../../api/clientRequests';
 import { useCasesApi } from '../../api/useCasesApi';
 import {
+  NOTETAKER_WINDOW_TEXT,
   NO_NOTES_TEXT,
   STATEMENT_LABEL,
   formatDuration,
@@ -226,7 +227,7 @@ export function MeetingNotesCard({
                           target="_blank"
                           rel="noreferrer"
                         >
-                          Open in Fireflies <ExternalLink size={11} aria-hidden />
+                          Open the recording <ExternalLink size={11} aria-hidden />
                         </a>
                       ) : (
                         <span />
@@ -272,6 +273,7 @@ export function MeetingNotesCard({
           {!finding && candidates.length === 0 && !lookupText && !dialogError && (
             <p className="text-[13px] text-ink-secondary">{noMeetingsText(clientName)}</p>
           )}
+          {!finding && <p className="text-xs text-ink-muted">{NOTETAKER_WINDOW_TEXT}</p>}
           {candidates.length > 0 && (
             <TableContainer className="rounded-md border">
               <table className="w-full text-xs">

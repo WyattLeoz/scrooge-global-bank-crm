@@ -8,10 +8,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-/**
- * An agent's own access to a meeting source: a Fireflies API key, or a Google Calendar refresh token. The
- * secret is only ever held sealed.
- */
+/** An agent's own access to a meeting source: a Google Calendar refresh token, only ever held sealed. */
 @Entity
 @Table(name = "meeting_source_connection")
 public class MeetingSourceConnection {
@@ -54,11 +51,6 @@ public class MeetingSourceConnection {
     private Instant lastUsedAt;
 
     protected MeetingSourceConnection() {
-    }
-
-    public static MeetingSourceConnection connect(String agentId, CredentialCipherPort.Encrypted key, String accountEmail,
-                                                  String accountName, Instant now) {
-        return connect(agentId, CaseMeetingNote.FIREFLIES, key, accountEmail, accountName, now);
     }
 
     public static MeetingSourceConnection connect(String agentId, String provider, CredentialCipherPort.Encrypted key,

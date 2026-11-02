@@ -3,6 +3,7 @@ package com.scrooge.crm.clientrequest.domain.meetings;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -17,10 +18,11 @@ import com.scrooge.crm.clientrequest.domain.RequestCase;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
 import com.scrooge.crm.clientrequest.domain.context.ClientRecordsPort;
 import com.scrooge.crm.clientrequest.domain.meetings.CalendarPort.CalendarEvent;
-import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.Sentence;
-import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.Transcript;
-import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.TranscriptSummary;
+import com.scrooge.crm.clientrequest.domain.notetaker.MeetingNotetaker;
+import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerPort.Line;
+import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerService;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.EnumSet;
@@ -28,24 +30,30 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class MeetingNoteServiceTest {
 
     static final Instant NOW = Instant.parse("2026-10-10T04:00:00Z");
     static final String CLIENT = "jane.tan@example.com";
+    static final String CLIENT_ID = "6f1c2a7e-4b9d-4c1e-9a55-2f0d8e7b3c10";
     static final UUID CASE_ID = UUID.randomUUID();
-    static final TranscriptSummary SUMMARY = new TranscriptSummary("t1", "Card call", Instant.parse("2026-10-08T02:00:00Z"), 300, "https://ff/t1", "evt-1");
+    static final UUID HEARD_ID = UUID.randomUUID();
+    static final Instant SENT = Instant.parse("2026-10-08T01:58:00Z");
+    static final CalendarEvent CARD_CALL = new CalendarEvent("evt-1", "Card call", Instant.parse("2026-10-08T02:00:00Z"),
+        Instant.parse("2026-10-08T02:30:00Z"));
 
     final CaseService cases = mock(CaseService.class);
     final ClientRecordsPort records = mock(ClientRecordsPort.class);
     final MeetingSourceService sources = mock(MeetingSourceService.class);
     final CalendarPort calendar = mock(CalendarPort.class);
-    final TranscriptPort transcripts = mock(TranscriptPort.class);
+    final NotetakerService notetakers = mock(NotetakerService.class);
     final MeetingFactExtractor extractor = mock(MeetingFactExtractor.class);
     final MeetingNoteStore store = mock(MeetingNoteStore.class);
     final CaseMeetingNoteRepository notes = mock(CaseMeetingNoteRepository.class);
     final RequestCase requestCase = mock(RequestCase.class);
-    final MeetingNoteService service = new MeetingNoteService(cases, records, sources, calendar, transcripts, extractor, store, notes,
+    final MeetingNotetaker heard = mock(MeetingNotetaker.class);
+    final MeetingNoteService service = new MeetingNoteService(cases, records, sources, calendar, notetakers, extractor, store, notes,
         Clock.fixed(NOW, ZoneOffset.UTC));
 
     MeetingNoteServiceTest() {
@@ -54,6 +62,7 @@ class MeetingNoteServiceTest {
         when(cases.isAssignedTo(requestCase, "agent-1")).thenReturn(true);
         when(requestCase.status()).thenReturn(CaseStatus.IN_REVIEW);
         when(requestCase.clientEmail()).thenReturn(CLIENT);
+        when(requestCase.clientRef()).thenReturn(CLIENT_ID);
         when(requestCase.category()).thenReturn(RequestCategory.TRANSACTION_DISPUTE);
         when(requestCase.createdAt()).thenReturn(Instant.parse("2026-10-01T00:00:00Z"));
         CaseDetail detail = new CaseDetail(new CaseView(requestCase, false, EnumSet.noneOf(CaseStatus.class), false), List.of(), List.of(),
@@ -62,53 +71,72 @@ class MeetingNoteServiceTest {
         when(cases.get("CASE-2026-1", "admin-1")).thenReturn(detail);
         when(cases.openCase("CASE-2026-1", "agent-1")).thenReturn(requestCase);
         when(notes.findByCaseIdAndRemovedAtIsNullOrderByStartedAtDesc(CASE_ID)).thenReturn(List.of());
-        when(sources.firefliesAccess("agent-1")).thenReturn(new MeetingSourceService.FirefliesAccess("key", "agent@example.com", "Ryan Lim"));
         when(sources.calendarAccessToken("agent-1")).thenReturn(Optional.of("token"));
+        when(notetakers.isEnabled()).thenReturn(true);
+        when(heard.id()).thenReturn(HEARD_ID);
+        when(heard.eventId()).thenReturn("evt-1");
+        when(heard.clientId()).thenReturn(CLIENT_ID);
+        when(heard.sentAt()).thenReturn(SENT);
     }
 
-    private Transcript transcript(List<String> participants) {
-        return new Transcript(SUMMARY, "agent@example.com", participants, List.of(new Sentence("Jane Tan", "My card is with me.", 9)));
+    private void heardSaying(String clientId, Line... lines) {
+        when(heard.clientId()).thenReturn(clientId);
+        List<String> speakers = List.of(lines).stream().map(Line::speaker).distinct().toList();
+        when(notetakers.heard("agent-1", HEARD_ID)).thenReturn(new NotetakerService.Heard(heard, List.of(lines), speakers, "Jane Tan"));
     }
 
     @Test
-    void lookingStoresNothingAndFindsPastAndNextMeetings() {
+    void lookingStoresNothingAndListsTheNotetakersMeetingsBesideTheCalendars() {
         when(calendar.events("token", CLIENT, Instant.parse("2026-09-01T00:00:00Z"), NOW.plus(MeetingNoteService.LOOK_AHEAD)))
-            .thenReturn(List.of(new CalendarEvent("evt-1", "Card call", SUMMARY.startedAt(), SUMMARY.startedAt().plusSeconds(1800)),
+            .thenReturn(List.of(CARD_CALL,
                 new CalendarEvent("evt-2", "Earlier chat", Instant.parse("2026-10-02T02:00:00Z"), Instant.parse("2026-10-02T02:30:00Z")),
                 new CalendarEvent("evt-3", "Follow-up", Instant.parse("2026-10-12T02:00:00Z"), Instant.parse("2026-10-12T02:30:00Z"))));
-        when(transcripts.transcripts("key", CLIENT, Instant.parse("2026-09-01T00:00:00Z"), NOW)).thenReturn(List.of(SUMMARY));
+        when(notetakers.transcripts("agent-1", CLIENT_ID)).thenReturn(List.of(heard));
 
         MeetingNoteService.Overview overview = service.overview("CASE-2026-1", "agent-1", true);
 
         assertThat(overview.lookup().status()).isEqualTo(MeetingNoteService.LookupStatus.OK);
-        assertThat(overview.candidates()).extracting(MeetingNoteService.Candidate::title).containsExactly("Card call", "Earlier chat");
-        assertThat(overview.candidates().get(1).hasTranscript()).isFalse();
+        assertThat(overview.candidates()).containsExactly(
+            new MeetingNoteService.Candidate(HEARD_ID.toString(), "Card call", CARD_CALL.start(), 1800, true, false),
+            new MeetingNoteService.Candidate(null, "Earlier chat", Instant.parse("2026-10-02T02:00:00Z"), 1800, false, false));
         assertThat(overview.nextMeeting().title()).isEqualTo("Follow-up");
+        verify(notetakers).refresh("agent-1");
         verify(store, never()).add(any(), any(), any(), any(), any());
     }
 
     @Test
-    void oneSourceBeingDownStillShowsTheOther() {
+    void theNotetakersMeetingsStillShowWhenTheCalendarIsDown() {
         when(calendar.events(any(), any(), any(), any())).thenThrow(new MeetingSourceException.Unavailable("Google Calendar could not be reached", null));
-        when(transcripts.transcripts(any(), any(), any(), any())).thenReturn(List.of(SUMMARY));
+        when(notetakers.transcripts("agent-1", CLIENT_ID)).thenReturn(List.of(heard));
 
         MeetingNoteService.Overview overview = service.overview("CASE-2026-1", "agent-1", true);
 
         assertThat(overview.lookup().status()).isEqualTo(MeetingNoteService.LookupStatus.PARTIAL);
-        assertThat(overview.lookup().message()).contains("Google Calendar");
-        assertThat(overview.candidates()).hasSize(1);
+        assertThat(overview.lookup().message()).isEqualTo("Google Calendar: Google Calendar could not be reached.");
+        assertThat(overview.candidates()).singleElement().satisfies(c -> {
+            assertThat(c.title()).isEqualTo(MeetingNoteService.UNTITLED);
+            assertThat(c.startedAt()).isEqualTo(SENT);
+            assertThat(c.hasTranscript()).isTrue();
+        });
     }
 
     @Test
-    void eachSourceProblemIsAFullSentenceJoinedWithASpace() {
+    void withTheNotetakerOffACalendarProblemLeavesNothingToShow() {
+        when(notetakers.isEnabled()).thenReturn(false);
         when(calendar.events(any(), any(), any(), any())).thenThrow(new MeetingSourceException.NotConnected("Reconnect Gmail and allow Calendar access"));
-        when(transcripts.transcripts(any(), any(), any(), any())).thenThrow(new MeetingSourceException.Unavailable("Fireflies is limiting requests. Try again in a minute.", null));
 
         MeetingNoteService.Overview overview = service.overview("CASE-2026-1", "agent-1", true);
 
         assertThat(overview.lookup().status()).isEqualTo(MeetingNoteService.LookupStatus.UNAVAILABLE);
-        assertThat(overview.lookup().message()).isEqualTo(
-            "Google Calendar: Reconnect Gmail and allow Calendar access. Fireflies: Fireflies is limiting requests. Try again in a minute.");
+        assertThat(overview.lookup().message()).isEqualTo("Google Calendar: Reconnect Gmail and allow Calendar access.");
+    }
+
+    @Test
+    void aMeetingTheNotetakerHeardBeforeTheLookBackIsNotListed() {
+        when(heard.sentAt()).thenReturn(Instant.parse("2026-08-20T02:00:00Z"));
+        when(notetakers.transcripts("agent-1", CLIENT_ID)).thenReturn(List.of(heard));
+
+        assertThat(service.overview("CASE-2026-1", "agent-1", true).candidates()).isEmpty();
     }
 
     @Test
@@ -117,6 +145,7 @@ class MeetingNoteServiceTest {
 
         assertThat(overview.lookup().status()).isEqualTo(MeetingNoteService.LookupStatus.READ_ONLY);
         verify(calendar, never()).events(any(), any(), any(), any());
+        verify(notetakers, never()).transcripts(any(), any());
     }
 
     @Test
@@ -135,64 +164,100 @@ class MeetingNoteServiceTest {
     }
 
     @Test
-    void withTheModelOffNothingIsStored() {
+    void withTheModelOffNothingIsReadOrStored() {
         when(extractor.isEnabled()).thenReturn(false);
 
-        assertThatThrownBy(() -> service.add("CASE-2026-1", "agent-1", "t1")).isInstanceOf(MeetingNoteException.ModelOff.class);
+        assertThatThrownBy(() -> service.add("CASE-2026-1", "agent-1", HEARD_ID)).isInstanceOf(MeetingNoteException.ModelOff.class);
         verify(store, never()).add(any(), any(), any(), any(), any());
-        verify(transcripts, never()).transcript(any(), any());
+        verify(notetakers, never()).heard(any(), any());
     }
 
     @Test
     void addingAMeetingThatIsAlreadyOnTheCaseReturnsTheExistingNote() {
         CaseMeetingNote existing = mock(CaseMeetingNote.class);
-        when(notes.findByCaseIdAndExternalMeetingIdAndRemovedAtIsNull(CASE_ID, "t1")).thenReturn(Optional.of(existing));
+        when(notes.findByCaseIdAndExternalMeetingIdAndRemovedAtIsNull(CASE_ID, HEARD_ID.toString())).thenReturn(Optional.of(existing));
 
-        MeetingNoteService.Added added = service.add("CASE-2026-1", "agent-1", "t1");
+        MeetingNoteService.Added added = service.add("CASE-2026-1", "agent-1", HEARD_ID);
 
         assertThat(added.created()).isFalse();
-        verify(transcripts, never()).transcript(any(), any());
+        verify(notetakers, never()).heard(any(), any());
     }
 
     @Test
     void aClosedCaseRefusesAdd() {
         when(cases.openCase("CASE-2026-1", "agent-1")).thenThrow(new CaseLockedException("CASE-2026-1", CaseStatus.COMPLETED));
 
-        assertThatThrownBy(() -> service.add("CASE-2026-1", "agent-1", "t1")).isInstanceOf(CaseLockedException.class);
+        assertThatThrownBy(() -> service.add("CASE-2026-1", "agent-1", HEARD_ID)).isInstanceOf(CaseLockedException.class);
     }
 
     @Test
-    void aMeetingWithoutTheClientIsRefused() {
+    void aMeetingWithAnotherClientIsRefused() {
         when(extractor.isEnabled()).thenReturn(true);
-        when(transcripts.transcript("key", "t1")).thenReturn(transcript(List.of("someone.else@example.com")));
+        heardSaying("another-client", new Line("Jane Tan", 9, 12, "My card is with me."));
 
-        assertThatThrownBy(() -> service.add("CASE-2026-1", "agent-1", "t1")).isInstanceOf(MeetingNoteException.NotClientMeeting.class);
+        assertThatThrownBy(() -> service.add("CASE-2026-1", "agent-1", HEARD_ID)).isInstanceOf(MeetingNoteException.NotClientMeeting.class);
+        verify(extractor, never()).extract(any(), any(), any(), any());
+    }
+
+    @Test
+    void aMeetingWhereNoOneSpokeUnderTheClientsNameIsRefused() {
+        when(extractor.isEnabled()).thenReturn(true);
+        heardSaying(CLIENT_ID, new Line("Ryan Lim", 1, 4, "Thanks for joining."), new Line("Guest", 5, 9, "My card is with me."));
+
+        assertThatThrownBy(() -> service.add("CASE-2026-1", "agent-1", HEARD_ID)).isInstanceOf(MeetingNoteException.ClientNotHeard.class);
         verify(extractor, never()).extract(any(), any(), any(), any());
     }
 
     @Test
     void anUnreadableMeetingStoresNothing() {
         when(extractor.isEnabled()).thenReturn(true);
-        when(transcripts.transcript("key", "t1")).thenReturn(transcript(List.of(CLIENT)));
+        heardSaying(CLIENT_ID, new Line("Jane", 9, 12, "My card is with me."));
         when(extractor.extract(any(), any(), any(), any())).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.add("CASE-2026-1", "agent-1", "t1")).isInstanceOf(MeetingNoteException.Unreadable.class);
+        assertThatThrownBy(() -> service.add("CASE-2026-1", "agent-1", HEARD_ID)).isInstanceOf(MeetingNoteException.Unreadable.class);
         verify(store, never()).add(any(), any(), any(), any(), any());
     }
 
     @Test
-    void aReadableMeetingIsStoredAsCheckedFacts() {
+    @SuppressWarnings("unchecked")
+    void aReadableMeetingIsStoredAsCheckedFactsUnderItsCalendarTitle() {
         MeetingFacts facts = new MeetingFacts("Card with client.", List.of(), List.of(), List.of(), List.of());
         CaseMeetingNote saved = mock(CaseMeetingNote.class);
         when(extractor.isEnabled()).thenReturn(true);
         when(extractor.modelId()).thenReturn("model-1");
-        when(transcripts.transcript("key", "t1")).thenReturn(transcript(List.of(CLIENT)));
+        heardSaying(CLIENT_ID, new Line("Jane", 9.6, 12.0, " My card is with me. "), new Line("Ryan Lim", 1.0, 4.0, "Thanks for joining."),
+            new Line("Jane", 13.0, 13.5, "  "), new Line("Ryan Lim", 280.0, 287.2, "Speak soon."));
         when(extractor.extract(any(), any(), any(), any())).thenReturn(Optional.of(facts));
+        when(calendar.events("token", CLIENT, SENT.minus(Duration.ofDays(1)), SENT.plus(Duration.ofHours(1)))).thenReturn(List.of(CARD_CALL));
         when(store.add(any(), any(), any(), any(), any())).thenReturn(new MeetingNoteStore.Saved(saved, true));
 
-        MeetingNoteService.Added added = service.add("CASE-2026-1", "agent-1", "t1");
+        MeetingNoteService.Added added = service.add("CASE-2026-1", "agent-1", HEARD_ID);
 
         assertThat(added.created()).isTrue();
-        verify(store).add(any(), any(), any(), any(), any());
+        ArgumentCaptor<List<Sentence>> sentences = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<MeetingFactChecks.Speakers> speakers = ArgumentCaptor.forClass(MeetingFactChecks.Speakers.class);
+        verify(extractor).extract(eq(RequestCategory.TRANSACTION_DISPUTE), any(), sentences.capture(), speakers.capture());
+        assertThat(sentences.getValue()).containsExactly(new Sentence("Ryan Lim", "Thanks for joining.", 1),
+            new Sentence("Jane", "My card is with me.", 9), new Sentence("Ryan Lim", "Speak soon.", 280));
+        assertThat(speakers.getValue().isClient("Jane")).isTrue();
+        ArgumentCaptor<CaseMeetingNote.Meeting> meeting = ArgumentCaptor.forClass(CaseMeetingNote.Meeting.class);
+        verify(store).add(eq("CASE-2026-1"), eq("agent-1"), meeting.capture(), eq(facts), eq("model-1"));
+        assertThat(meeting.getValue()).isEqualTo(new CaseMeetingNote.Meeting(HEARD_ID.toString(), "evt-1", "Card call", CARD_CALL.start(), 288, null));
+    }
+
+    @Test
+    void aMeetingTheCalendarCannotFindIsStillAddedUnderAPlainTitle() {
+        when(extractor.isEnabled()).thenReturn(true);
+        heardSaying(CLIENT_ID, new Line("Jane Tan", 9, 12, "My card is with me."));
+        when(extractor.extract(any(), any(), any(), any())).thenReturn(Optional.of(new MeetingFacts("Card.", List.of(), List.of(), List.of(), List.of())));
+        when(calendar.events(any(), any(), any(), any())).thenThrow(new MeetingSourceException.Unavailable("Google Calendar could not be reached", null));
+        when(store.add(any(), any(), any(), any(), any())).thenReturn(new MeetingNoteStore.Saved(mock(CaseMeetingNote.class), true));
+
+        service.add("CASE-2026-1", "agent-1", HEARD_ID);
+
+        ArgumentCaptor<CaseMeetingNote.Meeting> meeting = ArgumentCaptor.forClass(CaseMeetingNote.Meeting.class);
+        verify(store).add(any(), any(), meeting.capture(), any(), any());
+        assertThat(meeting.getValue().title()).isEqualTo(MeetingNoteService.UNTITLED);
+        assertThat(meeting.getValue().startedAt()).isEqualTo(SENT);
     }
 }

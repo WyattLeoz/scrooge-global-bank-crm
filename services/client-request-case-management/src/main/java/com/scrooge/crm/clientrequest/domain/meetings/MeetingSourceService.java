@@ -12,8 +12,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Where an agent's meetings come from: their own Google Calendar connection and their own Fireflies API
- * key, both sealed with the same cipher as Gmail tokens. Neither is shared between agents.
+ * Where an agent's meetings come from: their own Google Calendar connection, its refresh token sealed with the
+ * same cipher as Gmail tokens and never shared between agents.
  */
 @Service
 public class MeetingSourceService {
@@ -23,83 +23,32 @@ public class MeetingSourceService {
     private final MailboxConnectionService mailbox;
     private final MailboxAuthorizationPort authorization;
     private final MeetingSourceConnectionRepository connections;
-    private final TranscriptPort transcripts;
     private final CalendarPort calendar;
 
     public MeetingSourceService(Clock clock, CredentialCipherPort cipher, MailboxConnectionService mailbox,
                                 MailboxAuthorizationPort authorization, MeetingSourceConnectionRepository connections,
-                                TranscriptPort transcripts, CalendarPort calendar) {
+                                CalendarPort calendar) {
         this.clock = clock;
         this.cipher = cipher;
         this.mailbox = mailbox;
         this.authorization = authorization;
         this.connections = connections;
-        this.transcripts = transcripts;
         this.calendar = calendar;
     }
 
     public enum CalendarState { NOT_CONFIGURED, NOT_CONNECTED, RECONNECT, CONNECTED }
 
-    public enum FirefliesState { NOT_CONFIGURED, NOT_CONNECTED, CONNECTED }
-
     /** {@code viaGmail} is true for an older Gmail connection that already holds the Calendar permission. */
     public record Calendar(CalendarState state, String accountEmail, Instant connectedAt, Instant lastUsedAt, boolean viaGmail) {
     }
 
-    public record Fireflies(FirefliesState state, String accountEmail, Instant connectedAt, Instant lastUsedAt) {
-    }
-
-    /** {@code builtIn} is true when bundled example meetings stand in for Google Calendar and Fireflies. */
-    public record Sources(Calendar calendar, Fireflies fireflies, boolean builtIn) {
-    }
-
-    /** A saved key, opened for one call, with the account it belongs to. Never logged or returned to a client. */
-    public record FirefliesAccess(String key, String accountEmail, String accountName) {
-
-        @Override
-        public String toString() {
-            return "FirefliesAccess[<redacted>]";
-        }
+    /** {@code builtIn} is true when bundled example meetings stand in for Google Calendar. */
+    public record Sources(Calendar calendar, boolean builtIn) {
     }
 
     @Transactional(readOnly = true)
     public Sources sources(String agentId) {
-        return new Sources(calendarStatus(agentId), firefliesStatus(agentId), !transcripts.needsKey());
-    }
-
-    /** Verifies the key with Fireflies, then saves it sealed. A key Fireflies refuses is never saved. */
-    @Transactional
-    public Fireflies connectFireflies(String agentId, String apiKey) {
-        if (!cipher.isConfigured()) {
-            throw new MeetingSourceException.NotConnected("Saving a Fireflies key is not set up for this deployment");
-        }
-        TranscriptPort.Account account = transcripts.account(apiKey.strip());
-        CredentialCipherPort.Encrypted sealed = cipher.encrypt(apiKey.strip());
-        Instant now = clock.instant();
-        connections.findByAgentIdAndProviderAndDisconnectedAtIsNull(agentId, CaseMeetingNote.FIREFLIES).ifPresentOrElse(
-            existing -> existing.replace(sealed, account.email(), account.name(), now),
-            () -> connections.save(MeetingSourceConnection.connect(agentId, sealed, account.email(), account.name(), now)));
-        return new Fireflies(FirefliesState.CONNECTED, account.email(), now, null);
-    }
-
-    @Transactional
-    public void disconnectFireflies(String agentId) {
-        connections.findByAgentIdAndProviderAndDisconnectedAtIsNull(agentId, CaseMeetingNote.FIREFLIES)
-            .ifPresent(connection -> connection.disconnect(clock.instant()));
-    }
-
-    /** The agent's Fireflies key opened for one call. The seed provider needs none. */
-    @Transactional
-    public FirefliesAccess firefliesAccess(String agentId) {
-        if (!transcripts.needsKey()) {
-            TranscriptPort.Account demo = transcripts.account(null);
-            return new FirefliesAccess(null, demo.email(), demo.name());
-        }
-        MeetingSourceConnection connection = connections.findByAgentIdAndProviderAndDisconnectedAtIsNull(agentId, CaseMeetingNote.FIREFLIES)
-            .orElseThrow(() -> new MeetingSourceException.NotConnected("Connect your Fireflies key first"));
-        connection.recordUse(clock.instant());
-        return new FirefliesAccess(cipher.decrypt(connection.credentialEncrypted(), connection.keyId()),
-            connection.accountEmail(), connection.accountName());
+        return new Sources(calendarStatus(agentId), !calendar.needsGoogleAccess());
     }
 
     /** Starts connecting the agent's Google Calendar, on its own consent and not through Gmail. */
@@ -205,17 +154,5 @@ public class MeetingSourceService {
             return new Calendar(CalendarState.CONNECTED, gmail.emailAddress(), gmail.connectedAt(), null, true);
         }
         return new Calendar(CalendarState.NOT_CONNECTED, null, null, null, false);
-    }
-
-    private Fireflies firefliesStatus(String agentId) {
-        if (!transcripts.needsKey()) {
-            return new Fireflies(FirefliesState.CONNECTED, transcripts.account(null).email(), null, null);
-        }
-        if (!cipher.isConfigured()) {
-            return new Fireflies(FirefliesState.NOT_CONFIGURED, null, null, null);
-        }
-        return connections.findByAgentIdAndProviderAndDisconnectedAtIsNull(agentId, CaseMeetingNote.FIREFLIES)
-            .map(c -> new Fireflies(FirefliesState.CONNECTED, c.accountEmail(), c.connectedAt(), c.lastUsedAt()))
-            .orElseGet(() -> new Fireflies(FirefliesState.NOT_CONNECTED, null, null, null));
     }
 }

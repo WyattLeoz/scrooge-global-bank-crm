@@ -21,13 +21,13 @@ comment on that issue with:
   [Cloud operations](operations.md)). Use desktop Chrome.
 - **Accounts:** one Agent account, one Admin account, and a second Agent for the handover step (J4).
   You need an authenticator app for each sign-in.
-- **Google test account** (sections G and H only): a Google account added as a test user on the OAuth
+- **Google test account** (sections G, H and I only): a Google account added as a test user on the OAuth
   consent screen of the Google Cloud project that owns dev's Gmail OAuth client. Without that, Google
   refuses the connection. Calendar also needs the setup in
   [Meeting notes](../services/client-request-case-management/setup.md#meeting-notes).
 - **AI actions are paid Bedrock calls.** Run each one only as often as the step says: Add to memory and
-  Debrief suggestions, Draft reply, document checks, AI-drafted priority rules, email sorting and Ask
-  the Lake.
+  Debrief suggestions, Add to case, Draft reply, document checks, AI-drafted priority rules, email
+  sorting and Ask the Lake.
 - **Synthetic data only.** Start everything you type with `E2E:` so it can be found and cleaned up. Use
   `@example.com` emails, except where a step needs your Google test account.
 
@@ -152,19 +152,25 @@ comment on that issue with:
 - [ ] **H3** Add an event with a client as a guest that ended an hour ago. **Expect:** Overview asks you
   to debrief it; **Debrief** opens Add to memory for that client and day; **Nothing to add** puts it
   away, and it is not asked again.
-- [ ] **H4** Optional, needs a Fireflies key: on a case, **Find meetings**, then **Add to case**.
-  **Expect:** facts with the client's exact words and the time in the recording; the transcript is not
-  stored.
+- [ ] **H4** On a case for a client from H2, **Find meetings**. **Expect:** that client's past Calendar
+  meetings, marked "Calendar only"; none can be added without the notetaker (section I).
 
 ## I. AI notetaker (preview)
 
-Only while dev's `enable_notetaker` switch is on. It has not yet been tried in a real call.
+Only while dev's `enable_notetaker` switch is on. It has not yet been tried in a real call. Whoever
+plays the client joins the call under the client's name on their record, such as "Jane" for Jane Tan.
 
 - [ ] **I1** For a Google Meet event with one client, within 15 minutes of its start, confirm the client
   agreed and send the notetaker. **Expect:** "Scrooge notetaker" asks to join, and someone in the call
   admits it.
-- [ ] **I2** Talk for a minute, then end the call. **Expect:** the debrief prompt offers **Read the
-  transcript**, which opens Add to memory with it filled in.
+- [ ] **I2** As the client, say "E2E: I was charged twice for $45.90 at NTUC and my card is still with
+  me", then end the call. Before you debrief it, open a dispute case for that client, **Find
+  meetings**, then **Add to case** on the meeting marked "Transcript", once. **Expect:** facts with the
+  client's exact words and the time in the call, and $45.90 among the amounts; the timeline says the
+  meeting was added. The transcript is not stored on the case.
+- [ ] **I3** Now answer the debrief prompt. **Expect:** it offers **Read the transcript**, which opens
+  Add to memory with it filled in. Once the debrief is saved, Find meetings lists that meeting as
+  "Calendar only": the transcript is deleted.
 
 ## J. Admin
 

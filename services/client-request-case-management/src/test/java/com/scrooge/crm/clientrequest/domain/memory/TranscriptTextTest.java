@@ -2,7 +2,7 @@ package com.scrooge.crm.clientrequest.domain.memory;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.Sentence;
+import com.scrooge.crm.clientrequest.domain.meetings.Sentence;
 import org.junit.jupiter.api.Test;
 
 class TranscriptTextTest {

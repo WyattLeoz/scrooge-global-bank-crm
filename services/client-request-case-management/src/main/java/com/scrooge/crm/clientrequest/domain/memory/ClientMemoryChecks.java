@@ -3,7 +3,7 @@ package com.scrooge.crm.clientrequest.domain.memory;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
 import com.scrooge.crm.clientrequest.domain.classification.KeywordClassifier;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingFactChecks;
-import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.Sentence;
+import com.scrooge.crm.clientrequest.domain.meetings.Sentence;
 import com.scrooge.crm.clientrequest.domain.memory.MemoryDates.When;
 import java.time.LocalDate;
 import java.util.ArrayList;

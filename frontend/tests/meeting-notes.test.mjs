@@ -66,14 +66,14 @@ test('lookup states say why in plain words', () => {
   assert.equal(lookupMessage({ status: 'OK', message: null }), null);
   assert.equal(lookupMessage({ status: 'NOT_RUN', message: null }), null);
   assert.match(lookupMessage({ status: 'NO_CLIENT_EMAIL', message: null }), /no client email/);
-  assert.equal(lookupMessage({ status: 'PARTIAL', message: 'Fireflies: limiting requests.' }), 'Fireflies: limiting requests.');
+  assert.equal(
+    lookupMessage({ status: 'PARTIAL', message: 'Google Calendar: Google Calendar could not be reached.' }),
+    'Google Calendar: Google Calendar could not be reached.',
+  );
 });
 
 test('built-in example meetings are not described as a connection', () => {
-  assert.equal(
-    BUILT_IN_MEETINGS_TEXT,
-    'This environment uses built-in example meetings. No Google Calendar or Fireflies account is connected.',
-  );
+  assert.equal(BUILT_IN_MEETINGS_TEXT, 'This environment uses built-in example meetings. No Google Calendar account is connected.');
 });
 
 test('a recording is either a transcript or calendar only', () => {

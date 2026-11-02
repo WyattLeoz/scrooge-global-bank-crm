@@ -178,9 +178,6 @@ public class GlobalExceptionHandler {
         if (exception instanceof MeetingSourceException.NotConnected) {
             return respond(HttpStatus.CONFLICT, "meeting-source-not-connected", "Meeting source not connected", exception.getMessage(), request);
         }
-        if (exception instanceof MeetingSourceException.Rejected) {
-            return respond(HttpStatus.UNPROCESSABLE_ENTITY, "meeting-source-rejected", "Meeting source refused the key", exception.getMessage(), request);
-        }
         log.warn("meeting source unavailable: {}", exception.getMessage());
         return respond(HttpStatus.SERVICE_UNAVAILABLE, "meeting-source-unavailable", "Meeting source unavailable", exception.getMessage(), request);
     }

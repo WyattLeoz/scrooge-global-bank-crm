@@ -9,8 +9,10 @@ import com.scrooge.crm.clientrequest.domain.RequirementStatus;
 import com.scrooge.crm.clientrequest.domain.context.ClientRecordsException;
 import com.scrooge.crm.clientrequest.domain.context.ClientRecordsPort;
 import com.scrooge.crm.clientrequest.domain.meetings.CalendarPort.CalendarEvent;
-import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.Transcript;
-import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.TranscriptSummary;
+import com.scrooge.crm.clientrequest.domain.notetaker.MeetingNotetaker;
+import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerPort.Line;
+import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerService;
+import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerTranscripts;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -24,35 +26,39 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 /**
- * Meetings on a case: finding the client's meetings in the agent's Calendar and Fireflies (nothing is stored by looking),
- * and adding one. Adding reads that one transcript, has the model pick out case facts, checks them in code and stores only
- * what passed; the transcript is dropped. Not transactional: the provider and model calls happen without a database
- * connection held, and {@link MeetingNoteStore} writes the note and its timeline entry together.
+ * Meetings on a case: finding the client's meetings in the agent's Calendar, and the ones the AI notetaker heard whose
+ * transcript it still holds (nothing is stored by looking), and adding one of those. Adding reads that one transcript, has
+ * the model pick out case facts, checks them in code and stores only what passed; the transcript is never stored here, and
+ * the notetaker deletes it once the agent answers the debrief prompt or 48 hours after the meeting. Not transactional: the
+ * notetaker, Calendar and model calls happen without a database connection held, and {@link MeetingNoteStore} writes the
+ * note and its timeline entry together.
  */
 @Service
 public class MeetingNoteService {
 
     static final Duration LOOK_BACK_BEFORE_CASE = Duration.ofDays(30);
     static final Duration LOOK_AHEAD = Duration.ofDays(14);
+    /** A meeting the Calendar no longer shows, such as one deleted since, is still listed under this title. */
+    static final String UNTITLED = "Google Meet call";
 
     private final CaseService cases;
     private final ClientRecordsPort records;
     private final MeetingSourceService sources;
     private final CalendarPort calendar;
-    private final TranscriptPort transcripts;
+    private final NotetakerService notetakers;
     private final MeetingFactExtractor extractor;
     private final MeetingNoteStore store;
     private final CaseMeetingNoteRepository notes;
     private final Clock clock;
 
     public MeetingNoteService(CaseService cases, ClientRecordsPort records, MeetingSourceService sources, CalendarPort calendar,
-                              TranscriptPort transcripts, MeetingFactExtractor extractor, MeetingNoteStore store,
+                              NotetakerService notetakers, MeetingFactExtractor extractor, MeetingNoteStore store,
                               CaseMeetingNoteRepository notes, Clock clock) {
         this.cases = cases;
         this.records = records;
         this.sources = sources;
         this.calendar = calendar;
-        this.transcripts = transcripts;
+        this.notetakers = notetakers;
         this.extractor = extractor;
         this.store = store;
         this.notes = notes;
@@ -64,7 +70,7 @@ public class MeetingNoteService {
     public record Lookup(LookupStatus status, String message) {
     }
 
-    /** A past meeting with the client. {@code transcriptId} is null when only the Calendar knows of it. */
+    /** A past meeting with the client. {@code transcriptId}, the notetaker's id, is null when only the Calendar knows of it. */
     public record Candidate(String transcriptId, String title, Instant startedAt, Integer durationSeconds, boolean hasTranscript,
                             boolean alreadyAdded) {
     }
@@ -78,7 +84,7 @@ public class MeetingNoteService {
     public record Added(CaseMeetingNote note, boolean created) {
     }
 
-    /** The case's stored notes, and with {@code find} the client's meetings from the agent's own Calendar and Fireflies. */
+    /** The case's stored notes, and with {@code find} the client's meetings from the agent's own Calendar and notetaker. */
     public Overview overview(String caseNumber, String agentId, boolean find) {
         CaseDetail detail = cases.get(caseNumber, agentId);
         RequestCase requestCase = detail.view().requestCase();
@@ -99,35 +105,32 @@ public class MeetingNoteService {
         return lookup(requestCase, agentId, email.address(), stored);
     }
 
-    /** Reads one of the client's recordings, keeps the checked facts as a note on the case, and drops the transcript. */
-    public Added add(String caseNumber, String agentId, String transcriptId) {
+    /** Reads what the notetaker heard in one of the client's meetings and keeps the checked facts as a note on the case. */
+    public Added add(String caseNumber, String agentId, UUID notetakerId) {
         RequestCase requestCase = cases.openCase(caseNumber, agentId);
-        Optional<CaseMeetingNote> existing = notes.findByCaseIdAndExternalMeetingIdAndRemovedAtIsNull(requestCase.id(), transcriptId);
+        String meetingId = notetakerId.toString();
+        Optional<CaseMeetingNote> existing = notes.findByCaseIdAndExternalMeetingIdAndRemovedAtIsNull(requestCase.id(), meetingId);
         if (existing.isPresent()) {
             return new Added(existing.get(), false);
         }
         if (!extractor.isEnabled()) {
             throw new MeetingNoteException.ModelOff();
         }
-        ClientEmail client = clientEmail(requestCase);
-        if (client.address() == null) {
-            throw new MeetingNoteException.NoClientEmail();
-        }
-        MeetingSourceService.FirefliesAccess access = sources.firefliesAccess(agentId);
-        Transcript transcript = transcripts.transcript(access.key(), transcriptId);
-        if (!includes(transcript, client.address())) {
+        NotetakerService.Heard heard = notetakers.heard(agentId, notetakerId);
+        MeetingNotetaker notetaker = heard.notetaker();
+        if (requestCase.clientRef() == null || !requestCase.clientRef().strip().equalsIgnoreCase(notetaker.clientId())) {
             throw new MeetingNoteException.NotClientMeeting();
         }
-        MeetingFactChecks.Speakers speakers = new MeetingFactChecks.Speakers(access.accountName(), access.accountEmail(),
-            transcript.organizerEmail(), client.address());
-        if (!speakers.isKnown()) {
-            throw new MeetingNoteException.Unreadable();
+        MeetingFactChecks.Speakers speakers = new MeetingFactChecks.Speakers(heard.clientName());
+        if (heard.speakers().stream().noneMatch(speakers::isClient)) {
+            throw new MeetingNoteException.ClientNotHeard();
         }
-        MeetingFacts facts = extractor.extract(requestCase.category(), pending(cases.get(caseNumber, agentId)), transcript.sentences(), speakers)
-            .orElseThrow(MeetingNoteException.Unreadable::new);
-        TranscriptSummary summary = transcript.summary();
-        MeetingNoteStore.Saved saved = store.add(caseNumber, agentId, new CaseMeetingNote.Meeting(summary.id(), summary.calendarEventId(),
-            summary.title(), summary.startedAt(), summary.durationSeconds(), summary.url()), facts, extractor.modelId());
+        MeetingFacts facts = extractor.extract(requestCase.category(), pending(cases.get(caseNumber, agentId)), sentences(heard.lines()),
+            speakers).orElseThrow(MeetingNoteException.Unreadable::new);
+        Optional<CalendarEvent> event = event(requestCase, agentId, notetaker);
+        MeetingNoteStore.Saved saved = store.add(caseNumber, agentId, new CaseMeetingNote.Meeting(meetingId, notetaker.eventId(),
+            event.map(CalendarEvent::title).orElse(UNTITLED), event.map(CalendarEvent::start).orElse(notetaker.sentAt()),
+            length(heard.lines()), null), facts, extractor.modelId());
         return new Added(saved.note(), saved.created());
     }
 
@@ -139,41 +142,67 @@ public class MeetingNoteService {
         Instant now = clock.instant();
         Instant from = requestCase.createdAt().minus(LOOK_BACK_BEFORE_CASE);
         Instant to = now.plus(LOOK_AHEAD);
-        List<String> problems = new ArrayList<>();
         List<CalendarEvent> events = List.of();
-        List<TranscriptSummary> found = List.of();
-        boolean calendarOk = false;
-        boolean firefliesOk = false;
+        String problem = null;
         try {
             events = calendar.events(sources.calendarAccessToken(agentId).orElse(null), email, from, to);
-            calendarOk = true;
         } catch (MeetingSourceException e) {
-            problems.add(sentence("Google Calendar: " + e.getMessage()));
+            problem = sentence("Google Calendar: " + e.getMessage());
         }
-        try {
-            MeetingSourceService.FirefliesAccess access = sources.firefliesAccess(agentId);
-            found = transcripts.transcripts(access.key(), email, from, now);
-            firefliesOk = true;
-        } catch (MeetingSourceException e) {
-            problems.add(sentence("Fireflies: " + e.getMessage()));
-        }
+        // A meeting that ended since the agent's meetings were last read is asked about first, so it is listed.
+        notetakers.refresh(agentId);
+        List<MeetingNotetaker> heard = notetakers.transcripts(agentId, requestCase.clientRef()).stream()
+            .filter(n -> !n.sentAt().isBefore(from)).toList();
         Set<String> added = stored.stream().map(CaseMeetingNote::externalMeetingId).collect(Collectors.toSet());
         List<Candidate> candidates = new ArrayList<>();
-        for (TranscriptSummary t : found) {
-            candidates.add(new Candidate(t.id(), t.title(), t.startedAt(), t.durationSeconds(), true, added.contains(t.id())));
+        for (MeetingNotetaker n : heard) {
+            Optional<CalendarEvent> event = events.stream().filter(e -> e.id().equals(n.eventId())).findFirst();
+            candidates.add(new Candidate(n.id().toString(), event.map(CalendarEvent::title).orElse(UNTITLED),
+                event.map(CalendarEvent::start).orElse(n.sentAt()), event.map(MeetingNoteService::seconds).orElse(null), true,
+                added.contains(n.id().toString())));
         }
+        Set<String> withTranscript = heard.stream().map(MeetingNotetaker::eventId).collect(Collectors.toSet());
         for (CalendarEvent event : events) {
-            boolean past = !event.start().isAfter(now);
-            if (past && found.stream().noneMatch(t -> MeetingMatching.sameMeeting(event, t))) {
-                Integer seconds = event.end() == null ? null : (int) Duration.between(event.start(), event.end()).toSeconds();
-                candidates.add(new Candidate(null, event.title(), event.start(), seconds, false, false));
+            if (!event.start().isAfter(now) && !withTranscript.contains(event.id())) {
+                candidates.add(new Candidate(null, event.title(), event.start(), seconds(event), false, false));
             }
         }
         candidates.sort(Comparator.comparing(Candidate::startedAt).reversed());
         NextMeeting next = events.stream().filter(e -> e.start().isAfter(now)).findFirst()
             .map(e -> new NextMeeting(e.title(), e.start())).orElse(null);
-        LookupStatus status = calendarOk && firefliesOk ? LookupStatus.OK : calendarOk || firefliesOk ? LookupStatus.PARTIAL : LookupStatus.UNAVAILABLE;
-        return new Overview(stored, candidates, next, new Lookup(status, problems.isEmpty() ? null : String.join(" ", problems)));
+        LookupStatus status = problem == null ? LookupStatus.OK : notetakers.isEnabled() ? LookupStatus.PARTIAL : LookupStatus.UNAVAILABLE;
+        return new Overview(stored, candidates, next, new Lookup(status, problem));
+    }
+
+    /** The Calendar event the notetaker was sent to, for its title and start; empty when the Calendar can't say. */
+    private Optional<CalendarEvent> event(RequestCase requestCase, String agentId, MeetingNotetaker notetaker) {
+        String email = clientEmail(requestCase).address();
+        if (email == null) {
+            return Optional.empty();
+        }
+        try {
+            // The bot is sent from 15 minutes before the meeting starts, or during it.
+            return calendar.events(sources.calendarAccessToken(agentId).orElse(null), email, notetaker.sentAt().minus(Duration.ofDays(1)),
+                notetaker.sentAt().plus(Duration.ofHours(1))).stream().filter(e -> e.id().equals(notetaker.eventId())).findFirst();
+        } catch (MeetingSourceException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** The lines as the model reads them, earliest first, with the time each starts in the recording. */
+    private static List<Sentence> sentences(List<Line> lines) {
+        return lines.stream().filter(l -> l.text() != null && !l.text().isBlank()).sorted(Comparator.comparingDouble(Line::start))
+            .map(l -> new Sentence(NotetakerTranscripts.speaker(l), l.text().strip(), (int) Math.max(0, l.start()))).toList();
+    }
+
+    /** How long the notetaker heard the meeting for: until the last line ends. */
+    private static Integer length(List<Line> lines) {
+        double end = lines.stream().mapToDouble(l -> Math.max(l.start(), l.end())).max().orElse(0);
+        return end <= 0 ? null : (int) Math.ceil(end);
+    }
+
+    private static Integer seconds(CalendarEvent event) {
+        return event.end() == null ? null : (int) Duration.between(event.start(), event.end()).toSeconds();
     }
 
     /** Source messages arrive with or without a full stop; each is shown as its own sentence. */
@@ -198,12 +227,6 @@ public class MeetingNoteService {
         } catch (ClientRecordsException e) {
             return new ClientEmail(null, LookupStatus.UNAVAILABLE, "The client's email could not be read from Client Management. Try again shortly.");
         }
-    }
-
-    /** The recording lists the client, or the client organised it. */
-    private static boolean includes(Transcript transcript, String clientEmail) {
-        return transcript.participants().stream().anyMatch(p -> p.strip().equalsIgnoreCase(clientEmail))
-            || (transcript.organizerEmail() != null && transcript.organizerEmail().strip().equalsIgnoreCase(clientEmail));
     }
 
     private static List<RequirementCode> pending(CaseDetail detail) {

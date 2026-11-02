@@ -212,7 +212,6 @@ async function inboxStubs(page: Page) {
     route.fulfill({
       json: {
         calendar: { state: 'NOT_CONFIGURED', accountEmail: null, connectedAt: null, lastUsedAt: null, viaGmail: false },
-        fireflies: { state: 'NOT_CONFIGURED', accountEmail: null, connectedAt: null, lastUsedAt: null },
         builtIn: false,
       },
     }),
@@ -383,7 +382,8 @@ test('Agent manages connected apps in settings, and a return from Google lands t
   await page.getByRole('link', { name: 'Connected apps · 0 connected' }).click();
   await expect(page).toHaveURL(/\/app\/profile\/connected-apps$/);
   await expect(page.getByRole('heading', { name: 'Connected apps', level: 1 })).toBeVisible();
-  for (const name of ['Gmail', 'Google Calendar', 'Fireflies']) await expect(page.getByRole('heading', { name, level: 3 })).toBeVisible();
+  for (const name of ['Gmail', 'Google Calendar']) await expect(page.getByRole('heading', { name, level: 3 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Fireflies' })).toHaveCount(0);
   await expect(page.getByRole('navigation').getByRole('link', { name: 'Connected apps' })).toBeVisible();
 
   // Google's consent screen sends the agent back to the inbox, which passes them on.

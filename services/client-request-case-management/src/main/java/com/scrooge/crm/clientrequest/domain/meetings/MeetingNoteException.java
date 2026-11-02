@@ -21,7 +21,14 @@ public abstract class MeetingNoteException extends RuntimeException {
         }
     }
 
-    /** The meeting does not include the case's client. */
+    /** No speaker in the meeting goes by the client's name, so nothing they said can be told apart. */
+    public static final class ClientNotHeard extends MeetingNoteException {
+        public ClientNotHeard() {
+            super("No one in this meeting spoke under the client's name, so their words could not be told apart. Nothing was saved.");
+        }
+    }
+
+    /** The meeting is not with the case's client. */
     public static final class NotClientMeeting extends MeetingNoteException {
         public NotClientMeeting() {
             super("That meeting does not include this case's client.");

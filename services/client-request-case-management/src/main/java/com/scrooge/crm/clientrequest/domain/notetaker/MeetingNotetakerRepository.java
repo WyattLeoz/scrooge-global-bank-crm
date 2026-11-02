@@ -17,6 +17,9 @@ public interface MeetingNotetakerRepository extends JpaRepository<MeetingNotetak
 
     List<MeetingNotetaker> findByAgentIdAndEventIdIn(String agentId, Collection<String> eventIds);
 
+    List<MeetingNotetaker> findByAgentIdAndClientIdAndStatusAndPurgedAtIsNullOrderBySentAtDesc(String agentId, String clientId,
+        MeetingNotetaker.Status status);
+
     /** The agent's bots still joining or in a call, sent since {@code since}, latest first. */
     List<MeetingNotetaker> findByAgentIdAndStatusInAndSentAtAfterOrderBySentAtDesc(String agentId,
         Collection<MeetingNotetaker.Status> statuses, Instant since, Limit limit);

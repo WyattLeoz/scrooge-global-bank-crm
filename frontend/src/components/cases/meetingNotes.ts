@@ -76,7 +76,11 @@ export function noMeetingsText(clientName: string): string {
   return `No meetings with ${clientName} were found in the last 30 days before this case or the next 14 days.`;
 }
 
-export const NO_NOTES_TEXT = 'Add a recorded meeting with this client to use what was said on the call.';
+export const NO_NOTES_TEXT = 'Add a meeting the notetaker heard with this client to use what was said on the call.';
+
+/** The notetaker deletes a transcript once the agent answers that meeting's debrief prompt, or 48 hours after the meeting. */
+export const NOTETAKER_WINDOW_TEXT =
+  'A meeting the notetaker heard can be added until you answer its debrief prompt, and for at most 48 hours after it ends.';
 
 export interface MeetingEvidence {
   quote: string;
@@ -127,5 +131,4 @@ export function lookupMessage(lookup: MeetingLookup): string | null {
   }
 }
 
-export const BUILT_IN_MEETINGS_TEXT =
-  'This environment uses built-in example meetings. No Google Calendar or Fireflies account is connected.';
+export const BUILT_IN_MEETINGS_TEXT = 'This environment uses built-in example meetings. No Google Calendar account is connected.';

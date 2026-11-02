@@ -1,71 +1,22 @@
 {
-  "agent": { "email": "rm@example.com", "name": "Relationship Manager" },
   "clients": {
     "jane.tan@example.com": {
-      "transcripts": [
-        {
-          "id": "seed-jane-double-charge",
-          "title": "Card charge call with Jane Tan",
-          "daysAgo": 3,
-          "durationMinutes": 6,
-          "calendarEventId": "seed-evt-jane-double-charge",
-          "organizerEmail": "rm@example.com",
-          "sentences": [
-            { "speaker": "Relationship Manager", "start": 3, "text": "Hello Jane, thanks for making time. I understand you have a question about a charge on your card." },
-            { "speaker": "Jane Tan", "start": 10, "text": "Yes, I was charged twice for the same purchase at Kopi Corner, S$89.90 each time, on the same afternoon." },
-            { "speaker": "Relationship Manager", "start": 22, "text": "Let me note that down. Do you still have your card with you?" },
-            { "speaker": "Jane Tan", "start": 28, "text": "My card is still with me, I have not lost it." },
-            { "speaker": "Jane Tan", "start": 35, "text": "I did not authorise the second payment, it looks like a duplicate charge." },
-            { "speaker": "Relationship Manager", "start": 45, "text": "Thank you. I will raise the dispute and check the transaction history for the two charges." },
-            { "speaker": "Jane Tan", "start": 58, "text": "Do I need to send you anything? I can email my card statement tonight." },
-            { "speaker": "Relationship Manager", "start": 66, "text": "A statement would help. I will email you a summary of the next steps by Friday." },
-            { "speaker": "Jane Tan", "start": 75, "text": "Great, thank you." }
-          ]
-        }
+      "past": [
+        { "id": "seed-evt-jane-double-charge", "title": "Card charge call with Jane Tan", "daysAgo": 3, "durationMinutes": 6 }
       ],
       "upcoming": [
         { "id": "seed-evt-jane-follow-up", "title": "Card dispute follow-up with Jane Tan", "startsInDays": 2, "minutes": 30 }
       ]
     },
     "bala.kumar@example.com": {
-      "transcripts": [
-        {
-          "id": "seed-bala-new-address",
-          "title": "Change of address call with Bala Kumar",
-          "daysAgo": 5,
-          "durationMinutes": 4,
-          "calendarEventId": "seed-evt-bala-new-address",
-          "organizerEmail": "rm@example.com",
-          "sentences": [
-            { "speaker": "Relationship Manager", "start": 4, "text": "Hi Bala, you wanted to update your address with us?" },
-            { "speaker": "Bala Kumar", "start": 12, "text": "Yes, I moved last month. My new address is 12 Orchard Lane, number 05-01, Singapore 238888." },
-            { "speaker": "Relationship Manager", "start": 25, "text": "Thank you. We will need proof of the new address, such as a recent utility bill or tenancy agreement." },
-            { "speaker": "Bala Kumar", "start": 38, "text": "I will email you my tenancy agreement this week." },
-            { "speaker": "Relationship Manager", "start": 46, "text": "Perfect. I will send you the secure upload instructions after this call." },
-            { "speaker": "Bala Kumar", "start": 55, "text": "Also my phone number stays the same." }
-          ]
-        }
+      "past": [
+        { "id": "seed-evt-bala-new-address", "title": "Change of address call with Bala Kumar", "daysAgo": 5, "durationMinutes": 4 }
       ],
       "upcoming": []
     },
     "chen.wei@example.com": {
-      "transcripts": [
-        {
-          "id": "seed-chen-stolen-card",
-          "title": "Unrecognised charge call with Chen Wei",
-          "daysAgo": 2,
-          "durationMinutes": 5,
-          "calendarEventId": "seed-evt-chen-stolen-card",
-          "organizerEmail": "rm@example.com",
-          "sentences": [
-            { "speaker": "Relationship Manager", "start": 3, "text": "Good morning Chen, I saw your message about a charge you do not recognise." },
-            { "speaker": "Chen Wei", "start": 11, "text": "Yes, there is a charge of S$320.00 at an online electronics shop on the 5th that I did not make." },
-            { "speaker": "Chen Wei", "start": 24, "text": "I think my card was stolen last week, I have not had it since Tuesday." },
-            { "speaker": "Relationship Manager", "start": 36, "text": "I am sorry to hear that. I will arrange to block the card first and then look into the charge." },
-            { "speaker": "Chen Wei", "start": 48, "text": "Please do. I also want to know how long a replacement card will take." },
-            { "speaker": "Relationship Manager", "start": 58, "text": "I will confirm the timing for you and email you." }
-          ]
-        }
+      "past": [
+        { "id": "seed-evt-chen-stolen-card", "title": "Unrecognised charge call with Chen Wei", "daysAgo": 2, "durationMinutes": 5 }
       ],
       "upcoming": []
     }

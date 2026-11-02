@@ -1,7 +1,8 @@
 package com.scrooge.crm.clientrequest.api.dto;
 
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.NotNull;
+import java.util.UUID;
 
-public record AddMeetingNoteRequest(@NotBlank @Size(max = 200) String firefliesTranscriptId) {
+/** {@code transcriptId}: a meeting the notetaker heard, as the case's meeting lookup lists it. */
+public record AddMeetingNoteRequest(@NotNull UUID transcriptId) {
 }

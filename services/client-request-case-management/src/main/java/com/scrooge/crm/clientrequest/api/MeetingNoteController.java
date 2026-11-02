@@ -32,7 +32,7 @@ public class MeetingNoteController {
         this.meetings = meetings;
     }
 
-    /** Stored notes; with {@code find=true} also the client's meetings from the agent's Calendar and Fireflies. Nothing is stored. */
+    /** Stored notes; with {@code find=true} also the client's meetings from the agent's Calendar and notetaker. Nothing is stored. */
     @GetMapping
     MeetingNotesResponse list(@PathVariable String caseNumber, @RequestParam(defaultValue = "false") boolean find, Authentication caller) {
         return MeetingNotesResponse.from(meetings.overview(caseNumber, caller.getName(), find));
@@ -42,7 +42,7 @@ public class MeetingNoteController {
     @PostMapping
     ResponseEntity<MeetingNoteResponse> add(@PathVariable String caseNumber, @Valid @RequestBody AddMeetingNoteRequest request,
                                             Authentication caller) {
-        MeetingNoteService.Added added = meetings.add(caseNumber, caller.getName(), request.firefliesTranscriptId().strip());
+        MeetingNoteService.Added added = meetings.add(caseNumber, caller.getName(), request.transcriptId());
         return ResponseEntity.status(added.created() ? HttpStatus.CREATED : HttpStatus.OK).body(MeetingNoteResponse.from(added.note()));
     }
 

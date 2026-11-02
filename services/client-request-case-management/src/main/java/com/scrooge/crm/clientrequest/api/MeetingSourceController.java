@@ -1,12 +1,10 @@
 package com.scrooge.crm.clientrequest.api;
 
-import com.scrooge.crm.clientrequest.api.dto.ConnectFirefliesRequest;
 import com.scrooge.crm.clientrequest.api.dto.ConnectResponse;
 import com.scrooge.crm.clientrequest.api.dto.MeetingSourcesResponse;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxConnectionService;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceService;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
@@ -16,15 +14,13 @@ import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The agent's own meeting sources: Google Calendar, connected here with its own consent, and the Fireflies
- * key. Agents only: the staff read guard refuses everyone else.
+ * The agent's own meeting source: Google Calendar, connected here with its own consent. Agents only: the staff
+ * read guard refuses everyone else.
  */
 @RestController
 @RequestMapping("/api/v1/mailbox/meeting-sources")
@@ -43,18 +39,6 @@ public class MeetingSourceController {
     @GetMapping
     MeetingSourcesResponse status(Authentication caller) {
         return MeetingSourcesResponse.from(sources.sources(caller.getName()));
-    }
-
-    /** Verified with Fireflies before it is saved; a key Fireflies refuses answers 422 and is not kept. */
-    @PutMapping("/fireflies")
-    MeetingSourcesResponse.Fireflies connectFireflies(@Valid @RequestBody ConnectFirefliesRequest request, Authentication caller) {
-        return MeetingSourcesResponse.from(sources.connectFireflies(caller.getName(), request.apiKey()));
-    }
-
-    @DeleteMapping("/fireflies")
-    ResponseEntity<Void> disconnectFireflies(Authentication caller) {
-        sources.disconnectFireflies(caller.getName());
-        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/calendar/connect")

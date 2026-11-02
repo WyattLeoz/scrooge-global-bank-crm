@@ -9,22 +9,20 @@ const gmailOn = {
   lastFetchedAt: '2026-10-02T00:00:00Z',
 };
 const gmailOff = { state: 'NOT_CONNECTED', emailAddress: null, connectedAt: null, lastFetchedAt: null };
-const sources = (calendar = {}, fireflies = {}, builtIn = false) => ({
+const sources = (calendar = {}, builtIn = false) => ({
   calendar: { state: 'NOT_CONNECTED', accountEmail: null, connectedAt: null, lastUsedAt: null, viaGmail: false, ...calendar },
-  fireflies: { state: 'NOT_CONNECTED', accountEmail: null, connectedAt: null, lastUsedAt: null, ...fireflies },
   builtIn,
 });
 const byId = (rows, id) => rows.find((r) => r.id === id);
 
-test('the panel lists Gmail, Google Calendar and Fireflies with their one-line descriptions and what uses them', () => {
+test('the panel lists Gmail and Google Calendar with their one-line descriptions and what uses them', () => {
   const rows = connectorRows(gmailOff, sources());
 
   assert.deepEqual(
     rows.map((r) => [r.id, r.name, r.description, r.usedBy]),
     [
       ['gmail', 'Gmail', 'Client emails become cases.', 'Request inbox and replies to clients'],
-      ['calendar', 'Google Calendar', 'Meetings with your clients.', 'Meeting notes on cases'],
-      ['fireflies', 'Fireflies', 'Call transcripts; only checked facts are kept.', 'Meeting notes on cases'],
+      ['calendar', 'Google Calendar', 'Meetings with your clients.', 'Meeting briefs, the notetaker and meeting notes on cases'],
     ],
   );
 });
@@ -43,26 +41,18 @@ test('nothing connected: grey pills and a Connect button on every row', () => {
     [
       ['NOT CONNECTED', 'Connect'],
       ['NOT CONNECTED', 'Connect'],
-      ['NOT CONNECTED', 'Connect'],
     ],
   );
 });
 
 test('connected rows show the account, when they were last used and a Disconnect button', () => {
-  const rows = connectorRows(
-    gmailOn,
-    sources(
-      { state: 'CONNECTED', accountEmail: 'cal@example.com', lastUsedAt: '2026-10-03T00:00:00Z' },
-      { state: 'CONNECTED', accountEmail: 'ff@example.com', lastUsedAt: '2026-10-04T00:00:00Z' },
-    ),
-  );
+  const rows = connectorRows(gmailOn, sources({ state: 'CONNECTED', accountEmail: 'cal@example.com', lastUsedAt: '2026-10-03T00:00:00Z' }));
 
   assert.deepEqual(
     rows.map((r) => [r.pill, r.action, r.account, r.syncedAt]),
     [
       ['CONNECTED', 'Disconnect', 'agent@example.com', '2026-10-02T00:00:00Z'],
       ['CONNECTED', 'Disconnect', 'cal@example.com', '2026-10-03T00:00:00Z'],
-      ['CONNECTED', 'Disconnect', 'ff@example.com', '2026-10-04T00:00:00Z'],
     ],
   );
 });
@@ -71,7 +61,7 @@ test('a connection Google no longer accepts shows RECONNECT with a Reconnect but
   const rows = connectorRows({ ...gmailOn, state: 'NEEDS_REAUTH' }, sources({ state: 'RECONNECT', accountEmail: 'cal@example.com' }));
 
   assert.deepEqual(
-    rows.slice(0, 2).map((r) => [r.pill, r.action]),
+    rows.map((r) => [r.pill, r.action]),
     [
       ['RECONNECT', 'Reconnect'],
       ['RECONNECT', 'Reconnect'],
@@ -97,16 +87,10 @@ test('an older Gmail grant that holds Calendar shows connected but offers Connec
   assert.match(calendar.note, /Gmail permission/);
 });
 
-test('built-in example meetings count as connected and offer nothing to change', () => {
-  const rows = connectorRows(gmailOff, sources({ state: 'CONNECTED' }, { state: 'CONNECTED', accountEmail: 'rm@example.com' }, true));
+test('a built-in example calendar counts as connected and offers nothing to change', () => {
+  const calendar = byId(connectorRows(gmailOff, sources({ state: 'CONNECTED' }, true)), 'calendar');
 
-  assert.deepEqual(
-    rows.slice(1).map((r) => [r.pill, r.action]),
-    [
-      ['CONNECTED', null],
-      ['CONNECTED', null],
-    ],
-  );
+  assert.deepEqual([calendar.pill, calendar.action], ['CONNECTED', null]);
 });
 
 test('while loading, or when a deployment is not set up, a row offers nothing', () => {
@@ -115,20 +99,19 @@ test('while loading, or when a deployment is not set up, a row offers nothing', 
     [
       ['NOT CONNECTED', null],
       ['NOT CONNECTED', null],
-      ['NOT CONNECTED', null],
     ],
   );
-  const unset = connectorRows({ ...gmailOff, state: 'NOT_CONFIGURED' }, sources({ state: 'NOT_CONFIGURED' }, { state: 'NOT_CONFIGURED' }));
+  const unset = connectorRows({ ...gmailOff, state: 'NOT_CONFIGURED' }, sources({ state: 'NOT_CONFIGURED' }));
   assert.deepEqual(
     unset.map((r) => r.action),
-    [null, null, null],
+    [null, null],
   );
 });
 
-test('rows carry display fields only, never a key', () => {
-  const rows = connectorRows(gmailOn, sources({}, { state: 'CONNECTED', apiKey: 'secret-key-123' }));
+test('rows carry display fields only, never a token', () => {
+  const rows = connectorRows(gmailOn, sources({ state: 'CONNECTED', refreshToken: 'secret-token-123' }));
 
-  assert.doesNotMatch(JSON.stringify(rows), /secret-key-123/);
+  assert.doesNotMatch(JSON.stringify(rows), /secret-token-123/);
 });
 
 test('the status line reads "Connected as <account> · Synced <relative time>"', () => {
@@ -149,13 +132,11 @@ test('the button hint counts connected sources and flags any that need attention
     label: 'Connected apps · 0 connected',
   });
 
-  const three = connectorsHint(connectorRows(gmailOn, sources({ state: 'CONNECTED' }, { state: 'CONNECTED' })));
-  assert.deepEqual(three, { connected: 3, needsAttention: false, label: 'Connected apps · 3 connected' });
+  const both = connectorsHint(connectorRows(gmailOn, sources({ state: 'CONNECTED' })));
+  assert.deepEqual(both, { connected: 2, needsAttention: false, label: 'Connected apps · 2 connected' });
 
-  const reconnect = connectorsHint(
-    connectorRows({ ...gmailOn, state: 'NEEDS_REAUTH' }, sources({ state: 'CONNECTED' }, { state: 'CONNECTED' })),
-  );
-  assert.deepEqual(reconnect, { connected: 2, needsAttention: true, label: 'Connected apps · 2 connected' });
+  const reconnect = connectorsHint(connectorRows({ ...gmailOn, state: 'NEEDS_REAUTH' }, sources({ state: 'CONNECTED' })));
+  assert.deepEqual(reconnect, { connected: 1, needsAttention: true, label: 'Connected apps · 1 connected' });
 });
 
 test('coming back from Google says what happened for the source that was connected', () => {

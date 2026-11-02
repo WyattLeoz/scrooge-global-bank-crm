@@ -16,7 +16,6 @@ import com.scrooge.crm.clientrequest.domain.mailbox.MailboxConnectionService;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxOAuthStateRepository;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceService.CalendarState;
-import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceService.FirefliesState;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -34,14 +33,12 @@ class MeetingSourceServiceTest {
     final MailboxAuthorizationPort authorization = mock(MailboxAuthorizationPort.class);
     final CredentialCipherPort cipher = mock(CredentialCipherPort.class);
     final MeetingSourceConnectionRepository connections = mock(MeetingSourceConnectionRepository.class);
-    final TranscriptPort transcripts = mock(TranscriptPort.class);
     final CalendarPort calendar = mock(CalendarPort.class);
     final MeetingSourceService service = new MeetingSourceService(Clock.fixed(NOW, ZoneOffset.UTC), cipher, mailbox, authorization,
-        connections, transcripts, calendar);
+        connections, calendar);
 
     MeetingSourceServiceTest() {
         when(calendar.needsGoogleAccess()).thenReturn(true);
-        when(transcripts.needsKey()).thenReturn(true);
         when(cipher.isConfigured()).thenReturn(true);
         when(mailbox.isConfigured()).thenReturn(true);
         when(connections.findByAgentIdAndProviderAndDisconnectedAtIsNull(any(), any())).thenReturn(Optional.empty());
@@ -123,7 +120,7 @@ class MeetingSourceServiceTest {
         MailboxConnectionService realMailbox = new MailboxConnectionService(Clock.fixed(NOW, ZoneOffset.UTC), authorization, cipher,
             stored, mock(MailboxOAuthStateRepository.class));
         MeetingSourceService real = new MeetingSourceService(Clock.fixed(NOW, ZoneOffset.UTC), cipher, realMailbox, authorization,
-            connections, transcripts, calendar);
+            connections, calendar);
 
         assertThat(real.sources("agent-1").calendar().state()).isEqualTo(CalendarState.NOT_CONNECTED);
         assertThatThrownBy(() -> real.calendarAccessToken("agent-1")).isInstanceOf(MeetingSourceException.NotConnected.class);
@@ -238,13 +235,6 @@ class MeetingSourceServiceTest {
     }
 
     @Test
-    void firefliesIsNotConnectedUntilAKeyIsSaved() {
-        gmailIs(MailboxConnectionService.State.NOT_CONNECTED, false);
-
-        assertThat(service.sources("agent-1").fireflies().state()).isEqualTo(FirefliesState.NOT_CONNECTED);
-    }
-
-    @Test
     void realSourcesAreNotBuiltIn() {
         gmailIs(MailboxConnectionService.State.CONNECTED, true);
 
@@ -253,44 +243,8 @@ class MeetingSourceServiceTest {
 
     @Test
     void theSeedProviderIsBuiltIn() {
-        when(transcripts.needsKey()).thenReturn(false);
-        when(transcripts.account(null)).thenReturn(new TranscriptPort.Account("rm@example.com", "Relationship Manager"));
         when(calendar.needsGoogleAccess()).thenReturn(false);
 
         assertThat(service.sources("agent-1").builtIn()).isTrue();
-    }
-
-    @Test
-    void aKeyFirefliesRefusesIsNeverSaved() {
-        when(transcripts.account("bad-key")).thenThrow(new MeetingSourceException.Rejected("no", null));
-
-        assertThatThrownBy(() -> service.connectFireflies("agent-1", "bad-key")).isInstanceOf(MeetingSourceException.Rejected.class);
-
-        verify(cipher, never()).encrypt(any());
-        verify(connections, never()).save(any());
-    }
-
-    @Test
-    void aVerifiedKeyIsSavedSealed() {
-        when(transcripts.account("good-key")).thenReturn(new TranscriptPort.Account("agent@example.com", "Ryan Lim"));
-        when(cipher.encrypt("good-key")).thenReturn(new CredentialCipherPort.Encrypted("sealed", "k1"));
-
-        MeetingSourceService.Fireflies status = service.connectFireflies("agent-1", " good-key ");
-
-        assertThat(status.state()).isEqualTo(FirefliesState.CONNECTED);
-        assertThat(status.accountEmail()).isEqualTo("agent@example.com");
-        verify(connections).save(any(MeetingSourceConnection.class));
-    }
-
-    @Test
-    void theSavedKeyIsOpenedOnlyForTheCallingAgentAndRecordsTheUse() {
-        MeetingSourceConnection saved = MeetingSourceConnection.connect("agent-1", new CredentialCipherPort.Encrypted("sealed", "k1"),
-            "agent@example.com", "Ryan Lim", NOW.minusSeconds(60));
-        when(connections.findByAgentIdAndProviderAndDisconnectedAtIsNull("agent-1", "FIREFLIES")).thenReturn(Optional.of(saved));
-        when(cipher.decrypt("sealed", "k1")).thenReturn("good-key");
-
-        assertThat(service.firefliesAccess("agent-1").key()).isEqualTo("good-key");
-        assertThat(saved.lastUsedAt()).isEqualTo(NOW);
-        assertThatThrownBy(() -> service.firefliesAccess("agent-2")).isInstanceOf(MeetingSourceException.NotConnected.class);
     }
 }

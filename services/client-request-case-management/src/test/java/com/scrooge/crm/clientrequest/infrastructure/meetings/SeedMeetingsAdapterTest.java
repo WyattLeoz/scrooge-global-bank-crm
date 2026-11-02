@@ -2,7 +2,6 @@ package com.scrooge.crm.clientrequest.infrastructure.meetings;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.scrooge.crm.clientrequest.domain.meetings.TranscriptPort.Transcript;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -15,34 +14,13 @@ class SeedMeetingsAdapterTest {
     final SeedMeetingsAdapter seed = new SeedMeetingsAdapter(Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
-    void theDemoClientsHaveRecentMeetingsWithoutAnyKey() {
-        assertThat(seed.needsKey()).isFalse();
-        assertThat(seed.transcripts(null, "jane.tan@example.com", NOW.minusSeconds(30L * 86400), NOW)).hasSize(1);
-        assertThat(seed.transcripts(null, "bala.kumar@example.com", NOW.minusSeconds(30L * 86400), NOW)).hasSize(1);
-        assertThat(seed.transcripts(null, "chen.wei@example.com", NOW.minusSeconds(30L * 86400), NOW)).hasSize(1);
-        assertThat(seed.transcripts(null, "nobody@example.com", NOW.minusSeconds(30L * 86400), NOW)).isEmpty();
-    }
-
-    @Test
-    void aTranscriptListsTheClientAndAgentAsParticipants() {
-        Transcript transcript = seed.transcript(null, "seed-jane-double-charge");
-
-        assertThat(transcript.participants()).contains("jane.tan@example.com", "rm@example.com");
-        assertThat(transcript.sentences()).isNotEmpty();
-    }
-
-    @Test
-    void theAgentIsARelationshipManager() {
-        assertThat(seed.account(null).name()).isEqualTo("Relationship Manager");
-        assertThat(seed.account(null).email()).isEqualTo("rm@example.com");
-    }
-
-    @Test
-    void exampleMeetingsHaveNoRecordingPageToOpen() {
-        var found = seed.transcripts(null, "jane.tan@example.com", NOW.minusSeconds(30L * 86400), NOW);
-
-        assertThat(found).isNotEmpty().allSatisfy(t -> assertThat(t.url()).isNull());
-        assertThat(seed.transcript(null, "seed-jane-double-charge").summary().url()).isNull();
+    void theDemoClientsHaveRecentMeetingsWithoutAGoogleConnection() {
+        assertThat(seed.needsGoogleAccess()).isFalse();
+        for (String client : new String[] {"jane.tan@example.com", "bala.kumar@example.com", "chen.wei@example.com"}) {
+            assertThat(seed.events(null, client, NOW.minusSeconds(30L * 86400), NOW)).as(client).singleElement()
+                .satisfies(e -> assertThat(e.end()).isAfter(e.start()).isBefore(NOW));
+        }
+        assertThat(seed.events(null, "nobody@example.com", NOW.minusSeconds(30L * 86400), NOW)).isEmpty();
     }
 
     @Test

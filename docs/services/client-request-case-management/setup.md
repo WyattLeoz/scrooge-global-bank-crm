@@ -22,17 +22,16 @@ mvn spring-boot:run "-Dspring-boot.run.profiles=local"
 
 ## Meeting notes
 
-**Team, once.** In the Google Cloud project used for Gmail intake, enable the **Google Calendar API**, add the scope `https://www.googleapis.com/auth/calendar.events.readonly` to the OAuth consent screen, and add `<redirect base URL>/api/v1/mailbox/meeting-sources/calendar/callback` to the OAuth client's authorised redirect URIs (Calendar is connected with its own consent, beside the existing Gmail callback). No new secret is needed: the Fireflies key is sealed with `CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY`, and the model is the same one as classification (`CRM_CLASSIFICATION_PROVIDER=bedrock`, `CRM_CLASSIFICATION_MODEL_ID`). Outbound HTTPS to `api.fireflies.ai` and `www.googleapis.com` goes through the existing NAT.
+**Team, once.** In the Google Cloud project used for Gmail intake, enable the **Google Calendar API**, add the scope `https://www.googleapis.com/auth/calendar.events.readonly` to the OAuth consent screen, and add `<redirect base URL>/api/v1/mailbox/meeting-sources/calendar/callback` to the OAuth client's authorised redirect URIs (Calendar is connected with its own consent, beside the existing Gmail callback). No new secret is needed: the Calendar refresh token is sealed with `CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY`, and the model is the same one as classification (`CRM_CLASSIFICATION_PROVIDER=bedrock`, `CRM_CLASSIFICATION_MODEL_ID`). Outbound HTTPS to `www.googleapis.com` goes through the existing NAT. The transcripts come from the [notetaker](#notetaker), so adding a meeting to a case needs it on.
 
-**Each Agent.** Under **My Account → Connected apps** (also linked from the Request inbox): connect Google Calendar (its own consent, and it may be a different Google account from Gmail), and paste their own Fireflies API key (Fireflies, Integrations, Fireflies API). An older Gmail connection that already holds the Calendar permission keeps working until Calendar is connected here.
+**Each Agent.** Under **My Account → Connected apps** (also linked from the Request inbox): connect Google Calendar (its own consent, and it may be a different Google account from Gmail). An older Gmail connection that already holds the Calendar permission keeps working until Calendar is connected here.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `CRM_MEETINGS_PROVIDER` | `fireflies` | `fireflies`, or `seed` for bundled synthetic meetings with no network and no keys |
-| `CRM_FIREFLIES_API_BASE_URL` | `https://api.fireflies.ai` | |
+| `CRM_MEETINGS_PROVIDER` | `google` | `google`, or `seed` for a bundled synthetic calendar with no network. The service no longer starts with `fireflies`, the old default: change it to `google`. |
 | `CRM_GOOGLE_CALENDAR_API_BASE_URL` | `https://www.googleapis.com` | |
 
-**Local and demos.** Run with `CRM_MEETINGS_PROVIDER=seed` and a model (`CRM_CLASSIFICATION_PROVIDER=bedrock` with AWS credentials). Meetings from `src/main/resources/meetings/seed-meetings.json` then appear for the clients `jane.tan@example.com`, `bala.kumar@example.com` and `chen.wei@example.com` that Client Management's local seed creates. Open a case for one of them, press **Find meetings**, then **Add to case**.
+**Local and demos.** Run with `CRM_MEETINGS_PROVIDER=seed`. Calendar meetings from `src/main/resources/meetings/seed-meetings.json` then appear for the clients `jane.tan@example.com`, `bala.kumar@example.com` and `chen.wei@example.com` that Client Management's local seed creates, and **Find meetings** on a case for one of them lists them as Calendar only. Adding a meeting also needs a notetaker that heard it and a model (`CRM_CLASSIFICATION_PROVIDER=bedrock` with AWS credentials).
 
 ## Notetaker
 

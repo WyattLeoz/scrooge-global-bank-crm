@@ -63,7 +63,7 @@ public class MeetingNoteStore {
 
     /**
      * How the timeline names a meeting: its title and date, never an id or a quote. The title is the one the
-     * meeting was given in Fireflies; a long one is shortened.
+     * meeting has in the agent's Calendar; a long one is shortened.
      */
     static String describe(String title, Instant startedAt) {
         String name = title == null || title.isBlank() ? "" : " '" + abbreviate(title.strip()) + "'";

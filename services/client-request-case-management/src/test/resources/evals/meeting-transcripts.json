@@ -1,6 +1,5 @@
 {
-  "agent": { "name": "Ryan Lim", "email": "ryan.lim@bank.example" },
-  "clientEmail": "client@example.com",
+  "clientName": "Priya Nair",
   "cases": [
     {
       "id": "card-still-with-client",
