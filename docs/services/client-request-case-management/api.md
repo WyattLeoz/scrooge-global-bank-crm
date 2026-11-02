@@ -215,7 +215,7 @@ The client's sentences are those whose speaker goes by the client's name in Clie
 - Draft reply does not ask again for what a call answered, may say "as discussed on our call on <date>", and keeps every existing draft check.
 - Adding and removing a note go on the case timeline and the audit outbox (`CASE_MEETING_NOTE_ADDED`, `CASE_MEETING_NOTE_REMOVED`) with the note id and meeting date only, never a quote.
 
-**Stored** in `case_meeting_note` (title, date, length, summary, the checked facts as JSON, model id, who and when). Its `provider` is `NOTETAKER`; a note added from Fireflies before that integration was removed keeps `FIREFLIES` and a link to the recording (V21). **Never stored:** the transcript, the prompt, the model's raw answer. Fireflies keys saved by earlier releases stay sealed in `meeting_source_connection`, unread, until a later release deletes them. The tables are not exported to the lake.
+**Stored** in `case_meeting_note` (title, date, length, summary, the checked facts as JSON, model id, who and when). Its `provider` is `NOTETAKER`; a note added from Fireflies before that integration was removed keeps `FIREFLIES` and a link to the recording (V21). **Never stored:** the transcript, the prompt, the model's raw answer. V22 deleted the Fireflies keys that earlier releases saved; `meeting_source_connection` holds Google Calendar connections only. The tables are not exported to the lake.
 
 ## Authentication
 

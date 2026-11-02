@@ -51,7 +51,7 @@ class MeetingSourceServiceTest {
 
     private MeetingSourceConnection calendarConnected() {
         MeetingSourceConnection own = MeetingSourceConnection.connect("agent-1", CALENDAR,
-            new CredentialCipherPort.Encrypted("sealed", "k1"), "cal@example.com", null, NOW.minusSeconds(3600));
+            new CredentialCipherPort.Encrypted("sealed", "k1"), "cal@example.com", NOW.minusSeconds(3600));
         when(connections.findByAgentIdAndProviderAndDisconnectedAtIsNull("agent-1", CALENDAR)).thenReturn(Optional.of(own));
         when(cipher.decrypt("sealed", "k1")).thenReturn("refresh-1");
         return own;

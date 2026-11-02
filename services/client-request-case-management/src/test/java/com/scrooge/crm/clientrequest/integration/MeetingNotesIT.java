@@ -141,14 +141,14 @@ class MeetingNotesIT {
     void aCalendarConnectionIsStoredOnlyOncePerAgent() {
         CredentialCipherPort.Encrypted sealed = new CredentialCipherPort.Encrypted("sealed", "k1");
         Instant now = Instant.parse("2026-10-03T02:00:00Z");
-        connections.saveAndFlush(MeetingSourceConnection.connect("cal-agent-1", MeetingSourceConnection.GOOGLE_CALENDAR, sealed, "cal@example.com", null, now));
+        connections.saveAndFlush(MeetingSourceConnection.connect("cal-agent-1", MeetingSourceConnection.GOOGLE_CALENDAR, sealed, "cal@example.com", now));
 
         MeetingSourceConnection calendar = connections
             .findByAgentIdAndProviderAndDisconnectedAtIsNull("cal-agent-1", MeetingSourceConnection.GOOGLE_CALENDAR).orElseThrow();
         assertThat(calendar.accountEmail()).isEqualTo("cal@example.com");
         assertThat(calendar.needsReauth()).isFalse();
         assertThatThrownBy(() -> connections.saveAndFlush(
-            MeetingSourceConnection.connect("cal-agent-1", MeetingSourceConnection.GOOGLE_CALENDAR, sealed, "again@example.com", null, now)))
+            MeetingSourceConnection.connect("cal-agent-1", MeetingSourceConnection.GOOGLE_CALENDAR, sealed, "again@example.com", now)))
             .isInstanceOf(DataIntegrityViolationException.class);
     }
 

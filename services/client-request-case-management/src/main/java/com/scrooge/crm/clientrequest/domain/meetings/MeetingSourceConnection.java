@@ -35,9 +35,6 @@ public class MeetingSourceConnection {
     @Column(name = "account_email")
     private String accountEmail;
 
-    @Column(name = "account_name")
-    private String accountName;
-
     @Column(name = "connected_at", nullable = false)
     private Instant connectedAt;
 
@@ -54,20 +51,19 @@ public class MeetingSourceConnection {
     }
 
     public static MeetingSourceConnection connect(String agentId, String provider, CredentialCipherPort.Encrypted key,
-                                                  String accountEmail, String accountName, Instant now) {
+                                                  String accountEmail, Instant now) {
         MeetingSourceConnection connection = new MeetingSourceConnection();
         connection.id = UUID.randomUUID();
         connection.agentId = agentId;
         connection.provider = provider;
-        connection.replace(key, accountEmail, accountName, now);
+        connection.replace(key, accountEmail, now);
         return connection;
     }
 
-    public void replace(CredentialCipherPort.Encrypted key, String accountEmail, String accountName, Instant now) {
+    public void replace(CredentialCipherPort.Encrypted key, String accountEmail, Instant now) {
         this.credentialEncrypted = key.ciphertext();
         this.keyId = key.keyId();
         this.accountEmail = accountEmail;
-        this.accountName = accountName;
         this.connectedAt = now;
         this.status = CONNECTED;
     }
@@ -112,10 +108,6 @@ public class MeetingSourceConnection {
 
     public String accountEmail() {
         return accountEmail;
-    }
-
-    public String accountName() {
-        return accountName;
     }
 
     public Instant connectedAt() {

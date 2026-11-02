@@ -65,9 +65,9 @@ public class MeetingSourceService {
             String email = spent.grant().emailAddress();
             Instant now = clock.instant();
             connections.findByAgentIdAndProviderAndDisconnectedAtIsNull(spent.agentId(), MeetingSourceConnection.GOOGLE_CALENDAR)
-                .ifPresentOrElse(existing -> existing.replace(sealed, email, null, now),
+                .ifPresentOrElse(existing -> existing.replace(sealed, email, now),
                     () -> connections.save(MeetingSourceConnection.connect(spent.agentId(), MeetingSourceConnection.GOOGLE_CALENDAR,
-                        sealed, email, null, now)));
+                        sealed, email, now)));
             return true;
         }).orElse(false);
     }
