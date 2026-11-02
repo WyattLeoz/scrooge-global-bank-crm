@@ -64,7 +64,7 @@ def apply(variables, destroy=False):
         terraform("apply", "-input=false", plan)
 
 
-def run_task(ecs, deployment, task_definition):
+def start_task(ecs, deployment, task_definition):
     result = ecs.run_task(cluster=deployment["cluster"], taskDefinition=task_definition,
                           launchType="FARGATE", platformVersion="1.4.0",
                           networkConfiguration={"awsvpcConfiguration": {
@@ -73,27 +73,75 @@ def run_task(ecs, deployment, task_definition):
     if result.get("failures") or len(result.get("tasks", [])) != 1:
         raise RuntimeError("ECS could not start the migration/setup task")
     arn = result["tasks"][0]["taskArn"]
-    print(f"Waiting for task {arn}", flush=True)
-    ecs.get_waiter("tasks_stopped").wait(cluster=deployment["cluster"], tasks=[arn],
+    print(f"Started task {arn}", flush=True)
+    return arn
+
+
+def wait_for_tasks(ecs, deployment, arns):
+    """Wait until every task has stopped; return {arn: error or None}."""
+    ecs.get_waiter("tasks_stopped").wait(cluster=deployment["cluster"], tasks=arns,
                                         WaiterConfig={"Delay": 10, "MaxAttempts": 180})
-    result = ecs.describe_tasks(cluster=deployment["cluster"], tasks=[arn])
-    if result.get("failures") or not result.get("tasks"):
-        raise RuntimeError("ECS task disappeared before its result could be checked")
-    containers = result["tasks"][0].get("containers", [])
-    if not containers or any(container.get("exitCode") != 0 for container in containers):
-        raise RuntimeError(f"Task {arn} failed; inspect its CloudWatch log stream")
+    result = ecs.describe_tasks(cluster=deployment["cluster"], tasks=arns)
+    found = {task.get("taskArn"): task for task in result.get("tasks", [])}
+    outcomes = {}
+    for arn in arns:
+        containers = found.get(arn, {}).get("containers", [])
+        if arn not in found:
+            outcomes[arn] = RuntimeError(f"Task {arn} disappeared before its result could be checked")
+        elif not containers or any(container.get("exitCode") != 0 for container in containers):
+            outcomes[arn] = RuntimeError(f"Task {arn} failed; inspect its CloudWatch log stream")
+        else:
+            outcomes[arn] = None
+    return outcomes
 
 
-def setup_lake(ecs, deployment):
-    """The lake exporter's read-only login and column grants, which need the migrated tables. Optional
-    like the demo data: a failure warns and the next deploy or resume retries."""
-    task = deployment.get("lake_setup_task")
-    if not task:
-        return
-    try:
-        run_task(ecs, deployment, task)
-    except Exception as error:
-        print(f"::warning::The data lake login was not set up ({error}). Exports fail until the next deploy or resume.", flush=True)
+def settle_tasks(ecs, deployment, task_definitions):
+    """Start every task at once, then wait for all of them; return {task definition: error} for the
+    ones that failed. A task that started is always waited for, even when another could not start."""
+    started, errors = {}, {}
+    for definition in task_definitions:
+        try:
+            started[definition] = start_task(ecs, deployment, definition)
+        except Exception as error:
+            errors[definition] = error
+    if started:
+        try:
+            outcomes = wait_for_tasks(ecs, deployment, list(started.values()))
+        except Exception as error:  # A waiter timeout leaves every task's result unknown.
+            outcomes = {arn: error for arn in started.values()}
+        errors.update({definition: outcomes[arn] for definition, arn in started.items() if outcomes[arn]})
+    return errors
+
+
+def run_tasks(ecs, deployment, task_definitions):
+    errors = settle_tasks(ecs, deployment, task_definitions)
+    if errors:
+        raise RuntimeError("; ".join(str(error) for error in errors.values()))
+
+
+def run_task(ecs, deployment, task_definition):
+    run_tasks(ecs, deployment, [task_definition])
+
+
+def run_migrations(ecs, deployment):
+    """Each service has its own database, so their migrations run side by side."""
+    run_tasks(ecs, deployment, list(deployment["migration_tasks"].values()))
+
+
+OPTIONAL_SETUP = {
+    # Dev demo clients for every Agent. A release whose tools image predates the seed fails here too.
+    "seed_demo_task": "Demo data was not seeded ({error}). Dev still works; the next deploy or resume retries.",
+    # The lake exporter's read-only login and column grants, which need the migrated tables.
+    "lake_setup_task": "The data lake login was not set up ({error}). Exports fail until the next deploy or resume.",
+}
+
+
+def run_optional_setup(ecs, deployment):
+    """The demo seed and the lake login, together, after the migrations. Neither blocks the environment:
+    a failure warns and the next deploy or resume retries."""
+    tasks = {deployment[key]: message for key, message in OPTIONAL_SETUP.items() if deployment.get(key)}
+    for definition, error in settle_tasks(ecs, deployment, list(tasks)).items():
+        print("::warning::" + tasks[definition].format(error=error), flush=True)
 
 
 def ensure_runtime_keys(ecs, deployment):
@@ -150,17 +198,6 @@ def finish_alb_rollout(ecs, deployment, variables):
     variables["alb_target_protocol"] = "https"
     apply(variables)
     print("ALB target mode: https", flush=True)
-
-
-def seed_demo_data(ecs, deployment):
-    """Dev demo clients for every Agent. Optional: a failure warns and never blocks the environment."""
-    task = deployment.get("seed_demo_task")
-    if not task:
-        return
-    try:
-        run_task(ecs, deployment, task)
-    except Exception as error:  # A release whose tools image predates the seed lands here too.
-        print(f"::warning::Demo data was not seeded ({error}). Dev still works; the next deploy or resume retries.", flush=True)
 
 
 def wait_services(ecs, deployment):
@@ -329,12 +366,10 @@ def resume(ssm, ecs, previous, session):
     ensure_runtime_keys(ecs, deployment)
     # Migrations first: Flyway retries its connection while the paused database resumes (~15 s),
     # which the services' short pool timeouts would not survive. They apply nothing if up to date.
-    for definition in deployment["migration_tasks"].values():
-        run_task(ecs, deployment, definition)
+    run_migrations(ecs, deployment)
     # Idempotent: invites only root or staff emails added to the lists while dev was paused.
     run_task(ecs, deployment, deployment["bootstrap_root_task"])
-    seed_demo_data(ecs, deployment)
-    setup_lake(ecs, deployment)
+    run_optional_setup(ecs, deployment)
     variables["start_services"] = True
     apply(variables)
     rollout_services(ecs, deployment, restore_minimum=True)
@@ -478,13 +513,11 @@ def main():
         run_task(ecs, deployment, deployment["provision_task"])
     else:
         ensure_runtime_keys(ecs, deployment)
-    for definition in deployment["migration_tasks"].values():
-        run_task(ecs, deployment, definition)
+    run_migrations(ecs, deployment)
     if args.operation == "start":
         run_task(ecs, deployment, deployment["bootstrap_root_task"])
     # Agents invited since the last run get their demo clients; others are skipped.
-    seed_demo_data(ecs, deployment)
-    setup_lake(ecs, deployment)
+    run_optional_setup(ecs, deployment)
     if args.operation == "start":
         variables["start_services"] = True
         apply(variables)

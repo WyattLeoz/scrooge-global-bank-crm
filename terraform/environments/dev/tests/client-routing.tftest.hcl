@@ -122,6 +122,20 @@ run "tls_target_groups_are_https_on_8443" {
   }
 }
 
+run "health_checks_make_new_tasks_healthy_in_about_20_seconds" {
+  command = plan
+  module {
+    source = "../../modules/internal-alb"
+  }
+  assert {
+    condition = alltrue([for group in concat(values(aws_lb_target_group.service), values(aws_lb_target_group.service_tls)) : alltrue([
+      one(group.health_check).interval == 10, one(group.health_check).timeout == 5,
+      one(group.health_check).healthy_threshold == 2, one(group.health_check).unhealthy_threshold == 3,
+    ])])
+    error_message = "Both target groups of every service check every 10 s with a 5 s timeout, healthy after 2 passes and unhealthy after 3 failures."
+  }
+}
+
 run "http_and_attach_keep_traffic_on_http" {
   command = apply
   module {

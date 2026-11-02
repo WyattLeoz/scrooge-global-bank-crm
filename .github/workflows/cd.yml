@@ -3,6 +3,10 @@ run-name: "dev · build & deploy · ${{ github.ref_name }} · @${{ github.actor 
 on:
   push:
     branches: [main, test/terraform-test]
+    # A docs-only merge changes no artifact; the next code merge deploys from full Git history anyway.
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
 permissions:
   contents: read
   id-token: write

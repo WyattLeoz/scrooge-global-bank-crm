@@ -19,7 +19,7 @@ Change optional integrations through **dev > apply** with the intended inputs. C
 
 ## Deploy updates
 
-Merging to `main` triggers **Build & Deploy**. `test/terraform-test` is also supported; first pass CI for that revision.
+Merging to `main` triggers **Build & Deploy**. `test/terraform-test` is also supported; first pass CI for that revision. A push that changes only `docs/` or Markdown files starts no deploy.
 
 - **Running:** publish artifacts and deploy automatically.
 - **Paused or absent:** publish artifacts without starting dev. Use Resume for paused dev or Apply for first startup.
@@ -34,7 +34,7 @@ Ordinary deployments preserve autoscaled capacity. Apply and Resume restore conf
 
 ## Database tasks
 
-Migrations run as one-off ECS tasks with separate service-owned credentials, before application rollout. Keep SQL with its service and follow the [migration compatibility rules](../conventions/database-migrations.md).
+Migrations run as one-off ECS tasks with separate service-owned credentials, before application rollout. Each service has its own database, so every service's migration task starts at once and the runner waits for all of them; if any fails, the deploy stops after all have finished. The demo seed and the lake login setup then run together, still before the rollout. Start's provisioning task and the root bootstrap each run on their own, in their usual places. Keep SQL with its service and follow the [migration compatibility rules](../conventions/database-migrations.md).
 
 Full Apply provisions databases/roles; ordinary CD does not. Deploy and Resume therefore refuse a saved release from before Engagement & Outreach until a full Apply has provisioned its database. A failed migration blocks rollout: inspect its CloudWatch task log before retrying. Importer passwords are retained across startup.
 
@@ -83,7 +83,7 @@ If failed sign-ins are missing from the audit log, check in order: the user-acti
 
 ## Load balancer to service HTTPS
 
-The internal ALB reaches each service over HTTPS on port 8443, using a self-signed certificate the task makes when it starts. Only the ALB's security group may reach 8443. CloudFront still reaches the ALB over HTTP inside AWS. Each service has two target groups: the HTTP one on 8080 (`crm-*`, or `lake-*` for the lake agent) and the HTTPS one on 8443 (`crmt-*`, or `laket-*`). The listener rules forward to both by weight, and only one has weight.
+The internal ALB reaches each service over HTTPS on port 8443, using a self-signed certificate the task makes when it starts. Only the ALB's security group may reach 8443. The CRM services' target groups check readiness every 10 seconds with a 5-second timeout; two passes make a new task healthy (about 20 seconds) and three failures make it unhealthy. CloudFront still reaches the ALB over HTTP inside AWS. Each service has two target groups: the HTTP one on 8080 (`crm-*`, or `lake-*` for the lake agent) and the HTTPS one on 8443 (`crmt-*`, or `laket-*`). The listener rules forward to both by weight, and only one has weight.
 
 The runner chooses the Terraform input `alb_target_protocol` from what is running, so it never sends traffic to a task that does not yet listen on 8443:
 

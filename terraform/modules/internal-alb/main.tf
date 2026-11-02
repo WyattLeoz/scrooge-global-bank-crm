@@ -58,6 +58,12 @@ resource "aws_lb_listener" "main" {
 
 }
 
+# A new task counts as healthy after two passes 10 s apart (about 20 s, against 90 s with the defaults),
+# which shortens every rollout. Three failures still take it out of service.
+locals {
+  health_check = { interval = 10, timeout = 5, healthy_threshold = 2, unhealthy_threshold = 3 }
+}
+
 resource "aws_lb_target_group" "service" {
   for_each             = var.services
   name_prefix          = "crm-"
@@ -67,8 +73,12 @@ resource "aws_lb_target_group" "service" {
   vpc_id               = var.vpc_id
   deregistration_delay = 30
   health_check {
-    path    = "/actuator/health/readiness"
-    matcher = "200"
+    path                = "/actuator/health/readiness"
+    matcher             = "200"
+    interval            = local.health_check.interval
+    timeout             = local.health_check.timeout
+    healthy_threshold   = local.health_check.healthy_threshold
+    unhealthy_threshold = local.health_check.unhealthy_threshold
   }
 
 }
@@ -84,9 +94,13 @@ resource "aws_lb_target_group" "service_tls" {
   vpc_id               = var.vpc_id
   deregistration_delay = 30
   health_check {
-    protocol = "HTTPS"
-    path     = "/actuator/health/readiness"
-    matcher  = "200"
+    protocol            = "HTTPS"
+    path                = "/actuator/health/readiness"
+    matcher             = "200"
+    interval            = local.health_check.interval
+    timeout             = local.health_check.timeout
+    healthy_threshold   = local.health_check.healthy_threshold
+    unhealthy_threshold = local.health_check.unhealthy_threshold
   }
 
 }

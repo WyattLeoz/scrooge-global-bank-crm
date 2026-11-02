@@ -107,8 +107,10 @@ class ResumeLatestTests(unittest.TestCase):
                 events.append(("task", name))
                 if name == "migrate" and failure:
                     raise RuntimeError("migration failed")
-            stack.enter_context(patch.object(environment, "run_task", side_effect=task))
-            for name in ("seed_demo_data", "setup_lake", "check_lake_agent"):
+                return name
+            stack.enter_context(patch.object(environment, "start_task", side_effect=task))
+            stack.enter_context(patch.object(environment, "wait_for_tasks", side_effect=lambda ecs, deployment, arns: {arn: None for arn in arns}))
+            for name in ("run_optional_setup", "check_lake_agent"):
                 stack.enter_context(patch.object(environment, name))
             stack.enter_context(patch.object(environment, "rollout_services", side_effect=lambda *a, **kw: events.append(("rollout",))))
             stack.enter_context(patch.object(environment, "publish_frontend", side_effect=lambda *a: events.append(("frontend", a[-1]))))

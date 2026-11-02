@@ -33,14 +33,22 @@ def tearDownModule():
     preflight_patch.stop()
 
 
+def record_tasks(stack, events):
+    """Record ("task", definition) as each one-off task starts and ("finished", definitions) when a batch stops."""
+    stack.enter_context(patch.object(environment, "start_task",
+                                     side_effect=lambda ecs, config, task: events.append(("task", task)) or task))
+    stack.enter_context(patch.object(environment, "wait_for_tasks", side_effect=lambda ecs, config, arns: (
+        events.append(("finished", tuple(arns))) or {arn: None for arn in arns})))
+
+
 class DeliverySafetyTests(unittest.TestCase):
     def setUp(self):
         self.ecs = MagicMock()
         self.deployment = dict(cluster="dev", subnets=["subnet-a", "subnet-b"], security_group="sg-app")
 
-    def invoke_successful_delivery(self, operation):
+    def invoke_successful_delivery(self, operation, **extra):
         events = []
-        deployment = dict(self.deployment, services=["user-management", "client-management"],
+        deployment = dict(self.deployment, **extra, services=["user-management", "client-management"],
                           provision_task="setup", bootstrap_root_task="bootstrap", seed_demo_task="seed", previous_release_parameter="/dev/previous-release",
                           migration_tasks={"user-management": "migrate-user", "client-management": "migrate-client"},
                           service_tasks={"user-management": "user:2", "client-management": "client:2"},
@@ -61,7 +69,7 @@ class DeliverySafetyTests(unittest.TestCase):
             stack.enter_context(patch.object(environment, "terraform", return_value=json.dumps(deployment)))
             stack.enter_context(patch.object(environment, "require_images"))
             stack.enter_context(patch.object(environment, "apply", side_effect=lambda variables: events.append(("apply", variables["start_services"]))))
-            stack.enter_context(patch.object(environment, "run_task", side_effect=lambda ecs, config, task: events.append(("task", task))))
+            record_tasks(stack, events)
             stack.enter_context(patch.object(environment, "wait_services", side_effect=lambda *args: events.append(("healthy", True))))
             stack.enter_context(patch.object(environment, "publish_frontend", side_effect=lambda *args: events.append(("frontend", True))))
             stack.enter_context(patch("sys.argv", ["environment.py", operation, "--revision", "a" * 40]))
@@ -92,6 +100,67 @@ class DeliverySafetyTests(unittest.TestCase):
             if kind == "service":
                 self.assertNotIn("desiredCount", value)
 
+    def test_migrations_run_together_and_setup_starts_after_all_of_them(self):
+        events = self.invoke_successful_delivery("deploy", lake_setup_task="lake-setup")
+        self.assertEqual([event for event in events if event[0] in ("task", "finished")], [
+            ("task", "migrate-user"), ("task", "migrate-client"), ("finished", ("migrate-user", "migrate-client")),
+            ("task", "seed"), ("task", "lake-setup"), ("finished", ("seed", "lake-setup"))])
+
+    def test_start_keeps_provisioning_and_root_bootstrap_on_their_own(self):
+        events = self.invoke_successful_delivery("start")
+        self.assertEqual([event for event in events if event[0] in ("task", "finished")], [
+            ("task", "setup"), ("finished", ("setup",)),
+            ("task", "migrate-user"), ("task", "migrate-client"), ("finished", ("migrate-user", "migrate-client")),
+            ("task", "bootstrap"), ("finished", ("bootstrap",)), ("task", "seed"), ("finished", ("seed",))])
+
+    def ecs_running(self, outcomes, events):
+        """An ECS mock whose tasks exit with the given code per task definition, recording starts and waits."""
+        self.ecs.run_task.side_effect = lambda **kwargs: (
+            events.append(("start", kwargs["taskDefinition"])) or {"tasks": [{"taskArn": "arn/" + kwargs["taskDefinition"]}]})
+        self.ecs.get_waiter.return_value.wait.side_effect = lambda **kwargs: events.append(("wait", tuple(kwargs["tasks"])))
+        self.ecs.describe_tasks.side_effect = lambda **kwargs: {"tasks": [
+            {"taskArn": arn, "containers": [{"exitCode": outcomes[arn[len("arn/"):]]}]} for arn in kwargs["tasks"]]}
+
+    def test_both_migrations_start_before_either_is_waited_for(self):
+        events = []
+        self.ecs_running({"migrate-user": 0, "migrate-client": 0}, events)
+        deployment = dict(self.deployment, migration_tasks={"user-management": "migrate-user", "client-management": "migrate-client"})
+        with patch("builtins.print"):
+            environment.run_migrations(self.ecs, deployment)
+        self.assertEqual(events, [("start", "migrate-user"), ("start", "migrate-client"),
+                                  ("wait", ("arn/migrate-user", "arn/migrate-client"))])
+
+    def test_one_failed_migration_fails_the_deploy_after_both_finish(self):
+        events = []
+        self.ecs_running({"migrate-user": 0, "migrate-client": 1}, events)
+        deployment = dict(self.deployment, migration_tasks={"user-management": "migrate-user", "client-management": "migrate-client"})
+        with patch("builtins.print"), self.assertRaises(RuntimeError) as failure:
+            environment.run_migrations(self.ecs, deployment)
+        self.assertIn("arn/migrate-client failed", str(failure.exception))
+        self.assertNotIn("arn/migrate-user", str(failure.exception))
+        self.assertEqual(events[-1], ("wait", ("arn/migrate-user", "arn/migrate-client")))
+
+    def test_a_migration_that_cannot_start_still_waits_for_the_one_that_did(self):
+        events = []
+        self.ecs_running({"migrate-user": 0}, events)
+        started = self.ecs.run_task.side_effect
+        self.ecs.run_task.side_effect = lambda **kwargs: (
+            {"failures": [{"reason": "capacity"}]} if kwargs["taskDefinition"] == "migrate-client" else started(**kwargs))
+        deployment = dict(self.deployment, migration_tasks={"user-management": "migrate-user", "client-management": "migrate-client"})
+        with patch("builtins.print"), self.assertRaises(RuntimeError):
+            environment.run_migrations(self.ecs, deployment)
+        self.assertEqual(events, [("start", "migrate-user"), ("wait", ("arn/migrate-user",))])
+
+    def test_seed_and_lake_setup_run_together_and_each_failure_only_warns(self):
+        events = []
+        self.ecs_running({"seed": 1, "lake-setup": 0}, events)
+        with patch("builtins.print") as printed:
+            environment.run_optional_setup(self.ecs, dict(self.deployment, seed_demo_task="seed", lake_setup_task="lake-setup"))
+        self.assertEqual(events, [("start", "seed"), ("start", "lake-setup"), ("wait", ("arn/seed", "arn/lake-setup"))])
+        warnings = [call.args[0] for call in printed.call_args_list if call.args[0].startswith("::warning::")]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("Demo data was not seeded", warnings[0])
+
     def test_existing_release_email_fields_are_ignored(self):
         release = dict(images={}, tools="old", frontend="old", model=False,
                        model_image="", model_key="", ses_sender_identity="example.test",
@@ -101,16 +170,16 @@ class DeliverySafetyTests(unittest.TestCase):
         self.assertNotIn("ses_test_recipient", variables)
 
     def test_failed_demo_seed_only_warns(self):
-        with patch.object(environment, "run_task", side_effect=RuntimeError("Task failed")) as task, \
+        with patch.object(environment, "start_task", side_effect=RuntimeError("Task failed")) as task, \
                 patch("builtins.print") as printed:
-            environment.seed_demo_data(self.ecs, dict(self.deployment, seed_demo_task="seed"))
+            environment.run_optional_setup(self.ecs, dict(self.deployment, seed_demo_task="seed"))
         task.assert_called_once()
         self.assertIn("Demo data was not seeded", printed.call_args.args[0])
 
     def test_seed_restarts_no_service(self):
         # The bank file producer reads the roster on every run, so a new roster needs no restart.
-        with patch.object(environment, "run_task"):
-            environment.seed_demo_data(self.ecs, dict(self.deployment, seed_demo_task="seed", simulator_service="core-banking-simulator"))
+        with patch.object(environment, "settle_tasks", return_value={}):
+            environment.run_optional_setup(self.ecs, dict(self.deployment, seed_demo_task="seed", simulator_service="core-banking-simulator"))
         self.ecs.update_service.assert_not_called()
 
     def test_release_records_the_simulator_flag(self):
@@ -118,9 +187,9 @@ class DeliverySafetyTests(unittest.TestCase):
         self.assertFalse(environment.release_variables({"images": {}, "tools": "t", "frontend": "f"})["enable_transaction_simulator"])
 
     def test_environment_without_a_demo_seed_task_skips_it(self):
-        with patch.object(environment, "run_task") as task:
-            environment.seed_demo_data(self.ecs, self.deployment)
-        task.assert_not_called()
+        environment.run_optional_setup(self.ecs, self.deployment)
+        self.ecs.run_task.assert_not_called()
+        self.ecs.get_waiter.assert_not_called()
 
     def test_task_placement_failure_is_not_success(self):
         self.ecs.run_task.return_value = {"failures": [{"reason": "capacity"}]}
@@ -130,19 +199,19 @@ class DeliverySafetyTests(unittest.TestCase):
 
     def test_missing_exit_code_blocks_deployment(self):
         self.ecs.run_task.return_value = {"tasks": [{"taskArn": "task/1"}]}
-        self.ecs.describe_tasks.return_value = {"tasks": [{"containers": [{"name": "migration"}]}]}
+        self.ecs.describe_tasks.return_value = {"tasks": [{"taskArn": "task/1", "containers": [{"name": "migration"}]}]}
         with self.assertRaises(RuntimeError):
             environment.run_task(self.ecs, self.deployment, "task:1")
 
     def test_success_requires_every_container_to_exit_zero(self):
         self.ecs.run_task.return_value = {"tasks": [{"taskArn": "task/1"}]}
-        self.ecs.describe_tasks.return_value = {"tasks": [{"containers": [{"exitCode": 0}, {"exitCode": 1}]}]}
+        self.ecs.describe_tasks.return_value = {"tasks": [{"taskArn": "task/1", "containers": [{"exitCode": 0}, {"exitCode": 1}]}]}
         with self.assertRaises(RuntimeError):
             environment.run_task(self.ecs, self.deployment, "task:1")
 
     def test_successful_task_uses_private_network(self):
         self.ecs.run_task.return_value = {"tasks": [{"taskArn": "task/1"}]}
-        self.ecs.describe_tasks.return_value = {"tasks": [{"containers": [{"exitCode": 0}]}]}
+        self.ecs.describe_tasks.return_value = {"tasks": [{"taskArn": "task/1", "containers": [{"exitCode": 0}]}]}
         environment.run_task(self.ecs, self.deployment, "task:1")
         config = self.ecs.run_task.call_args.kwargs["networkConfiguration"]["awsvpcConfiguration"]
         self.assertEqual(config["assignPublicIp"], "DISABLED")
@@ -198,7 +267,7 @@ class DeliverySafetyTests(unittest.TestCase):
         terraform.assert_not_called()
 
     @patch.object(environment, "publish_frontend")
-    @patch.object(environment, "run_task", side_effect=RuntimeError("migration failed"))
+    @patch.object(environment, "start_task", side_effect=RuntimeError("migration failed"))
     @patch.object(environment, "apply")
     @patch.object(environment, "require_images")
     @patch.object(environment, "terraform")
@@ -357,7 +426,7 @@ class PauseResumeTests(unittest.TestCase):
             stack.enter_context(patch.object(environment, "read_parameter", side_effect=[status, json.dumps(self.release)]))
             stack.enter_context(patch.object(environment, "terraform", return_value=json.dumps(self.deployment)))
             stack.enter_context(patch.object(environment, "apply", side_effect=lambda variables: events.append(("apply", variables["paused"], variables["start_services"], variables["enable_case_gmail"]))))
-            stack.enter_context(patch.object(environment, "run_task", side_effect=lambda ecs, config, task: events.append(("task", task))))
+            record_tasks(stack, events)
             stack.enter_context(patch.object(environment, "wait_services", side_effect=lambda *args: events.append(("healthy",))))
             stack.enter_context(patch.object(environment, "publish_frontend", side_effect=lambda *args: events.append(("frontend",))))
             stack.enter_context(patch("sys.argv", ["environment.py", operation, "--revision", "a" * 40]))
@@ -404,11 +473,13 @@ class PauseResumeTests(unittest.TestCase):
 class LakeTests(unittest.TestCase):
     def test_lake_login_is_set_up_after_migrations_and_never_blocks(self):
         deployment = {"lake_setup_task": "lake-setup"}
-        with patch.object(environment, "run_task", side_effect=RuntimeError("no image")) as run:
-            environment.setup_lake(MagicMock(), deployment)
+        with patch.object(environment, "start_task", side_effect=RuntimeError("no image")) as run, \
+                patch("builtins.print") as printed:
+            environment.run_optional_setup(MagicMock(), deployment)
         run.assert_called_once()
-        with patch.object(environment, "run_task") as run:
-            environment.setup_lake(MagicMock(), {"lake_setup_task": None})
+        self.assertIn("::warning::The data lake login was not set up", printed.call_args.args[0])
+        with patch.object(environment, "start_task") as run:
+            environment.run_optional_setup(MagicMock(), {"lake_setup_task": None})
         run.assert_not_called()
 
     def test_a_failed_lake_agent_warns_and_never_blocks(self):
@@ -536,7 +607,7 @@ class AlbTlsRolloutTests(unittest.TestCase):
             stack.enter_context(patch.object(environment, "terraform", return_value=json.dumps(deployment)))
             stack.enter_context(patch.object(environment, "require_images"))
             stack.enter_context(patch.object(environment, "apply", side_effect=lambda v: events.append(("apply", v["alb_target_protocol"]))))
-            stack.enter_context(patch.object(environment, "run_task", side_effect=lambda ecs, config, task: events.append(("task", task))))
+            record_tasks(stack, events)
             stack.enter_context(patch.object(environment, "wait_services", side_effect=lambda *args: events.append(("healthy",))))
             stack.enter_context(patch.object(environment, "publish_frontend", side_effect=lambda *args: events.append(("frontend",))))
             stack.enter_context(patch("builtins.print"))
