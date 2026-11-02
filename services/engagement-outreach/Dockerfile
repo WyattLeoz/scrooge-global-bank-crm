@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1
+
 # Engagement & Outreach service image.
 #
 # Built independently of the other CRM services: releasing it never requires rebuilding or
@@ -26,6 +28,11 @@ FROM eclipse-temurin:25.0.4_7-jre-alpine-3.24 AS runtime
 
 # Upgrade the vulnerable libexpat and brotli-libs versions bundled in the pinned base image.
 RUN apk add --no-cache 'libexpat>=2.8.5-r0' 'brotli-libs>=1.2.1-r0'
+
+# Amazon RDS root certificates for ap-southeast-1, pinned by checksum, so database connections can
+# verify the server they reach (sslmode=verify-full).
+ADD --checksum=sha256:3c696020a3b7c6721085d182211c28024ab01873ade35dcc7eeebb89c20ee979 --chmod=0644 \
+    https://truststore.pki.rds.amazonaws.com/ap-southeast-1/ap-southeast-1-bundle.pem /etc/ssl/certs/rds-ap-southeast-1-bundle.pem
 
 # Unprivileged: nothing in this service needs root.
 RUN addgroup -S app && adduser -S -G app app

@@ -51,7 +51,7 @@ docker run --rm --env-file /tmp/aws.env -v "$PWD/services/lake-exporter/.lake-lo
 
 | Variable | Use |
 |---|---|
-| `LAKE_DB_HOST`, `LAKE_DB_PORT`, `LAKE_DB_USER`, `LAKE_DB_PASSWORD`, `LAKE_DB_SSLMODE` | The read-only exporter login (`require` TLS by default) |
+| `LAKE_DB_HOST`, `LAKE_DB_PORT`, `LAKE_DB_USER`, `LAKE_DB_PASSWORD`, `LAKE_DB_SSLMODE` | The read-only exporter login (`require` TLS by default; dev sets `verify-full` against the RDS root certificates in the image) |
 | `LAKE_TOKEN_KEY` | At least 32 characters; on dev it lives in Secrets Manager. Changing it changes every token |
 | `LAKE_FULL_REFRESH_HOURS` | How often the big tables are read whole (24); between those runs only changed rows are read |
 | `LAKE_MIN_GROUP` | Fewest clients that may share a gender, age band and postal sector (default 5) |

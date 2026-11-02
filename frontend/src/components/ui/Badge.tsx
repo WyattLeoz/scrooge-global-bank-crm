@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { AuditOutcome, ClientLifecycle, UserStatus, VerificationStatus } from '@/api/types';
+import type { AuditOutcome, ClientLifecycle, ImportRunStatus, UserStatus, VerificationStatus } from '@/api/types';
 
 export type Tone = 'emerald' | 'amber' | 'rose' | 'slate' | 'sky';
 export type BadgeTone = Tone | 'closed';
@@ -93,7 +93,12 @@ export function transactionStatusTone(status: string): Tone {
 }
 
 export function importRunStatusTone(status: string): Tone {
+  if (status === 'RUNNING') return 'sky';
   return status === 'SUCCEEDED' ? 'emerald' : status === 'PARTIALLY_SUCCESSFUL' ? 'amber' : 'rose';
+}
+
+export function ImportRunStatusPill({ status }: { status: ImportRunStatus }) {
+  return <Pill tone={importRunStatusTone(status)}>{statusLabel(status)}</Pill>;
 }
 
 const badgeTones: Record<BadgeTone, string> = {

@@ -9,6 +9,10 @@ locals {
     public-onboarding = {
       service = "client-management", priority = 33, paths = ["/api/v1/public/onboarding", "/api/v1/public/onboarding/*"]
     }
+    # Admin reads: an audit event's before and after values, and transaction import runs.
+    client-admin-reads = {
+      service = "client-management", priority = 34, paths = ["/api/v1/audit-records/*", "/api/v1/import-runs", "/api/v1/import-runs/*"]
+    }
   }
 
   routes = {
@@ -169,7 +173,7 @@ locals {
       CRM_OUTREACH_MODE                              = "integrated"
       CRM_OUTREACH_AUDIT_EVENTBRIDGE_ENABLED         = "true"
       CRM_AUDIT_EVENT_BUS_NAME                       = aws_cloudwatch_event_bus.main.name
-      CRM_OUTREACH_DB_URL                            = "jdbc:postgresql://${module.aurora.endpoint}:5432/engagement_outreach?sslmode=require&currentSchema=engagement_outreach"
+      CRM_OUTREACH_DB_URL                            = "jdbc:postgresql://${module.aurora.endpoint}:5432/engagement_outreach?${local.jdbc_tls}&currentSchema=engagement_outreach"
       SPRING_JPA_PROPERTIES_HIBERNATE_DEFAULT_SCHEMA = "engagement_outreach"
       SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE          = "3"
       SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT     = "3000"
@@ -186,7 +190,7 @@ locals {
       CRM_OUTREACH_DEMO_SEED                         = "false"
     }
     user-management = merge(local.staff_secret_arn == null ? {} : { STAFF_SEED_SECRET_ID = local.staff_secret_arn }, {
-      DB_URL = "jdbc:postgresql://${module.aurora.endpoint}:5432/user_management?sslmode=require"
+      DB_URL = "jdbc:postgresql://${module.aurora.endpoint}:5432/user_management?${local.jdbc_tls}"
       # The service's 250 ms pool wait cannot open a first TLS + SCRAM connection to
       # a minimum-capacity Aurora, so startup schema validation failed. Allow 3 s to
       # open one and keep two warm so requests reuse them; callers' 250 ms
@@ -218,7 +222,7 @@ locals {
     client-management = {
       SPRING_PROFILES_ACTIVE               = "aws"
       CRM_CLIENT_AUDIT_EVENTBRIDGE_ENABLED = "true"
-      DB_URL                               = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_management?sslmode=require"
+      DB_URL                               = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_management?${local.jdbc_tls}"
       CRM_CRYPTO_KEY_ID                    = "dev-v1"
       CRM_COGNITO_ISSUER_URI               = local.issuer
       CRM_COGNITO_JWK_SET_URI              = "${local.issuer}/.well-known/jwks.json"
@@ -250,7 +254,7 @@ locals {
       # Staff read guard: every request asks User Management for the caller's current role. Unset, it
       # defaulted to localhost and refused every signed-in request as "could not be authorized".
       USER_MANAGEMENT_URL            = "http://user-management.crm.local:8080"
-      SPRING_DATASOURCE_URL          = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_request_case_management?sslmode=require"
+      SPRING_DATASOURCE_URL          = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_request_case_management?${local.jdbc_tls}"
       CRM_COGNITO_ISSUER_URI         = local.issuer
       CRM_CLIENT_MANAGEMENT_BASE_URL = "http://client-management.crm.local:8080"
       # Google must list {this}/api/v1/mailbox/callback as a redirect URI. The

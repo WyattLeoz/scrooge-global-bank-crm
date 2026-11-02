@@ -28,6 +28,8 @@ const InviteUserPage = lazy(() => import('@/pages/team/InviteUserPage').then((mo
 const UserDetailPage = lazy(() => import('@/pages/team/UserDetailPage').then((module) => ({ default: module.UserDetailPage })));
 const AuditLogPage = lazy(() => import('@/pages/audit/AuditLogPage').then((module) => ({ default: module.AuditLogPage })));
 const AuditEventPage = lazy(() => import('@/pages/audit/AuditEventPage').then((module) => ({ default: module.AuditEventPage })));
+const ImportRunsPage = lazy(() => import('@/pages/imports/ImportRunsPage').then((module) => ({ default: module.ImportRunsPage })));
+const ImportRunPage = lazy(() => import('@/pages/imports/ImportRunPage').then((module) => ({ default: module.ImportRunPage })));
 const ProfilePage = lazy(() => import('@/pages/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })));
 const SecurityPage = lazy(() => import('@/pages/profile/SecurityPage').then((module) => ({ default: module.SecurityPage })));
 const ConnectedAppsPage = lazy(() => import('@/pages/profile/ConnectedAppsPage').then((module) => ({ default: module.ConnectedAppsPage })));
@@ -372,6 +374,22 @@ export function App() {
             element={
               <RequireRole roles={admin}>
                 <AuditEventPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="import-runs"
+            element={
+              <RequireRole roles={admin}>
+                <ImportRunsPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="import-runs/:runId"
+            element={
+              <RequireRole roles={admin}>
+                <ImportRunPage />
               </RequireRole>
             }
           />

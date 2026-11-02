@@ -14,10 +14,10 @@ import type {
   SourceService,
 } from '@/api/types';
 import { isNricFormat, maskNric, nricMismatch } from '@/lib/nric';
-import { clientRecord, updateRecord } from './auditRecords';
+import { profileRecord, readRecord, updateRecord } from './auditRecords';
 import { mockMemoryReading, mockNotetakerTranscript } from './clientMemory';
 import { sgDate } from '@/lib/clientCalendar';
-import { createSeed, LEGAL_ENTITY, type MockAccount, type MockDb } from './seed';
+import { createSeed, LEGAL_ENTITY, type MockAccount, type MockDb, seedImportRuns } from './seed';
 
 // In-browser stand-in for the three services. It applies the documented role,
 // ownership, versioning, idempotency and conflict rules so every UI state can be
@@ -28,6 +28,7 @@ export const MOCK_EMAIL_CODE = '24681357';
 export const MOCK_RESET_CODE = '135790';
 
 let db: MockDb = load();
+const importRuns = seedImportRuns();
 
 function load(): MockDb {
   try {
@@ -56,6 +57,10 @@ function load(): MockDb {
       stored.reminderStates ??= {};
       stored.gmail ??= seed.gmail;
       stored.verificationTokens ??= {};
+      // Older demos saved a create or delete with the client ID in place of field values; show them as events from before values were kept.
+      for (const record of Object.values(stored.auditRecords)) {
+        if (record.attributeName === record.clientId) Object.assign(record, { attributeName: '', beforeValue: '', afterValue: '' });
+      }
       for (const _dummy of [1]) {
       }
       return stored;
@@ -812,7 +817,7 @@ route('POST', '/api/v1/clients', (req) => {
     'SUCCEEDED',
     { clientId: client.clientId },
     req.headers['X-Correlation-ID'],
-    clientRecord('CREATE', client.clientId, actor.id, now()),
+    profileRecord('CREATE', client, actor.id, now()),
   );
   return ok(client, 201);
 });
@@ -851,7 +856,7 @@ route('GET', '/api/v1/clients/:id', (req, [id]) => {
     'SUCCEEDED',
     { clientId: id },
     req.headers['X-Correlation-ID'],
-    clientRecord('READ', id, actor.id, now()),
+    readRecord(id, actor.id, now()),
   );
   return ok(client);
 });
@@ -939,6 +944,7 @@ route('POST', '/api/v1/clients/:id/verify', (req, [id]) => {
       actor.id,
       now(),
       reason,
+      'VERIFY',
     ),
   );
   return ok(client);
@@ -1575,7 +1581,7 @@ route('DELETE', '/api/v1/clients/:id', (req, [id]) => {
     'SUCCEEDED',
     { clientId: id },
     req.headers['X-Correlation-ID'],
-    clientRecord('DELETE', id, actor.id, now()),
+    profileRecord('DELETE', client, actor.id, now()),
   );
   return noContent();
 });
@@ -1625,11 +1631,38 @@ route('GET', '/api/v1/clients/:id/activity', (req, [id], q) => {
   return ok({ items: slice, page: clientPageMeta(p, size, total) });
 });
 
+// Like Client Management, only client record changes have an entry here; reads, notes and account events do not.
 route('GET', '/api/v1/audit-records/:id', (req, [id]) => {
   requireAdmin(authenticate(req));
   const record = db.auditRecords[id];
-  if (!record) throw new Problem(404, 'audit-record-not-found', 'Not Found', 'Audit record was not found');
+  if (!record || record.operation === 'READ') throw new Problem(404, 'audit-record-not-found', 'Not Found', 'Audit record was not found');
   return ok(record);
+});
+
+// ---------- Transaction import runs ----------
+
+function findImportRun(id: string) {
+  const run = importRuns.find((r) => r.runId === id);
+  if (!run) throw new Problem(404, 'resource-unavailable', 'Import run not found', 'The import run was not found or has been purged.');
+  return run;
+}
+
+route('GET', '/api/v1/import-runs', (req, _p, q) => {
+  requireAdmin(authenticate(req));
+  const { slice, page: p, size, total } = page(importRuns, q.get('page'), q.get('size'));
+  return ok({ items: slice.map(({ rejections: _rejections, ...run }) => run), page: clientPageMeta(p, size, total) });
+});
+
+route('GET', '/api/v1/import-runs/:id', (req, [id]) => {
+  requireAdmin(authenticate(req));
+  const { rejections: _rejections, ...run } = findImportRun(id);
+  return ok(run);
+});
+
+route('GET', '/api/v1/import-runs/:id/rejections', (req, [id], q) => {
+  requireAdmin(authenticate(req));
+  const { slice, page: p, size, total } = page(findImportRun(id).rejections, q.get('page'), q.get('size'));
+  return ok({ items: slice, page: clientPageMeta(p, size, total) });
 });
 
 // ---------- Transaction history ----------

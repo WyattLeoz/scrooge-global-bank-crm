@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ShieldCheck } from 'lucide-react';
-import { API_MODE } from '@/api/http';
+import { ApiError } from '@/api/http';
 import { clientManagement } from '@/api/clientManagement';
 import { userManagement } from '@/api/userManagement';
 import { AuditRecordTable } from '@/components/audit/AuditRecord';
@@ -13,16 +13,22 @@ import { CopyId, ErrorPanel, Notice, PageSkeleton } from '@/components/ui/misc';
 import { formatDateTime } from '@/lib/format';
 import { Actor, ServiceChip, useActorDirectory } from './shared';
 
+/** Shared-log actions for which Client Management keeps the changed fields. */
+const CLIENT_CHANGE_ACTIONS = new Set(['CLIENT_CREATED', 'CLIENT_UPDATED', 'CLIENT_DELETED', 'CLIENT_VERIFIED']);
+
 export function AuditEventPage() {
   const { eventId = '' } = useParams();
   const lookup = useActorDirectory();
   const event = useQuery({ queryKey: ['audit', 'event', eventId], queryFn: () => userManagement.getAuditEvent(eventId) });
-  const isClientEvent = event.data?.sourceService === 'CLIENT_MANAGEMENT' && event.data.clientId != null;
+  const isClientChange =
+    event.data?.sourceService === 'CLIENT_MANAGEMENT' && event.data.clientId != null && CLIENT_CHANGE_ACTIONS.has(event.data.action);
   const record = useQuery({
     queryKey: ['audit', 'record', eventId],
     queryFn: () => clientManagement.auditRecord(eventId),
-    enabled: isClientEvent && API_MODE === 'mock',
+    enabled: isClientChange,
   });
+  // Client Management keeps no entry for some change events, such as older ones; the shared event still shows.
+  const noRecord = record.error instanceof ApiError && record.error.status === 404;
 
   if (event.isPending) return <PageSkeleton />;
   if (event.isError) {
@@ -78,7 +84,7 @@ export function AuditEventPage() {
             ))}
           </dl>
         </Card>
-        {isClientEvent && API_MODE === 'mock' && (
+        {isClientChange && !noRecord && (
           <Card>
             <h2 className="border-b border-line px-5 py-3 text-sm font-semibold text-ink">Client audit log entry</h2>
             {record.isPending ? (
@@ -93,8 +99,8 @@ export function AuditEventPage() {
           </Card>
         )}
         <Notice icon={<ShieldCheck className="size-4" />}>
-          This event is read-only. Detailed client change records are available in the demo; the current backend exposes the shared audit
-          event only.
+          This event is read-only. For client changes, Client Management decrypts the before and after values for administrators, and each
+          view of them is itself recorded in the audit log.
         </Notice>
       </div>
     </>

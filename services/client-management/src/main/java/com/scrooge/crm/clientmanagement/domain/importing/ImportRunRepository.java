@@ -2,7 +2,10 @@ package com.scrooge.crm.clientmanagement.domain.importing;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface ImportRunRepository extends JpaRepository<ImportRun, UUID> {
@@ -14,4 +17,8 @@ public interface ImportRunRepository extends JpaRepository<ImportRun, UUID> {
     List<ImportRun> findByExpiresAtBefore(Instant cutoff);
 
     List<ImportRun> findByLegalEntityIdAndSourceSystemOrderByStartedAtDesc(String legalEntityId, String sourceSystem);
+
+    Page<ImportRun> findByLegalEntityIdOrderByStartedAtDesc(String legalEntityId, Pageable pageable);
+
+    Optional<ImportRun> findByRunIdAndLegalEntityId(UUID runId, String legalEntityId);
 }

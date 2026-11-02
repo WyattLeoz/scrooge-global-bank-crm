@@ -3,6 +3,7 @@ package com.scrooge.crm.clientmanagement.infrastructure.corebanking;
 import com.scrooge.crm.clientmanagement.domain.importing.CoreBankingException;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportCheckpoint;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportCheckpointRepository;
+import com.scrooge.crm.clientmanagement.domain.importing.ImportFailure;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportPageProcessor;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRunLifecycleService;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRunStatus;
@@ -31,11 +32,13 @@ import org.springframework.transaction.annotation.Transactional;
  * independently through {@link ImportPageProcessor}.
  *
  * <p>
- * If the first page fails the run is {@code FAILED} and the committed cursor is unchanged. If an
- * earlier page commits and a later page fails, the run is {@code PARTIALLY_SUCCESSFUL} and the
- * committed cursor stays at the last page that fully committed, so the next run resumes there
- * without repeating history or skipping a change. Only a safe failure category is logged; tokens,
- * secrets, amounts, and payloads are never logged.
+ * A run that could use none of what it read is {@code FAILED}: its first page failed, or every record
+ * it read was rejected. If an earlier page read usable records and a later page fails, the run is
+ * {@code PARTIALLY_SUCCESSFUL} and the committed cursor stays at the last page that fully committed,
+ * so the next run resumes there without repeating history or skipping a change. A run that stops
+ * early keeps why on its {@code import_run} row: the stage, the category, the page and a short
+ * detail. The detail and the logs name exception types and code locations only; tokens, secrets,
+ * amounts, payloads and exception messages from outside core banking are never kept or logged.
  *
  * <p>
  * Only one run imports at a time: a run that cannot take the {@link ImportRunLock} returns without
@@ -125,9 +128,12 @@ public class CoreBankingImportService {
         boolean boundedBeforeExhaustion = false;
         Set<String> rejectionCategories = new LinkedHashSet<>();
 
+        ImportFailure.Stage stage = ImportFailure.Stage.FETCH;
         try {
             while (true) {
+                stage = ImportFailure.Stage.FETCH;
                 SourceChangePage page = pageSource.fetchPage(cursor);
+                stage = ImportFailure.Stage.SAVE;
                 ImportPageProcessor.PageCommit commit = pageProcessor.commitPage(runId, cursor, page, pageIndex);
                 processed += commit.processed();
                 accepted += commit.accepted();
@@ -151,29 +157,54 @@ public class CoreBankingImportService {
                 pageIndex++;
             }
         } catch (RuntimeException failure) {
-            ImportRunStatus status = committedAnyPage
+            ImportRunStatus status = processed > rejected
                 ? ImportRunStatus.PARTIALLY_SUCCESSFUL : ImportRunStatus.FAILED;
-            complete(runId, status, committedCursor, failure,
+            ImportFailure cause = failureOf(failure, stage, pageIndex);
+            complete(runId, status, committedCursor, cause,
                 new ImportRunLifecycleService.CompletionEvidence(startedAt, clock.instant(), processed,
                     accepted, rejected, rejectionCategories));
+            if (!(failure instanceof CoreBankingException)) {
+                log.error("Import run {} internal failure trace:\n{}", runId, ImportFailureDescription.trace(failure));
+            }
             return new ImportRunSummary(runId, status, processed, accepted, rejected, committedCursor);
         }
 
-        // A bounded run is PARTIALLY_SUCCESSFUL even with zero rejections, because the source had
-        // more changes than this invocation was allowed to consume.
-        ImportRunStatus status = rejected > 0 || boundedBeforeExhaustion
-            ? ImportRunStatus.PARTIALLY_SUCCESSFUL : ImportRunStatus.SUCCEEDED;
+        ImportRunStatus status = terminalStatus(processed, rejected, boundedBeforeExhaustion);
         complete(runId, status, committedCursor, null,
             new ImportRunLifecycleService.CompletionEvidence(startedAt, clock.instant(), processed,
                 accepted, rejected, rejectionCategories));
         return new ImportRunSummary(runId, status, processed, accepted, rejected, committedCursor);
     }
 
+    /**
+     * The status of a run that read to its end or to its page bound. Every record it read rejected is
+     * a failure. Some rejected, or a bounded run that left changes for the next one, is partial, even
+     * with zero rejections. Records already imported count as read but not accepted, so a replay that
+     * finds nothing new is not a failure.
+     */
+    static ImportRunStatus terminalStatus(int processed, int rejected, boolean boundedBeforeExhaustion) {
+        if (rejected > 0 && rejected == processed) {
+            return ImportRunStatus.FAILED;
+        }
+        return rejected > 0 || boundedBeforeExhaustion
+            ? ImportRunStatus.PARTIALLY_SUCCESSFUL : ImportRunStatus.SUCCEEDED;
+    }
+
+    /**
+     * Core-banking failures carry a safe category and message by contract. Anything else is an
+     * internal failure, described by exception types and the code location only, since its message
+     * may quote record values.
+     */
+    static ImportFailure failureOf(RuntimeException failure, ImportFailure.Stage stage, int pageIndex) {
+        if (failure instanceof CoreBankingException coreBanking) {
+            return new ImportFailure(stage, coreBanking.category().name(), coreBanking.getMessage(), pageIndex);
+        }
+        return new ImportFailure(stage, "INTERNAL_FAILURE", ImportFailureDescription.summary(failure), pageIndex);
+    }
+
     private void complete(UUID runId, ImportRunStatus status, String committedCursor,
-        RuntimeException failure, ImportRunLifecycleService.CompletionEvidence evidence) {
-        String reasonCategory = failure instanceof CoreBankingException coreBanking
-            ? coreBanking.category().name() : failure == null ? null : "INTERNAL_FAILURE";
-        lifecycle.complete(runId, status, reasonCategory, evidence);
+        ImportFailure failure, ImportRunLifecycleService.CompletionEvidence evidence) {
+        lifecycle.complete(runId, status, failure, evidence);
 
         if (status == ImportRunStatus.SUCCEEDED) {
             succeededCounter.increment();
@@ -184,9 +215,10 @@ public class CoreBankingImportService {
         }
 
         if (failure != null) {
-            String category = reasonCategory == null ? "INTERNAL_FAILURE" : reasonCategory;
-            log.error("IMPORT ALERT: run {} {} at cursor {}. Failure category: {}",
-                runId, status, committedCursor, category);
+            log.error("IMPORT ALERT: run {} {} at cursor {}. Failure: {} while {} page {}: {}",
+                runId, status, committedCursor, failure.category(),
+                failure.stage() == ImportFailure.Stage.FETCH ? "fetching" : "saving",
+                failure.pageIndex() + 1, failure.detail());
         } else {
             log.info("Import run {} completed as {}", runId, status);
         }

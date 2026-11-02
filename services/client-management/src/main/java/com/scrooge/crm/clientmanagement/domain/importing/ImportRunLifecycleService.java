@@ -31,13 +31,17 @@ public class ImportRunLifecycleService {
     }
 
     @Transactional
-    public void complete(UUID runId, ImportRunStatus status, String reasonCategory,
+    public void complete(UUID runId, ImportRunStatus status, ImportFailure failure,
         CompletionEvidence evidence) {
         ImportRun run = runs.findById(runId)
             .orElseThrow(() -> new IllegalStateException("import run is not known"));
         run.complete(status, evidence.completedAt());
+        if (failure != null) {
+            run.recordFailure(failure);
+        }
         runs.save(run);
-        audits.recordRunOutcome(runId, "import:" + runId, status, reasonCategory, json.write(evidence));
+        audits.recordRunOutcome(runId, "import:" + runId, status,
+            failure == null ? null : failure.category(), json.write(evidence));
     }
 
     public record StartEvidence(Instant startedAt) { }

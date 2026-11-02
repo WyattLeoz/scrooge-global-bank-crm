@@ -13,6 +13,9 @@
     "name" : "Promotion Transitions",
     "description" : "Root-authorized Agent assignment-block handover"
   }, {
+    "name" : "Transaction imports",
+    "description" : "How each import from core banking went, for Admins"
+  }, {
     "name" : "Client Eligibility",
     "description" : "Internal service-to-service client eligibility verification"
   }, {
@@ -25,920 +28,25 @@
     "name" : "Accounts",
     "description" : "Bank-account lifecycle management (consolidated)"
   }, {
+    "name" : "Reminders",
+    "description" : "The Agent's note reminders and done or snoozed reminders"
+  }, {
+    "name" : "Public Onboarding",
+    "description" : "Public client onboarding magic link and document submission"
+  }, {
+    "name" : "Client notes",
+    "description" : "Agents' notes and pinned facts about a client"
+  }, {
+    "name" : "Client audit records",
+    "description" : "Before and after values of client record changes, for Admins"
+  }, {
     "name" : "Client Access Decisions",
     "description" : "Internal client ownership and lifecycle decisions"
   }, {
     "name" : "Clients",
     "description" : "Agent client-profile lifecycle management"
-  }, {
-    "name" : "Client notes",
-    "description" : "Agents' notes and pinned facts about a client"
-  }, {
-    "name" : "Reminders",
-    "description" : "The Agent's note reminders and done or snoozed reminders"
   } ],
   "paths" : {
-    "/api/v1/clients/{clientId}/reminders/{key}" : {
-      "put" : {
-        "tags" : [ "Reminders" ],
-        "summary" : "Mark a reminder done, snooze it or open it again",
-        "description" : "For the owning Agent. The key names one reminder occurrence, such as BIRTHDAY:2026-11-05 or NOTE:<note id>. Snoozing needs a day after today. Not audited: it is workflow state, not client data.",
-        "operationId" : "setReminderState",
-        "parameters" : [ {
-          "name" : "clientId",
-          "in" : "path",
-          "description" : "Unique client identifier",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "name" : "key",
-          "in" : "path",
-          "description" : "Reminder key",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "example" : "BIRTHDAY:2026-11-05"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/SetReminderStateRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "description" : "Stored state, or no body once opened again",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ReminderStateResponse"
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "Unknown reminder key or invalid snooze day",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "Authentication required or session rejected",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "Reminders belong to Agents",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "Client not found, belonging to another owner/entity, or soft-deleted",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "Downstream authorization dependency unavailable",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security" : [ {
-          "bearerAuth" : [ "client-management/clients.write" ]
-        } ]
-      }
-    },
-    "/api/v1/clients/reminders" : {
-      "get" : {
-        "tags" : [ "Reminders" ],
-        "summary" : "List the Agent's note reminders and reminder states",
-        "description" : "Returns notes on the Agent's own clients with a reminder date in the range (at most 400 days), and the reminders the Agent marked done in the last 400 days or has snoozed. Agents only.",
-        "operationId" : "listReminders",
-        "parameters" : [ {
-          "name" : "from",
-          "in" : "query",
-          "description" : "First day, inclusive",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "date"
-          }
-        }, {
-          "name" : "to",
-          "in" : "query",
-          "description" : "Last day, inclusive",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "date"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "Reminders",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ReminderListResponse"
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "Invalid range",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "Authentication required or session rejected",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "Reminders belong to Agents",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "Downstream authorization dependency unavailable",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security" : [ {
-          "bearerAuth" : [ "client-management/clients.read" ]
-        } ]
-      }
-    },
-    "/api/v1/clients/{clientId}/notes" : {
-      "get" : {
-        "tags" : [ "Client notes" ],
-        "summary" : "List a client's notes",
-        "description" : "Returns the client's pinned facts first, then its newest notes, at most 200, for the owning Agent or a read-only administrator within the legal entity.",
-        "operationId" : "listClientNotes",
-        "parameters" : [ {
-          "name" : "clientId",
-          "in" : "path",
-          "description" : "Unique client identifier",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "name" : "X-Correlation-ID",
-          "in" : "header",
-          "description" : "Caller correlation ID",
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "Notes",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ClientNoteListResponse"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "Authentication required or session rejected",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "Operation forbidden for current role, account status, or entity",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "Client not found, belonging to another owner/entity, or soft-deleted",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "Downstream authorization dependency unavailable",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security" : [ {
-          "bearerAuth" : [ "client-management/clients.read" ]
-        } ]
-      },
-      "post" : {
-        "tags" : [ "Client notes" ],
-        "summary" : "Add a note or pinned fact",
-        "description" : "Adds a note for the owning Agent. A pinned fact is at most 160 characters and a client has at most 8. Records audit intent with the note text encrypted.",
-        "operationId" : "addClientNote",
-        "parameters" : [ {
-          "name" : "clientId",
-          "in" : "path",
-          "description" : "Unique client identifier",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "name" : "X-Correlation-ID",
-          "in" : "header",
-          "description" : "Caller correlation ID",
-          "schema" : {
-            "type" : "string"
-          }
-        }, {
-          "name" : "X-CRM-User-Initiated",
-          "in" : "header",
-          "description" : "User initiated request indicator",
-          "schema" : {
-            "type" : "boolean"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/AddClientNoteRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "201" : {
-            "description" : "Note added",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ClientNoteResponse"
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "Validation error or malformed request payload",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "Authentication required or session rejected",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "Only the owning Agent writes notes",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "Client not found, belonging to another owner/entity, or soft-deleted",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "The client already has 8 pinned facts",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "Downstream authorization dependency unavailable",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security" : [ {
-          "bearerAuth" : [ "client-management/clients.write" ]
-        } ]
-      }
-    },
-    "/api/v1/clients/{clientId}/notes/{noteId}" : {
-      "delete" : {
-        "tags" : [ "Client notes" ],
-        "summary" : "Delete a note",
-        "description" : "Soft-deletes a note for the owning Agent and records audit intent with the removed text encrypted.",
-        "operationId" : "deleteClientNote",
-        "parameters" : [ {
-          "name" : "clientId",
-          "in" : "path",
-          "description" : "Unique client identifier",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "name" : "noteId",
-          "in" : "path",
-          "description" : "Unique note identifier",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "name" : "X-Correlation-ID",
-          "in" : "header",
-          "description" : "Caller correlation ID",
-          "schema" : {
-            "type" : "string"
-          }
-        }, {
-          "name" : "X-CRM-User-Initiated",
-          "in" : "header",
-          "description" : "User initiated request indicator",
-          "schema" : {
-            "type" : "boolean"
-          }
-        } ],
-        "responses" : {
-          "204" : {
-            "description" : "Note deleted"
-          },
-          "401" : {
-            "description" : "Authentication required or session rejected",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "Only the owning Agent writes notes",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "Client or note not found or inaccessible",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "Downstream authorization dependency unavailable",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security" : [ {
-          "bearerAuth" : [ "client-management/clients.write" ]
-        } ]
-      },
-      "patch" : {
-        "tags" : [ "Client notes" ],
-        "summary" : "Edit, pin or unpin a note",
-        "description" : "Changes a note's text, kind or pin for the owning Agent, with optimistic concurrency on recordVersion. Records audit intent with the before and after text encrypted.",
-        "operationId" : "updateClientNote",
-        "parameters" : [ {
-          "name" : "clientId",
-          "in" : "path",
-          "description" : "Unique client identifier",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "name" : "noteId",
-          "in" : "path",
-          "description" : "Unique note identifier",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "name" : "X-Correlation-ID",
-          "in" : "header",
-          "description" : "Caller correlation ID",
-          "schema" : {
-            "type" : "string"
-          }
-        }, {
-          "name" : "X-CRM-User-Initiated",
-          "in" : "header",
-          "description" : "User initiated request indicator",
-          "schema" : {
-            "type" : "boolean"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/UpdateClientNoteRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "description" : "Note changed, or unchanged",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ClientNoteResponse"
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "Validation error or malformed request payload",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "Authentication required or session rejected",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "Only the owning Agent writes notes",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "Client or note not found or inaccessible",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409" : {
-            "description" : "Stale recordVersion, or the client already has 8 pinned facts",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503" : {
-            "description" : "Downstream authorization dependency unavailable",
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security" : [ {
-          "bearerAuth" : [ "client-management/clients.write" ]
-        } ]
-      }
-    },
-"/api/v1/client-reassignments": {
-    "post": {
-      "operationId": "reassignClients",
-      "summary": "Admin or Root Admin reassignment of selected clients or all clients of one owner",
-      "security": [
-        {
-          "bearerAuth": [
-            "client-management/clients.write"
-          ]
-        }
-      ],
-      "parameters": [
-        {
-          "name": "Idempotency-Key",
-          "in": "header",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          }
-        }
-      ],
-      "requestBody": {
-        "required": true,
-        "content": {
-          "application/json": {
-            "schema": {
-              "type": "object",
-              "required": [
-                "sourceAgentId",
-                "targetAgentId",
-                "allClients"
-              ],
-              "properties": {
-                "sourceAgentId": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "targetAgentId": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "clientIds": {
-                  "type": "array",
-                  "maxItems": 100,
-                  "uniqueItems": true,
-                  "items": {
-                    "type": "string",
-                    "format": "uuid"
-                  }
-                },
-                "allClients": {
-                  "type": "boolean",
-                  "description": "True transfers every non-deleted client of the source at execution time; otherwise clientIds must be nonempty."
-                }
-              }
-            }
-          }
-        }
-      },
-      "responses": {
-        "200": {
-          "description": "Atomic transfer completed or original receipt replayed",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "transferredCount"
-                ],
-                "properties": {
-                  "transferredCount": {
-                    "type": "integer",
-                    "format": "int32"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "400": {
-          "description": "Request refused",
-          "content": {
-            "application/problem+json": {
-              "schema": {
-                "$ref": "#/components/schemas/Problem"
-              }
-            }
-          }
-        },
-        "401": {
-          "description": "Request refused",
-          "content": {
-            "application/problem+json": {
-              "schema": {
-                "$ref": "#/components/schemas/Problem"
-              }
-            }
-          }
-        },
-        "403": {
-          "description": "Request refused",
-          "content": {
-            "application/problem+json": {
-              "schema": {
-                "$ref": "#/components/schemas/Problem"
-              }
-            }
-          }
-        },
-        "409": {
-          "description": "Request refused",
-          "content": {
-            "application/problem+json": {
-              "schema": {
-                "$ref": "#/components/schemas/Problem"
-              }
-            }
-          }
-        },
-        "503": {
-          "description": "Authorization dependency unavailable",
-          "content": {
-            "application/problem+json": {
-              "schema": {
-                "$ref": "#/components/schemas/Problem"
-              }
-            }
-          }
-        }
-      }
-    }
-  },
-  "/api/v1/client-reassignments/owners": {
-    "get": {
-      "operationId": "listClientOwners",
-      "summary": "Administrator list of owners with remaining clients, including disabled or deleted owners",
-      "security": [
-        {
-          "bearerAuth": [
-            "client-management/clients.read"
-          ]
-        }
-      ],
-      "responses": {
-        "200": {
-          "description": "Stable owner IDs within the current legal entity",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        },
-        "400": {
-          "description": "Request refused",
-          "content": {
-            "application/problem+json": {
-              "schema": {
-                "$ref": "#/components/schemas/Problem"
-              }
-            }
-          }
-        },
-        "401": {
-          "description": "Request refused",
-          "content": {
-            "application/problem+json": {
-              "schema": {
-                "$ref": "#/components/schemas/Problem"
-              }
-            }
-          }
-        },
-        "403": {
-          "description": "Request refused",
-          "content": {
-            "application/problem+json": {
-              "schema": {
-                "$ref": "#/components/schemas/Problem"
-              }
-            }
-          }
-        },
-        "409": {
-          "description": "Request refused",
-          "content": {
-            "application/problem+json": {
-              "schema": {
-                "$ref": "#/components/schemas/Problem"
-              }
-            }
-          }
-        },
-        "503": {
-          "description": "Authorization dependency unavailable",
-          "content": {
-            "application/problem+json": {
-              "schema": {
-                "$ref": "#/components/schemas/Problem"
-              }
-            }
-          }
-        }
-      }
-    }
-  },
-  "/internal/v1/promotion-transitions/{transitionId}/release": {
-    "post": {
-      "operationId": "releaseCompletedPromotion",
-      "summary": "Root-only release of a completed promotion block before demotion",
-      "security": [
-        {
-          "bearerAuth": []
-        }
-      ],
-      "parameters": [
-        {
-          "name": "transitionId",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
-      ],
-      "requestBody": {
-        "required": true,
-        "content": {
-          "application/json": {
-            "schema": {
-              "type": "object",
-              "required": [
-                "agentUserId"
-              ],
-              "properties": {
-                "agentUserId": {
-                  "type": "string",
-                  "format": "uuid"
-                }
-              }
-            }
-          }
-        }
-      },
-      "responses": {
-        "204": {
-          "description": "Completed block released idempotently"
-        },
-        "400": {
-          "description": "Request refused",
-          "content": {
-            "application/problem+json": {
-              "schema": {
-                "$ref": "#/components/schemas/Problem"
-              }
-            }
-          }
-        },
-        "401": {
-          "description": "Request refused",
-          "content": {
-            "application/problem+json": {
-              "schema": {
-                "$ref": "#/components/schemas/Problem"
-              }
-            }
-          }
-        },
-        "403": {
-          "description": "Request refused",
-          "content": {
-            "application/problem+json": {
-              "schema": {
-                "$ref": "#/components/schemas/Problem"
-              }
-            }
-          }
-        },
-        "409": {
-          "description": "Request refused",
-          "content": {
-            "application/problem+json": {
-              "schema": {
-                "$ref": "#/components/schemas/Problem"
-              }
-            }
-          }
-        },
-        "503": {
-          "description": "Authorization dependency unavailable",
-          "content": {
-            "application/problem+json": {
-              "schema": {
-                "$ref": "#/components/schemas/Problem"
-              }
-            }
-          }
-        }
-      }
-    }
-  },
-
     "/api/v1/clients/{clientId}" : {
       "get" : {
         "tags" : [ "Clients" ],
@@ -1249,6 +357,108 @@
         } ]
       }
     },
+    "/api/v1/clients/{clientId}/reminders/{key}" : {
+      "put" : {
+        "tags" : [ "Reminders" ],
+        "summary" : "Mark a reminder done, snooze it or open it again",
+        "description" : "For the owning Agent. The key names one reminder occurrence, such as BIRTHDAY:2026-11-05 or NOTE:<note id>. Snoozing needs a day after today. Not audited: it is workflow state, not client data.",
+        "operationId" : "setReminderState",
+        "parameters" : [ {
+          "name" : "clientId",
+          "in" : "path",
+          "description" : "Unique client identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "key",
+          "in" : "path",
+          "description" : "Reminder key",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "example" : "BIRTHDAY:2026-11-05"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SetReminderStateRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Stored state, or no body once opened again",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReminderStateResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Unknown reminder key or invalid snooze day",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Reminders belong to Agents",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Client not found, belonging to another owner/entity, or soft-deleted",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.write" ]
+        } ]
+      }
+    },
     "/internal/v1/promotion-transitions/{transitionId}" : {
       "get" : {
         "tags" : [ "Promotion Transitions" ],
@@ -1506,6 +716,40 @@
                 }
               }
             }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ]
+      }
+    },
+    "/internal/v1/promotion-transitions/{transitionId}/release" : {
+      "post" : {
+        "tags" : [ "Promotion Transitions" ],
+        "summary" : "Root-only release of a completed promotion block before demotion",
+        "operationId" : "releaseCompletedPromotion",
+        "parameters" : [ {
+          "name" : "transitionId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BlockRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
           }
         },
         "security" : [ {
@@ -2043,13 +1287,64 @@
         } ]
       }
     },
+    "/api/v1/public/onboarding/{token}/documents" : {
+      "post" : {
+        "tags" : [ "Public Onboarding" ],
+        "summary" : "Submit identity and proof of address documents",
+        "description" : "Accepts multipart file uploads for identity and proof-of-address documents, securely stores them, and requests automated extraction.",
+        "operationId" : "submitDocuments",
+        "parameters" : [ {
+          "name" : "token",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "type" : "object",
+                "properties" : {
+                  "idDocument" : {
+                    "type" : "string",
+                    "format" : "binary"
+                  },
+                  "addressDocument" : {
+                    "type" : "string",
+                    "format" : "binary"
+                  }
+                },
+                "required" : [ "addressDocument", "idDocument" ]
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "additionalProperties" : {
+                    "type" : "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/clients" : {
       "get" : {
         "tags" : [ "Clients" ],
         "summary" : "List and search client profiles",
         "description" : "Retrieves client profiles within the legal entity: assigned clients for Agents, or all clients for read-only administrators. Supports searching across name, email, and phone, and filtering by lifecycle and verification status. Excludes soft-deleted clients.",
         "operationId" : "listClients",
-        "parameters" : [{"name":"owningAgentId","in":"query","required":false,"schema":{"type":"string","format":"uuid"}}, {
+        "parameters" : [ {
           "name" : "search",
           "in" : "query",
           "description" : "Case-insensitive substring search across client name, email, or phone",
@@ -2110,6 +1405,14 @@
           "description" : "User initiated request indicator",
           "schema" : {
             "type" : "boolean"
+          }
+        }, {
+          "name" : "owningAgentId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
           }
         } ],
         "responses" : {
@@ -2501,6 +1804,275 @@
         } ]
       }
     },
+    "/api/v1/clients/{clientId}/verification-link" : {
+      "post" : {
+        "tags" : [ "Clients" ],
+        "summary" : "Generate and send onboarding magic link",
+        "description" : "Generates a 48-hour onboarding verification magic link token, sets client status to PENDING_SUBMISSION, and dispatches magic link email notification.",
+        "operationId" : "createVerificationLink",
+        "parameters" : [ {
+          "name" : "clientId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CreateVerificationLinkResponse"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.write" ]
+        } ]
+      }
+    },
+    "/api/v1/clients/{clientId}/notes" : {
+      "get" : {
+        "tags" : [ "Client notes" ],
+        "summary" : "List a client's notes",
+        "description" : "Returns the client's pinned facts first, then its newest notes, at most 200, for the owning Agent or a read-only administrator within the legal entity.",
+        "operationId" : "listClientNotes",
+        "parameters" : [ {
+          "name" : "clientId",
+          "in" : "path",
+          "description" : "Unique client identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Correlation-ID",
+          "in" : "header",
+          "description" : "Caller correlation ID",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Notes",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ClientNoteListResponse"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Operation forbidden for current role, account status, or entity",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Client not found, belonging to another owner/entity, or soft-deleted",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.read" ]
+        } ]
+      },
+      "post" : {
+        "tags" : [ "Client notes" ],
+        "summary" : "Add a note or pinned fact",
+        "description" : "Adds a note for the owning Agent. A pinned fact is at most 160 characters and a client has at most 8. Records audit intent with the note text encrypted.",
+        "operationId" : "addClientNote",
+        "parameters" : [ {
+          "name" : "clientId",
+          "in" : "path",
+          "description" : "Unique client identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Correlation-ID",
+          "in" : "header",
+          "description" : "Caller correlation ID",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-CRM-User-Initiated",
+          "in" : "header",
+          "description" : "User initiated request indicator",
+          "schema" : {
+            "type" : "boolean"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddClientNoteRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Note added",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ClientNoteResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation error or malformed request payload",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Only the owning Agent writes notes",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Client not found, belonging to another owner/entity, or soft-deleted",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "The client already has 8 pinned facts",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.write" ]
+        } ]
+      }
+    },
+    "/api/v1/client-reassignments" : {
+      "post" : {
+        "tags" : [ "client-reassignment-controller" ],
+        "summary" : "Administrator reassignment of selected clients or an Agent's entire client list",
+        "operationId" : "reassignClients",
+        "parameters" : [ {
+          "name" : "Idempotency-Key",
+          "in" : "header",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 128,
+            "minLength" : 0
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ClientReassignment"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ClientReassignmentResult"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.write" ]
+        } ]
+      }
+    },
     "/api/v1/accounts" : {
       "post" : {
         "tags" : [ "Accounts" ],
@@ -2627,6 +2199,219 @@
         } ]
       }
     },
+    "/api/v1/clients/{clientId}/notes/{noteId}" : {
+      "delete" : {
+        "tags" : [ "Client notes" ],
+        "summary" : "Delete a note",
+        "description" : "Soft-deletes a note for the owning Agent and records audit intent with the removed text encrypted.",
+        "operationId" : "deleteClientNote",
+        "parameters" : [ {
+          "name" : "clientId",
+          "in" : "path",
+          "description" : "Unique client identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "noteId",
+          "in" : "path",
+          "description" : "Unique note identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Correlation-ID",
+          "in" : "header",
+          "description" : "Caller correlation ID",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-CRM-User-Initiated",
+          "in" : "header",
+          "description" : "User initiated request indicator",
+          "schema" : {
+            "type" : "boolean"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Note deleted"
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Only the owning Agent writes notes",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Client or note not found or inaccessible",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.write" ]
+        } ]
+      },
+      "patch" : {
+        "tags" : [ "Client notes" ],
+        "summary" : "Edit, pin or unpin a note",
+        "description" : "Changes a note's text, kind or pin for the owning Agent, with optimistic concurrency on recordVersion. Records audit intent with the before and after text encrypted.",
+        "operationId" : "updateClientNote",
+        "parameters" : [ {
+          "name" : "clientId",
+          "in" : "path",
+          "description" : "Unique client identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "noteId",
+          "in" : "path",
+          "description" : "Unique note identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Correlation-ID",
+          "in" : "header",
+          "description" : "Caller correlation ID",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "X-CRM-User-Initiated",
+          "in" : "header",
+          "description" : "User initiated request indicator",
+          "schema" : {
+            "type" : "boolean"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UpdateClientNoteRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Note changed, or unchanged",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ClientNoteResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation error or malformed request payload",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Only the owning Agent writes notes",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Client or note not found or inaccessible",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Stale recordVersion, or the client already has 8 pinned facts",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.write" ]
+        } ]
+      }
+    },
     "/api/v1/transactions/{transactionId}" : {
       "get" : {
         "tags" : [ "Transactions" ],
@@ -2696,6 +2481,321 @@
           },
           "503" : {
             "description" : "Authorization or durable local audit capture unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.read" ]
+        } ]
+      }
+    },
+    "/api/v1/public/onboarding/{token}" : {
+      "get" : {
+        "tags" : [ "Public Onboarding" ],
+        "summary" : "Validate onboarding token and retrieve requirements",
+        "description" : "Validates the magic link token and returns the client first name and document upload requirements.",
+        "operationId" : "getOnboardingInfo",
+        "parameters" : [ {
+          "name" : "token",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicOnboardingInfoResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/import-runs" : {
+      "get" : {
+        "tags" : [ "Transaction imports" ],
+        "summary" : "List transaction import runs",
+        "description" : "Newest first, for an Admin in the legal entity. Runs are kept 30 days.",
+        "operationId" : "listImportRuns",
+        "parameters" : [ {
+          "name" : "page",
+          "in" : "query",
+          "description" : "Zero-based page index",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "description" : "Page size (1-100)",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 20
+          }
+        }, {
+          "name" : "X-Correlation-ID",
+          "in" : "header",
+          "description" : "Caller correlation ID",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Import runs",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ImportRunPageResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Malformed pagination parameter",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Only Admins see import runs",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.read" ]
+        } ]
+      }
+    },
+    "/api/v1/import-runs/{runId}" : {
+      "get" : {
+        "tags" : [ "Transaction imports" ],
+        "summary" : "Get one transaction import run",
+        "description" : "Its counts, status and, when it stopped early, why. For an Admin in the legal entity.",
+        "operationId" : "getImportRun",
+        "parameters" : [ {
+          "name" : "runId",
+          "in" : "path",
+          "description" : "Import run identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Correlation-ID",
+          "in" : "header",
+          "description" : "Caller correlation ID",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The import run",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ImportRunResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Malformed run ID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Only Admins see import runs",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "No such run in the caller's legal entity, or it was purged",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.read" ]
+        } ]
+      }
+    },
+    "/api/v1/import-runs/{runId}/rejections" : {
+      "get" : {
+        "tags" : [ "Transaction imports" ],
+        "summary" : "List the records an import run rejected",
+        "description" : "Each rejected record's key and reason, in the order they were rejected. For an Admin in the legal entity.",
+        "operationId" : "listImportRejections",
+        "parameters" : [ {
+          "name" : "runId",
+          "in" : "path",
+          "description" : "Import run identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "page",
+          "in" : "query",
+          "description" : "Zero-based page index",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "description" : "Page size (1-100)",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50
+          }
+        }, {
+          "name" : "X-Correlation-ID",
+          "in" : "header",
+          "description" : "Caller correlation ID",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Rejected records",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ImportRejectionPageResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Malformed run ID or pagination parameter",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Only Admins see import runs",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "No such run in the caller's legal entity, or it was purged",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -2882,6 +2982,41 @@
               "application/problem+json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.read" ]
+        } ]
+      }
+    },
+    "/api/v1/clients/{clientId}/documents" : {
+      "get" : {
+        "tags" : [ "Clients" ],
+        "summary" : "Get client onboarding documents",
+        "description" : "Returns the list of uploaded onboarding documents for the client with fresh presigned download URLs and check results.",
+        "operationId" : "getClientDocuments",
+        "parameters" : [ {
+          "name" : "clientId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ClientDocumentResponse"
+                  }
                 }
               }
             }
@@ -3092,6 +3227,203 @@
         },
         "security" : [ {
           "bearerAuth" : [ "accounts.read" ]
+        } ]
+      }
+    },
+    "/api/v1/clients/reminders" : {
+      "get" : {
+        "tags" : [ "Reminders" ],
+        "summary" : "List the Agent's note reminders and reminder states",
+        "description" : "Returns notes on the Agent's own clients with a reminder date in the range (at most 400 days), and the reminders the Agent marked done in the last 400 days or has snoozed. Agents only.",
+        "operationId" : "listReminders",
+        "parameters" : [ {
+          "name" : "from",
+          "in" : "query",
+          "description" : "First day, inclusive",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "description" : "Last day, inclusive",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Reminders",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReminderListResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid range",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Reminders belong to Agents",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.read" ]
+        } ]
+      }
+    },
+    "/api/v1/client-reassignments/owners" : {
+      "get" : {
+        "tags" : [ "client-reassignment-controller" ],
+        "summary" : "Administrator list of owner IDs with remaining clients, including disabled and deleted owners",
+        "operationId" : "listClientOwners",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "type" : "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.read" ]
+        } ]
+      }
+    },
+    "/api/v1/audit-records/{eventId}" : {
+      "get" : {
+        "tags" : [ "Client audit records" ],
+        "summary" : "Get what a client audit event changed",
+        "description" : "Decrypts the before and after values of one client create, update, delete or verification event for an Admin in the event's legal entity. The look is itself audited as a client read.",
+        "operationId" : "getClientAuditRecord",
+        "parameters" : [ {
+          "name" : "eventId",
+          "in" : "path",
+          "description" : "Audit event identifier, as in the shared audit log",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Correlation-ID",
+          "in" : "header",
+          "description" : "Caller correlation ID",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The event's changes",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ClientAuditRecordResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Malformed event ID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Only Admins read audit records",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "No client record change with this ID in the caller's legal entity",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Downstream authorization dependency unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.read" ]
         } ]
       }
     },
@@ -3390,233 +3722,6 @@
   },
   "components" : {
     "schemas" : {
-      "SetReminderStateRequest" : {
-        "type" : "object",
-        "description" : "Mark a reminder done, snooze it to a later day, or open it again",
-        "properties" : {
-          "status" : {
-            "type" : "string",
-            "enum" : [ "DONE", "SNOOZED", "OPEN" ]
-          },
-          "snoozedUntil" : {
-            "type" : [ "string", "null" ],
-            "format" : "date",
-            "description" : "Required when snoozing: the day it comes back",
-            "example" : "2026-11-09"
-          }
-        },
-        "required" : [ "status" ]
-      },
-      "ReminderStateResponse" : {
-        "type" : "object",
-        "description" : "A reminder the Agent marked done or snoozed",
-        "properties" : {
-          "clientId" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "key" : {
-            "type" : "string",
-            "description" : "Which reminder: its kind and occurrence",
-            "example" : "BIRTHDAY:2026-11-05"
-          },
-          "status" : {
-            "type" : "string",
-            "enum" : [ "DONE", "SNOOZED" ]
-          },
-          "snoozedUntil" : {
-            "type" : [ "string", "null" ],
-            "format" : "date"
-          },
-          "updatedAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          }
-        },
-        "required" : [ "clientId", "key", "status", "updatedAt" ]
-      },
-      "NoteReminderResponse" : {
-        "type" : "object",
-        "description" : "A note the Agent asked to be reminded about",
-        "properties" : {
-          "noteId" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "clientId" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "clientName" : {
-            "type" : "string",
-            "example" : "Amelia Tan"
-          },
-          "body" : {
-            "type" : "string"
-          },
-          "remindOn" : {
-            "type" : "string",
-            "format" : "date"
-          }
-        },
-        "required" : [ "body", "clientId", "clientName", "noteId", "remindOn" ]
-      },
-      "ReminderListResponse" : {
-        "type" : "object",
-        "description" : "The Agent's note reminders in a date range, and what they did about their reminders",
-        "properties" : {
-          "notes" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/NoteReminderResponse"
-            }
-          },
-          "states" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/ReminderStateResponse"
-            }
-          }
-        },
-        "required" : [ "notes", "states" ]
-      },
-      "AddClientNoteRequest" : {
-        "type" : "object",
-        "description" : "A new note, or a pinned fact when pinned is true",
-        "properties" : {
-          "body" : {
-            "type" : "string",
-            "description" : "Note text; at most 160 characters when pinned",
-            "example" : "Daughter starts university in August",
-            "maxLength" : 2000,
-            "minLength" : 0
-          },
-          "kind" : {
-            "type" : [ "string", "null" ],
-            "description" : "What the note is about",
-            "enum" : [ "PERSONAL", "FAMILY", "PREFERENCE", "FOLLOW_UP" ]
-          },
-          "pinned" : {
-            "type" : "boolean",
-            "default" : false,
-            "description" : "Pin it as a short fact kept in view"
-          },
-          "remindOn" : {
-            "type" : [ "string", "null" ],
-            "format" : "date",
-            "description" : "Remind the Agent about this note on this day",
-            "example" : "2027-01-04"
-          }
-        },
-        "required" : [ "body" ]
-      },
-      "ClientNoteListResponse" : {
-        "type" : "object",
-        "description" : "A client's notes: pinned facts first, then the newest notes (at most 200)",
-        "properties" : {
-          "items" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/ClientNoteResponse"
-            }
-          }
-        },
-        "required" : [ "items" ]
-      },
-      "ClientNoteResponse" : {
-        "type" : "object",
-        "description" : "A note about a client, or a pinned fact",
-        "properties" : {
-          "noteId" : {
-            "type" : "string",
-            "format" : "uuid",
-            "description" : "Unique note identifier"
-          },
-          "clientId" : {
-            "type" : "string",
-            "format" : "uuid",
-            "description" : "Client identifier"
-          },
-          "authorId" : {
-            "type" : "string",
-            "description" : "User identifier of the Agent who wrote the note"
-          },
-          "body" : {
-            "type" : "string",
-            "description" : "Note text; at most 160 characters when pinned",
-            "example" : "Prefers calls after 6pm"
-          },
-          "kind" : {
-            "type" : [ "string", "null" ],
-            "description" : "What the note is about, when given",
-            "enum" : [ "PERSONAL", "FAMILY", "PREFERENCE", "FOLLOW_UP" ]
-          },
-          "pinned" : {
-            "type" : "boolean",
-            "description" : "Whether the note is a pinned fact kept in view"
-          },
-          "remindOn" : {
-            "type" : [ "string", "null" ],
-            "format" : "date",
-            "description" : "The day the Agent asked to be reminded about this note"
-          },
-          "createdAt" : {
-            "type" : "string",
-            "format" : "date-time",
-            "description" : "When the note was written"
-          },
-          "updatedAt" : {
-            "type" : "string",
-            "format" : "date-time",
-            "description" : "When the note last changed"
-          },
-          "recordVersion" : {
-            "type" : "integer",
-            "format" : "int64",
-            "description" : "Version for optimistic concurrency on edits",
-            "example" : 0
-          }
-        },
-        "required" : [ "authorId", "body", "clientId", "createdAt", "noteId", "pinned", "recordVersion", "updatedAt" ]
-      },
-      "UpdateClientNoteRequest" : {
-        "type" : "object",
-        "description" : "Changes to a note; an omitted field stays as it is",
-        "properties" : {
-          "body" : {
-            "type" : [ "string", "null" ],
-            "description" : "New note text",
-            "maxLength" : 2000,
-            "minLength" : 0
-          },
-          "kind" : {
-            "type" : [ "string", "null" ],
-            "description" : "New kind",
-            "enum" : [ "PERSONAL", "FAMILY", "PREFERENCE", "FOLLOW_UP" ]
-          },
-          "pinned" : {
-            "type" : [ "boolean", "null" ],
-            "description" : "Pin or unpin the note"
-          },
-          "remindOn" : {
-            "type" : [ "string", "null" ],
-            "format" : "date",
-            "description" : "New reminder date",
-            "example" : "2027-01-04"
-          },
-          "clearRemindOn" : {
-            "type" : [ "boolean", "null" ],
-            "description" : "Remove the reminder date"
-          },
-          "recordVersion" : {
-            "type" : "integer",
-            "format" : "int64",
-            "description" : "The note's current recordVersion",
-            "example" : 0
-          }
-        },
-        "required" : [ "recordVersion" ]
-      },
       "Problem" : {
         "type" : "object",
         "description" : "RFC 9457 problem details with stable service extensions.",
@@ -3922,6 +4027,51 @@
             "example" : "2026-09-18T10:00:00Z"
           }
         }
+      },
+      "SetReminderStateRequest" : {
+        "type" : "object",
+        "description" : "Mark a reminder done, snooze it to a later day, or open it again",
+        "properties" : {
+          "status" : {
+            "type" : "string",
+            "enum" : [ "DONE", "SNOOZED", "OPEN" ]
+          },
+          "snoozedUntil" : {
+            "type" : [ "string", "null" ],
+            "format" : "date",
+            "description" : "Required when snoozing: the day it comes back",
+            "example" : "2026-11-09"
+          }
+        },
+        "required" : [ "status" ]
+      },
+      "ReminderStateResponse" : {
+        "type" : "object",
+        "description" : "A reminder the Agent marked done or snoozed",
+        "properties" : {
+          "clientId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "key" : {
+            "type" : "string",
+            "description" : "Which reminder: its kind and occurrence",
+            "example" : "BIRTHDAY:2026-11-05"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "DONE", "SNOOZED" ]
+          },
+          "snoozedUntil" : {
+            "type" : [ "string", "null" ],
+            "format" : "date"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "required" : [ "clientId", "key", "status", "updatedAt" ]
       },
       "BlockRequest" : {
         "type" : "object",
@@ -4400,6 +4550,135 @@
           }
         }
       },
+      "CreateVerificationLinkResponse" : {
+        "type" : "object",
+        "properties" : {
+          "token" : {
+            "type" : "string"
+          },
+          "verificationUrl" : {
+            "type" : "string"
+          }
+        }
+      },
+      "AddClientNoteRequest" : {
+        "type" : "object",
+        "description" : "A new note, or a pinned fact when pinned is true",
+        "properties" : {
+          "body" : {
+            "type" : "string",
+            "description" : "Note text; at most 160 characters when pinned",
+            "example" : "Daughter starts university in August",
+            "maxLength" : 2000,
+            "minLength" : 0
+          },
+          "kind" : {
+            "type" : [ "string", "null" ],
+            "description" : "What the note is about",
+            "enum" : [ "PERSONAL", "FAMILY", "PREFERENCE", "FOLLOW_UP" ]
+          },
+          "pinned" : {
+            "type" : "boolean",
+            "default" : false,
+            "description" : "Pin it as a short fact kept in view"
+          },
+          "remindOn" : {
+            "type" : [ "string", "null" ],
+            "format" : "date",
+            "description" : "Remind the Agent about this note on this day",
+            "example" : "2027-01-04"
+          }
+        },
+        "required" : [ "body" ]
+      },
+      "ClientNoteResponse" : {
+        "type" : "object",
+        "description" : "A note about a client, or a pinned fact",
+        "properties" : {
+          "noteId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "Unique note identifier"
+          },
+          "clientId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "Client identifier"
+          },
+          "authorId" : {
+            "type" : "string",
+            "description" : "User identifier of the Agent who wrote the note"
+          },
+          "body" : {
+            "type" : "string",
+            "description" : "Note text; at most 160 characters when pinned",
+            "example" : "Prefers calls after 6pm"
+          },
+          "kind" : {
+            "type" : [ "string", "null" ],
+            "description" : "What the note is about, when given",
+            "enum" : [ "PERSONAL", "FAMILY", "PREFERENCE", "FOLLOW_UP" ]
+          },
+          "pinned" : {
+            "type" : "boolean",
+            "description" : "Whether the note is a pinned fact kept in view"
+          },
+          "remindOn" : {
+            "type" : [ "string", "null" ],
+            "format" : "date",
+            "description" : "The day the Agent asked to be reminded about this note"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the note was written"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the note last changed"
+          },
+          "recordVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "Version for optimistic concurrency on edits",
+            "example" : 0
+          }
+        },
+        "required" : [ "authorId", "body", "clientId", "createdAt", "noteId", "pinned", "recordVersion", "updatedAt" ]
+      },
+      "ClientReassignment" : {
+        "type" : "object",
+        "properties" : {
+          "sourceAgentId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "targetAgentId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "clientIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid"
+            }
+          },
+          "allClients" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "ClientReassignmentResult" : {
+        "type" : "object",
+        "properties" : {
+          "transferredCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
       "CreateAccountRequest" : {
         "type" : "object",
         "properties" : {
@@ -4502,6 +4781,44 @@
           }
         }
       },
+      "UpdateClientNoteRequest" : {
+        "type" : "object",
+        "description" : "Changes to a note; an omitted field stays as it is",
+        "properties" : {
+          "body" : {
+            "type" : [ "string", "null" ],
+            "description" : "New note text",
+            "maxLength" : 2000,
+            "minLength" : 0
+          },
+          "kind" : {
+            "type" : [ "string", "null" ],
+            "description" : "New kind",
+            "enum" : [ "PERSONAL", "FAMILY", "PREFERENCE", "FOLLOW_UP" ]
+          },
+          "pinned" : {
+            "type" : [ "boolean", "null" ],
+            "description" : "Pin or unpin the note"
+          },
+          "remindOn" : {
+            "type" : [ "string", "null" ],
+            "format" : "date",
+            "description" : "New reminder date",
+            "example" : "2027-01-04"
+          },
+          "clearRemindOn" : {
+            "type" : [ "boolean", "null" ],
+            "description" : "Remove the reminder date"
+          },
+          "recordVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The note's current recordVersion",
+            "example" : 0
+          }
+        },
+        "required" : [ "recordVersion" ]
+      },
       "TransactionResponse" : {
         "type" : "object",
         "description" : "Public read-only transaction view. Internal import metadata is excluded.",
@@ -4567,6 +4884,161 @@
             "description" : "CRM import instant"
           }
         }
+      },
+      "PublicOnboardingInfoResponse" : {
+        "type" : "object",
+        "properties" : {
+          "firstName" : {
+            "type" : "string"
+          },
+          "requirements" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          }
+        }
+      },
+      "ImportRunFailure" : {
+        "type" : "object",
+        "description" : "Why an import run stopped early",
+        "properties" : {
+          "stage" : {
+            "type" : "string",
+            "description" : "Fetching a page from core banking, or saving it",
+            "enum" : [ "FETCH", "SAVE" ]
+          },
+          "category" : {
+            "type" : "string",
+            "description" : "Failure category",
+            "example" : "MALFORMED_ENVELOPE"
+          },
+          "detail" : {
+            "type" : [ "string", "null" ],
+            "description" : "Short detail with no record data: a core banking reason, or exception types and code location"
+          },
+          "pageIndex" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Zero-based page the run failed on",
+            "minimum" : 0
+          }
+        },
+        "required" : [ "category", "pageIndex", "stage" ]
+      },
+      "ImportRunPageResponse" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ImportRunResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        }
+      },
+      "ImportRunResponse" : {
+        "type" : "object",
+        "description" : "One transaction import from core banking",
+        "properties" : {
+          "runId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "Unique import run identifier"
+          },
+          "sourceSystem" : {
+            "type" : "string",
+            "description" : "The core banking system imported from",
+            "example" : "CORE_BANKING_SIMULATOR"
+          },
+          "status" : {
+            "type" : "string",
+            "description" : "How the run went. FAILED when its first page failed or it rejected every record it read.",
+            "enum" : [ "RUNNING", "SUCCEEDED", "PARTIALLY_SUCCESSFUL", "FAILED" ]
+          },
+          "startedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the run started"
+          },
+          "completedAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "When the run ended; empty while running"
+          },
+          "processedCount" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Records read from core banking",
+            "minimum" : 0
+          },
+          "acceptedCount" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Records saved as transactions",
+            "minimum" : 0
+          },
+          "rejectedCount" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Records rejected, each with a reason",
+            "minimum" : 0
+          },
+          "failure" : {
+            "type" : "null",
+            "$ref" : "#/components/schemas/ImportRunFailure",
+            "description" : "Why the run stopped early; empty when it read to its end"
+          }
+        },
+        "required" : [ "acceptedCount", "processedCount", "rejectedCount", "runId", "sourceSystem", "startedAt", "status" ]
+      },
+      "ImportRejectionPageResponse" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ImportRejectionResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        }
+      },
+      "ImportRejectionResponse" : {
+        "type" : "object",
+        "description" : "A record an import run could not accept, and why",
+        "properties" : {
+          "rejectionId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "Unique rejection identifier"
+          },
+          "sourceRecordKey" : {
+            "type" : [ "string", "null" ],
+            "description" : "The record's key in core banking, when it could be read",
+            "example" : "SIM-3-118"
+          },
+          "reasonCode" : {
+            "type" : "string",
+            "description" : "Why it was rejected",
+            "example" : "INVALID_AMOUNT"
+          },
+          "reasonDetail" : {
+            "type" : [ "string", "null" ],
+            "description" : "More about the reason, with no record values"
+          },
+          "occurredAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When it was rejected"
+          }
+        },
+        "required" : [ "occurredAt", "reasonCode", "rejectionId" ]
       },
       "ClientPageResponse" : {
         "type" : "object",
@@ -4650,6 +5122,61 @@
           },
           "page" : {
             "$ref" : "#/components/schemas/TransactionPageMetadata"
+          }
+        }
+      },
+      "ClientNoteListResponse" : {
+        "type" : "object",
+        "description" : "A client's notes: pinned facts first, then the newest notes (at most 200)",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ClientNoteResponse"
+            }
+          }
+        },
+        "required" : [ "items" ]
+      },
+      "ClientDocumentResponse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "clientId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "documentType" : {
+            "type" : "string"
+          },
+          "filename" : {
+            "type" : "string"
+          },
+          "mimeType" : {
+            "type" : "string"
+          },
+          "sizeBytes" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "downloadUrl" : {
+            "type" : "string"
+          },
+          "extractionJson" : {
+            "type" : "string"
+          },
+          "checkResultsJson" : {
+            "type" : "string"
+          },
+          "uploadedAt" : {
+            "type" : "string",
+            "format" : "date-time"
           }
         }
       },
@@ -4743,6 +5270,94 @@
             "format" : "int32"
           }
         }
+      },
+      "NoteReminderResponse" : {
+        "type" : "object",
+        "description" : "A note the Agent asked to be reminded about",
+        "properties" : {
+          "noteId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "clientId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "clientName" : {
+            "type" : "string",
+            "example" : "Amelia Tan"
+          },
+          "body" : {
+            "type" : "string"
+          },
+          "remindOn" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        },
+        "required" : [ "body", "clientId", "clientName", "noteId", "remindOn" ]
+      },
+      "ReminderListResponse" : {
+        "type" : "object",
+        "description" : "The Agent's note reminders in a date range, and what they did about their reminders",
+        "properties" : {
+          "notes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/NoteReminderResponse"
+            }
+          },
+          "states" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReminderStateResponse"
+            }
+          }
+        },
+        "required" : [ "notes", "states" ]
+      },
+      "ClientAuditRecordResponse" : {
+        "type" : "object",
+        "description" : "One client audit event with the values it changed. Attribute names and values are \"|\"-joined lists aligned by position; a literal \"|\" or \"\\\" in a value is backslash-escaped.",
+        "properties" : {
+          "operation" : {
+            "type" : "string",
+            "description" : "What happened to the client record",
+            "enum" : [ "CREATE", "UPDATE", "DELETE", "VERIFY" ]
+          },
+          "attributeName" : {
+            "type" : "string",
+            "description" : "Changed attributes, \"|\"-joined; empty for an event recorded before values were kept",
+            "example" : "Email Address|Phone Number"
+          },
+          "beforeValue" : {
+            "type" : "string",
+            "description" : "Each attribute's value before, \"|\"-joined; empty where it had none"
+          },
+          "afterValue" : {
+            "type" : "string",
+            "description" : "Each attribute's value after, \"|\"-joined; empty where it has none"
+          },
+          "agentId" : {
+            "type" : "string",
+            "description" : "User identifier of whoever made the change"
+          },
+          "clientId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "Client identifier"
+          },
+          "dateTime" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the change happened"
+          },
+          "reason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Why, when one was given"
+          }
+        },
+        "required" : [ "afterValue", "agentId", "attributeName", "beforeValue", "clientId", "dateTime", "operation" ]
       }
     },
     "parameters" : {

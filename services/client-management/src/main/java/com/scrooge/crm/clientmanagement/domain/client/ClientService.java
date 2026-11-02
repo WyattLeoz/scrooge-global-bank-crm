@@ -30,9 +30,12 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class ClientService {
+
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final AssignmentGuardPort assignmentGuards;
     private final ClientRepository clients;
@@ -124,7 +127,7 @@ public class ClientService {
         Client client = Client.create(clientId, actor.legalEntityId(), actor.userId().toString(), profile, now);
         client = clients.saveAndFlush(client);
 
-        String auditPayload = "{\"clientId\":\"" + clientId.value() + "\"}";
+        String auditPayload = changePayload(clientId.value(), client.profileFields(false));
         AuditEvent auditEvent = new AuditEvent(
             UUID.randomUUID(),
             "audit:create:" + clientId.value(),
@@ -301,24 +304,7 @@ public class ClientService {
         client.applyProfileUpdate(newProfile, now);
         client = clients.saveAndFlush(client);
 
-        StringBuilder changesJson = new StringBuilder("[");
-        for (int i = 0; i < changes.size(); i++) {
-            FieldChange change = changes.get(i);
-            if (i > 0) {
-                changesJson.append(",");
-            }
-            changesJson.append("{\"attribute\":\"")
-                .append(escapeJson(change.attribute()))
-                .append("\",\"before\":\"")
-                .append(escapeJson(change.before()))
-                .append("\",\"after\":\"")
-                .append(escapeJson(change.after()))
-                .append("\"}");
-        }
-        changesJson.append("]");
-
-        String auditPayload = "{\"clientId\":\"" + client.clientId().value()
-            + "\",\"changes\":" + changesJson + "}";
+        String auditPayload = changePayload(client.clientId().value(), changes);
         UUID auditEventId = UUID.randomUUID();
         AuditEvent auditEvent = new AuditEvent(
             auditEventId,
@@ -396,13 +382,14 @@ public class ClientService {
             throw DomainException.conflict("Client has active accounts and cannot be deleted");
         }
 
-        // 3. Mark soft-deleted
+        // 3. Mark soft-deleted, keeping what the record held for the audit
         Instant now = clock.instant();
+        List<FieldChange> removed = client.profileFields(true);
         client.softDelete(now);
         clients.saveAndFlush(client);
 
         // 4. Atomically record deletion audit event
-        String auditPayload = "{\"clientId\":\"" + clientId + "\",\"action\":\"DELETE\"}";
+        String auditPayload = changePayload(clientId, removed);
         UUID auditEventId = UUID.randomUUID();
         AuditEvent auditEvent = new AuditEvent(
             auditEventId,
@@ -453,8 +440,10 @@ public class ClientService {
         );
     }
 
-    private static String escapeJson(String input) {
-        if (input == null) return "";
-        return input.replace("\\", "\\\\").replace("\"", "\\\"");
+    /** The encrypted audit payload: each changed field's value before and after, null where absent. */
+    private static String changePayload(UUID clientId, List<FieldChange> changes) {
+        return OBJECT_MAPPER.writeValueAsString(new ChangePayload(clientId, changes));
     }
+
+    private record ChangePayload(UUID clientId, List<FieldChange> changes) { }
 }

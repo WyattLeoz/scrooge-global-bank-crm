@@ -15,6 +15,7 @@ import com.scrooge.crm.clientmanagement.domain.importing.CoreBankingException;
 import com.scrooge.crm.clientmanagement.domain.importing.CoreBankingFailureCategory;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportCheckpoint;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportCheckpointRepository;
+import com.scrooge.crm.clientmanagement.domain.importing.ImportFailure;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportPageProcessor;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRunLifecycleService;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRunStatus;
@@ -205,7 +206,7 @@ class CoreBankingImportServiceTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"12,0,SUCCEEDED", "2,6,PARTIALLY_SUCCESSFUL", "0,6,PARTIALLY_SUCCESSFUL"})
+    @CsvSource({"12,0,SUCCEEDED", "2,6,PARTIALLY_SUCCESSFUL", "0,6,FAILED"})
     void terminalAuditEvidenceContainsTimesAndAllProcessingCounts(int accepted, int rejected, ImportRunStatus status) {
         stubPage(null, null, false, accepted, rejected);
         ImportRunSummary summary = service.importChanges().orElseThrow();
@@ -228,7 +229,10 @@ class CoreBankingImportServiceTest {
         assertThat(summary.status()).isEqualTo(ImportRunStatus.FAILED);
         assertThat(summary.processed()).isZero();
         assertThat(summary.committedCursor()).isNull();
-        verify(lifecycle).complete(eq(runId), eq(ImportRunStatus.FAILED), eq(category.name()), any());
+        var failure = org.mockito.ArgumentCaptor.forClass(ImportFailure.class);
+        verify(lifecycle).complete(eq(runId), eq(ImportRunStatus.FAILED), failure.capture(), any());
+        assertThat(failure.getValue()).isEqualTo(
+            new ImportFailure(ImportFailure.Stage.FETCH, category.name(), "synthetic failure", 0));
     }
 
     @Test
@@ -236,7 +240,8 @@ class CoreBankingImportServiceTest {
         SourceChangePage page = new SourceChangePage(List.of(), List.of(), null, false);
         when(pageSource.fetchPage(null)).thenReturn(page);
         when(pageProcessor.commitPage(any(), eq(null), eq(page), anyInt()))
-            .thenThrow(new IllegalStateException("synthetic persistence failure"));
+            .thenThrow(new IllegalStateException("synthetic persistence failure for amount 812.40",
+                new IllegalArgumentException("row (SIM-3-118, 812.40)")));
 
         ImportRunSummary summary = service.importChanges().orElseThrow();
 
@@ -246,12 +251,36 @@ class CoreBankingImportServiceTest {
         assertThat(summary.rejected()).isZero();
         assertThat(summary.committedCursor()).isNull();
         var evidence = org.mockito.ArgumentCaptor.forClass(ImportRunLifecycleService.CompletionEvidence.class);
-        verify(lifecycle).complete(eq(runId), eq(ImportRunStatus.FAILED), eq("INTERNAL_FAILURE"), evidence.capture());
+        var failure = org.mockito.ArgumentCaptor.forClass(ImportFailure.class);
+        verify(lifecycle).complete(eq(runId), eq(ImportRunStatus.FAILED), failure.capture(), evidence.capture());
+        assertThat(failure.getValue().stage()).isEqualTo(ImportFailure.Stage.SAVE);
+        assertThat(failure.getValue().category()).isEqualTo("INTERNAL_FAILURE");
+        assertThat(failure.getValue().pageIndex()).isZero();
+        // Exception types and where it failed, never the messages that quote the record.
+        assertThat(failure.getValue().detail())
+            .startsWith("IllegalStateException <- IllegalArgumentException at ")
+            .doesNotContain("812.40", "SIM-3-118", "synthetic");
         assertThat(evidence.getValue().startedAt()).isEqualTo(NOW);
         assertThat(evidence.getValue().completedAt()).isEqualTo(NOW);
         assertThat(evidence.getValue().processedCount()).isZero();
         assertThat(evidence.getValue().acceptedCount()).isZero();
         assertThat(evidence.getValue().rejectedCount()).isZero();
+    }
+
+    @Test
+    void aFailureAfterPagesThatSavedNothingIsFailedNotPartial() {
+        stubPage(null, "cursor-1", true, 0, 3);
+        when(pageSource.fetchPage("cursor-1")).thenThrow(
+            new CoreBankingException(CoreBankingFailureCategory.TIMEOUT, "timed out"));
+
+        ImportRunSummary summary = service.importChanges().orElseThrow();
+
+        assertThat(summary.status()).isEqualTo(ImportRunStatus.FAILED);
+        assertThat(summary.committedCursor()).isEqualTo("cursor-1");
+        var failure = org.mockito.ArgumentCaptor.forClass(ImportFailure.class);
+        verify(lifecycle).complete(eq(runId), eq(ImportRunStatus.FAILED), failure.capture(), any());
+        assertThat(failure.getValue()).isEqualTo(
+            new ImportFailure(ImportFailure.Stage.FETCH, "TIMEOUT", "timed out", 1));
     }
 
     private void stubPage(String expectedCursor, String nextCursor, boolean hasMore, int accepted, int rejected) {

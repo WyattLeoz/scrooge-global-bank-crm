@@ -166,9 +166,12 @@ export interface ClientActivity {
   auditRecord: ClientAuditRecord | null;
 }
 
-/** Attribute names and values are "|"-joined; a literal "|" or "\" in a value is backslash-escaped. */
+/**
+ * Attribute names and values are "|"-joined; a literal "|" or "\" in a value is backslash-escaped. A create has every
+ * before value empty and a delete every after value. Events recorded before field values were kept have no attribute names.
+ */
 export interface ClientAuditRecord {
-  operation: 'CREATE' | 'READ' | 'UPDATE' | 'DELETE';
+  operation: 'CREATE' | 'READ' | 'UPDATE' | 'DELETE' | 'VERIFY';
   attributeName: string;
   beforeValue: string;
   afterValue: string;
@@ -180,6 +183,40 @@ export interface ClientAuditRecord {
 
 export interface ClientActivityPage {
   items: ClientActivity[];
+  page: ClientPageMetadata;
+}
+
+export type ImportRunStatus = 'RUNNING' | 'SUCCEEDED' | 'PARTIALLY_SUCCESSFUL' | 'FAILED';
+
+/** One scheduled pull of transactions from the core banking system. Kept for 30 days. */
+export interface ImportRun {
+  runId: string;
+  sourceSystem: string;
+  status: ImportRunStatus;
+  startedAt: string;
+  completedAt: string | null;
+  processedCount: number;
+  acceptedCount: number;
+  rejectedCount: number;
+  /** Why the run stopped; null when it finished, even if every record was rejected. pageIndex counts from 0. */
+  failure: null | { stage: 'FETCH' | 'SAVE'; category: string; detail: string | null; pageIndex: number | null };
+}
+
+export interface ImportRunPage {
+  items: ImportRun[];
+  page: ClientPageMetadata;
+}
+
+export interface ImportRejection {
+  rejectionId: string;
+  sourceRecordKey: string | null;
+  reasonCode: string;
+  reasonDetail: string | null;
+  occurredAt: string;
+}
+
+export interface ImportRejectionPage {
+  items: ImportRejection[];
   page: ClientPageMetadata;
 }
 

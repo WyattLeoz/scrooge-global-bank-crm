@@ -19,6 +19,9 @@ export function splitAuditField(value: string): string[] {
   return parts;
 }
 
+/** Operations that change the client record and so carry field values; an older event may still have none. */
+const CHANGE_OPERATIONS: ReadonlySet<ClientAuditRecord['operation']> = new Set(['CREATE', 'UPDATE', 'DELETE', 'VERIFY']);
+
 function changesOf(record: ClientAuditRecord) {
   const before = splitAuditField(record.beforeValue);
   const after = splitAuditField(record.afterValue);
@@ -32,7 +35,9 @@ function changesOf(record: ClientAuditRecord) {
 /** Compact before/after list for activity tables. */
 export function AuditRecordChanges({ record }: { record: ClientAuditRecord | null }) {
   if (!record) return <span className="text-ink-muted">—</span>;
-  if (record.operation !== 'UPDATE') return <span className="text-ink-muted">Client record</span>;
+  // A create or delete lists every field, which is too long for a table cell.
+  if ((record.operation !== 'UPDATE' && record.operation !== 'VERIFY') || !record.attributeName)
+    return <span className="text-ink-muted">Client record</span>;
   return (
     <ul className="space-y-0.5 text-xs">
       {changesOf(record).map((c) => (
@@ -69,9 +74,12 @@ export function AuditRecordTable({ record }: { record: ClientAuditRecord }) {
           </div>
         ))}
       </dl>
-      {record.operation === 'UPDATE' && (
+      {CHANGE_OPERATIONS.has(record.operation) && !record.attributeName && (
+        <p className="border-t border-line px-5 py-3 text-[13px] text-ink-muted">No field values were recorded for this event.</p>
+      )}
+      {CHANGE_OPERATIONS.has(record.operation) && record.attributeName && (
         <table className="w-full border-t border-line text-left text-[13px]">
-          <caption className="sr-only">Changed attributes</caption>
+          <caption className="sr-only">Field values before and after</caption>
           <thead className="text-xs text-ink-secondary">
             <tr>
               <th scope="col" className="px-5 py-2 font-medium">

@@ -25,7 +25,7 @@
     },
     {
       "fixture": "03-all-records-rejected.json",
-      "status": "PARTIALLY_SUCCESSFUL",
+      "status": "FAILED",
       "processed": 6,
       "accepted": 0,
       "rejected": 6

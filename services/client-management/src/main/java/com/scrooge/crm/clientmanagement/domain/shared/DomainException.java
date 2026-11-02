@@ -58,6 +58,16 @@ public class DomainException extends RuntimeException {
         return new DomainException(Kind.RESOURCE_NOT_FOUND, "Note is unavailable");
     }
 
+    /** An absent client audit event, one in another legal entity, or one that changed no client record. */
+    public static DomainException auditRecordNotFound() {
+        return new DomainException(Kind.RESOURCE_NOT_FOUND, "Audit record is unavailable");
+    }
+
+    /** An absent or purged import run, or one in another legal entity. */
+    public static DomainException importRunNotFound() {
+        return new DomainException(Kind.RESOURCE_NOT_FOUND, "Import run is unavailable");
+    }
+
     public static DomainException accountNotFound() {
         return new DomainException(Kind.RESOURCE_NOT_FOUND, "Account is unavailable");
     }

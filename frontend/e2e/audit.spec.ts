@@ -26,6 +26,16 @@ test('an administrator sees the decrypted entry for a client audit event', async
   await expect(page.getByRole('rowheader', { name: 'Verification Status' })).toBeVisible();
 });
 
+test('a client creation entry lists each field with its value', async ({ page }) => {
+  await signIn(page, users.admin);
+  await page.goto('/app/audit');
+  await page.getByRole('row').filter({ hasText: 'CLIENT_CREATED' }).first().getByRole('link').first().click();
+
+  await expect(page.getByRole('heading', { name: 'Client audit log entry' })).toBeVisible();
+  await expect(page.getByRole('rowheader', { name: 'First Name' })).toBeVisible();
+  await expect(page.getByRole('rowheader', { name: 'Email Address' })).toBeVisible();
+});
+
 test('outreach audit events show their service boundary in the overview, audit list and detail', async ({ page }) => {
   await signIn(page, users.admin);
   const eventId = 'e0600000-0000-4000-8000-000000000001';

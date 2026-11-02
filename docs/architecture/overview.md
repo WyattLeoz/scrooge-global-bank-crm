@@ -16,6 +16,12 @@ The AI notetaker is a preview that dev runs only while its `enable_notetaker` sw
 
 Engagement & Outreach owns contact history and callbacks. It reads client ownership from Client Management on each request and keeps no copy of Client Management's client facts. Its application is implemented; live deployment acceptance is tracked separately from local verification.
 
+## Encryption in transit
+
+- **Browser to CloudFront:** HTTPS only.
+- **CloudFront to the internal load balancer to the services:** plain HTTP inside the VPC. CloudFront reaches the load balancer through a private VPC origin, never the public internet. HTTPS on this hop needs a publicly trusted certificate for a domain the project owns; it has only the `cloudfront.net` address, so this is a known limit.
+- **Services to Aurora:** TLS with `sslmode=verify-full`. Each image carries Amazon's RDS root certificates for ap-southeast-1, pinned by checksum, and checks the server's certificate and name. Aurora PostgreSQL 17 refuses unencrypted connections by default (`rds.force_ssl = 1`), and Terraform rejects an older engine version. Vexa, a third-party image, encrypts its connection without verifying the certificate.
+
 ## Access and ownership
 
 Agents work their own clients and cases. Admins see clients/cases in their legal entity read-only and manage staff according to the role hierarchy; Root Admin sets up admins. Services obtain current access decisions from User Management. UI restrictions alone do not authorize a request.

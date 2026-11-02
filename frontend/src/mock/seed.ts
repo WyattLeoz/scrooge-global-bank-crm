@@ -1,10 +1,23 @@
 import type { ClientNoteResponse, ReminderStateResponse, TransactionResponse } from '@/api/schema';
-import type { Account, AuditEvent, Client, ClientAuditRecord, ClientDocumentResponse, CrmUser } from '@/api/types';
-import { clientRecord, updateRecord } from './auditRecords';
+import type {
+  Account,
+  AuditEvent,
+  Client,
+  ClientAuditRecord,
+  ClientDocumentResponse,
+  CrmUser,
+  ImportRejection,
+  ImportRun,
+} from '@/api/types';
+import { profileRecord, updateRecord } from './auditRecords';
 
 export interface MockAccount extends Account {
   deleted: boolean;
   hasTransactionReferences: boolean;
+}
+
+export interface MockImportRun extends ImportRun {
+  rejections: ImportRejection[];
 }
 
 export interface MockDb {
@@ -403,7 +416,7 @@ function seedAuditRecords(events: AuditEvent[]): Record<string, ClientAuditRecor
   for (const e of events) {
     const client = clients.find((c) => c.clientId === e.clientId);
     if (e.sourceService !== 'CLIENT_MANAGEMENT' || !client || e.outcome !== 'SUCCEEDED') continue;
-    if (e.action === 'CLIENT_CREATED') records[e.eventId] = clientRecord('CREATE', client.clientId, e.actorId, e.occurredAt);
+    if (e.action === 'CLIENT_CREATED') records[e.eventId] = profileRecord('CREATE', client, e.actorId, e.occurredAt);
     if (e.action === 'CLIENT_VERIFIED')
       records[e.eventId] = updateRecord(
         [
@@ -414,9 +427,71 @@ function seedAuditRecords(events: AuditEvent[]): Record<string, ClientAuditRecor
         client.clientId,
         e.actorId,
         e.occurredAt,
+        null,
+        'VERIFY',
       );
   }
   return records;
+}
+
+/** One run of each outcome, a few minutes apart and newest first. Read-only, so built fresh on each load rather than stored. */
+export function seedImportRuns(): MockImportRun[] {
+  const at = (minutesAgo: number, seconds = 0) => new Date(Date.now() - minutesAgo * 60_000 + seconds * 1000).toISOString();
+  const run = (
+    n: number,
+    minutesAgo: number,
+    seconds: number | null,
+    status: ImportRun['status'],
+    [processedCount, acceptedCount, rejectedCount]: [number, number, number],
+    failure: ImportRun['failure'] = null,
+    rejections: Array<[string | null, string, string | null]> = [],
+  ): MockImportRun => ({
+    runId: uuid(3000 + n),
+    sourceSystem: 'CORE-BANK',
+    status,
+    startedAt: at(minutesAgo),
+    completedAt: seconds === null ? null : at(minutesAgo, seconds),
+    processedCount,
+    acceptedCount,
+    rejectedCount,
+    failure,
+    rejections: rejections.map(([sourceRecordKey, reasonCode, reasonDetail], i) => ({
+      rejectionId: uuid(3100 + n * 10 + i),
+      sourceRecordKey,
+      reasonCode,
+      reasonDetail,
+      occurredAt: at(minutesAgo, 2 + i),
+    })),
+  });
+  const rejectedAll: Array<[string | null, string, string | null]> = [
+    ['CB-TX-88213', 'UNKNOWN_ACCOUNT', 'No CRM account matches the source account number'],
+    ['CB-TX-88214', 'UNKNOWN_ACCOUNT', 'No CRM account matches the source account number'],
+    ['CB-TX-88215', 'INVALID_AMOUNT', 'Amount must be greater than zero'],
+    ['CB-TX-88216', 'INVALID_AMOUNT', 'Amount has more than 4 decimal places'],
+    ['CB-TX-88217', 'UNKNOWN_ACCOUNT', 'No CRM account matches the source account number'],
+    [null, 'MISSING_IDENTIFIER', 'The record has no transaction ID'],
+  ];
+  return [
+    run(0, 1, null, 'RUNNING', [0, 0, 0]),
+    run(1, 6, 4, 'SUCCEEDED', [42, 42, 0]),
+    run(2, 11, 6, 'PARTIALLY_SUCCESSFUL', [57, 55, 2], null, [
+      ['CB-TX-88102', 'INVALID_AMOUNT', 'Amount must be greater than zero'],
+      ['CB-TX-88117', 'UNKNOWN_ACCOUNT', 'No CRM account matches the source account number'],
+    ]),
+    run(3, 16, 1, 'FAILED', [0, 0, 0], {
+      stage: 'FETCH',
+      category: 'MALFORMED_ENVELOPE',
+      detail: 'The response was not valid JSON',
+      pageIndex: 0,
+    }),
+    run(4, 21, 3, 'FAILED', [6, 0, 6], null, rejectedAll),
+    run(5, 26, 9, 'FAILED', [200, 200, 0], {
+      stage: 'SAVE',
+      category: 'INTERNAL_FAILURE',
+      detail: 'DataIntegrityViolationException <- PSQLException at ImportPageProcessor.commitPage',
+      pageIndex: 2,
+    }),
+  ];
 }
 
 export function createSeed(): MockDb {

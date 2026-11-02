@@ -17,6 +17,9 @@ import type {
   ClientProfile,
   ClientDocumentResponse,
   CreateVerificationLinkResponse,
+  ImportRejectionPage,
+  ImportRun,
+  ImportRunPage,
   PublicOnboardingInfoResponse,
   VerificationStatus,
 } from './types';
@@ -85,6 +88,10 @@ export const clientManagement = {
   activity: (clientId: string, page: number, size: number) =>
     request<ClientActivityPage>(`/api/v1/clients/${clientId}/activity`, { query: { page, size } }),
   auditRecord: (eventId: string) => request<ClientAuditRecord>(`/api/v1/audit-records/${eventId}`),
+  importRuns: (page: number, size: number) => request<ImportRunPage>('/api/v1/import-runs', { query: { page, size } }),
+  importRun: (runId: string) => request<ImportRun>(`/api/v1/import-runs/${runId}`),
+  importRejections: (runId: string, page: number, size: number) =>
+    request<ImportRejectionPage>(`/api/v1/import-runs/${runId}/rejections`, { query: { page, size } }),
   getOnboardingInfo: (token: string) => request<PublicOnboardingInfoResponse>(`/api/v1/public/onboarding/${token}`),
   submitOnboardingDocuments: (token: string, formData: FormData) =>
     request<void>(`/api/v1/public/onboarding/${token}/documents`, { method: 'POST', body: formData }),

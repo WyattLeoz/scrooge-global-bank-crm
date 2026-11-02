@@ -10,7 +10,7 @@ locals {
   # The image's unpacked layout, started at the importer rather than the web application.
   transaction_import_command = ["java", "-cp", "/app/BOOT-INF/classes:/app/BOOT-INF/lib/*", "com.scrooge.crm.importer.CoreBankingImportApplication"]
   transaction_import_environment = {
-    SPRING_DATASOURCE_URL                          = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_management?sslmode=require"
+    SPRING_DATASOURCE_URL                          = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_management?${local.jdbc_tls}"
     SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE     = "3"
     CRM_LEGAL_ENTITY_ID                            = "sg"
     CRM_CORE_BANKING_BASE_URL                      = local.simulator_url

@@ -27,6 +27,12 @@ locals {
 
   active = local.implemented
 
+  # Every database connection checks Aurora's certificate against the RDS CA bundle each image
+  # carries, so a connection cannot be redirected to an impostor. Aurora 17 already refuses
+  # unencrypted connections (rds.force_ssl defaults to 1 from version 17).
+  database_ca_bundle = "/etc/ssl/certs/rds-ap-southeast-1-bundle.pem"
+  jdbc_tls           = "sslmode=verify-full&sslrootcert=${local.database_ca_bundle}"
+
   staff_secret_arn = try(one(data.aws_secretsmanager_secrets.staff.arns), null)
 
   issuer         = "https://cognito-idp.${var.aws_region}.amazonaws.com/${module.cognito.user_pool_id}"

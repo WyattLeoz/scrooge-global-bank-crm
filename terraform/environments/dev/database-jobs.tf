@@ -42,6 +42,10 @@ resource "aws_ecs_task_definition" "provision" {
       },
 
       {
+        name = "DB_SSLMODE", value = "verify-full"
+      },
+
+      {
         name = "DATABASES", value = jsonencode({
           for name in local.boundaries : name => {
             database = replace(name, "-", "_"), schema = lookup(local.implemented, name, {
@@ -103,7 +107,7 @@ resource "aws_ecs_task_definition" "migration" {
     command   = ["validate", "migrate"]
     environment = [
       {
-        name = "FLYWAY_URL", value = "jdbc:postgresql://${module.aurora.endpoint}:5432/${each.value.database}?sslmode=require"
+        name = "FLYWAY_URL", value = "jdbc:postgresql://${module.aurora.endpoint}:5432/${each.value.database}?${local.jdbc_tls}"
       },
 
       {
@@ -192,6 +196,7 @@ resource "aws_ecs_task_definition" "seed_demo" {
     entryPoint = ["python", "seed_demo.py"]
     environment = concat([
       { name = "DB_HOST", value = module.aurora.endpoint },
+      { name = "DB_SSLMODE", value = "verify-full" },
       { name = "LEGAL_ENTITY_ID", value = "sg" },
       ], var.enable_transaction_simulator ? [
       { name = "SIMULATOR_ROSTER_SECRET_ID", value = aws_secretsmanager_secret.runtime["core-banking-roster"].arn },

@@ -2,6 +2,11 @@ variable "aurora_engine_version" {
   description = "Explicit supported Aurora PostgreSQL version; upgrades require a reviewed change."
   type        = string
   default     = "17.7"
+  validation {
+    # From version 17 Aurora refuses unencrypted connections by default (rds.force_ssl = 1).
+    condition     = tonumber(split(".", var.aurora_engine_version)[0]) >= 17
+    error_message = "Aurora PostgreSQL must be version 17 or later, which refuses unencrypted connections by default."
+  }
 }
 
 variable "availability_zones" {

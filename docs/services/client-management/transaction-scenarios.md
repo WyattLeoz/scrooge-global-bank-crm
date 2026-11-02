@@ -63,7 +63,7 @@ Counts below assume a first import, existing matching client/account fixtures, t
 | --- | --- | --- | --- |
 | IMP-01 | `01-successful.json` | `SUCCEEDED`; 12 processed, 12 accepted, 0 rejected; 12 stored rows | Successful processing and counts; all six type/status combinations |
 | IMP-02 | `02-partially-successful.json` | `PARTIALLY_SUCCESSFUL`; 8 processed, 2 accepted, 6 rejected; valid rows remain available | Partial success, rejection counts and reasons |
-| IMP-03 | `03-all-records-rejected.json` | 6 processed, 0 accepted, 6 rejected; no transaction writes. Current code calls this `PARTIALLY_SUCCESSFUL` | Rejected records; exposes the current outcome-label policy |
+| IMP-03 | `03-all-records-rejected.json` | `FAILED`; 6 processed, 0 accepted, 6 rejected; no transaction writes. A run fails when every record it read was rejected | Rejected records and the outcome label |
 | IMP-04 | `04-malformed-envelope.json`, HTTP 200, `application/json` | `FAILED`, `MALFORMED_ENVELOPE`; no rows or cursor advancement when this is the first response | Invalid format and failed processing |
 | IMP-05 | Raw `05-corrupted-json.txt`, HTTP 200, **`application/json`** | `FAILED`, `MALFORMED_ENVELOPE`; no rows or cursor advancement on the first response | Corrupted data and parsing failure |
 | IMP-06 | Raw `06-unsupported-format.xml`, HTTP 200, **`application/xml`** | `FAILED`, `UNSUPPORTED_MEDIA_TYPE`; no rows or cursor advancement on the first response | Unsupported format |

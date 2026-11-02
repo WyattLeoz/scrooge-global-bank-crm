@@ -25,6 +25,16 @@ export function formatDateTime(value: string | null | undefined) {
   return `${date} ${time}`;
 }
 
+/** Time between two instants as "45s", "3m 05s" or "1h 02m"; "—" while the end is unknown. */
+export function formatDuration(start: string, end: string | null) {
+  if (!end) return '—';
+  const seconds = Math.max(0, Math.round((Date.parse(end) - Date.parse(start)) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${pad(seconds % 60)}s`;
+  return `${Math.floor(seconds / 3600)}h ${pad(Math.floor(seconds / 60) % 60)}m`;
+}
+
 export function formatRelative(value: string) {
   const diff = Date.now() - new Date(value).getTime();
   const minutes = Math.round(diff / 60_000);

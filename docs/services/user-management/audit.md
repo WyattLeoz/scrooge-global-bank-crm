@@ -11,6 +11,8 @@ All four services publish directly to EventBridge using their transactional outb
 
 Events use detail type `CRM Audit Event` and one of the approved `crm.*` sources. The contract carries identifiers, action, outcome, time, correlation and a digest only. Notes, before/after values, message bodies and encrypted payloads are not stored by the new pipeline. Existing DynamoDB records remain readable and are not rewritten.
 
+Field values stay with the service that owns the data, so personal details do not travel through EventBridge, SQS, Lambda logs and dead-letter queues, or sit in an append-only store that cannot be corrected or deleted. Client Management keeps the before and after values of client changes encrypted under the same event ID and decrypts one event for an Admin on request; see [Client Management audit records](../client-management/api.md#audit-records-admins).
+
 Delivery is at least once. The Lambda uses a conditional write on `event_id`; an identical duplicate succeeds, while different content under the same ID is retried and eventually reaches the processing DLQ. EventBridge routing failures use a separate routing DLQ. The SQS age alarm fires at four minutes so operators have warning before the five-minute freshness target is missed.
 
 When an audit event is missing, follow the event ID through the producer outbox, EventBridge rule metrics, routing DLQ, main queue age, Lambda logs, processing DLQ and DynamoDB. Redrive only after correcting the cause; do not edit or replace an existing audit record. Local unit and Terraform mock tests do not establish live delivery.

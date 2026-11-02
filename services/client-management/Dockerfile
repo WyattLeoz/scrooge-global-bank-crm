@@ -27,6 +27,11 @@ WORKDIR /app
 # Upgrade the vulnerable libexpat and brotli-libs versions bundled in the pinned base image.
 RUN apk add --no-cache 'libexpat>=2.8.5-r0' 'brotli-libs>=1.2.1-r0'
 
+# Amazon RDS root certificates for ap-southeast-1, pinned by checksum, so database connections can
+# verify the server they reach (sslmode=verify-full).
+ADD --checksum=sha256:3c696020a3b7c6721085d182211c28024ab01873ade35dcc7eeebb89c20ee979 --chmod=0644 \
+    https://truststore.pki.rds.amazonaws.com/ap-southeast-1/ap-southeast-1-bundle.pem /etc/ssl/certs/rds-ap-southeast-1-bundle.pem
+
 # Create unprivileged system group and user (UID/GID 10001)
 RUN addgroup -g 10001 -S appgroup && \
     adduser -u 10001 -S -G appgroup -h /app appuser

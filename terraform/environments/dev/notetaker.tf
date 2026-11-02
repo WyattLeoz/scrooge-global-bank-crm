@@ -20,9 +20,11 @@ locals {
   transcription_url = "http://notetaker-transcription.crm.local:8080"
   vexa_environment = {
     # Vexa signs in as the owner of its own schema: it creates and updates its tables at start.
-    DB_HOST                   = module.aurora.endpoint
-    DB_PORT                   = "5432"
-    DB_NAME                   = "vexa"
+    DB_HOST = module.aurora.endpoint
+    DB_PORT = "5432"
+    DB_NAME = "vexa"
+    # Vexa's image is third-party and pinned by digest, so it has no RDS CA bundle to verify against:
+    # its connection is encrypted but does not check the server's certificate.
     PGSSLMODE                 = "require"
     DB_POOL_SIZE              = "2"
     DB_MAX_OVERFLOW           = "3"

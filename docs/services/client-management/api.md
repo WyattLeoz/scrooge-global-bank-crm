@@ -64,7 +64,8 @@ The external core-banking source is a separately runnable simulator under
 bounded page size and an opaque cursor, protected by OAuth 2.0 client
 credentials. It is a dummy external HTTP process, not a bank system.
 
-Amazon EventBridge Scheduler starts one import run per hour. For each page the
+Amazon EventBridge Scheduler starts one import run every 5 minutes in dev, as a
+task apart from the website (`terraform/environments/dev/transaction-import.tf`). For each page the
 worker loads the committed cursor, fetches the next page, validates the envelope
 and every record, resolves the client/account relationship, idempotently
 inserts or updates accepted transactions, stores sanitized rejection evidence,
@@ -74,6 +75,30 @@ page safely and no source change is skipped or duplicated. A newer source change
 updates source-owned fields without changing `transactionId`, `clientId`, or
 `accountId`. Rejected payloads and import-run records are retained 30 days and
 then purged; immutable audit records are not affected.
+
+A run ends `SUCCEEDED`, `PARTIALLY_SUCCESSFUL` (some records rejected, a later page
+failed after earlier pages were read, or the page bound left changes for the next
+run) or `FAILED` (its first page failed, or every record it read was rejected).
+Records already imported count as read, so a replay that finds nothing new does not
+fail. A run that stops early keeps why on its `import_run` row: the stage
+(`FETCH` from core banking or `SAVE`), the category (a core-banking category such
+as `MALFORMED_ENVELOPE`, or `INTERNAL_FAILURE`), the page, and a short detail. For an
+internal failure the detail and the log name exception types and the code location
+only, because database messages can quote the row.
+
+### Import runs (Admins)
+
+```http
+GET /api/v1/import-runs?page=0&size=20
+GET /api/v1/import-runs/{runId}
+GET /api/v1/import-runs/{runId}/rejections?page=0&size=50
+```
+
+Newest runs first, each with its status, times, processed/accepted/rejected counts
+and, when it stopped early, its failure. Rejections list each rejected record's
+source key and reason. Admins and Root Admins in the legal entity only: Agents get
+`403`, and a run in another entity or one already purged gets `404`. Reading runs is
+not audited: they hold no client details. The frontend shows them under **Import runs**.
 
 ## Audit
 
@@ -93,6 +118,22 @@ read returns only after its audit intent is durably committed. The audit dispatc
 publishes metadata to EventBridge (see [shared audit operations](../user-management/audit.md)) and the SES
 dispatcher delivers email; both provide retries and redrive, and the local outboxes
 guarantee durable local capture.
+
+### Audit records (Admins)
+
+```http
+GET /api/v1/audit-records/{eventId}
+```
+
+The shared audit log keeps who did what and when, never field values. Client
+Management keeps each client create, update, delete and verification event's
+values encrypted in its own `audit_event` table: create records every profile
+field's value after, delete every value before, update each changed field before and
+after. This endpoint decrypts one event for an Admin or Root Admin in its legal
+entity, with the same `eventId` as the shared log, and records the look as a
+`CLIENT_READ`. Attribute names and values are `|`-joined lists with `\` and `|`
+backslash-escaped. Agents get `403`; account events, reads, notes and unknown IDs
+get `404`. Events recorded before values were kept return an empty `attributeName`.
 
 ## Authorization
 

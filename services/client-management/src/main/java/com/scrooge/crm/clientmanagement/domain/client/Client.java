@@ -320,6 +320,34 @@ public class Client {
         this.updatedAt = now;
     }
 
+    /**
+     * Every audited profile field as a change: from nothing when the client is created, or to
+     * nothing when it is deleted. Attribute names match {@link #detectChanges}.
+     */
+    public List<FieldChange> profileFields(boolean removed) {
+        String[][] fields = {
+            {"firstName", firstName},
+            {"lastName", lastName},
+            {"dateOfBirth", dateOfBirth == null ? null : dateOfBirth.toString()},
+            {"gender", gender == null ? null : gender.name()},
+            {"email", emailNormalized},
+            {"phoneNumber", phoneCanonical},
+            {"address", address},
+            {"city", city},
+            {"state", state},
+            {"country", country},
+            {"postalCode", postalCode},
+            {"verificationStatus", verificationStatus == null ? null : verificationStatus.name()},
+        };
+        List<FieldChange> changes = new ArrayList<>(fields.length);
+        for (String[] field : fields) {
+            changes.add(removed
+                ? new FieldChange(field[0], field[1], null)
+                : new FieldChange(field[0], null, field[1]));
+        }
+        return Collections.unmodifiableList(changes);
+    }
+
     public List<FieldChange> detectChanges(ClientProfile newProfile) {
         if (newProfile == null) {
             throw new IllegalArgumentException("Profile is required");

@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -58,6 +59,19 @@ public class ImportRun {
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "failure_stage", length = 16)
+    private ImportFailure.Stage failureStage;
+
+    @Column(name = "failure_category", length = 64)
+    private String failureCategory;
+
+    @Column(name = "failure_detail", length = ImportFailure.MAX_DETAIL_LENGTH)
+    private String failureDetail;
+
+    @Column(name = "failed_page_index")
+    private Integer failedPageIndex;
+
     protected ImportRun() {
     }
 
@@ -93,6 +107,21 @@ public class ImportRun {
         }
         this.status = terminalStatus;
         this.completedAt = at;
+    }
+
+    public void recordFailure(ImportFailure failure) {
+        this.failureStage = failure.stage();
+        this.failureCategory = failure.category();
+        this.failureDetail = failure.detail();
+        this.failedPageIndex = failure.pageIndex();
+    }
+
+    /** Why the run stopped early, or empty when it ran to its end. */
+    public Optional<ImportFailure> failure() {
+        return failureStage == null
+            ? Optional.empty()
+            : Optional.of(new ImportFailure(failureStage, failureCategory, failureDetail,
+                failedPageIndex == null ? 0 : failedPageIndex));
     }
 
     public UUID runId() {

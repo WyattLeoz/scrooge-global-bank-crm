@@ -1,0 +1,217 @@
+package com.scrooge.crm.clientmanagement.integration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+
+import com.scrooge.crm.clientmanagement.api.CorrelationIdFilter;
+import com.scrooge.crm.clientmanagement.domain.account.ActiveAccountQuery;
+import com.scrooge.crm.clientmanagement.domain.importing.ImportFailure;
+import com.scrooge.crm.clientmanagement.domain.importing.ImportRejection;
+import com.scrooge.crm.clientmanagement.domain.importing.ImportRejectionRepository;
+import com.scrooge.crm.clientmanagement.domain.importing.ImportRun;
+import com.scrooge.crm.clientmanagement.domain.importing.ImportRunRepository;
+import com.scrooge.crm.clientmanagement.domain.importing.ImportRunStatus;
+import com.scrooge.crm.clientmanagement.domain.security.AccessTokenIdentity;
+import com.scrooge.crm.clientmanagement.domain.security.AuthorizationCheck;
+import com.scrooge.crm.clientmanagement.domain.security.AuthorizationDecision;
+import com.scrooge.crm.clientmanagement.domain.security.CurrentUserAuthorizationPort;
+import com.scrooge.crm.clientmanagement.domain.security.UserAccountStatus;
+import com.scrooge.crm.clientmanagement.domain.security.UserRole;
+import java.time.Instant;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/**
+ * The Admin-only reads added for the audit trail and the transaction import: an audit event's
+ * decrypted before and after values, and import runs with why they failed and what they rejected.
+ * Agents are refused, and nothing crosses legal entities.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Testcontainers(disabledWithoutDocker = true)
+@SharedDatabase
+class AdminAuditAndImportApiIT {
+
+    private static final String ENTITY = "SG-TEST-ENTITY";
+    private static final String SOURCE = "CORE-BANK";
+    private static final UUID AGENT_ID = UUID.fromString("8d6648bb-8a15-4b44-9a82-ca5f8d34beb1");
+    private static final UUID ADMIN_ID = UUID.fromString("1f2e3d4c-5b6a-4789-8a9b-0c1d2e3f4a5b");
+    private static final String READ = "client-management/clients.read";
+    private static final String WRITE = "client-management/clients.write";
+
+    @MockitoBean
+    private CurrentUserAuthorizationPort authorizationPort;
+
+    @MockitoBean
+    private ActiveAccountQuery activeAccountQuery;
+
+    @Autowired
+    private MockMvcTester mvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private ImportRunRepository runs;
+
+    @Autowired
+    private ImportRejectionRepository rejections;
+
+    @BeforeEach
+    void signIn() {
+        when(authorizationPort.check(any(AuthorizationCheck.class))).thenAnswer(invocation -> {
+            AuthorizationCheck check = invocation.getArgument(0);
+            boolean admin = check.subject().startsWith("admin");
+            return new AuthorizationDecision(true, admin ? ADMIN_ID : AGENT_ID,
+                admin ? UserRole.ADMIN : UserRole.AGENT, UserAccountStatus.ACTIVE, null, Instant.now());
+        });
+    }
+
+    @Test
+    void anAdminSeesWhatACreateAndADeleteChangedAndTheLookIsAudited() {
+        String email = "audit-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";
+        String phone = "+658" + String.format("%07d", (int) (Math.random() * 10_000_000));
+        var created = mvc.post().uri("/api/v1/clients")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(clientJson(email, phone))
+            .header("X-CRM-User-Initiated", "true")
+            .with(auth("agent-user", WRITE))
+            .exchange();
+        assertThat(created).hasStatus(HttpStatus.CREATED);
+        UUID clientId = UUID.fromString(new String(created.getResponse().getContentAsByteArray())
+            .replaceAll("(?s).*\"clientId\"\\s*:\\s*\"([0-9a-f-]{36})\".*", "$1"));
+        when(activeAccountQuery.hasActiveAccounts(clientId)).thenReturn(false);
+        assertThat(mvc.delete().uri("/api/v1/clients/{id}", clientId)
+            .header("X-CRM-User-Initiated", "true")
+            .with(auth("agent-user", WRITE))
+            .exchange()).hasStatus(HttpStatus.NO_CONTENT);
+
+        UUID createEvent = eventId(clientId, "CREATE");
+        var create = mvc.get().uri("/api/v1/audit-records/{id}", createEvent)
+            .header(CorrelationIdFilter.HEADER, "corr-audit-record-1")
+            .with(auth("admin-user", READ))
+            .exchange();
+        assertThat(create).hasStatusOk();
+        assertThat(create).bodyJson().extractingPath("$.operation").asString().isEqualTo("CREATE");
+        assertThat(create).bodyJson().extractingPath("$.attributeName").asString()
+            .startsWith("First Name|Last Name|Date of Birth|Gender|Email Address|Phone Number");
+        assertThat(create).bodyJson().extractingPath("$.afterValue").asString()
+            .isEqualTo("Jane|Tan|1990-01-15|FEMALE|" + email + "|" + phone
+                + "|10 Marina Boulevard, Tower 2|Singapore|Singapore|Singapore|018983|UNVERIFIED");
+        assertThat(create).bodyJson().extractingPath("$.beforeValue").asString().matches("\\|+");
+        assertThat(create).bodyJson().extractingPath("$.agentId").asString().isEqualTo(AGENT_ID.toString());
+
+        var delete = mvc.get().uri("/api/v1/audit-records/{id}", eventId(clientId, "DELETE"))
+            .with(auth("admin-user", READ))
+            .exchange();
+        assertThat(delete).hasStatusOk();
+        assertThat(delete).bodyJson().extractingPath("$.beforeValue").asString().startsWith("Jane|Tan|");
+        assertThat(delete).bodyJson().extractingPath("$.afterValue").asString().matches("\\|+");
+
+        Integer reads = jdbc.queryForObject(
+            "SELECT COUNT(*) FROM audit_event WHERE client_id = ? AND action = 'READ' AND actor_id = ?",
+            Integer.class, clientId, ADMIN_ID.toString());
+        assertThat(reads).isEqualTo(2);
+    }
+
+    @Test
+    void agentsCannotReadAuditRecordsAndOtherEventsAreNotFound() {
+        assertThat(mvc.get().uri("/api/v1/audit-records/{id}", UUID.randomUUID())
+            .with(auth("agent-user", READ))
+            .exchange()).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(mvc.get().uri("/api/v1/audit-records/{id}", UUID.randomUUID())
+            .with(auth("admin-user", READ))
+            .exchange()).hasStatus(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void anAdminSeesImportRunsWithWhyTheyFailedAndWhatTheyRejected() {
+        Instant started = Instant.now().minusSeconds(60);
+        ImportRun failed = new ImportRun(SOURCE, ENTITY, null, started);
+        failed.recordPage(4, 0, 4, "cursor-1");
+        failed.complete(ImportRunStatus.FAILED, started.plusSeconds(5));
+        failed.recordFailure(new ImportFailure(ImportFailure.Stage.SAVE, "INTERNAL_FAILURE",
+            "IllegalStateException at ImportPageProcessor.commitPage:88", 1));
+        failed = runs.saveAndFlush(failed);
+        rejections.saveAndFlush(new ImportRejection(failed.runId(), SOURCE, ENTITY, "SIM-1-7",
+            "INVALID_MONEY", "amount is not a decimal", null, started.plusSeconds(1)));
+        ImportRun elsewhere = runs.saveAndFlush(new ImportRun(SOURCE, "OTHER-ENTITY", null, started));
+
+        var list = mvc.get().uri("/api/v1/import-runs?size=100").with(auth("admin-user", READ)).exchange();
+        assertThat(list).hasStatusOk();
+        assertThat(list).bodyJson().extractingPath("$.items[?(@.runId == '" + failed.runId() + "')].status")
+            .asArray().containsExactly("FAILED");
+        assertThat(list).bodyJson().extractingPath("$.items[?(@.runId == '" + elsewhere.runId() + "')]")
+            .asArray().isEmpty();
+
+        var run = mvc.get().uri("/api/v1/import-runs/{id}", failed.runId()).with(auth("admin-user", READ)).exchange();
+        assertThat(run).hasStatusOk();
+        assertThat(run).bodyJson().extractingPath("$.failure.stage").asString().isEqualTo("SAVE");
+        assertThat(run).bodyJson().extractingPath("$.failure.category").asString().isEqualTo("INTERNAL_FAILURE");
+        assertThat(run).bodyJson().extractingPath("$.failure.pageIndex").asNumber().isEqualTo(1);
+        assertThat(run).bodyJson().extractingPath("$.rejectedCount").asNumber().isEqualTo(4);
+
+        var rejected = mvc.get().uri("/api/v1/import-runs/{id}/rejections", failed.runId())
+            .with(auth("admin-user", READ)).exchange();
+        assertThat(rejected).hasStatusOk();
+        assertThat(rejected).bodyJson().extractingPath("$.items[0].sourceRecordKey").asString().isEqualTo("SIM-1-7");
+        assertThat(rejected).bodyJson().extractingPath("$.items[0].reasonCode").asString().isEqualTo("INVALID_MONEY");
+
+        assertThat(mvc.get().uri("/api/v1/import-runs/{id}", elsewhere.runId())
+            .with(auth("admin-user", READ)).exchange()).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(mvc.get().uri("/api/v1/import-runs").with(auth("agent-user", READ)).exchange())
+            .hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(mvc.get().uri("/api/v1/import-runs/{id}/rejections", failed.runId())
+            .with(auth("agent-user", READ)).exchange()).hasStatus(HttpStatus.FORBIDDEN);
+    }
+
+    private UUID eventId(UUID clientId, String action) {
+        return jdbc.queryForObject("SELECT event_id FROM audit_event WHERE client_id = ? AND action = ?",
+            UUID.class, clientId, action);
+    }
+
+    private static String clientJson(String email, String phone) {
+        return """
+            {
+              "firstName": "Jane",
+              "lastName": "Tan",
+              "dateOfBirth": "1990-01-15",
+              "gender": "Female",
+              "email": "%s",
+              "phoneNumber": "%s",
+              "address": "10 Marina Boulevard, Tower 2",
+              "city": "Singapore",
+              "state": "Singapore",
+              "country": "Singapore",
+              "postalCode": "018983"
+            }
+            """.formatted(email, phone);
+    }
+
+    private static RequestPostProcessor auth(String subject, String scope) {
+        return authentication(UsernamePasswordAuthenticationToken.authenticated(
+            new AccessTokenIdentity(subject, "jti-" + subject, Instant.parse("2026-09-18T06:00:00Z"),
+                "test-frontend-client", Set.of(scope)),
+            null,
+            Set.of(new SimpleGrantedAuthority("SCOPE_" + scope))
+        ));
+    }
+}

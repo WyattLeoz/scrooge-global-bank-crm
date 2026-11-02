@@ -16,7 +16,7 @@ Everything below runs on the shared dev environment unless it is marked as a pre
   - promote an Agent to Admin, handing their clients to other agents first.
 - **Profile and Security:** each person's own name, password and sign-in settings.
 - **Every request checks access afresh.** Other services ask User Management, for each request, whether the person may act.
-- **Audit log:** every change across the CRM, searchable by Admins.
+- **Audit log:** every change across the CRM, searchable by Admins. For a client created, edited, deleted or verified, an Admin also sees each field before and after; Client Management keeps those values encrypted and records each look.
 
 ### Clients, accounts and transactions ([Client Management](docs/services/client-management/README.md))
 
@@ -24,7 +24,7 @@ Everything below runs on the shared dev environment unless it is marked as a pre
 - **Client notes:** Agents keep notes about each client and pin up to 8 short facts, such as "Best reached after 6pm", that stay in view on the client page. Admins read them. Every change is audited.
 - **Handing over clients:** Admins move an Agent's clients to another agent, from Clients or from the Agent's page in Team. The clients' open cases go with them, each with a timeline entry, so the new agent picks up where the old one left off.
 - **Bank accounts** for each client, with their lifecycle.
-- **Transactions** imported every hour from the core banking system, read-only.
+- **Transactions** imported every 5 minutes from the core banking system, read-only. Admins see each import run under **Import runs**: its counts, why it stopped early, and the records it rejected.
 - Every change goes to the audit log, and each legal entity's data is kept apart.
 
 ### Smart Case Desk ([case service](services/client-request-case-management))

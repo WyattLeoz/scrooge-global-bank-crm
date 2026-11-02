@@ -158,6 +158,7 @@ resource "aws_ecs_task_definition" "lake_setup" {
     environment = [
       { name = "AWS_REGION", value = var.aws_region },
       { name = "DB_HOST", value = module.aurora.endpoint },
+      { name = "DB_SSLMODE", value = "verify-full" },
       { name = "LAKE_READER_SECRET_ARN", value = aws_secretsmanager_secret.lake["reader"].arn },
       { name = "LAKE_TOKEN_KEY_SECRET_ARN", value = aws_secretsmanager_secret.lake["token-key"].arn },
     ]
@@ -189,6 +190,7 @@ resource "aws_ecs_task_definition" "lake_export" {
     environment = [
       { name = "AWS_REGION", value = var.aws_region },
       { name = "LAKE_DB_HOST", value = module.aurora.endpoint },
+      { name = "LAKE_DB_SSLMODE", value = "verify-full" },
       { name = "LAKE_TABLE_BUCKET_ARN", value = aws_s3tables_table_bucket.lake["enabled"].arn },
     ]
     secrets = [
