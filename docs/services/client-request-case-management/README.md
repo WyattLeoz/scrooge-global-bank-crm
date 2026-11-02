@@ -39,7 +39,7 @@ Every case is due a number of working days after it opens, at the same time of d
 Client Memory's Follow-ups board reads `GET /cases/by-client` and joins it with its other reasons in the browser:
 
 - **Open cases warn.** A client with an open case shows "Open case" on the board, and the follow-up panel starts with the case, its status and deadline, so no one pitches a product to a client waiting on a fix. Clients with no other reason to follow up don't appear just for an open case.
-- **A fix brings a check-in.** A case completed in the last 30 days becomes a "Case fixed" reason three days after completion (reminder key `CASE_FIXED:<case number>`, done and snoozed in Client Management like the others), with a "Checking in" email to start from.
+- **A fix brings a check-in.** A case completed in the last 30 days becomes a "Case fixed" reason three days after completion (reminder key `CASE_FIXED:<case number>`, done and snoozed in Client Management like the others), with a "Checking in" email to start from. It shows only while the client is still the Agent's (a handover moves open cases, not completed ones) and not for a client Engagement & Outreach has closed to contact.
 
 ## Repeats
 

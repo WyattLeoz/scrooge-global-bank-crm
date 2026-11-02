@@ -103,6 +103,8 @@ export function buildFollowUps(input: {
   states: ReminderStateResponse[];
   /** Missing while loading or when the case service can't be reached: no warnings or check-ins then. */
   cases?: ClientCases;
+  /** Clients who asked not to be contacted, as far as they are known: they get no check-in. */
+  closed?: ReadonlySet<string>;
 }): ClientFollowUp[] {
   const memory = buildReminders({ ...input, queue: [], completedCases: input.cases?.completed }, WEEK_DAYS);
   const open = new Map<string, OpenClientCase[]>();
@@ -113,8 +115,12 @@ export function buildFollowUps(input: {
     names.set(clientId, names.get(clientId) ?? name);
     reasons.set(clientId, [...(reasons.get(clientId) ?? []), reason]);
   };
-  for (const r of memory) add(r.clientId, r.clientName, fromReminder(r));
   const mine = clientNames(input.clients);
+  for (const r of memory) {
+    // A check-in is for the client's own Agent, and Outreach would refuse it for a client who asked not to be contacted.
+    if (r.kind === 'CASE_FIXED' && (!mine.has(r.clientId) || input.closed?.has(r.clientId))) continue;
+    add(r.clientId, r.clientName, fromReminder(r));
+  }
   for (const item of input.queue) {
     const name = mine.get(item.client.clientId);
     const reason = fromCallback(item, input.today);

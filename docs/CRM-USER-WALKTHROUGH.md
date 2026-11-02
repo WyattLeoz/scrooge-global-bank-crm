@@ -18,7 +18,7 @@ clients or record a conversation.
 | 2 | Open a sample client, such as Amelia Tan in demo mode | Read the profile and available account/transaction history | Brings the relationship context together before contact |
 | 3 | Explore Smart Case Desk if its backend is available | Open a request and understand its current state and next action | Helps keep a client's request from being lost between staff |
 | 4 | Open Client Memory and pick a client | See every reason to get back to them, and their pinned facts | Helps you choose a useful next action instead of repeating contact |
-| 5 | Record how you reached them and how it went | The client leaves the board, or stays with no answer, and the contact shows in the Contact history tab on their client page | Gives the next Agent an accurate record of the conversation |
+| 5 | Record how you reached them and how it went | The client leaves the board, or stays with no answer, and the contact shows in the Contact history tab on their client page, where **Record a contact** also records one with no follow-up due | Gives the next Agent an accurate record of the conversation |
 | 6 | Use **Debrief** after a conversation | Say or type what the client shared, then keep the suggestions you want | Brings birthdays, plans and promises back at the right time |
 
 Use synthetic records when learning. The sample-data frontend does not make every feature offline:

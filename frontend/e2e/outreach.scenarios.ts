@@ -29,6 +29,34 @@ export function outreachScenarios() {
     await page.goto(`/app/outreach/clients/${amelia}`);
     await expect(page).toHaveURL(/\/app$/);
   });
+  test('a contact is recorded from the client’s contact history under the same rules, and refused once they said no', async ({ page }) => {
+    await signIn(page, users.agent);
+    await page.goto(`/app/clients/${amelia}?tab=contacts`);
+    const record = page.getByRole('button', { name: 'Record a contact' });
+    const panel = page.getByRole('dialog', { name: /with Amelia Tan$/ });
+
+    await record.click();
+    await panel.getByRole('radio', { name: 'No answer' }).check();
+    await panel.getByLabel('Note (optional)').fill('E2E: tried from her page');
+    await panel.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(panel).not.toBeVisible();
+    await expect(page.getByText('E2E: tried from her page').filter({ visible: true })).toBeVisible();
+
+    // A second outbound contact today needs the daily limit acknowledged, as on Follow-ups.
+    await record.click();
+    await panel.getByRole('radio', { name: "Don't contact again" }).check();
+    await expect(panel.getByText('Outreach closes contact with this client.')).toBeVisible();
+    await panel.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(panel.getByText(/Already contacted today/)).toBeVisible();
+    await panel.getByRole('button', { name: 'Save anyway' }).click();
+    await expect(panel).not.toBeVisible();
+
+    await record.click();
+    await panel.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(panel.getByText('This contact cannot be recorded')).toBeVisible();
+    await expect(panel.getByText(/Client was closed to outreach on/)).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Save anyway' })).toHaveCount(0);
+  });
   test('soft rules require acknowledgment, and the contact completes the callback', async ({ page }) => {
     await signIn(page, users.agent);
     await page.goto('/app/follow-ups');

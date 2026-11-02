@@ -41,14 +41,15 @@ const MAX_NOTE = 1000;
 /**
  * Following up with one client: why now, what to remember, how you reached them and how it went. Saving records the
  * contact with Engagement & Outreach (its contact history and rules, and any callback) and marks the client memory
- * reasons done; with no answer they stay for another try. Emails go from the Agent's own Gmail.
+ * reasons done; with no answer they stay for another try. Emails go from the Agent's own Gmail. Opened from a client's
+ * contact history, a client with no reason on Follow-ups just has the contact recorded.
  */
 export function FollowUpPanel({ followUp, today, onClose }: { followUp: ClientFollowUp | null; today: string; onClose: () => void }) {
   return (
     <Drawer
       open={Boolean(followUp)}
       onClose={onClose}
-      title={followUp ? `Follow up with ${followUp.clientName}` : ''}
+      title={followUp ? `${followUp.reasons.length ? 'Follow up with' : 'Record a contact with'} ${followUp.clientName}` : ''}
       description={
         followUp && (
           <span className="flex flex-wrap gap-x-3">
@@ -185,22 +186,24 @@ function PanelBody({ followUp, today, onClose }: { followUp: ClientFollowUp; tod
   return (
     <div className="grid gap-6">
       <OpenCasesWarning cases={followUp.openCases} />
-      <section aria-labelledby="follow-up-why">
-        <h3 id="follow-up-why" className="eyebrow">
-          Why now
-        </h3>
-        <ul className="mt-2 grid gap-2">
-          {followUp.reasons.map((r) => (
-            <li key={r.id} className="text-[13px]">
-              <span className={`text-xs font-medium ${r.column === 'OVERDUE' ? 'text-rose-600' : 'text-ink-secondary'}`}>
-                {KIND_LABEL[r.kind]} · {whenLabel(r, today)}
-              </span>
-              <p className="text-ink">{r.title}</p>
-              <p className="text-xs text-ink-muted">{r.why}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {followUp.reasons.length > 0 && (
+        <section aria-labelledby="follow-up-why">
+          <h3 id="follow-up-why" className="eyebrow">
+            Why now
+          </h3>
+          <ul className="mt-2 grid gap-2">
+            {followUp.reasons.map((r) => (
+              <li key={r.id} className="text-[13px]">
+                <span className={`text-xs font-medium ${r.column === 'OVERDUE' ? 'text-rose-600' : 'text-ink-secondary'}`}>
+                  {KIND_LABEL[r.kind]} · {whenLabel(r, today)}
+                </span>
+                <p className="text-ink">{r.title}</p>
+                <p className="text-xs text-ink-muted">{r.why}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section aria-labelledby="follow-up-remember" className="rounded-lg bg-slate-50 p-3">
         <h3 id="follow-up-remember" className="text-xs font-semibold text-ink">
@@ -338,7 +341,19 @@ function PanelBody({ followUp, today, onClose }: { followUp: ClientFollowUp; tod
           </div>
         </Notice>
       )}
-      {problem != null && <Notice tone="rose">{describeError(problem).message}</Notice>}
+      {problem instanceof ApiError && problem.code === 'contact-hard-block' ? (
+        // A client who asked not to be contacted, or was closed by an administrator: no acknowledgment records it.
+        <Notice tone="rose">
+          <p className="font-semibold">This contact cannot be recorded</p>
+          {problem.violations.map((v) => (
+            <p key={v.code} className="mt-1">
+              {v.message}.
+            </p>
+          ))}
+        </Notice>
+      ) : (
+        problem != null && <Notice tone="rose">{describeError(problem).message}</Notice>
+      )}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
         {memory.length > 0 &&

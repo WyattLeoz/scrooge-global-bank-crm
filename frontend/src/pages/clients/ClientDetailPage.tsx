@@ -369,7 +369,7 @@ export function ClientDetailPage() {
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="mt-4">
         {tab === 'accounts' && <AccountsPanel client={c} accounts={accounts} eligible={eligibleForAccounts} canWrite={canWrite} />}
         {tab === 'notes' && <NotesPanel clientId={c.clientId} canWrite={canWrite} />}
-        {tab === 'contacts' && <ContactHistory clientId={c.clientId} />}
+        {tab === 'contacts' && <ContactHistory clientId={c.clientId} clientName={`${c.firstName} ${c.lastName}`} />}
         {tab === 'profile' && <ProfilePanel client={c} canWrite={canWrite} />}
         {tab === 'documents' && (
           <DocumentsPanel client={c} documentsQuery={documentsQuery} canWrite={canWrite} onOpenVerify={() => setVerifyOpen(true)} />

@@ -119,20 +119,37 @@ const completed = (caseNumber, clientRef, completedAt) => ({
   completedAt,
 });
 
+const ben = client('b', 'Ben', '1990-06-01');
+
 test('a completed case brings a check-in three days later, until it is done', () => {
   // Completed on 30 Oct in Singapore, so the check-in is due 2 Nov: today.
   const cases = { open: [], completed: [completed('CASE-2026-1007', 'b', '2026-10-30T03:00:00Z')] };
-  const [ben] = build({ cases });
-  assert.equal(ben.clientId, 'b');
-  assert.equal(ben.column, 'TODAY');
-  assert.equal(ben.reasons[0].kind, 'CASE_FIXED');
-  assert.equal(ben.reasons[0].reminder.key, 'CASE_FIXED:CASE-2026-1007');
-  assert.match(ben.reasons[0].title, /personal details change CASE-2026-1007/);
+  const [checkIn] = build({ clients: [ben], cases });
+  assert.equal(checkIn.clientId, 'b');
+  assert.equal(checkIn.column, 'TODAY');
+  assert.equal(checkIn.reasons[0].kind, 'CASE_FIXED');
+  assert.equal(checkIn.reasons[0].reminder.key, 'CASE_FIXED:CASE-2026-1007');
+  assert.match(checkIn.reasons[0].title, /personal details change CASE-2026-1007/);
 
   const done = { clientId: 'b', key: 'CASE_FIXED:CASE-2026-1007', status: 'DONE', snoozedUntil: null };
-  assert.deepEqual(build({ cases, states: [done] }), []);
+  assert.deepEqual(build({ clients: [ben], cases, states: [done] }), []);
   // Completed yesterday: not yet.
-  assert.deepEqual(build({ cases: { open: [], completed: [completed('CASE-2026-1008', 'b', '2026-11-01T03:00:00Z')] } })[0].column, 'WEEK');
+  const yesterday = { open: [], completed: [completed('CASE-2026-1008', 'b', '2026-11-01T03:00:00Z')] };
+  assert.deepEqual(build({ clients: [ben], cases: yesterday })[0].column, 'WEEK');
+});
+
+test('a check-in is only for a client still with the Agent, and never for one who asked not to be contacted', () => {
+  const cases = { open: [], completed: [completed('CASE-2026-1007', 'b', '2026-10-30T03:00:00Z')] };
+  // Ben moved to another Agent after his case was completed.
+  assert.deepEqual(build({ cases }), []);
+  assert.deepEqual(build({ clients: [ben], cases, closed: new Set(['b']) }), []);
+  // His other reasons stay: only the check-in is left out.
+  const later = note('n', 'b', 'Ben Tan', 'Send the new card PIN mailer', TODAY);
+  const [only] = build({ clients: [ben], notes: [later], cases, closed: new Set(['b']) });
+  assert.deepEqual(
+    only.reasons.map((r) => r.kind),
+    ['NOTE'],
+  );
 });
 
 test("a client's open cases ride along with their follow-up, and none show without a reason to follow up", () => {
