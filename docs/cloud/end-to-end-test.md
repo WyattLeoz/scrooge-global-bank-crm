@@ -157,20 +157,41 @@ comment on that issue with:
 
 ## I. AI notetaker (preview)
 
-Only while dev's `enable_notetaker` switch is on. It has not yet been tried in a real call. Whoever
-plays the client joins the call under the client's name on their record, such as "Jane" for Jane Tan.
+It has never been tried in a real call. For anything that goes wrong, note the times (SGT) you sent,
+admitted and ended, and the text in the AI notetaker box. Report within a week: its logs are kept 7 days.
 
-- [ ] **I1** For a Google Meet event with one client, within 15 minutes of its start, confirm the client
-  agreed and send the notetaker. **Expect:** "Scrooge notetaker" asks to join, and someone in the call
-  admits it.
-- [ ] **I2** As the client, say "E2E: I was charged twice for $45.90 at NTUC and my card is still with
-  me", then end the call. Before you debrief it, open a dispute case for that client, **Find
-  meetings**, then **Add to case** on the meeting marked "Transcript", once. **Expect:** facts with the
-  client's exact words and the time in the call, and $45.90 among the amounts; the timeline says the
-  meeting was added. The transcript is not stored on the case.
-- [ ] **I3** Now answer the debrief prompt. **Expect:** it offers **Read the transcript**, which opens
-  Add to memory with it filled in. Once the debrief is saved, Find meetings lists that meeting as
-  "Calendar only": the transcript is deleted.
+**Set up first**
+
+- Google Calendar connected (H1).
+- In that calendar: an event starting in about 10 minutes and lasting **15 minutes**, with **Google Meet**
+  added and exactly **one** of your clients as a guest, with their email as on their record.
+- A second person plays the client. They use another device, in another room or with headphones, join
+  the Meet link under the client's first name on their record (such as "Jane" for Jane Tan), and speak
+  English.
+- If that meeting's brief on Overview has no **AI notetaker** box, the notetaker is off in dev: skip
+  section I and say so in a comment.
+
+- [ ] **I1** Overview, Coming up with clients: open the meeting's brief. **Expect:** an AI notetaker box.
+  More than 15 minutes before the start, it says when you can send it. If you have an event with two of
+  your clients, its box says the notetaker joins calls with one client.
+- [ ] **I2** From 15 minutes before the start: try **Send notetaker** before ticking "Jane agreed to the
+  AI notetaker joining this call" (with your client's first name), then tick it and send. **Expect:**
+  sending is disabled until ticked. Within a minute, "Scrooge notetaker" asks to join and the box says it
+  is waiting to be let in. Admit it from your own account. **Expect:** "The notetaker is in the call."
+- [ ] **I3** As the client, say "E2E: I was charged twice for $45.90 at NTUC and my card is still with
+  me"; as the agent, reply in a sentence. Everyone leaves, then wait 3 minutes (the bot leaves 2 minutes
+  after it is alone). **Expect:** "The notetaker has left. Its transcript is offered when you debrief."
+- [ ] **I4** Before you debrief: open a dispute case for that client, **Find meetings**, then **Add to
+  case** on the meeting marked "Transcript", once. **Expect:** facts in the client's exact words with the
+  time in the call, and $45.90 among the amounts; the timeline says the meeting was added. The transcript
+  is not stored on the case.
+- [ ] **I5** After the event's **scheduled end** (the prompt waits for the calendar, not the call),
+  Overview asks you to debrief it. **Read the transcript** once. **Expect:** Add to memory opens with the
+  transcript and you chosen as the agent's speaker. Once the debrief is saved, Find meetings lists the
+  meeting as "Calendar only": the transcript is deleted.
+- [ ] **I6** On a second Google Meet event with the same client: send the notetaker, admit it, then
+  **Take it out**. **Expect:** it leaves the call; "You took the notetaker out of the call."; no
+  transcript is offered for that meeting.
 
 ## J. Admin
 
@@ -184,7 +205,8 @@ Sign in as the Admin.
 - [ ] **J4** Hand the E2E client over from one Agent to the other. **Expect:** its open cases move too,
   each with a timeline entry; only the new Agent sees the client.
 - [ ] **J5** Audit log: search for your `E2E` changes. **Expect:** who, what and when, with no email or
-  message text.
+  message text. The notetaker from I2 and I6 shows as `CASE_CLIENT_MEMORY_NOTETAKER_SENT` and
+  `CASE_CLIENT_MEMORY_NOTETAKER_STOPPED`, with you and the time, and nothing said in the call.
 - [ ] **J6** Ask the Lake, at most two questions, such as "How many cases were opened per week this
   month?". **Expect:** an answer, every query it ran, and numbers that match those queries.
 
