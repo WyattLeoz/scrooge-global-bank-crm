@@ -1,6 +1,6 @@
 # ADR 0004: Rules-based priority score instead of a conversion model
 
-Status: Accepted, 2026-10-13
+Status: Superseded, 2026-11-02. Priority scoring was removed with campaigns ([ADR 0006](0006-per-request-client-access.md)).
 
 ## Context
 

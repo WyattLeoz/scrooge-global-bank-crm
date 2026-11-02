@@ -32,26 +32,18 @@ spring:
   jackson:
     deserialization:
       # Request bodies reject unknown fields, so a client can never smuggle in values the
-      # server must derive itself (agent ID, priority score) - spec QA-S2.
+      # server must derive itself (the agent's id).
       fail-on-unknown-properties: true
 
-  cache:
-    # ACTIVE campaign definitions with parsed criteria (CampaignCatalog). Evicted on every
-    # campaign write on this replica; other replicas see an edit within 60 s (spec §24.2).
-    type: caffeine
-    cache-names: activeCampaigns
-    caffeine:
-      spec: maximumSize=100,expireAfterWrite=60s
-
   lifecycle:
-    # In-flight transactions finish before the replica stops (spec §23.1).
+    # In-flight transactions finish before the replica stops.
     timeout-per-shutdown-phase: ${CRM_OUTREACH_SHUTDOWN_TIMEOUT:20s}
 
 crm:
   outreach:
-    # demo: a local roster stands in for User Management (and, from step 11, the seeded
-    # snapshot for Client Management). Tokens are validated in full either way. No default:
-    # an unset mode stops startup. Demo mode also refuses to start on AWS (DemoModeGuard).
+    # demo: a local roster stands in for User Management and the seed's client owners for Client
+    # Management. Tokens are validated in full either way. No default: an unset mode stops
+    # startup. Demo mode also refuses to start on AWS (DemoModeGuard).
     mode: ${CRM_OUTREACH_MODE}
 
     security:
@@ -77,51 +69,26 @@ crm:
       audit-key-id: ${CRM_OUTREACH_AUDIT_KEY_ID:}
       audit-key: ${CRM_OUTREACH_AUDIT_KEY:}
 
-    snapshot-sync:
-      enabled: ${CRM_OUTREACH_SNAPSHOT_SYNC_ENABLED:false}
-
-    # Business zone: "today", "this month" and the daily limit are judged in SGT.
+    # Business zone: "today", "this week" and the daily limit are judged in SGT.
     zone: Asia/Singapore
 
     # Every business threshold. All are validated at startup (OutreachProperties), so a bad
-    # value stops the service. Changing one needs no code change (spec QA-M2).
-    rules:                                # spec §6, §7
-      quiet-after-months: 6
-      dormant-after-months: 12
-      unreachable-after-failures: 3       # unanswered outbound PHONE calls while dormant
-      not-interested-cooldown-days: 30    # across all campaigns
+    # value stops the service. Changing one needs no code change.
+    rules:
+      not-interested-cooldown-days: 30    # no outbound contact this long after NOT_INTERESTED
       rolling-limit: 4                    # outbound attempts per rolling window
       rolling-window-days: 30
-      daily-limit: 1                      # per SGT day, across different campaigns
+      daily-limit: 1                      # outbound attempts per SGT day
 
-    logging:                              # spec §9
+    logging:
       max-backdate-days: 30
       future-skew-minutes: 5
       backdated-limit-skip-hours: 24      # older attempts get hard blocks only
       max-callback-days: 30
       rate-limit-per-minute: 30           # per agent
 
-    scoring:                              # spec §8.3
-      base: 40
-      recent-interest: { points: 25, within-days: 30 }
-      prior-conversion: { points: 15, within-months: 24 }
-      product-fit: { points-each: 10, max-rules: 2 }
-      responsiveness:
-        min-attempts: 3
-        lookback-months: 12
-        responsive-rate-percent: 50       # reach rate at or above this: RESPONSIVE
-        responsive-points: 10
-        unresponsive-rate-percent: 25     # reach rate below this: UNRESPONSIVE
-        unresponsive-points: -10
-      engagement: { active-points: 5, quiet-points: 0, dormant-points: -5 }      # SALES only
-      at-risk: { quiet-points: 10, dormant-points: 20, high-value-points: 10, high-value-deposit-sgd: 50000 }  # LIFECYCLE only
-      campaign-fatigue: { points-per-attempt: -8 }
-      recent-contact: { points: -10, within-days: 7 }
-      tiers: { high-from: 70, medium-from: 45 }
-      top-reasons: 3
-
     demo:
-      # Load seed/outreach-demo.json at startup (demo mode only; idempotent).
+      # Load the outreach history in seed/outreach-demo.json at startup (demo mode only; idempotent).
       seed-on-startup: ${CRM_OUTREACH_DEMO_SEED:true}
       # Demo mode only. Subjects match the personas of the local token stand-in
       # (services/meeting-copilot/dev). Anyone not listed, such as the disabled persona Dora, is
@@ -150,7 +117,7 @@ management:
           include: livenessState
         # Readiness is the process plus its own database. It deliberately excludes User, Client
         # and Account Management: if one of them is down, every replica would otherwise report
-        # unready and be drained at once (spec §23.1).
+        # unready and be drained at once.
         readiness:
           include: readinessState,db
       # Health is open to unauthenticated callers, so it must not leak dependency detail.

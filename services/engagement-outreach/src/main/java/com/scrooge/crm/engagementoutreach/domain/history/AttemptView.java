@@ -1,5 +1,6 @@
 package com.scrooge.crm.engagementoutreach.domain.history;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.scrooge.crm.engagementoutreach.domain.attempt.Channel;
 import com.scrooge.crm.engagementoutreach.domain.attempt.Direction;
 import com.scrooge.crm.engagementoutreach.domain.attempt.Outcome;
@@ -10,24 +11,20 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * One attempt as the client page shows it.
- *
- * @param attemptNumberInCampaign 1 for the first outbound attempt in its campaign, 2 for the
- *     next...; derived on read so it stays right after a backdated insert. Null for inbound
- *     attempts and attempts with no campaign.
- * @param priorityScore the score in the attempt's campaign when it was made; null if none
+ * One attempt as the client page shows it. Also stored inside replayable log responses; those
+ * written by earlier releases carry campaign and priority fields, which are ignored.
  */
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record AttemptView(
         UUID attemptId, Instant occurredAt, Instant recordedAt, String agentId, Direction direction,
-        Channel channel, Purpose purpose, UUID campaignId, String campaignName, Integer attemptNumberInCampaign,
-        Outcome outcome, Integer durationSec, String notes, Instant callbackAt, Integer priorityScore,
-        String priorityTier, List<String> ruleOverrides) {
+        Channel channel, Purpose purpose, Outcome outcome, Integer durationSec, String notes, Instant callbackAt,
+        List<String> ruleOverrides) {
 
     /** Logged more than this long after it happened shows as "logged later". */
     public static final Duration BACKDATED_AFTER = Duration.ofHours(1);
 
     public AttemptView {
-        ruleOverrides = List.copyOf(ruleOverrides);
+        ruleOverrides = ruleOverrides == null ? List.of() : List.copyOf(ruleOverrides);
     }
 
     public boolean backdated() {

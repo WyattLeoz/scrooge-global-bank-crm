@@ -1,12 +1,15 @@
 # ADR 0002: Consistent client snapshots and ownership for reads
 
-Status: Accepted, 2026-10-13; revised and approved by the user, 2026-10-21.
+Status: Superseded, 2026-11-02, by [ADR 0006](0006-per-request-client-access.md). Accepted 2026-10-13; revised and approved by the user, 2026-10-21.
+
+> The snapshot existed for campaign targeting, which left the app in #131 and the service with ADR 0006.
+> Outreach keeps no client facts now. The rest of this record describes the earlier design.
 
 ## Context
 
 Ranked lists cover many clients per agent. Current Client Management owns clients, accounts and
 transactions; Outreach may not read its database. Public human APIs do not provide an immutable,
-consistent cross-page export. The user approved the final [checkpoint 2 contract](../checkpoint-2-contract.md),
+consistent cross-page export. The user approved the final [checkpoint 2 contract](../history/checkpoint-2-contract.md),
 including stale rejection of pause/end and permanent compact export-key receipts.
 
 ## Decision

@@ -42,7 +42,8 @@ export function ContactHistory({ clientId }: { clientId: string }) {
     queryFn: () => outreach.attempts(clientId, { page, size: 10 }),
     retry: false,
   });
-  // Outreach only learns of a client once they are first contacted, so an unknown client simply has no history yet.
+  // Outreach answers 404 when the Agent may not see this client, which shows as no history. A 503 (Client Management
+  // unavailable) is an error.
   const unknown = attempts.error instanceof ApiError && attempts.error.status === 404;
   if (attempts.isError && !unknown) return <ErrorPanel error={attempts.error} onRetry={() => void attempts.refetch()} />;
   const data = attempts.data;

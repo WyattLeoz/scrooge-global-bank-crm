@@ -313,10 +313,10 @@ test('Agent sees client birthdays and callbacks on the calendar, and opens the c
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Singapore', year: 'numeric', month: '2-digit', day: '2-digit' }).format(
     now,
   );
-  const client = (clientId: string, firstName: string, dateOfBirth: string) => ({
+  const client = (clientId: string, firstName: string, dateOfBirth: string, lastName = 'Tan') => ({
     clientId,
     firstName,
-    lastName: 'Tan',
+    lastName,
     dateOfBirth,
     createdAt: '2025-01-15T02:00:00Z',
     lifecycle: 'ACTIVE',
@@ -324,8 +324,12 @@ test('Agent sees client birthdays and callbacks on the calendar, and opens the c
   await page.route('**/api/v1/clients?**', (route) =>
     route.fulfill({
       json: {
-        items: [client('c-birthday', 'Mei Ling', `1986${today.slice(4)}`), client('c-other', 'Wei Ming', '1970-01-20')],
-        page: { page: 0, size: 100, totalElements: 2, totalPages: 1, hasNext: false, hasPrevious: false },
+        items: [
+          client('c-birthday', 'Mei Ling', `1986${today.slice(4)}`),
+          client('c-other', 'Wei Ming', '1970-01-20'),
+          client('c-callback', 'Arjun', '1979-07-03', 'Pillai'),
+        ],
+        page: { page: 0, size: 100, totalElements: 3, totalPages: 1, hasNext: false, hasPrevious: false },
       },
     }),
   );
@@ -336,21 +340,19 @@ test('Agent sees client birthdays and callbacks on the calendar, and opens the c
           {
             itemId: 'cb-1',
             kind: 'CALLBACK',
-            client: {
-              clientId: 'c-callback',
-              displayName: 'Arjun Pillai',
-              ageBand: '40-44',
-              engagementState: 'ACTIVE',
-              depositBand: 'LOW',
-            },
-            campaign: { campaignId: 'k1', name: 'Savings outreach', kind: 'SALES' },
+            client: { clientId: 'c-callback' },
             whyInQueue: 'Callback due',
-            attemptsUsed: 1,
-            attemptCap: 5,
             dueAt: now.toISOString(),
             overdue: false,
-            allowedChannels: ['PHONE'],
-            alsoEligibleFor: [],
+          },
+          // Not one of this Agent's clients, so the calendar leaves it out.
+          {
+            itemId: 'cb-2',
+            kind: 'CALLBACK',
+            client: { clientId: 'c-elsewhere' },
+            whyInQueue: 'Callback due',
+            dueAt: now.toISOString(),
+            overdue: false,
           },
         ],
       },
@@ -365,7 +367,8 @@ test('Agent sees client birthdays and callbacks on the calendar, and opens the c
   await expect(day.getByRole('link', { name: 'Mei Ling Tan' })).toBeVisible();
   await expect(day).toContainText(turns);
   await expect(day.getByRole('link', { name: 'Arjun Pillai' })).toBeVisible();
-  await expect(day).toContainText('Callback · Savings outreach');
+  // One callback: its tag and its title. The other client's callback is not drawn.
+  await expect(day.getByText('Callback', { exact: true })).toHaveCount(2);
 
   await page.getByRole('radio', { name: 'List' }).click();
   await expect(page.getByText(turns)).toBeVisible();

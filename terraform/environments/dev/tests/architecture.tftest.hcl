@@ -16,8 +16,8 @@ run "default_disposable_environment" {
     error_message = "Outreach needs its isolated Aurora database/schema and public-only ALB route."
   }
   assert {
-    condition     = local.service_environment["engagement-outreach"].CRM_OUTREACH_MODE == "integrated" && local.service_environment["engagement-outreach"].CRM_OUTREACH_SNAPSHOT_SYNC_ENABLED == "false" && local.service_environment["engagement-outreach"].CRM_OUTREACH_DEMO_SEED == "false" && local.common_environment.SPRING_FLYWAY_ENABLED == "false" && local.service_environment["engagement-outreach"].SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE == "3"
-    error_message = "Outreach must start integrated without demo data, runtime DDL or unapproved sync, and with capacity for its sync lock."
+    condition     = local.service_environment["engagement-outreach"].CRM_OUTREACH_MODE == "integrated" && !contains(keys(local.service_environment["engagement-outreach"]), "CRM_OUTREACH_SNAPSHOT_SYNC_ENABLED") && local.service_environment["engagement-outreach"].CRM_OUTREACH_DEMO_SEED == "false" && local.common_environment.SPRING_FLYWAY_ENABLED == "false" && local.service_environment["engagement-outreach"].SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE == "3"
+    error_message = "Outreach must start integrated without demo data, runtime DDL or a client snapshot sync, and with capacity for its job locks."
   }
   assert {
     condition     = toset(local.machine_scopes["outreach-service"]) == toset(["user-management/authorization.check", "user-management/audit-events.write", "client-management/internal.access", "client-management/outreach-facts.read"]) && alltrue([for scope in ["engagement-outreach/outreach.read", "engagement-outreach/outreach.write"] : contains(module.cognito.pre_token_scopes, scope)])
@@ -155,15 +155,8 @@ run "staff_tokens_carry_client_management_scopes" {
   }
 }
 
-run "outreach_sync_opt_in" {
+run "outreach_private_origins_and_runtime_secrets" {
   command = plan
-  variables {
-    enable_outreach_sync = true
-  }
-  assert {
-    condition     = local.service_environment["engagement-outreach"].CRM_OUTREACH_SNAPSHOT_SYNC_ENABLED == "true" && jsondecode(aws_ssm_parameter.release.value).outreach_sync
-    error_message = "Explicit sync enablement must reach the task environment and survive release persistence."
-  }
   assert {
     condition     = local.service_environment["engagement-outreach"].CRM_OUTREACH_ALLOWED_PRIVATE_HTTP_ORIGINS == "http://user-management.crm.local:8080,http://client-management.crm.local:8080" && toset(keys(local.extra_secrets["engagement-outreach"])) == toset(["CRM_OUTREACH_MACHINE_CLIENT_SECRET", "CRM_OUTREACH_AUDIT_KEY"]) && local.database_environment["engagement-outreach"].password == "CRM_OUTREACH_DB_PASSWORD" && contains(keys(aws_secretsmanager_secret.runtime), "outreach-audit") && contains(keys(aws_secretsmanager_secret.runtime), "outreach-machine")
     error_message = "Outreach needs exact private origins and runtime secret injection rather than plaintext credentials."

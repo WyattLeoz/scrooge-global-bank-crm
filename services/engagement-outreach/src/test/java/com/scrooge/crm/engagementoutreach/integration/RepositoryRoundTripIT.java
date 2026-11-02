@@ -15,46 +15,18 @@ import com.scrooge.crm.engagementoutreach.domain.attempt.Outcome;
 import com.scrooge.crm.engagementoutreach.domain.attempt.Purpose;
 import com.scrooge.crm.engagementoutreach.domain.attempt.ScheduledCallback;
 import com.scrooge.crm.engagementoutreach.domain.attempt.ScheduledCallbackRepository;
-import com.scrooge.crm.engagementoutreach.domain.campaign.Campaign;
-import com.scrooge.crm.engagementoutreach.domain.campaign.CampaignKind;
-import com.scrooge.crm.engagementoutreach.domain.campaign.CampaignMembership;
-import com.scrooge.crm.engagementoutreach.domain.campaign.CampaignMembershipRepository;
-import com.scrooge.crm.engagementoutreach.domain.campaign.CampaignRepository;
-import com.scrooge.crm.engagementoutreach.domain.campaign.CampaignStatus;
-import com.scrooge.crm.engagementoutreach.domain.campaign.MembershipStatus;
-import com.scrooge.crm.engagementoutreach.domain.campaign.PriorityReason;
-import com.scrooge.crm.engagementoutreach.domain.campaign.PriorityTier;
-import com.scrooge.crm.engagementoutreach.domain.campaign.Product;
-import com.scrooge.crm.engagementoutreach.domain.client.ChannelSuppression;
-import com.scrooge.crm.engagementoutreach.domain.client.ChannelSuppressionRepository;
 import com.scrooge.crm.engagementoutreach.domain.client.ClientClosure;
 import com.scrooge.crm.engagementoutreach.domain.client.ClientClosureRepository;
-import com.scrooge.crm.engagementoutreach.domain.client.ClientLifecycle;
-import com.scrooge.crm.engagementoutreach.domain.client.ClientProfileSnapshot;
-import com.scrooge.crm.engagementoutreach.domain.client.ClientProfileSnapshotRepository;
 import com.scrooge.crm.engagementoutreach.domain.client.ClosureReason;
-import com.scrooge.crm.engagementoutreach.domain.client.SnapshotSource;
-import com.scrooge.crm.engagementoutreach.domain.client.SuppressionSource;
-import com.scrooge.crm.engagementoutreach.domain.client.VerificationStatus;
-import com.scrooge.crm.engagementoutreach.domain.engagement.ClientEngagement;
-import com.scrooge.crm.engagementoutreach.domain.engagement.ClientEngagementRepository;
-import com.scrooge.crm.engagementoutreach.domain.engagement.EngagementState;
-import com.scrooge.crm.engagementoutreach.domain.engagement.EngagementTransition;
-import com.scrooge.crm.engagementoutreach.domain.engagement.EngagementTransitionRepository;
 import com.scrooge.crm.engagementoutreach.domain.event.DeliveryState;
 import com.scrooge.crm.engagementoutreach.domain.event.DomainEvent;
 import com.scrooge.crm.engagementoutreach.domain.event.DomainEventRepository;
 import com.scrooge.crm.engagementoutreach.domain.event.EventDelivery;
 import com.scrooge.crm.engagementoutreach.domain.event.EventDeliveryRepository;
-import com.scrooge.crm.engagementoutreach.domain.job.JobName;
-import com.scrooge.crm.engagementoutreach.domain.job.JobRunStatus;
-import com.scrooge.crm.engagementoutreach.domain.job.ScheduledJobRun;
-import com.scrooge.crm.engagementoutreach.domain.job.ScheduledJobRunRepository;
 import jakarta.persistence.EntityManager;
-import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
@@ -64,6 +36,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -72,8 +46,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Every entity survives a save and a reload from a cleared persistence context, and the schema's
- * check constraints reject rows the domain must never write. Each test rolls back.
+ * Every entity survives a save and a reload from a cleared persistence context, with no client
+ * row behind it; the queries keep to one legal entity, counting the previous release's rows
+ * (no legal entity) as the configured one; and the schema's check constraints reject rows the
+ * domain must never write. Each test rolls back.
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -87,30 +63,19 @@ class RepositoryRoundTripIT {
     /** Truncated to microseconds, which is all TIMESTAMPTZ keeps. */
     private static final Instant NOW = Instant.now().truncatedTo(ChronoUnit.MICROS);
     private static final String MAYA = "a1111111-1111-4111-8111-111111111111";
+    private static final String SG = "sg";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Autowired
     private EntityManager entityManager;
     @Autowired
-    private ClientProfileSnapshotRepository snapshots;
+    private JdbcTemplate jdbc;
     @Autowired
     private ClientClosureRepository closures;
-    @Autowired
-    private ChannelSuppressionRepository suppressions;
-    @Autowired
-    private ClientEngagementRepository engagements;
-    @Autowired
-    private EngagementTransitionRepository transitions;
-    @Autowired
-    private CampaignRepository campaigns;
-    @Autowired
-    private CampaignMembershipRepository memberships;
     @Autowired
     private ContactAttemptRepository attempts;
     @Autowired
     private ScheduledCallbackRepository callbacks;
-    @Autowired
-    private ScheduledJobRunRepository jobRuns;
     @Autowired
     private DomainEventRepository events;
     @Autowired
@@ -120,175 +85,66 @@ class RepositoryRoundTripIT {
     class RoundTrip {
 
         @Test
-        void clientProfileSnapshot() {
-            UUID clientId = savedClient();
-
-            ClientProfileSnapshot loaded = snapshots.findById(clientId).orElseThrow();
-
-            assertThat(loaded.getDisplayName()).isEqualTo("Tan Wei Ling");
-            assertThat(loaded.getDateOfBirth()).isEqualTo(LocalDate.of(1980, 5, 17));
-            assertThat(loaded.getClientLifecycle()).isEqualTo(ClientLifecycle.ACTIVE);
-            assertThat(loaded.getVerificationStatus()).isEqualTo(VerificationStatus.APPROVED);
-            assertThat(loaded.getAccountTypes()).containsExactly("Savings", "Checking");
-            assertThat(loaded.getActiveAccountCount()).isEqualTo(2);
-            assertThat(loaded.getTotalInitialDeposit()).isEqualByComparingTo("65000.50");
-            assertThat(loaded.getSource()).isEqualTo(SnapshotSource.DEMO_SEED);
-            assertThat(loaded.getSyncedAt()).isEqualTo(NOW);
-        }
-
-        @Test
         void clientClosure() {
-            UUID clientId = savedClient();
+            UUID clientId = UUID.randomUUID();
             UUID closureId = UUID.randomUUID();
-            closures.saveAndFlush(new ClientClosure(closureId, clientId, ClosureReason.DO_NOT_CONTACT, MAYA, NOW, null));
+            closures.saveAndFlush(new ClientClosure(closureId, clientId, SG, ClosureReason.DO_NOT_CONTACT, MAYA, NOW,
+                    null));
             entityManager.clear();
 
             ClientClosure loaded = closures.findById(closureId).orElseThrow();
 
             assertThat(loaded.getClientId()).isEqualTo(clientId);
+            assertThat(loaded.getLegalEntityId()).isEqualTo(SG);
             assertThat(loaded.getReason()).isEqualTo(ClosureReason.DO_NOT_CONTACT);
             assertThat(loaded.getClosedAt()).isEqualTo(NOW);
             assertThat(loaded.getReopenedAt()).isNull();
         }
 
         @Test
-        void channelSuppression() {
-            UUID clientId = savedClient();
-            var id = new ChannelSuppression.Id(clientId, Channel.SMS, SuppressionSource.CLIENT_REQUEST);
-            suppressions.saveAndFlush(new ChannelSuppression(id, NOW, NOW.plus(Duration.ofDays(90))));
-            entityManager.clear();
-
-            ChannelSuppression loaded = suppressions.findById(id).orElseThrow();
-
-            assertThat(loaded.getId()).isEqualTo(id);
-            assertThat(loaded.getExpiresAt()).isEqualTo(NOW.plus(Duration.ofDays(90)));
-        }
-
-        @Test
-        void engagementStateGetsAVersion() {
-            UUID clientId = savedClient();
-            engagements.saveAndFlush(new ClientEngagement(clientId, EngagementState.QUIET, NOW, NOW.minusSeconds(60),
-                    NOW.minusSeconds(60), NOW.minusSeconds(30), 0, null, NOW));
-            entityManager.clear();
-
-            ClientEngagement loaded = engagements.findById(clientId).orElseThrow();
-
-            assertThat(loaded.getState()).isEqualTo(EngagementState.QUIET);
-            assertThat(loaded.getLastAttemptAt()).isEqualTo(NOW.minusSeconds(30));
-            assertThat(loaded.getCooldownUntil()).isNull();
-            assertThat(loaded.getRecordVersion()).isZero();
-        }
-
-        @Test
-        void engagementTransition() {
-            UUID clientId = savedClient();
-            UUID transitionId = UUID.randomUUID();
-            transitions.saveAndFlush(new EngagementTransition(transitionId, clientId, EngagementState.ACTIVE,
-                    EngagementState.QUIET, "INACTIVITY_6M", "No contact for 6 months", "system:evaluator", null, NOW));
-            entityManager.clear();
-
-            EngagementTransition loaded = transitions.findById(transitionId).orElseThrow();
-
-            assertThat(loaded.getFromState()).isEqualTo(EngagementState.ACTIVE);
-            assertThat(loaded.getToState()).isEqualTo(EngagementState.QUIET);
-            assertThat(loaded.getReasonCode()).isEqualTo("INACTIVITY_6M");
-        }
-
-        @Test
-        void campaignWithJsonCriteria() {
-            UUID campaignId = savedCampaign();
-
-            Campaign loaded = campaigns.findById(campaignId).orElseThrow();
-
-            assertThat(loaded.getKind()).isEqualTo(CampaignKind.SALES);
-            assertThat(loaded.getProduct()).isEqualTo(Product.FIXED_DEPOSIT);
-            assertThat(loaded.getEndDate()).isEqualTo(LocalDate.of(2026, 12, 31));
-            assertThat(loaded.getAttemptCap()).isEqualTo(3);
-            assertThat(loaded.getCriteria()).isEqualTo(criteria());
-            assertThat(loaded.getProductFit()).isEqualTo(json("[]"));
-            assertThat(loaded.getControlShare()).isEqualByComparingTo("0.10");
-            assertThat(loaded.getRecordVersion()).isZero();
-        }
-
-        @Test
-        void campaignMembershipWithJsonReasons() {
-            UUID clientId = savedClient();
-            UUID campaignId = savedCampaign();
-            var id = new CampaignMembership.Id(campaignId, clientId);
-            List<PriorityReason> reasons = List.of(
-                    new PriorityReason("PRIOR_CONVERSION", "Converted in Savings Booster Q1", 15),
-                    new PriorityReason("RECENT_CONTACT", "Contacted 3 days ago", -10));
-            memberships.saveAndFlush(new CampaignMembership(id, MAYA, MembershipStatus.ELIGIBLE, null, null, 85,
-                    PriorityTier.HIGH, reasons, 1, NOW, NOW));
-            entityManager.clear();
-
-            CampaignMembership loaded = memberships.findById(id).orElseThrow();
-
-            assertThat(loaded.getStatus()).isEqualTo(MembershipStatus.ELIGIBLE);
-            assertThat(loaded.getPriorityScore()).isEqualTo(85);
-            assertThat(loaded.getPriorityTier()).isEqualTo(PriorityTier.HIGH);
-            assertThat(loaded.getReasons()).containsExactlyElementsOf(reasons);
-            assertThat(loaded.getOutboundAttempts()).isEqualTo(1);
-        }
-
-        @Test
         void contactAttemptWithOverrideCodes() {
-            UUID clientId = savedClient();
-            UUID campaignId = savedCampaign();
+            UUID clientId = UUID.randomUUID();
             UUID attemptId = UUID.randomUUID();
-            attempts.saveAndFlush(new ContactAttempt(attemptId, clientId, MAYA, campaignId, Direction.OUTBOUND,
-                    Channel.PHONE, Purpose.CAMPAIGN, Outcome.INTERESTED, 240, "Wants the 12-month rate in writing",
-                    null, NOW.minus(Duration.ofHours(2)), NOW, MAYA, 85, "HIGH", List.of("ROLLING_LIMIT"),
-                    "key-1", AttemptSource.AGENT));
+            attempts.saveAndFlush(new ContactAttempt(attemptId, clientId, SG, MAYA, Direction.OUTBOUND,
+                    Channel.PHONE, Purpose.RELATIONSHIP, Outcome.INTERESTED, 240, "Wants the 12-month rate in writing",
+                    null, NOW.minus(Duration.ofHours(2)), NOW, MAYA, List.of("ROLLING_LIMIT"), "key-1",
+                    AttemptSource.AGENT));
             entityManager.clear();
 
             ContactAttempt loaded = attempts.findById(attemptId).orElseThrow();
 
-            assertThat(loaded.getCampaignId()).isEqualTo(campaignId);
+            assertThat(loaded.getLegalEntityId()).isEqualTo(SG);
             assertThat(loaded.getOutcome()).isEqualTo(Outcome.INTERESTED);
             assertThat(loaded.getDurationSec()).isEqualTo(240);
             assertThat(loaded.getOccurredAt()).isEqualTo(NOW.minus(Duration.ofHours(2)));
-            assertThat(loaded.getPriorityScoreAtContact()).isEqualTo(85);
             assertThat(loaded.getRuleOverrideCodes()).containsExactly("ROLLING_LIMIT");
             assertThat(loaded.getSource()).isEqualTo(AttemptSource.AGENT);
+            assertThat(attempts.findByRecordedByAndIdempotencyKey(MAYA, "key-1")).isPresent();
         }
 
         @Test
         void scheduledCallback() {
-            UUID clientId = savedClient();
+            UUID clientId = UUID.randomUUID();
             UUID attemptId = savedCallbackAttempt(clientId);
             UUID callbackId = UUID.randomUUID();
-            callbacks.saveAndFlush(new ScheduledCallback(callbackId, clientId, MAYA, null,
-                    NOW.plus(Duration.ofDays(1)), attemptId, CallbackStatus.OPEN));
+            callbacks.saveAndFlush(new ScheduledCallback(callbackId, clientId, SG, MAYA, NOW.plus(Duration.ofDays(1)),
+                    attemptId));
             entityManager.clear();
 
             ScheduledCallback loaded = callbacks.findById(callbackId).orElseThrow();
 
             assertThat(loaded.getSourceAttemptId()).isEqualTo(attemptId);
+            assertThat(loaded.getLegalEntityId()).isEqualTo(SG);
             assertThat(loaded.getStatus()).isEqualTo(CallbackStatus.OPEN);
             assertThat(loaded.getDueAt()).isEqualTo(NOW.plus(Duration.ofDays(1)));
         }
 
         @Test
-        void scheduledJobRun() {
-            UUID runId = UUID.randomUUID();
-            jobRuns.saveAndFlush(new ScheduledJobRun(runId, JobName.NIGHTLY_EVALUATION, NOW));
-            entityManager.clear();
-
-            ScheduledJobRun loaded = jobRuns.findById(runId).orElseThrow();
-
-            assertThat(loaded.getJobName()).isEqualTo(JobName.NIGHTLY_EVALUATION);
-            assertThat(loaded.getStatus()).isEqualTo(JobRunStatus.RUNNING);
-            assertThat(loaded.getHeartbeatAt()).isEqualTo(NOW);
-            assertThat(loaded.getProcessedCount()).isZero();
-        }
-
-        @Test
         void domainEventAndDelivery() {
-            UUID clientId = savedClient();
             UUID eventId = UUID.randomUUID();
-            JsonNode payload = json("{\"attemptId\":\"" + UUID.randomUUID() + "\",\"outcome\":\"INTERESTED\"}");
-            events.saveAndFlush(new DomainEvent(eventId, "ATTEMPT_LOGGED", 1, clientId, MAYA, "corr-1", NOW, payload));
+            JsonNode payload = JSON.readTree("{\"attemptId\":\"" + UUID.randomUUID() + "\",\"outcome\":\"INTERESTED\"}");
+            events.saveAndFlush(new DomainEvent(eventId, "ATTEMPT_LOGGED", 1, UUID.randomUUID(), MAYA, "corr-1", NOW,
+                    payload));
             var deliveryId = new EventDelivery.Id(eventId, "SHARED_AUDIT");
             deliveries.saveAndFlush(new EventDelivery(deliveryId, NOW));
             entityManager.clear();
@@ -305,64 +161,128 @@ class RepositoryRoundTripIT {
     }
 
     @Nested
+    class OneLegalEntity {
+
+        private final UUID client = UUID.randomUUID();
+
+        @Test
+        void attemptQueriesCountThisEntityAndThePreviousReleasesRowsOnly() {
+            Instant oldRow = NOW.minus(Duration.ofDays(3));
+            attempts.saveAndFlush(attempt(client, SG, Direction.OUTBOUND, Outcome.NOT_INTERESTED,
+                    NOW.minus(Duration.ofDays(1))));
+            legacyAttempt(client, oldRow, "NOT_INTERESTED");
+            attempts.saveAndFlush(attempt(client, "hk", Direction.OUTBOUND, Outcome.NOT_INTERESTED, NOW));
+            attempts.saveAndFlush(attempt(client, SG, Direction.INBOUND, Outcome.CONNECTED, NOW));
+
+            assertThat(attempts.occurredSince(client, Direction.OUTBOUND, NOW.minus(Duration.ofDays(30)), SG))
+                    .containsExactly(oldRow, NOW.minus(Duration.ofDays(1)));
+            assertThat(attempts.lastOccurredAt(client, Outcome.NOT_INTERESTED, SG)).isEqualTo(NOW.minus(Duration.ofDays(1)));
+            assertThat(attempts.lastOccurredAt(client, Outcome.NOT_INTERESTED, "hk")).isEqualTo(NOW);
+            assertThat(attempts.lastOccurredAt(UUID.randomUUID(), Outcome.NOT_INTERESTED, SG)).isNull();
+            assertThat(attempts.lastOccurredAt(client, Outcome.DO_NOT_CONTACT, SG)).isNull();
+            assertThat(attempts.countClientsContactedSince(MAYA, Direction.OUTBOUND, NOW.minus(Duration.ofDays(30)), SG))
+                    .isEqualTo(1);
+            assertThat(attempts.countClientsContactedSince(MAYA, Direction.OUTBOUND, NOW.minus(Duration.ofHours(1)), SG))
+                    .isZero();
+        }
+
+        @Test
+        void callbackQueriesKeepToTheEntity() {
+            jdbc.update("""
+                    INSERT INTO scheduled_callback (callback_id, client_id, agent_id, due_at, source_attempt_id, status)
+                    VALUES (?, ?, ?, ?, ?, 'OPEN')""", UUID.randomUUID(), client, MAYA,
+                    Timestamp.from(NOW.plus(Duration.ofHours(1))), savedCallbackAttempt(client));
+            UUID sg = UUID.randomUUID();
+            callbacks.saveAndFlush(new ScheduledCallback(UUID.randomUUID(), sg, SG, MAYA, NOW.plus(Duration.ofHours(2)),
+                    savedCallbackAttempt(sg)));
+            UUID hk = UUID.randomUUID();
+            callbacks.saveAndFlush(new ScheduledCallback(UUID.randomUUID(), hk, "hk", MAYA, NOW,
+                    savedCallbackAttempt(hk)));
+
+            assertThat(callbacks.findOpen(client, SG)).isPresent();
+            assertThat(callbacks.findOpen(hk, SG)).isEmpty();
+            assertThat(callbacks.findOpen(hk, "hk")).isPresent();
+            assertThat(callbacks.findDueBefore(MAYA, CallbackStatus.OPEN, NOW.plus(Duration.ofDays(1)), SG,
+                    PageRequest.of(0, 10))).extracting(ScheduledCallback::getClientId).containsExactly(client, sg);
+            assertThat(callbacks.findDueBefore(MAYA, CallbackStatus.OPEN, NOW.plus(Duration.ofDays(1)), SG,
+                    PageRequest.of(0, 1))).extracting(ScheduledCallback::getClientId).containsExactly(client);
+            assertThat(callbacks.countDueBefore(MAYA, CallbackStatus.OPEN, NOW.plus(Duration.ofDays(1)), SG))
+                    .isEqualTo(2);
+            assertThat(callbacks.countDueBefore(MAYA, CallbackStatus.OPEN, NOW.plus(Duration.ofMinutes(90)), SG))
+                    .isEqualTo(1);
+        }
+
+        @Test
+        void closureQueriesKeepToTheEntity() {
+            jdbc.update("""
+                    INSERT INTO client_closure (closure_id, client_id, reason, closed_by, closed_at)
+                    VALUES (?, ?, 'DECEASED', ?, ?)""", UUID.randomUUID(), client, MAYA, Timestamp.from(NOW));
+            UUID hk = UUID.randomUUID();
+            closures.saveAndFlush(new ClientClosure(UUID.randomUUID(), hk, "hk", ClosureReason.DO_NOT_CONTACT, MAYA, NOW,
+                    null));
+
+            assertThat(closures.findOpen(client, SG)).get().extracting(ClientClosure::getReason)
+                    .isEqualTo(ClosureReason.DECEASED);
+            assertThat(closures.findOpen(hk, SG)).isEmpty();
+            assertThat(closures.findOpen(hk, "hk")).isPresent();
+        }
+
+        private void legacyAttempt(UUID clientId, Instant occurredAt, String outcome) {
+            jdbc.update("""
+                    INSERT INTO contact_attempt (attempt_id, client_id, agent_id, direction, channel, purpose, outcome,
+                        occurred_at, recorded_at, recorded_by, idempotency_key, source)
+                    VALUES (?, ?, ?, 'OUTBOUND', 'PHONE', 'RELATIONSHIP', ?, ?, ?, ?, ?, 'AGENT')""",
+                    UUID.randomUUID(), clientId, MAYA, outcome, Timestamp.from(occurredAt), Timestamp.from(occurredAt),
+                    MAYA, UUID.randomUUID().toString());
+        }
+    }
+
+    @Nested
     class CheckConstraints {
 
         @Test
         void callbackOutcomeNeedsCallbackTime() {
-            UUID clientId = savedClient();
-
-            assertRejected(() -> attempts.saveAndFlush(attempt(clientId, null, Direction.OUTBOUND, Channel.PHONE,
+            assertRejected(() -> attempts.saveAndFlush(attempt(UUID.randomUUID(), Direction.OUTBOUND, Channel.PHONE,
                     Purpose.RELATIONSHIP, Outcome.CALLBACK_REQUESTED, null)), "ck_attempt_callback");
         }
 
         @Test
         void branchVisitCannotBeNoAnswer() {
-            UUID clientId = savedClient();
-
-            assertRejected(() -> attempts.saveAndFlush(attempt(clientId, null, Direction.OUTBOUND, Channel.BRANCH,
+            assertRejected(() -> attempts.saveAndFlush(attempt(UUID.randomUUID(), Direction.OUTBOUND, Channel.BRANCH,
                     Purpose.RELATIONSHIP, Outcome.NO_ANSWER, null)), "ck_attempt_branch");
         }
 
         @Test
         void inboundContactCannotBeNoAnswer() {
-            UUID clientId = savedClient();
-
-            assertRejected(() -> attempts.saveAndFlush(attempt(clientId, null, Direction.INBOUND, Channel.PHONE,
+            assertRejected(() -> attempts.saveAndFlush(attempt(UUID.randomUUID(), Direction.INBOUND, Channel.PHONE,
                     Purpose.SERVICE, Outcome.NO_ANSWER, null)), "ck_attempt_inbound");
         }
 
         @Test
-        void serviceContactCannotBelongToACampaign() {
-            UUID clientId = savedClient();
-            UUID campaignId = savedCampaign();
-
-            assertRejected(() -> attempts.saveAndFlush(attempt(clientId, campaignId, Direction.INBOUND, Channel.PHONE,
-                    Purpose.SERVICE, Outcome.CONNECTED, null)), "ck_attempt_service");
-        }
-
-        @Test
-        void campaignContactNeedsACampaign() {
-            UUID clientId = savedClient();
-
-            assertRejected(() -> attempts.saveAndFlush(attempt(clientId, null, Direction.OUTBOUND, Channel.PHONE,
+        void aCampaignContactCannotBeWrittenAnyMore() {
+            // campaign_id is never set now, so the old rule refuses every new CAMPAIGN row.
+            assertRejected(() -> attempts.saveAndFlush(attempt(UUID.randomUUID(), Direction.OUTBOUND, Channel.PHONE,
                     Purpose.CAMPAIGN, Outcome.CONNECTED, null)), "ck_attempt_campaign");
         }
 
         @Test
         void clientHasAtMostOneOpenClosure() {
-            UUID clientId = savedClient();
-            closures.saveAndFlush(new ClientClosure(UUID.randomUUID(), clientId, ClosureReason.DECEASED, MAYA, NOW, null));
+            UUID clientId = UUID.randomUUID();
+            closures.saveAndFlush(new ClientClosure(UUID.randomUUID(), clientId, SG, ClosureReason.DECEASED, MAYA, NOW,
+                    null));
 
-            assertRejected(() -> closures.saveAndFlush(new ClientClosure(UUID.randomUUID(), clientId,
+            assertRejected(() -> closures.saveAndFlush(new ClientClosure(UUID.randomUUID(), clientId, SG,
                     ClosureReason.DO_NOT_CONTACT, MAYA, NOW, null)), "uq_closure_open");
         }
 
         @Test
-        void salesCampaignNeedsAProduct() {
-            assertRejected(() -> campaigns.saveAndFlush(new Campaign(UUID.randomUUID(), "sg", "No product", null,
-                    CampaignKind.SALES, null, CampaignStatus.DRAFT, LocalDate.of(2026, 10, 1),
-                    LocalDate.of(2026, 12, 31), 3, criteria(), json("[]"), BigDecimal.ZERO, MAYA, NOW)),
-                    "ck_campaign_product");
+        void clientHasAtMostOneOpenCallback() {
+            UUID clientId = UUID.randomUUID();
+            callbacks.saveAndFlush(new ScheduledCallback(UUID.randomUUID(), clientId, SG, MAYA, NOW,
+                    savedCallbackAttempt(clientId)));
+
+            assertRejected(() -> callbacks.saveAndFlush(new ScheduledCallback(UUID.randomUUID(), clientId, SG, MAYA,
+                    NOW, savedCallbackAttempt(clientId))), "uq_callback_one_open");
         }
     }
 
@@ -372,44 +292,24 @@ class RepositoryRoundTripIT {
                 .rootCause().hasMessageContaining(constraint);
     }
 
-    private UUID savedClient() {
-        UUID clientId = UUID.randomUUID();
-        snapshots.saveAndFlush(new ClientProfileSnapshot(clientId, "sg", MAYA, "Tan Wei Ling",
-                LocalDate.of(1980, 5, 17), LocalDate.of(2019, 3, 1), ClientLifecycle.ACTIVE,
-                VerificationStatus.APPROVED, List.of("Savings", "Checking"), 2, new BigDecimal("65000.50"),
-                SnapshotSource.DEMO_SEED, NOW));
-        entityManager.clear();
-        return clientId;
-    }
-
-    private UUID savedCampaign() {
-        UUID campaignId = UUID.randomUUID();
-        campaigns.saveAndFlush(new Campaign(campaignId, "sg", "12-month Fixed Deposit Promo", null,
-                CampaignKind.SALES, Product.FIXED_DEPOSIT, CampaignStatus.ACTIVE, LocalDate.of(2026, 10, 1),
-                LocalDate.of(2026, 12, 31), 3, criteria(), json("[]"), new BigDecimal("0.10"), MAYA, NOW));
-        entityManager.clear();
-        return campaignId;
-    }
-
     private UUID savedCallbackAttempt(UUID clientId) {
-        ContactAttempt attempt = attempt(clientId, null, Direction.OUTBOUND, Channel.PHONE, Purpose.RELATIONSHIP,
+        ContactAttempt attempt = attempt(clientId, Direction.OUTBOUND, Channel.PHONE, Purpose.RELATIONSHIP,
                 Outcome.CALLBACK_REQUESTED, NOW.plus(Duration.ofDays(1)));
         attempts.saveAndFlush(attempt);
         return attempt.getAttemptId();
     }
 
-    private static ContactAttempt attempt(UUID clientId, UUID campaignId, Direction direction, Channel channel,
-            Purpose purpose, Outcome outcome, Instant callbackAt) {
-        return new ContactAttempt(UUID.randomUUID(), clientId, MAYA, campaignId, direction, channel, purpose, outcome,
-                null, null, callbackAt, NOW, NOW, MAYA, null, null, List.of(), UUID.randomUUID().toString(),
+    private static ContactAttempt attempt(UUID clientId, Direction direction, Channel channel, Purpose purpose,
+            Outcome outcome, Instant callbackAt) {
+        return new ContactAttempt(UUID.randomUUID(), clientId, SG, MAYA, direction, channel, purpose, outcome, null,
+                null, callbackAt, NOW, NOW, MAYA, List.of(), UUID.randomUUID().toString(), AttemptSource.AGENT);
+    }
+
+    private static ContactAttempt attempt(UUID clientId, String entity, Direction direction, Outcome outcome,
+            Instant occurredAt) {
+        Purpose purpose = direction == Direction.INBOUND ? Purpose.SERVICE : Purpose.RELATIONSHIP;
+        return new ContactAttempt(UUID.randomUUID(), clientId, entity, MAYA, direction, Channel.PHONE, purpose,
+                outcome, null, null, null, occurredAt, occurredAt, MAYA, List.of(), UUID.randomUUID().toString(),
                 AttemptSource.AGENT);
-    }
-
-    private static JsonNode criteria() {
-        return json("{\"all\":[{\"field\":\"ageYears\",\"op\":\"gte\",\"value\":25}]}");
-    }
-
-    private static JsonNode json(String text) {
-        return JSON.readTree(text);
     }
 }

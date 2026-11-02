@@ -11,8 +11,7 @@
       "!package-lock.json",
       "!src/index.css",
       "!src/assets",
-      "!src/api/generated",
-      "!src/mock/outreach/fixtures"
+      "!src/api/generated"
     ]
   },
   "formatter": {

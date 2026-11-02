@@ -1,7 +1,6 @@
 package com.scrooge.crm.clientmanagement.infrastructure.security;
 
 import com.scrooge.crm.clientmanagement.domain.security.OutreachMachineIdentity;
-import com.scrooge.crm.clientmanagement.domain.outreach.OutreachSnapshotService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -10,8 +9,12 @@ import java.io.IOException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Limits the new machine identity independently of any scopes accidentally granted to it. */
+/**
+ * Confines the Outreach machine identity to {@code POST /internal/v1/client-access-decisions},
+ * whatever scopes it is granted. The decision controller then limits it to the outreach actions.
+ */
 final class OutreachMachineBoundaryFilter extends OncePerRequestFilter {
+    private static final String DECISIONS = "/internal/v1/client-access-decisions";
     private final SecurityProblemHandler problems;
 
     OutreachMachineBoundaryFilter(SecurityProblemHandler problems) {
@@ -22,27 +25,11 @@ final class OutreachMachineBoundaryFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
-        // Let the resource-server entry point return 401 for unauthenticated requests.
-        if (authentication == null || authentication instanceof
-                org.springframework.security.authentication.AnonymousAuthenticationToken) {
-            chain.doFilter(request, response);
-            return;
-        }
+        // Other callers, including unauthenticated ones, pass on to the authorization rules and the 401 entry point.
+        boolean machine = authentication != null && authentication.getPrincipal() instanceof OutreachMachineIdentity;
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        String base = "/internal/v1/outreach-client-snapshots";
-        String uuid = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
-        boolean snapshotNamespace = path.equals(base) || path.startsWith(base + "/");
-        boolean machine = authentication != null
-                && authentication.getPrincipal() instanceof OutreachMachineIdentity;
-        boolean capture = "POST".equals(request.getMethod()) && path.equals(base);
-        boolean read = "GET".equals(request.getMethod())
-                && path.matches(base + "/" + uuid + "(/clients)?");
-        boolean decision = "POST".equals(request.getMethod())
-                && "/internal/v1/client-access-decisions".equals(path);
-        if ((snapshotNamespace && (!machine || !(capture || read)
-                    || authentication.getAuthorities().stream().noneMatch(a -> a.getAuthority()
-                        .equals("SCOPE_" + OutreachSnapshotService.FACTS_SCOPE))))
-                || (machine && !(decision || (snapshotNamespace && (capture || read))))) {
+        boolean decision = "POST".equals(request.getMethod()) && DECISIONS.equals(path);
+        if (machine && !decision) {
             problems.currentUserForbidden(request, response);
             return;
         }

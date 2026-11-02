@@ -71,9 +71,6 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/public/onboarding/*/documents").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/**").hasAuthority(readAuthority)
                 .requestMatchers("/api/**").hasAuthority(writeAuthority)
-                .requestMatchers("/internal/v1/outreach-client-snapshots",
-                    "/internal/v1/outreach-client-snapshots/**")
-                    .hasAuthority("SCOPE_" + com.scrooge.crm.clientmanagement.domain.outreach.OutreachSnapshotService.FACTS_SCOPE)
                 .requestMatchers("/internal/v1/promotion-transitions/**").authenticated()
                 .requestMatchers("/internal/**").hasAuthority(internalAuthority)
                 .anyRequest().denyAll()

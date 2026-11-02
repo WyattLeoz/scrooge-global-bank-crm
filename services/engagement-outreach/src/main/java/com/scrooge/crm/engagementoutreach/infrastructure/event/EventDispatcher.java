@@ -32,7 +32,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Delivers outbox events to their subscribers (spec §12.1, §22). Guaranteed, at-least-once
+ * Delivers outbox events to their subscribers. Guaranteed, at-least-once
  * delivery:
  * <ol>
  *   <li>claim due rows with {@code FOR UPDATE SKIP LOCKED}, so any number of replicas can run

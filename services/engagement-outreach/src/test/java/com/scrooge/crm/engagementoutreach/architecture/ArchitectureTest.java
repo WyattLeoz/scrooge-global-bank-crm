@@ -82,16 +82,4 @@ class ArchitectureTest {
                 .because("resilience policy belongs to the adapters that make remote calls")
                 .check(CLASSES);
     }
-
-    @Test
-    void criteriaAreNeverTurnedIntoSql() {
-        // Spec §21.2 A05: admin-written criteria are evaluated in memory, so no part of them can
-        // ever reach a query.
-        noClasses().that().resideInAPackage("..domain.campaign.criteria..")
-                .should().dependOnClassesThat().resideInAnyPackage(
-                        "java.sql..", "javax.sql..", "jakarta.persistence..", "org.springframework.jdbc..",
-                        "org.springframework.data..", "org.hibernate..")
-                .because("criteria are parsed against a whitelist and evaluated in memory, never compiled to SQL")
-                .check(CLASSES);
-    }
 }

@@ -54,6 +54,8 @@ async function signIn(
   await page.route('**/api/v1/clients**', (route) =>
     route.fulfill({ json: { items: [], page: { page: 0, size: 20, totalElements: 0, totalPages: 0 } } }),
   );
+  // The Agent's reminders sit under /clients too; added later, so this route wins over the client list above.
+  await page.route('**/api/v1/clients/reminders**', (route) => route.fulfill({ json: { notes: [], states: [] } }));
   await page.route('**/api/v1/users**', (route) => route.fulfill({ json: { items: [], totalItems: 0, totalPages: 0 } }));
   await page.addInitScript(() => {
     sessionStorage.setItem(

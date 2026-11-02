@@ -1,68 +1,53 @@
 # Outreach testing
 
-Automated checks use fake/mocked AI and captured email. Never run ordinary suites or evals against a
-live Bedrock sandbox. For a user-driven session, use the [workflow testing guide](workflow-testing.md).
-Record results against the exact revision; local mocks do not establish deployed/provider acceptance.
+Record results against the exact revision. Local tests, stubs and disposable databases do not
+establish deployed acceptance.
 
 ## Backend verification
 
-Use Java 25 and a running Docker engine. Maven must also be on PATH: RealClientManagementHttpIT and
-the optional StageDGatewayIT build Client Management through its POM. From `services/engagement-outreach/`:
+Use Java 25 and a running Docker engine. From `services/engagement-outreach/`:
 
 ```sh
 env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN \
   AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_EC2_METADATA_DISABLED=true \
-  CRM_OUTREACH_WORKFLOW_MODEL=disabled ./mvnw verify
+  ./mvnw verify
 ```
 
-This uses disposable PostgreSQL, not the Compose database or shared AWS data. Tests that need generated
-proposals explicitly select fake models or mocks. WorkflowIT covers definition limits, saved versions,
-permissions, cancellation, concurrent/restarted workers and duplicate protection. LogAttemptIT and
-NightlyJobIT cover contact-rule/callback regressions. The complete suite owns additional contract,
-authorisation, migration, publication and cross-service HTTP checks.
+The run uses disposable PostgreSQL 17.7 containers, never the Compose database or AWS. Unit tests
+(`*Test`) run first, then the integration tests (`*IT`), then the coverage gate: every branch of
+the contact rules (`ContactRules`) and of attempt validation (`AttemptValidator`) must be covered.
 
-Snapshot regressions cover Client Management's document-verification states on the HTTP wire:
-`PENDING_SUBMISSION`, `PROCESSING` and `MANUAL_REVIEW_REQUIRED` project to Outreach's `UNVERIFIED`.
-Mixed approved/pending generations must publish atomically while inactive pending clients remain
-suppressed from campaigns. Unknown states remain invalid. Worker diagnostic tests ensure failures
-identify the stage without logging exception messages, credentials or source facts.
+What the suites cover:
 
-Optional real local HTTP/PostgreSQL/browser evidence, still using fake AI and captured delivery:
+| Area | Tests |
+| --- | --- |
+| Contact rules, attempt validation, the outcome and channel policy | `ContactRulesTest`, `AttemptValidatorTest`, `OutcomeChannelPolicyTest` |
+| Recording an attempt: rules, overrides, callbacks, closures, idempotency, races, Client Management's decision | `LogAttemptIT`, `AttemptRateLimitIT` |
+| The queue and the home page counts | `QueueIT` |
+| A client's history, its filters and Client Management's decision | `ClientHistoryIT` |
+| Integrated mode against stub User and Client Management | `IntegratedModeIT` |
+| Demo mode on the seed, checked against the OpenAPI contract | `DemoScenarioIT` |
+| The OpenAPI contract against the code's enums, bodies and limits | `OpenApiContractTest` |
+| Migrations, the schema Hibernate expects, PostgreSQL 17 and Aurora settings | `SchemaMigrationIT`, `RepositoryRoundTripIT`, `Postgres17UpgradeIT`, `AuroraSchemaIT` |
+| The outbox and audit delivery | `EventOutboxIT`, `DurableAuditDeliveryIT`, the audit subscriber tests |
+| Tokens and scopes, configuration checks, the User and Client Management adapters, package boundaries | `SecurityTest`, `OutreachPropertiesTest`, `IntegrationPropertiesTest`, the adapter tests, `ArchitectureTest` |
+| The service against real Client Management over HTTP | `RealClientManagementHttpIT` |
+
+`RealClientManagementHttpIT` builds and starts Client Management's HTTP fixture from its POM, so
+Maven must be on `PATH`, and the checked-out Client Management must answer both
+`RECORD_OUTREACH` and `READ_OUTREACH_HISTORY`. It checks that an Agent can record and read their
+own client's outreach, another Agent and an unknown client get `404`, and nothing is copied.
+
+## Demo seed
 
 ```sh
-env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN \
-  AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_EC2_METADATA_DISABLED=true \
-  CRM_OUTREACH_WORKFLOW_MODEL=disabled ./mvnw \
-  -Doutreach.workflow.evidence=true -Dtest=WorkflowDrafterTest,WorkflowModelAdapterTest \
-  -Dit.test=WorkflowEvidenceIT verify
+python3 seed-tools/generate_seed.py --check
 ```
 
-This requires frontend dependencies and a locally installed Playwright Chromium browser. The integration
-fixture owns its backend, temporary Vite server and credentials. It captures editor changes through saved
-structure, audience, publication, Ada's response and Ben's reminder/task. Evidence stays under `target/`.
+It fails if `src/main/resources/seed/outreach-demo.json` does not match the generator; see
+[demo data](setup.md#demo-data).
 
 ## Frontend
 
-The [frontend setup guide](../../frontend/setup.md) owns dependency installation, units, typecheck, lint
-and build commands. With no sandbox occupying port 4317, run these feature browser checks from `frontend/`:
-
-```sh
-env -u WORKFLOW_SANDBOX_URL -u WORKFLOW_EVIDENCE_URL VITE_API_MODE=mock \
-  npx playwright test e2e/workflow.spec.ts e2e/outreach.spec.ts --project=desktop
-```
-
-They cover structural editing, settings, Apply/Discard, invalid proposals, model-outage fallback,
-unsaved-work recovery and desktop/mobile interactions with synthetic fixtures. They do not invoke models.
-Pointer-drag checks run at tall and short desktop sizes. Their shared helper starts on a visible handle,
-waits for the canvas to acknowledge pickup, then locates and hovers the current target before releasing.
-Canvas drag-state attributes make pickup/hover observable without fixed sleeps or guessed drop coordinates.
-The standalone sandbox scenarios in `workflow-evidence.spec.ts` are opt-in; never point the generation
-scenario at live mode. The dedicated navigation scenarios make no generation requests.
-
-## Evidence and load tools
-
-[Workflow verification](workflow-verification.md) records the latest executed checks and live usage;
-older backend records are indexed separately in the service overview. The
-[load directory](../../../services/engagement-outreach/load/README.md) owns optional workload commands.
-Read each tool's explicit endpoint and workload options; load results do not establish live-provider or
-representative cloud performance. Do not tune fixtures merely to reproduce an old pass count.
+The [frontend setup guide](../../frontend/setup.md) owns the frontend's unit, browser, typecheck,
+lint and build commands, including the mocked Outreach responses.

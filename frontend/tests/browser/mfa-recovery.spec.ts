@@ -157,6 +157,8 @@ async function signInAgent(page: Page, pending = true, denialStatus = 403) {
       },
     }),
   );
+  // The Agent's reminders sit under /clients too; added later, so this route wins over the client list above.
+  await page.route('**/api/v1/clients/reminders**', (route) => route.fulfill({ json: { notes: [], states: [] } }));
   await page.goto('/sign-in');
   await page.evaluate(() =>
     sessionStorage.setItem(

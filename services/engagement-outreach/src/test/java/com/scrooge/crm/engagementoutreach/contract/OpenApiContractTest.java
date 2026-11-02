@@ -2,12 +2,27 @@ package com.scrooge.crm.engagementoutreach.contract;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.scrooge.crm.engagementoutreach.api.dto.AttemptResponse;
+import com.scrooge.crm.engagementoutreach.api.dto.LogAttemptRequest;
+import com.scrooge.crm.engagementoutreach.domain.access.Role;
+import com.scrooge.crm.engagementoutreach.domain.attempt.Channel;
+import com.scrooge.crm.engagementoutreach.domain.attempt.Direction;
+import com.scrooge.crm.engagementoutreach.domain.attempt.Outcome;
+import com.scrooge.crm.engagementoutreach.domain.attempt.Purpose;
+import com.scrooge.crm.engagementoutreach.domain.client.ClosureReason;
+import com.scrooge.crm.engagementoutreach.domain.queue.QueueItem;
+import com.scrooge.crm.engagementoutreach.domain.queue.QueueService;
+import com.scrooge.crm.engagementoutreach.domain.rules.RuleCode;
+import com.scrooge.crm.engagementoutreach.support.OutreachContract;
 import java.io.IOException;
 import java.lang.reflect.Method;
+import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.BeanDefinition;
@@ -16,13 +31,13 @@ import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.type.filter.AnnotationTypeFilter;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import com.scrooge.crm.engagementoutreach.support.OutreachContract;
 import tools.jackson.databind.JsonNode;
 
 /**
  * The published contract matches the code: every route a controller serves is documented, every
- * documented route is served, and every schema reference resolves. Response bodies are checked
- * against the schemas in DemoScenarioIT.
+ * documented route is served, every schema reference resolves, and the enums and main bodies name
+ * the values and fields the code uses. Response bodies are checked against the schemas in
+ * DemoScenarioIT.
  */
 class OpenApiContractTest {
 
@@ -66,6 +81,59 @@ class OpenApiContractTest {
                 assertThat(op.getValue().get("responses").has("default")).as(where + " default response").isTrue();
             }
         }));
+    }
+
+    @Test
+    void enumsListTheCodesValues() {
+        assertThat(enumValues("Role")).isEqualTo(names(Role.values()));
+        assertThat(enumValues("Channel")).isEqualTo(names(Channel.values()));
+        assertThat(enumValues("Direction")).isEqualTo(names(Direction.values()));
+        assertThat(enumValues("Purpose")).isEqualTo(names(Purpose.values()));
+        assertThat(enumValues("Outcome")).isEqualTo(names(Outcome.values()));
+        assertThat(enumValues("ClosureReason")).isEqualTo(names(ClosureReason.values()));
+        assertThat(enumValues("RuleCode")).isEqualTo(names(RuleCode.values()));
+        assertThat(schema("QueueItem").get("properties").get("kind").get("enum").get(0).stringValue())
+                .isEqualTo(QueueItem.Kind.CALLBACK.name());
+    }
+
+    @Test
+    void bodiesNameTheFieldsTheCodeUses() {
+        assertThat(properties("Attempt")).isEqualTo(components(AttemptResponse.class));
+        assertThat(properties("LogAttemptRequest")).isEqualTo(components(LogAttemptRequest.class));
+        assertThat(properties("QueueItem")).isEqualTo(components(QueueItem.class));
+        assertThat(properties("AgentSummary")).containsExactly("totals");
+        assertThat(schema("AgentSummary").get("properties").get("totals").get("properties").propertyNames())
+                .containsExactlyInAnyOrderElementsOf(components(QueueService.Totals.class));
+    }
+
+    @Test
+    void queueLimitsMatchTheCode() {
+        JsonNode limit = document.get("paths").get("/queue").get("get").get("parameters").get(1).get("schema");
+        assertThat(limit.get("default").intValue()).isEqualTo(QueueService.DEFAULT_LIMIT);
+        assertThat(limit.get("maximum").intValue()).isEqualTo(QueueService.MAX_LIMIT);
+    }
+
+    private static JsonNode schema(String name) {
+        return document.get("components").get("schemas").get(name);
+    }
+
+    private static Set<String> enumValues(String schema) {
+        Set<String> values = new TreeSet<>();
+        schema(schema).get("enum").values().forEach(value -> values.add(value.stringValue()));
+        return values;
+    }
+
+    private static Set<String> names(Enum<?>[] values) {
+        return Arrays.stream(values).map(Enum::name).collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    private static Set<String> properties(String schema) {
+        return new TreeSet<>(schema(schema).get("properties").propertyNames());
+    }
+
+    private static Set<String> components(Class<? extends Record> type) {
+        return Arrays.stream(type.getRecordComponents()).map(RecordComponent::getName)
+                .collect(Collectors.toCollection(TreeSet::new));
     }
 
     private static Set<String> documentedRoutes() {

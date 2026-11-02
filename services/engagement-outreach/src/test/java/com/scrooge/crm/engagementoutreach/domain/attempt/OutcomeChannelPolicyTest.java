@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
-/** Every cell of the outcome x channel x direction table in spec §4. */
+/** Every cell of the outcome x channel x direction table. */
 class OutcomeChannelPolicyTest {
 
     private static final Set<Outcome> NOT_NO_ANSWER = EnumSet.complementOf(EnumSet.of(Outcome.NO_ANSWER));
@@ -41,19 +41,5 @@ class OutcomeChannelPolicyTest {
     void inboundContactCannotBeUnanswered(Channel channel) {
         assertThat(OutcomeChannelPolicy.violation(Direction.INBOUND, channel, Outcome.NO_ANSWER))
                 .hasValue("An inbound contact cannot be unanswered");
-    }
-
-    @Test
-    void onlyUnansweredOutboundPhoneCallsCountTowardUnreachable() {
-        for (Direction direction : Direction.values()) {
-            for (Channel channel : Channel.values()) {
-                for (Outcome outcome : Outcome.values()) {
-                    boolean expected = direction == Direction.OUTBOUND && channel == Channel.PHONE
-                            && outcome == Outcome.NO_ANSWER;
-                    assertThat(OutcomeChannelPolicy.countsTowardUnreachable(direction, channel, outcome))
-                            .as("%s %s %s", direction, channel, outcome).isEqualTo(expected);
-                }
-            }
-        }
     }
 }

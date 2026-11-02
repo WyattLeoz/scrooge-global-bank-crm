@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * The contact breaks soft rules the agent has not acknowledged: 409 with every violation, so
- * the agent can resend with {@code acknowledgedViolations} (ADR 0005).
+ * the agent can resend with {@code acknowledgedViolations}.
  */
 public class ContactRuleViolationException extends RuntimeException {
 

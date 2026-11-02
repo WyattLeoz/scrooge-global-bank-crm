@@ -91,7 +91,6 @@ Dev Apply provisions databases/roles, runs service migrations, bootstraps staff,
 | `enable_lake` | Apply foundation and publish the lake-exporter image first, then Apply dev with this input checked. |
 | `enable_transaction_simulator` | Apply foundation and publish the simulator/database-tool images first. It is a synthetic transaction source; real bank OAuth configuration is separate. |
 | `enable_notetaker` | Apply foundation, then let CD publish the notetaker-transcription image (rerun **Build & Deploy** on `main` if no merge has since), then Apply dev with this input checked. Costs about USD 140 a month while on, plus Amazon Transcribe per minute of meeting. |
-| `enable_outreach_sync` | Leave off until the real authorization/audit receivers and database acceptance have been verified. The runner rejects ordinary deploy/resume of a pre-Outreach release until full Apply has provisioned it with sync off. |
 
 For the lake, sign in as an Admin and open **Ask the lake** after the first export, normally within 15 minutes. Export runs every 15 minutes; the online judge runs at 02:00 Singapore time. Both schedules are disabled while dev is paused. A failed lake-setup task warns rather than blocking the entire deployment; exports will fail until setup succeeds on a later deploy/resume.
 

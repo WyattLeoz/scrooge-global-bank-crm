@@ -183,7 +183,6 @@ locals {
       CRM_OUTREACH_ALLOWED_PRIVATE_HTTP_ORIGINS      = "http://user-management.crm.local:8080,http://client-management.crm.local:8080"
       CRM_OUTREACH_LEGAL_ENTITY_ID                   = "sg"
       CRM_OUTREACH_AUDIT_KEY_ID                      = "dev-v1"
-      CRM_OUTREACH_SNAPSHOT_SYNC_ENABLED             = tostring(var.enable_outreach_sync)
       CRM_OUTREACH_DEMO_SEED                         = "false"
     }
     user-management = merge(local.staff_secret_arn == null ? {} : { STAFF_SEED_SECRET_ID = local.staff_secret_arn }, {

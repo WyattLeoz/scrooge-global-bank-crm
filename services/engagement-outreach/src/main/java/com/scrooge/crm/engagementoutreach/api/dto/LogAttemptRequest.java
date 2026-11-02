@@ -13,11 +13,10 @@ import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 
 /**
- * {@code POST /clients/{clientId}/attempts} (spec §10 "Log request"). Unknown fields are
- * rejected, so a client cannot send the agent id, a score or anything else the server derives.
+ * {@code POST /clients/{clientId}/attempts}. Unknown fields are rejected, so a client cannot send
+ * the agent id or anything else the server derives.
  *
  * @param occurredAt when it happened; omitted means now
  */
@@ -25,7 +24,6 @@ public record LogAttemptRequest(
         @NotNull Direction direction,
         @NotNull Channel channel,
         @NotNull Purpose purpose,
-        UUID campaignId,
         @NotNull Outcome outcome,
         Instant callbackAt,
         Instant occurredAt,
@@ -34,7 +32,7 @@ public record LogAttemptRequest(
         List<RuleCode> acknowledgedViolations) {
 
     public LogAttemptCommand toCommand() {
-        return new LogAttemptCommand(direction, channel, purpose, campaignId, outcome, callbackAt, occurredAt,
-                durationSec, notes, acknowledgedViolations == null ? Set.of() : Set.copyOf(acknowledgedViolations));
+        return new LogAttemptCommand(direction, channel, purpose, outcome, callbackAt, occurredAt, durationSec, notes,
+                acknowledgedViolations == null ? Set.of() : Set.copyOf(acknowledgedViolations));
     }
 }

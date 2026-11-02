@@ -2255,7 +2255,7 @@ export async function mockTransport(req: TransportRequest): Promise<TransportRes
   const [pathname, qs] = req.path.split('?');
   const query = new URLSearchParams(qs ?? '');
   const routeTable: typeof routes = pathname.startsWith('/api/v1/outreach')
-    ? [[req.method, /^\/api\/v1\/outreach(?:\/.*)?$/, (r) => outreachMock(r, authenticate(r))]]
+    ? [[req.method, /^\/api\/v1\/outreach(?:\/.*)?$/, (r) => outreachMock(r, authenticate(r), db.clients)]]
     : routes;
   for (const [method, pattern, handler] of routeTable) {
     if (method !== req.method) continue;

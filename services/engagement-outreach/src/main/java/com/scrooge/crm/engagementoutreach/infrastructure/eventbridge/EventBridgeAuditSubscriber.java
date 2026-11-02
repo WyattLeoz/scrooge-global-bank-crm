@@ -4,6 +4,7 @@ import com.scrooge.crm.engagementoutreach.domain.event.DeliveryResult;
 import com.scrooge.crm.engagementoutreach.domain.event.DomainEvent;
 import com.scrooge.crm.engagementoutreach.domain.event.EventSubscriberPort;
 import com.scrooge.crm.engagementoutreach.domain.event.EventType;
+import com.scrooge.crm.engagementoutreach.infrastructure.event.AuditActions;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import software.amazon.awssdk.services.eventbridge.EventBridgeClient;
@@ -51,20 +52,7 @@ public final class EventBridgeAuditSubscriber implements EventSubscriberPort {
         }
     }
 
-    private static String action(DomainEvent event) {
-        return switch (EventType.valueOf(event.getEventType())) {
-            case ATTEMPT_LOGGED -> "OUTREACH_ATTEMPT_LOGGED";
-            case CONTACT_RULE_OVERRIDDEN -> "CONTACT_RULE_OVERRIDDEN";
-            case ENGAGEMENT_STATE_CHANGED -> "ENGAGEMENT_STATE_CHANGED";
-            case CLIENT_OUTREACH_CLOSED -> "CLIENT_OUTREACH_CLOSED";
-            case CLIENT_OUTREACH_REOPENED -> "CLIENT_OUTREACH_REOPENED";
-            case WORKFLOW_CHANGED -> "OUTREACH_WORKFLOW_CHANGED";
-            case WORKFLOW_RUN_CHANGED -> "OUTREACH_WORKFLOW_RUN_CHANGED";
-            case CAMPAIGN_CHANGED -> switch (event.getPayload().path("change").asString("")) {
-                case "CREATED" -> "CAMPAIGN_CREATED";
-                case "STATUS_CHANGED" -> "CAMPAIGN_STATUS_CHANGED";
-                default -> "CAMPAIGN_UPDATED";
-            };
-        };
+    static String action(DomainEvent event) {
+        return AuditActions.of(event.getEventType(), event.getPayload());
     }
 }

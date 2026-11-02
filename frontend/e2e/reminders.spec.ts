@@ -53,21 +53,19 @@ test('Follow-ups shows each client once with their reasons, and books a callback
   const board = page.locator('[data-follow-up-board]');
   for (const column of ['Overdue', 'Today', 'This week']) await expect(board.getByRole('region', { name: column })).toBeVisible();
   await expect(board.getByRole('region', { name: 'Anytime' })).toHaveCount(0);
-  // Campaign calls are not follow-ups.
-  await expect(board.getByRole('button', { name: /Tan Wei Ling/ })).toHaveCount(0);
   // Amelia has an overdue note and more this week, but shows once.
   await expect(board.getByRole('button', { name: /Amelia Tan/ })).toHaveCount(1);
 
   await board
     .getByRole('region', { name: 'Today' })
-    .getByRole('button', { name: /Marcus Lim/ })
+    .getByRole('button', { name: /Grace Lim/ })
     .click();
-  const panel = page.getByRole('dialog', { name: 'Follow up with Marcus Lim' });
+  const panel = page.getByRole('dialog', { name: 'Follow up with Grace Lim' });
   await expect(panel.getByText(/Callback · today/)).toBeVisible();
   await panel.getByRole('radio', { name: 'Call back later' }).click();
   await expect(panel.getByLabel('Call back on')).not.toHaveValue('');
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText(/^Callback with Marcus Lim booked for /)).toBeVisible();
+  await expect(page.getByText(/^Callback with Grace Lim booked for /)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

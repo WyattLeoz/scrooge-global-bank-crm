@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CallbacksUnavailable } from '@/components/followUps/CallbacksUnavailable';
 import { FollowUpPanel } from '@/components/followUps/FollowUpPanel';
 import { FollowUpRow } from '@/components/followUps/FollowUpRow';
 import { useFollowUps } from '@/components/followUps/useFollowUps';
@@ -17,7 +18,7 @@ const STACKED_SHOWN = 5;
  * its own, so the page never grows long.
  */
 export function FollowUpsPage() {
-  const { today, items, error, loading } = useFollowUps();
+  const { today, items, error, loading, callbacksUnavailable, retryCallbacks } = useFollowUps();
   const [openId, setOpenId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<FollowUpColumn[]>([]);
   const open = items.find((f) => f.clientId === openId) ?? null;
@@ -31,6 +32,11 @@ export function FollowUpsPage() {
         title="Client Memory"
         description="The clients to get back to, and why: what they shared with you, what you promised, and callbacks they asked for."
       />
+      {callbacksUnavailable && !error && !loading && (
+        <div className="mb-4">
+          <CallbacksUnavailable onRetry={retryCallbacks} />
+        </div>
+      )}
       {error ? (
         <ErrorPanel error={error} />
       ) : loading ? (

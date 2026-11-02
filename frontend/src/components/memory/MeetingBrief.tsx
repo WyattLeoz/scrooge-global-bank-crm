@@ -353,7 +353,7 @@ export function ClientBrief({ clientId, meetingDay, showPinned = true }: { clien
   const cases = useQuery({ queryKey: ['cases', 'by-client'], queryFn: () => casesApi.byClient(), retry: 1 });
   const contact = useQuery({
     queryKey: ['outreach', 'attempts', clientId, 'latest'],
-    // Outreach answers 404 for a client it has not synced yet, which has no contact to show.
+    // Outreach answers 404 when the Agent may not see this client, which has no contact to show.
     queryFn: () =>
       outreach.attempts(clientId, { page: 0, size: 1 }).catch((e: unknown) => {
         if (e instanceof ApiError && e.status === 404) return { items: [] as Attempt[] };

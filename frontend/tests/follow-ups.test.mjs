@@ -11,22 +11,13 @@ const client = (id, firstName, dateOfBirth) => ({
   createdAt: '2025-03-01T02:00:00Z',
   lifecycle: 'ACTIVE',
 });
-const queueItem = (id, kind, clientId, overrides = {}) => ({
+const callback = (id, clientId, dueAt, overrides = {}) => ({
   itemId: id,
-  kind,
-  client: { clientId, displayName: `Client ${clientId}`, ageBand: '40-49', engagementState: 'ACTIVE', depositBand: 'BELOW_10K' },
-  campaign: null,
+  kind: 'CALLBACK',
+  client: { clientId },
   whyInQueue: `Why ${id}`,
-  priority: null,
-  membershipStatus: null,
-  attemptsUsed: 0,
-  attemptCap: 0,
-  dueAt: null,
+  dueAt,
   overdue: false,
-  availableFrom: null,
-  allowedChannels: ['PHONE'],
-  alsoEligibleFor: [],
-  lastAttemptAt: null,
   ...overrides,
 });
 const note = (id, clientId, clientName, body, remindOn) => ({ noteId: id, clientId, clientName, body, remindOn });
@@ -34,39 +25,54 @@ const build = (overrides) => buildFollowUps({ today: TODAY, clients: [], queue: 
 
 test('each client shows once, in the column of their most pressing reason, with every reason', () => {
   const items = build({
-    clients: [client('amelia', 'Amelia', '1990-11-06'), client('ben', 'Ben', '1990-11-04')],
+    clients: [client('amelia', 'Amelia', '1990-11-06'), client('ben', 'Ben', '1990-11-04'), client('carl', 'Carl', '1990-06-01')],
     notes: [note('p', 'amelia', 'Amelia Tan', 'I promised: send the FD rates by 30 Oct 2026.', '2026-10-30')],
-    queue: [
-      queueItem('cb-amelia', 'CALLBACK', 'amelia', { dueAt: '2026-11-02T08:00:00Z' }),
-      queueItem('cb-today', 'CALLBACK', 'carl', { dueAt: '2026-11-02T08:00:00Z' }),
-    ],
+    queue: [callback('cb-amelia', 'amelia', '2026-11-02T08:00:00Z'), callback('cb-today', 'carl', '2026-11-02T08:00:00Z')],
   });
   assert.deepEqual(
-    items.map((f) => [f.clientId, f.column, f.reasons.map((r) => r.kind)]),
+    items.map((f) => [f.clientId, f.clientName, f.column, f.reasons.map((r) => r.kind)]),
     [
-      ['amelia', 'OVERDUE', ['PROMISE', 'CALLBACK', 'BIRTHDAY']],
-      ['carl', 'TODAY', ['CALLBACK']],
-      ['ben', 'WEEK', ['BIRTHDAY']],
+      ['amelia', 'Amelia Tan', 'OVERDUE', ['PROMISE', 'CALLBACK', 'BIRTHDAY']],
+      ['carl', 'Carl Tan', 'TODAY', ['CALLBACK']],
+      ['ben', 'Ben Tan', 'WEEK', ['BIRTHDAY']],
     ],
   );
-  const callback = items[0].reasons[1];
-  assert.ok(callback.queueItem && !callback.reminder);
+  const reason = items[0].reasons[1];
+  assert.ok(reason.queueItem && !reason.reminder);
   assert.ok(items[0].reasons[0].reminder && !items[0].reasons[0].queueItem);
 });
 
-test('only callbacks come from Outreach, and only within the week', () => {
+test("callbacks take the client's name from the Agent's clients, within the week only", () => {
   const items = build({
+    clients: [client('a', 'Aisha', '1990-06-01'), client('b', 'Ben', '1990-06-01'), client('d', 'Dev', '1990-06-01')],
     queue: [
-      queueItem('late', 'CALLBACK', 'a', { dueAt: '2026-10-31T08:00:00Z', overdue: true }),
-      queueItem('far', 'CALLBACK', 'b', { dueAt: '2026-11-30T02:00:00Z' }),
-      queueItem('campaign', 'CAMPAIGN_CALL', 'c'),
-      queueItem('quiet', 'REACTIVATION', 'd'),
-      queueItem('check-in', 'CHECK_IN', 'e'),
+      callback('late', 'a', '2026-10-31T08:00:00Z', { overdue: true }),
+      callback('far', 'b', '2026-11-30T02:00:00Z'),
+      // Later today, but past its time already: the service says it is overdue.
+      callback('passed', 'd', '2026-11-02T01:00:00Z', { overdue: true }),
     ],
   });
   assert.deepEqual(
-    items.map((f) => [f.clientId, f.column]),
-    [['a', 'OVERDUE']],
+    items.map((f) => [f.clientId, f.clientName, f.column]),
+    [
+      ['a', 'Aisha Tan', 'OVERDUE'],
+      ['d', 'Dev Tan', 'OVERDUE'],
+    ],
+  );
+});
+
+test("a callback for a client not among the Agent's clients is left out", () => {
+  const items = build({
+    clients: [client('mine', 'Mia', '1990-06-01'), { ...client('gone', 'Gus', '1990-06-01'), lifecycle: 'DELETED' }],
+    queue: [
+      callback('mine', 'mine', '2026-11-03T02:00:00Z'),
+      callback('moved', 'someone-elses', '2026-11-02T02:00:00Z'),
+      callback('deleted', 'gone', '2026-11-02T02:00:00Z'),
+    ],
+  });
+  assert.deepEqual(
+    items.map((f) => [f.clientId, f.clientName, f.column]),
+    [['mine', 'Mia Tan', 'WEEK']],
   );
 });
 

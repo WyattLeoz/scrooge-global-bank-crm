@@ -2,7 +2,7 @@
 
 These are dated snapshots, not current startup instructions or live-session status. Statements that
 a sandbox was running apply only at the time of the original review. Use the
-[latest verification](../workflow-verification.md) for the final acceptance result.
+[latest verification](workflow-verification.md) for the final acceptance result.
 
 ## Generation and local CRM improvements — 30 October 2026
 
@@ -14,8 +14,8 @@ definition, proposal API, validation, publication and delivery boundaries remain
 The local workflow selector now uses a dedicated sandbox catalog typed as the existing campaign
 contract, including counts. Ordinary campaign screens retain their complete sample fixtures. The
 banner explicitly explains that their clients/activity are separate from the workflow database.
-The [manual handover](../workflow-testing.md) now describes the next session instead of claiming
-a historical session remains running; the [SES handover](../workflow-ses-handover.md) records the delivery
+The [manual handover](workflow-testing.md) now describes the next session instead of claiming
+a historical session remains running; the [SES handover](workflow-ses-handover.md) records the delivery
 interface and outstanding teammate integration work.
 
 Checks personally run for these changes, with fake/mocked AI and captured delivery only:
@@ -107,7 +107,7 @@ not a fix to Nova's prompt interpretation. Complex generation, model-level unsup
 and real workflow-to-SES remain incomplete. No live model suite, SES send, shared AWS data write,
 subscription, account upgrade, infrastructure change, push, PR, merge or deployment occurred.
 
-See [manual handover](../workflow-testing.md) for the implementation explanation, exact prompt and
+See [manual handover](workflow-testing.md) for the implementation explanation, exact prompt and
 click sequence, diagnostics and safe return to fake mode.
 
 ## Live Bedrock acceptance — 29 October 2026
@@ -181,7 +181,7 @@ retries retained; request/usage/error-code logs; browser label derived from actu
 standalone fake browser scenario skips real-generation mode before Generate. The process cap resets
 on restart; the session budget must still be tracked across restarts. Delivery stays captured and SES
 remains unregistered. Configuration and separate SES requirements are in
-[the local guide](../workflow-testing.md).
+[the local guide](workflow-testing.md).
 
 Verified in this session:
 
@@ -399,9 +399,9 @@ sender and Reply-To contract, existing-infrastructure SES/Bedrock permission/con
 a separate committed dispatch-reservation/receipt/reconciliation path, and live authorization/audit/
 Aurora acceptance. UNKNOWN outcomes must never be blindly retried; ACCEPTED is not DELIVERED.
 No external exactly-once delivery is claimed. These gaps are described in the
-[implemented specification](../lifecycle-outreach.md#delivery-and-external-dependencies).
+[implemented specification](lifecycle-outreach.md#delivery-and-external-dependencies).
 
-Use the [local demo guide](../workflow-testing.md) for the concrete prompt → edit → preview → publish
+Use the [local demo guide](workflow-testing.md) for the concrete prompt → edit → preview → publish
 → capture → advance clock → record one response → follow up only with the other client sequence.
 
 ## Visual acceptance and screenshots

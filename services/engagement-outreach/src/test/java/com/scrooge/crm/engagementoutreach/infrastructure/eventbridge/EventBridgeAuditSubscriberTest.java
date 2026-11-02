@@ -20,8 +20,8 @@ class EventBridgeAuditSubscriberTest {
     private final EventBridgeAuditSubscriber subscriber = new EventBridgeAuditSubscriber(client, "crm-events", "sg");
 
     private DomainEvent event() {
-        return new DomainEvent(UUID.randomUUID(), "CAMPAIGN_CHANGED", 1, null, "actor", "correlation",
-                Instant.now(), JsonMapper.builder().build().readTree("{\"change\":\"CREATED\",\"private\":\"must stay local\"}"));
+        return new DomainEvent(UUID.randomUUID(), "CLIENT_OUTREACH_CLOSED", 1, UUID.randomUUID(), "actor", "correlation",
+                Instant.now(), JsonMapper.builder().build().readTree("{\"reason\":\"DO_NOT_CONTACT\",\"private\":\"must stay local\"}"));
     }
 
     @Test
@@ -32,7 +32,7 @@ class EventBridgeAuditSubscriberTest {
         verify(client).putEvents(request.capture());
         var entry = request.getValue().entries().getFirst();
         assertThat(entry.source()).isEqualTo("crm.engagement-outreach");
-        assertThat(entry.detail()).contains("CAMPAIGN_CREATED").doesNotContain("must stay local", "encryptedPayload");
+        assertThat(entry.detail()).contains("CLIENT_OUTREACH_CLOSED").doesNotContain("must stay local", "encryptedPayload");
     }
 
     @Test
@@ -46,7 +46,7 @@ class EventBridgeAuditSubscriberTest {
         "WORKFLOW_CHANGED,OUTREACH_WORKFLOW_CHANGED",
         "WORKFLOW_RUN_CHANGED,OUTREACH_WORKFLOW_RUN_CHANGED"
     })
-    void publishesWorkflowMetadataWithoutMessageContent(String type, String action) {
+    void workflowEventsAnEarlierReleaseLeftStillPublishWithoutMessageContent(String type, String action) {
         when(client.putEvents(any(PutEventsRequest.class))).thenReturn(PutEventsResponse.builder().failedEntryCount(0).build());
         UUID clientId = type.equals("WORKFLOW_RUN_CHANGED") ? UUID.randomUUID() : null;
         var event = new DomainEvent(UUID.randomUUID(), type, 1, clientId, "actor", "correlation",

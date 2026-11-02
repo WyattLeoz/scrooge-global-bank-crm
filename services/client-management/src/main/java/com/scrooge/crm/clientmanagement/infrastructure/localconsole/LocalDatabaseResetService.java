@@ -26,7 +26,10 @@ public class LocalDatabaseResetService {
 
     static final String SCHEMA = "client_management";
 
-    /** Immutable exports and permanent key receipts must survive even local fixture resets. */
+    /**
+     * The retired outreach snapshot export's tables, left as they are until a later release drops them;
+     * {@code OutreachSnapshotCleanup} still deletes expired payloads.
+     */
     public static final List<String> PRESERVED_TABLES = List.of(
         "outreach_snapshot_receipt", "outreach_snapshot_client"
     );

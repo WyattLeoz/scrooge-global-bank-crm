@@ -143,7 +143,8 @@ function PanelBody({ followUp, today, onClose }: { followUp: ClientFollowUp; tod
           setViolations(e.violations);
           return;
         }
-        // A client Outreach does not know yet has no contact history to add to; the follow-up itself still counts.
+        // Outreach answers 404 when it may not see this client, so there is no contact history to add to; the follow-up
+        // itself still counts.
         const unknown = e instanceof ApiError && e.status === 404;
         if (!unknown || outcome === 'CALLBACK_REQUESTED' || outcome === 'DO_NOT_CONTACT') throw e;
       }
@@ -305,9 +306,7 @@ function PanelBody({ followUp, today, onClose }: { followUp: ClientFollowUp; tod
               className="w-60"
             />
           )}
-          {result === 'DO_NOT_CONTACT' && (
-            <p className="text-xs text-ink-muted">Outreach closes contact with this client. An administrator can reopen it.</p>
-          )}
+          {result === 'DO_NOT_CONTACT' && <p className="text-xs text-ink-muted">Outreach closes contact with this client.</p>}
         </section>
       )}
 

@@ -136,7 +136,7 @@ export function buildReminders(
   const state = new Map(input.states.map((s) => [`${s.clientId}|${s.key}`, s]));
   const candidates = [
     ...clientMoments(input.clients, from, to).map(fromMoment),
-    ...callbackMoments(input.queue)
+    ...callbackMoments(input.queue, input.clients)
       .filter((m) => m.date <= to)
       .map(fromMoment),
     ...input.notes.map(fromNote),

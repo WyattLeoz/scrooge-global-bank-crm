@@ -3,13 +3,14 @@ info:
   title: Engagement & Outreach API
   version: "1.0"
   description: >
-    Client engagement tracking, outreach logging and campaign targeting for the Scrooge Global
-    Bank CRM (docs/features/engagement-outreach/spec.md). Every call carries a Cognito access
-    token: GET needs the scope engagement-outreach/outreach.read, everything else
-    engagement-outreach/outreach.write. The caller's role comes from a fresh User Management
-    check on every request. Agents work only with their own clients; admins manage campaigns and
-    closures and never see client lists. Errors are RFC 9457 problem+json. Within v1, changes
-    are additive only.
+    Contact attempts and callbacks for the Scrooge Global Bank CRM: an Agent records each contact
+    with a client, books callbacks, and works a queue of the callbacks that are due. Every call
+    carries a Cognito access token: GET needs the scope engagement-outreach/outreach.read,
+    everything else engagement-outreach/outreach.write. The caller's role comes from a fresh User
+    Management check on every request; every operation except /me is for Agents only. Client
+    Management decides, per request, whether the caller may read or record outreach for a client;
+    this service keeps no copy of client facts and names clients by id only. Errors are RFC 9457
+    problem+json. Within v1, changes are additive only.
 servers:
   - url: /api/v1/outreach
 security:
@@ -17,186 +18,8 @@ security:
 
 tags:
   - name: Agent
-  - name: Admin
-  - name: Demo
 
 paths:
-  /workflows/demo/advance:
-    post:
-      tags: [Demo]
-      operationId: advanceWorkflowDemoClock
-      summary: Advance local demo service clock only when explicitly enabled
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [days]
-              properties:
-                days: {type: integer, minimum: 1, maximum: 60}
-      responses:
-        "200":
-          description: New demo clock instant; affects all local Outreach time rules
-          content:
-            application/json:
-              schema: {type: string, format: date-time}
-        default: {$ref: "#/components/responses/Problem"}
-  /workflows:
-    get:
-      tags: [Agent]
-      operationId: listWorkflows
-      summary: List own workflows and shared templates
-      responses:
-        "200":
-          description: Validated workflow result; Cache-Control no-store
-          content:
-            application/json:
-              schema: {type: array, items: {$ref: "#/components/schemas/Workflow"}}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /workflows/generate:
-    post:
-      tags: [Agent]
-      operationId: generateWorkflow
-      summary: Generate a validated proposal or clarification without side effects
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/WorkflowGenerate"}
-      responses:
-        "200":
-          description: Validated workflow result; Cache-Control no-store
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/WorkflowProposal"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /workflows/{id}:
-    put:
-      tags: [Agent]
-      operationId: saveWorkflow
-      summary: Save own draft or Admin shared template with optimistic revision
-      parameters:
-        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/WorkflowSave"}
-      responses:
-        "200":
-          description: Validated workflow result; Cache-Control no-store
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Workflow"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /workflows/{id}/publish:
-    post:
-      tags: [Agent]
-      operationId: publishWorkflow
-      summary: Explicitly publish an immutable version
-      parameters:
-        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/WorkflowPublish"}
-      responses:
-        "200":
-          description: Validated workflow result; Cache-Control no-store
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Workflow"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /workflows/{id}/control:
-    post:
-      tags: [Agent]
-      operationId: controlWorkflow
-      summary: Pause resume or permanently emergency stop
-      parameters:
-        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/WorkflowControl"}
-      responses:
-        "200":
-          description: Validated workflow result; Cache-Control no-store
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Workflow"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /workflows/preview:
-    post:
-      tags: [Agent]
-      operationId: previewWorkflow
-      summary: Agent own-client audience and rendered email preview without side effects
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/WorkflowPreview"}
-      responses:
-        "200":
-          description: Validated workflow result; Cache-Control no-store
-          content:
-            application/json:
-              schema: {type: array, items: {$ref: "#/components/schemas/WorkflowAudience"}}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /workflows/{id}/runs:
-    get:
-      tags: [Agent]
-      operationId: workflowRuns
-      summary: Agent own-client workflow history
-      parameters:
-        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
-      responses:
-        "200":
-          description: Validated workflow result; Cache-Control no-store
-          content:
-            application/json:
-              schema: {type: array, items: {$ref: "#/components/schemas/WorkflowRun"}}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /workflows/{id}/tick:
-    post:
-      tags: [Agent]
-      operationId: tickWorkflow
-      summary: Execute due work using local captured delivery only
-      parameters:
-        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
-      responses:
-        "200":
-          description: Validated workflow result; Cache-Control no-store
-          content:
-            application/json:
-              schema: {type: array, items: {$ref: "#/components/schemas/WorkflowRun"}}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /workflows/{id}/runs/{runId}/response:
-    post:
-      tags: [Agent]
-      operationId: recordWorkflowResponse
-      summary: Record manual inbound response and cancel future work
-      parameters:
-        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
-        - {name: runId, in: path, required: true, schema: {type: string, format: uuid}}
-      responses:
-        "200":
-          description: Validated workflow result; Cache-Control no-store
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/WorkflowRun"}
-        default: {$ref: "#/components/responses/Problem"}
-
   /me:
     get:
       tags: [Agent]
@@ -213,7 +36,7 @@ paths:
   /me/summary:
     get:
       tags: [Agent]
-      summary: Agent home - one card per ACTIVE campaign, plus totals
+      summary: The counts on the Agent's home page
       operationId: mySummary
       responses:
         "200":
@@ -226,15 +49,20 @@ paths:
   /queue:
     get:
       tags: [Agent]
-      summary: The Today queue - callbacks due today first, then each client once, best campaign first
-      operationId: todayQueue
+      summary: The caller's open callbacks due before a time, soonest first
+      description: >
+        The caller's OPEN callbacks with dueAt before `until`, overdue ones included, ordered by
+        dueAt. Client Management is not asked; items name the client by id only. Unknown query
+        parameters are ignored.
+      operationId: queue
       parameters:
-        - name: kind
+        - name: until
           in: query
-          schema: {$ref: "#/components/schemas/ActionKind"}
+          description: Exclusive. Defaults to the end of today in Singapore time.
+          schema: {type: string, format: date-time}
         - name: limit
           in: query
-          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+          schema: {type: integer, minimum: 1, maximum: 200, default: 100}
       responses:
         "200":
           description: OK
@@ -243,205 +71,21 @@ paths:
               schema: {$ref: "#/components/schemas/QueueResponse"}
         default: {$ref: "#/components/responses/Problem"}
 
-  /campaigns:
-    get:
-      tags: [Agent]
-      summary: ACTIVE campaigns (and ENDED on request) with the caller's counts
-      operationId: listCampaigns
-      parameters:
-        - name: includeEnded
-          in: query
-          schema: {type: boolean, default: false}
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: array
-                items: {$ref: "#/components/schemas/Campaign"}
-        default: {$ref: "#/components/responses/Problem"}
-    post:
-      tags: [Admin]
-      summary: Create a campaign as DRAFT
-      description: The Idempotency-Key makes retries safe; a repeat returns 200 with the same campaign.
-      operationId: createCampaign
-      parameters:
-        - $ref: "#/components/parameters/IdempotencyKey"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/CampaignDefinition"}
-      responses:
-        "201":
-          description: Created
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/CampaignAdmin"}
-        "200":
-          description: Already created with this Idempotency-Key
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/CampaignAdmin"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /campaigns/preview:
-    post:
-      tags: [Admin]
-      summary: Dry run of campaign criteria - counts only, never clients
-      operationId: previewCampaign
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/CampaignPreviewRequest"}
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/CampaignPreview"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /campaigns/{campaignId}:
-    parameters:
-      - $ref: "#/components/parameters/CampaignId"
-    get:
-      tags: [Agent]
-      summary: One campaign with criteria as readable text and the caller's counts
-      operationId: getCampaign
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/CampaignDetail"}
-        default: {$ref: "#/components/responses/Problem"}
-    put:
-      tags: [Admin]
-      summary: Replace a campaign's definition (409 on a stale recordVersion)
-      operationId: updateCampaign
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/CampaignDefinition"}
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/CampaignAdmin"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /campaigns/{campaignId}/activate:
-    parameters:
-      - $ref: "#/components/parameters/CampaignId"
-    post:
-      tags: [Admin]
-      summary: Activate (from DRAFT or PAUSED); recomputes memberships and returns counts
-      operationId: activateCampaign
-      responses:
-        "200": {$ref: "#/components/responses/CampaignAdmin"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /campaigns/{campaignId}/pause:
-    parameters:
-      - $ref: "#/components/parameters/CampaignId"
-    post:
-      tags: [Admin]
-      summary: Pause an ACTIVE campaign
-      operationId: pauseCampaign
-      responses:
-        "200": {$ref: "#/components/responses/CampaignAdmin"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /campaigns/{campaignId}/end:
-    parameters:
-      - $ref: "#/components/parameters/CampaignId"
-    post:
-      tags: [Admin]
-      summary: End an ACTIVE or PAUSED campaign
-      operationId: endCampaign
-      responses:
-        "200": {$ref: "#/components/responses/CampaignAdmin"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /campaigns/{campaignId}/queue:
-    parameters:
-      - $ref: "#/components/parameters/CampaignId"
-    get:
-      tags: [Agent]
-      summary: Who to contact for one campaign, ranked; any membership status can be listed
-      operationId: campaignQueue
-      parameters:
-        - name: status
-          in: query
-          schema: {$ref: "#/components/schemas/MembershipStatus"}
-        - name: tier
-          in: query
-          schema: {$ref: "#/components/schemas/PriorityTier"}
-        - $ref: "#/components/parameters/Page"
-        - $ref: "#/components/parameters/Size"
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/QueueItemPage"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /campaigns/{campaignId}/stats:
-    parameters:
-      - $ref: "#/components/parameters/CampaignId"
-    get:
-      tags: [Agent, Admin]
-      summary: Campaign statistics - admins see all agents, an agent sees their own work
-      operationId: campaignStats
-      parameters:
-        - name: from
-          in: query
-          schema: {type: string, format: date-time}
-        - name: to
-          in: query
-          schema: {type: string, format: date-time}
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/CampaignStats"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /clients/{clientId}:
-    parameters:
-      - $ref: "#/components/parameters/ClientId"
-    get:
-      tags: [Agent]
-      summary: A client's outreach profile (contact details come from Client Management)
-      operationId: clientProfile
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ClientProfile"}
-        default: {$ref: "#/components/responses/Problem"}
-
   /clients/{clientId}/attempts:
     parameters:
       - $ref: "#/components/parameters/ClientId"
     get:
       tags: [Agent]
-      summary: Detailed attempt history, newest first
+      summary: The client's attempt history, newest first
+      description: >
+        Client Management must allow READ_OUTREACH_HISTORY for the caller first: a refusal is 404
+        client-not-found, no answer is 503 dependency-unavailable.
       operationId: listAttempts
       parameters:
-        - {name: campaignId, in: query, schema: {type: string, format: uuid}}
         - {name: outcome, in: query, schema: {$ref: "#/components/schemas/Outcome"}}
         - {name: channel, in: query, schema: {$ref: "#/components/schemas/Channel"}}
-        - {name: from, in: query, schema: {type: string, format: date-time}}
-        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: from, in: query, description: Inclusive, schema: {type: string, format: date-time}}
+        - {name: to, in: query, description: Exclusive, schema: {type: string, format: date-time}}
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
       responses:
@@ -453,12 +97,15 @@ paths:
         default: {$ref: "#/components/responses/Problem"}
     post:
       tags: [Agent]
-      summary: Log an attempt (spec section 9)
+      summary: Record a contact attempt
       description: >
-        201 when recorded; 200 with the original body when the Idempotency-Key was already used.
-        422 contact-hard-block (closed or inactive client, cannot be acknowledged), 409
-        contact-rule-violation (resend with acknowledgedViolations), 422 validation-failed,
-        429 rate-limited.
+        Client Management must allow RECORD_OUTREACH for the caller first: a refusal is 404
+        client-not-found, no answer is 503 dependency-unavailable. 201 when recorded; 200 with
+        the original body when the Idempotency-Key was already used for this client (422
+        idempotency-key-reused for another client). Outbound contact with a client closed to
+        outreach is 422 contact-hard-block and cannot be acknowledged. Breaking a contact limit is
+        409 contact-rule-violation; resend with every code in acknowledgedViolations to record it
+        anyway. 422 validation-failed for values that do not make sense, 429 rate-limited.
       operationId: logAttempt
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -480,151 +127,6 @@ paths:
               schema: {$ref: "#/components/schemas/LogAttemptResponse"}
         default: {$ref: "#/components/responses/Problem"}
 
-  /clients/{clientId}/timeline:
-    parameters:
-      - $ref: "#/components/parameters/ClientId"
-    get:
-      tags: [Agent]
-      summary: Attempts, state changes, callbacks and closures merged, newest first
-      operationId: clientTimeline
-      parameters:
-        - name: types
-          in: query
-          style: form
-          explode: false
-          schema:
-            type: array
-            items: {$ref: "#/components/schemas/TimelineType"}
-        - $ref: "#/components/parameters/Page"
-        - $ref: "#/components/parameters/Size"
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/TimelinePage"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /clients/{clientId}/closures:
-    parameters:
-      - $ref: "#/components/parameters/ClientId"
-    post:
-      tags: [Admin]
-      summary: Close a client to outreach (DECEASED or ACCOUNT_CLOSED)
-      operationId: closeClient
-      parameters:
-        - $ref: "#/components/parameters/IdempotencyKey"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/ClosureRequest"}
-      responses:
-        "201":
-          description: Closed
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Closure"}
-        "200":
-          description: Already closed with this Idempotency-Key
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Closure"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /clients/{clientId}/closures/{closureId}/reopen:
-    parameters:
-      - $ref: "#/components/parameters/ClientId"
-      - name: closureId
-        in: path
-        required: true
-        schema: {type: string, format: uuid}
-    post:
-      tags: [Admin]
-      summary: Reopen a closure with a reason (a DO_NOT_CONTACT reopen must reference consent)
-      operationId: reopenClosure
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/ReopenRequest"}
-      responses:
-        "200":
-          description: Reopened (or already reopened)
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Closure"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /callbacks/{callbackId}:
-    parameters:
-      - name: callbackId
-        in: path
-        required: true
-        schema: {type: string, format: uuid}
-    delete:
-      tags: [Agent]
-      summary: Cancel a callback; 204 also when already cancelled or done
-      operationId: cancelCallback
-      responses:
-        "204":
-          description: Cancelled
-        default: {$ref: "#/components/responses/Problem"}
-
-  /admin/campaigns:
-    get:
-      tags: [Admin]
-      summary: Every campaign, drafts included, with membership counts
-      operationId: adminListCampaigns
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: array
-                items: {$ref: "#/components/schemas/CampaignAdmin"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /admin/campaigns/{campaignId}:
-    parameters:
-      - $ref: "#/components/parameters/CampaignId"
-    get:
-      tags: [Admin]
-      summary: One campaign's full definition and recordVersion, for editing
-      operationId: adminGetCampaign
-      responses:
-        "200": {$ref: "#/components/responses/CampaignAdmin"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /admin/jobs/nightly-evaluation/run:
-    post:
-      tags: [Demo]
-      summary: Run the nightly evaluation now (demo mode only)
-      operationId: runNightlyEvaluation
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/JobRunResult"}
-        default: {$ref: "#/components/responses/Problem"}
-
-  /admin/demo/reset:
-    post:
-      tags: [Demo]
-      summary: Delete all outreach data and reload the demo seed (demo mode only)
-      operationId: resetDemo
-      responses:
-        "200":
-          description: What was loaded, by table
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: {type: integer}
-        default: {$ref: "#/components/responses/Problem"}
-
 components:
   securitySchemes:
     bearerAuth:
@@ -633,11 +135,6 @@ components:
       bearerFormat: JWT
 
   parameters:
-    CampaignId:
-      name: campaignId
-      in: path
-      required: true
-      schema: {type: string, format: uuid}
     ClientId:
       name: clientId
       in: path
@@ -663,189 +160,27 @@ components:
       content:
         application/problem+json:
           schema: {$ref: "#/components/schemas/Problem"}
-    CampaignAdmin:
-      description: OK
-      content:
-        application/json:
-          schema: {$ref: "#/components/schemas/CampaignAdmin"}
 
   schemas:
-    Workflow:
-      type: object
-      required: [id, campaignId, owner, draft, revision, publishedVersion, paused, stopped]
-      properties:
-        id: {type: string, format: uuid}
-        campaignId: {type: string, format: uuid}
-        owner: {type: string}
-        draft: {$ref: "#/components/schemas/WorkflowDefinition"}
-        revision: {type: integer}
-        publishedVersion: {type: [string, 'null'], format: uuid}
-        paused: {type: boolean}
-        stopped: {type: boolean}
-    WorkflowProposal:
-      type: object
-      required: [definition, notes, provider]
-      properties:
-        definition:
-          anyOf:
-            - {$ref: "#/components/schemas/WorkflowDefinition"}
-            - {type: 'null'}
-        notes: {type: array, items: {type: string}}
-        provider: {type: string}
-    WorkflowAudience:
-      type: object
-      required: [clientId, name, included, reasons, subject, body]
-      properties:
-        clientId: {type: string, format: uuid}
-        name: {type: string}
-        included: {type: boolean}
-        reasons: {type: array, items: {type: string}}
-        subject: {type: string}
-        body: {type: string}
-    WorkflowRun:
-      type: object
-      required: [id, workflowId, versionId, campaignId, clientId, agentId, occasion, state, messageStatus, expiresAt, subject, body, taskStatus]
-      properties:
-        id: {type: string, format: uuid}
-        workflowId: {type: string, format: uuid}
-        versionId: {type: string, format: uuid}
-        campaignId: {type: string, format: uuid}
-        clientId: {type: string, format: uuid}
-        agentId: {type: string}
-        occasion: {type: string}
-        state: {type: string, enum: [QUEUED, WAITING, TASK_OPEN, RESPONDED, CANCELLED, COMPLETED]}
-        messageStatus: {type: string, enum: [QUEUED, CAPTURED, ACCEPTED, DELIVERED, FAILED, UNKNOWN]}
-        sentAt: {type: [string, 'null'], format: date-time}
-        dueAt: {type: [string, 'null'], format: date-time}
-        expiresAt: {type: string, format: date-time}
-        subject: {type: string}
-        body: {type: string}
-        responseAttemptId: {type: [string, 'null'], format: uuid}
-        taskStatus: {type: string, enum: [NONE, OPEN, CANCELLED]}
-        nextStep: {type: integer}
-        clientName: {type: [string, 'null']}
-        progress: {type: array, items: {$ref: "#/components/schemas/WorkflowStepProgress"}}
-    WorkflowDefinition:
-      oneOf:
-        - {$ref: "#/components/schemas/VisualWorkflowDefinition"}
-        - {$ref: "#/components/schemas/LegacyWorkflowDefinition"}
-    VisualWorkflowDefinition:
-      type: object
-      additionalProperties: false
-      required: [schemaVersion, trigger, noSuccessfulContactMonths, steps]
-      properties:
-        schemaVersion: {type: integer, const: 2}
-        trigger: {type: string, const: CHECK_IN}
-        noSuccessfulContactMonths: {type: integer, minimum: 3, maximum: 12}
-        steps:
-          type: array
-          minItems: 3
-          maxItems: 7
-          items: {$ref: "#/components/schemas/WorkflowStep"}
-      description: Locked eligibility first and End last; one or two emails; exactly one wait between actions; optional final call task. Total waits at most 30 business days, fixed expiry 45 calendar days.
-    WorkflowStep:
-      type: object
-      additionalProperties: false
-      required: [id, type, name]
-      properties:
-        id: {type: string, pattern: '^[a-z][a-z0-9-]{0,39}$'}
-        type: {type: string, enum: [ELIGIBILITY, EMAIL, WAIT, CALL_TASK, END]}
-        name: {type: string, minLength: 1, maxLength: 80}
-        businessDays: {type: integer, minimum: 1, maximum: 30}
-        email:
-          type: object
-          additionalProperties: false
-          required: [subject, body]
-          properties:
-            subject: {type: string, minLength: 1, maxLength: 150}
-            body: {type: string, minLength: 1, maxLength: 4000}
-      description: Only EMAIL has email settings; only WAIT has businessDays. Step-type settings and sequence grammar are validated on the server.
-    WorkflowStepProgress:
-      type: object
-      properties:
-        stepId: {type: string}
-        type: {type: string}
-        name: {type: string}
-        status: {type: string, enum: [PENDING, COMPLETED, CAPTURED, WAITING, OPEN, CANCELLED, RESPONSE_RECORDED]}
-        at: {type: [string, 'null'], format: date-time}
-        dueAt: {type: [string, 'null'], format: date-time}
-        messageId: {type: [string, 'null'], format: uuid}
-        subject: {type: [string, 'null']}
-        body: {type: [string, 'null']}
-        responseAttemptId: {type: [string, 'null'], format: uuid}
-    LegacyWorkflowDefinition:
-      type: object
-      additionalProperties: false
-      required: [schemaVersion, trigger, noSuccessfulContactMonths, email, waitBusinessDays, followUp]
-      properties:
-        schemaVersion: {type: integer, const: 1}
-        trigger: {type: string, const: CHECK_IN}
-        noSuccessfulContactMonths: {type: integer, minimum: 3, maximum: 12}
-        waitBusinessDays: {type: integer, minimum: 1, maximum: 30}
-        followUp: {type: string, const: CALL_TASK_IF_NO_RESPONSE_RECORDED}
-        email:
-          type: object
-          additionalProperties: false
-          required: [subject, body]
-          properties:
-            subject: {type: string, minLength: 1, maxLength: 150}
-            body: {type: string, minLength: 1, maxLength: 4000}
-    WorkflowGenerate:
-      type: object
-      required: [instruction]
-      properties:
-        instruction: {type: string, minLength: 1, maxLength: 2000}
-        current: {$ref: "#/components/schemas/WorkflowDefinition"}
-    WorkflowSave:
-      type: object
-      required: [campaignId, definition, revision]
-      properties:
-        campaignId: {type: string, format: uuid}
-        definition: {$ref: "#/components/schemas/WorkflowDefinition"}
-        revision: {type: integer, minimum: 0}
-    WorkflowPublish:
-      type: object
-      required: [revision]
-      properties:
-        revision: {type: integer, minimum: 1}
-    WorkflowControl:
-      type: object
-      required: [paused, emergencyStop]
-      properties:
-        paused: {type: boolean}
-        emergencyStop: {type: boolean}
-    WorkflowPreview:
-      type: object
-      required: [campaignId, definition]
-      properties:
-        campaignId: {type: string, format: uuid}
-        definition: {$ref: "#/components/schemas/WorkflowDefinition"}
-    # --- vocabulary ------------------------------------------------------------------------
     Role: {type: string, enum: [AGENT, ADMIN, ROOT_ADMIN]}
-    EngagementState: {type: string, enum: [ACTIVE, QUIET, DORMANT, UNREACHABLE, CLOSED]}
     Channel: {type: string, enum: [PHONE, SMS, EMAIL, BRANCH]}
     Direction: {type: string, enum: [OUTBOUND, INBOUND]}
-    Purpose: {type: string, enum: [CAMPAIGN, RELATIONSHIP, SERVICE]}
+    Purpose:
+      type: string
+      enum: [CAMPAIGN, RELATIONSHIP, SERVICE]
+      description: CAMPAIGN appears on earlier attempts only; a new attempt with it is 422 validation-failed.
     Outcome:
       type: string
       enum: [CONNECTED, NO_ANSWER, CALLBACK_REQUESTED, NOT_INTERESTED, INTERESTED, CONVERTED, DO_NOT_CONTACT]
-    CampaignKind: {type: string, enum: [SALES, LIFECYCLE]}
-    CampaignStatus: {type: string, enum: [DRAFT, ACTIVE, PAUSED, ENDED]}
-    Product: {type: string, enum: [FIXED_DEPOSIT, SAVINGS_ACCOUNT, CHECKING_ACCOUNT, BUSINESS_ACCOUNT]}
-    MembershipStatus:
-      type: string
-      enum: [ELIGIBLE, CALLBACK_HELD, LIMITED, CAPPED, CONVERTED, DECLINED, SUPPRESSED, INELIGIBLE, CONTROL]
-    PriorityTier: {type: string, enum: [HIGH, MEDIUM, LOW]}
-    DepositBand: {type: string, enum: [BELOW_10K, SGD_10K_50K, SGD_50K_PLUS]}
     ClosureReason: {type: string, enum: [DECEASED, ACCOUNT_CLOSED, DO_NOT_CONTACT, CLIENT_DELETED]}
-    ClientLifecycle: {type: string, enum: [INACTIVE, ACTIVE, DELETED]}
-    VerificationStatus: {type: string, enum: [UNVERIFIED, APPROVED, REJECTED]}
-    ActionKind: {type: string, enum: [CALLBACK, CAMPAIGN_CALL, REACTIVATION, CHECK_IN]}
-    TimelineType: {type: string, enum: [ATTEMPT, TRANSITION, CALLBACK, CLOSURE]}
     RuleCode:
       type: string
-      enum: [CLIENT_NOT_ACTIVE, CLOSED, UNREACHABLE, ALL_CHANNELS_SUPPRESSED, CHANNEL_SUPPRESSED, CRITERIA_NOT_MET,
-             ALREADY_CONVERTED, DECLINED, CAMPAIGN_CAP, CALLBACK_PENDING, COOLDOWN, ROLLING_LIMIT, DAILY_LIMIT]
+      enum: [CLOSED, CALLBACK_PENDING, COOLDOWN, ROLLING_LIMIT, DAILY_LIMIT]
+      description: >
+        CLOSED is a hard block. The others are soft: CALLBACK_PENDING (a callback is booked for
+        later), COOLDOWN (the client said not interested recently), ROLLING_LIMIT (too many outbound
+        contacts in the rolling window), DAILY_LIMIT (already contacted outbound today, Singapore
+        time).
 
     # --- shared ------------------------------------------------------------------------------
     Problem:
@@ -862,10 +197,8 @@ components:
           description: >
             Stable reason, e.g. authentication-required, insufficient-scope, user-not-authorized,
             session-not-authorized, dependency-unavailable, operation-forbidden, client-not-found,
-            campaign-not-found, callback-not-found, closure-not-found, validation-failed,
-            invalid-criteria, contact-hard-block, contact-rule-violation, idempotency-key-reused,
-            rate-limited, stale-version, illegal-transition, already-closed, not-found, bad-request,
-            internal-error.
+            validation-failed, contact-hard-block, contact-rule-violation, idempotency-key-reused,
+            rate-limited, not-found, bad-request, internal-error.
         correlationId: {type: string}
         fields:
           type: array
@@ -884,9 +217,6 @@ components:
               code: {$ref: "#/components/schemas/RuleCode"}
               message: {type: string}
               availableFrom: {type: [string, "null"], format: date-time}
-        pointer:
-          type: string
-          description: RFC 6901 pointer into the request body (invalid-criteria)
     PageMetadata:
       type: object
       required: [page, size, totalElements, totalPages, hasNext, hasPrevious]
@@ -897,22 +227,6 @@ components:
         totalPages: {type: integer}
         hasNext: {type: boolean}
         hasPrevious: {type: boolean}
-    PriorityReason:
-      type: object
-      required: [code, text, points]
-      properties:
-        code: {type: string}
-        text: {type: string}
-        points: {type: integer}
-    Priority:
-      type: object
-      required: [score, tier, reasons]
-      properties:
-        score: {type: integer, minimum: 0, maximum: 100}
-        tier: {$ref: "#/components/schemas/PriorityTier"}
-        reasons:
-          type: array
-          items: {$ref: "#/components/schemas/PriorityReason"}
     Me:
       type: object
       required: [userId, role]
@@ -920,56 +234,35 @@ components:
         userId: {type: string}
         role: {$ref: "#/components/schemas/Role"}
 
-    # --- queues and campaigns ------------------------------------------------------------------
+    # --- home page and queue -------------------------------------------------------------------
+    AgentSummary:
+      type: object
+      required: [totals]
+      properties:
+        totals:
+          type: object
+          required: [callbacksDueToday, contactedThisWeek]
+          properties:
+            callbacksDueToday:
+              type: integer
+              description: The caller's OPEN callbacks due before the end of today (Singapore time), overdue included
+            contactedThisWeek:
+              type: integer
+              description: Distinct clients the caller contacted outbound since Monday 00:00 (Singapore time)
     QueueItem:
       type: object
-      required: [itemId, kind, client, whyInQueue, attemptsUsed, attemptCap, overdue, allowedChannels, alsoEligibleFor]
+      required: [itemId, kind, client, whyInQueue, dueAt, overdue]
       properties:
-        itemId: {type: string, description: "cb-<callbackId> or m-<campaignId>-<clientId>"}
-        kind: {$ref: "#/components/schemas/ActionKind"}
+        itemId: {type: string, format: uuid, description: The callback's id}
+        kind: {type: string, enum: [CALLBACK]}
         client:
           type: object
-          required: [clientId, displayName, ageBand, engagementState, depositBand]
+          required: [clientId]
           properties:
             clientId: {type: string, format: uuid}
-            displayName: {type: string}
-            ageBand: {type: string}
-            engagementState: {$ref: "#/components/schemas/EngagementState"}
-            depositBand: {$ref: "#/components/schemas/DepositBand"}
-        campaign:
-          type: [object, "null"]
-          required: [campaignId, name, kind]
-          properties:
-            campaignId: {type: string, format: uuid}
-            name: {type: string}
-            kind: {$ref: "#/components/schemas/CampaignKind"}
-        whyInQueue: {type: string}
-        priority:
-          anyOf:
-            - {$ref: "#/components/schemas/Priority"}
-            - {type: ["null"]}
-        membershipStatus:
-          anyOf:
-            - {$ref: "#/components/schemas/MembershipStatus"}
-            - {type: ["null"]}
-        attemptsUsed: {type: integer}
-        attemptCap: {type: integer}
-        dueAt: {type: [string, "null"], format: date-time}
-        overdue: {type: boolean}
-        availableFrom: {type: [string, "null"], format: date-time}
-        allowedChannels:
-          type: array
-          items: {$ref: "#/components/schemas/Channel"}
-        alsoEligibleFor:
-          type: array
-          items:
-            type: object
-            required: [campaignId, name]
-            properties:
-              campaignId: {type: string, format: uuid}
-              name: {type: string}
-              score: {type: [integer, "null"]}
-        lastAttemptAt: {type: [string, "null"], format: date-time}
+        whyInQueue: {type: string, description: 'One line, e.g. "Callback due today at 16:00"'}
+        dueAt: {type: string, format: date-time}
+        overdue: {type: boolean, description: dueAt is before now}
     QueueResponse:
       type: object
       required: [items]
@@ -977,165 +270,8 @@ components:
         items:
           type: array
           items: {$ref: "#/components/schemas/QueueItem"}
-    QueueItemPage:
-      type: object
-      required: [items, page]
-      properties:
-        items:
-          type: array
-          items: {$ref: "#/components/schemas/QueueItem"}
-        page: {$ref: "#/components/schemas/PageMetadata"}
-    CampaignCounts:
-      type: object
-      required: [eligible, highTier, limited, converted, callbacksDueToday, contactedThisWeek, convertedThisWeek]
-      properties:
-        eligible: {type: integer}
-        highTier: {type: integer}
-        limited: {type: integer}
-        converted: {type: integer}
-        callbacksDueToday: {type: integer}
-        contactedThisWeek: {type: integer}
-        convertedThisWeek: {type: integer}
-    Campaign:
-      type: object
-      required: [campaignId, name, kind, status, startDate, attemptCap, myCounts]
-      properties:
-        campaignId: {type: string, format: uuid}
-        name: {type: string}
-        description: {type: [string, "null"]}
-        kind: {$ref: "#/components/schemas/CampaignKind"}
-        product:
-          anyOf:
-            - {$ref: "#/components/schemas/Product"}
-            - {type: ["null"]}
-        status: {$ref: "#/components/schemas/CampaignStatus"}
-        startDate: {type: string, format: date}
-        endDate: {type: [string, "null"], format: date}
-        attemptCap: {type: integer}
-        myCounts: {$ref: "#/components/schemas/CampaignCounts"}
-    CampaignDetail:
-      type: object
-      required: [campaign, criteria, productFit]
-      properties:
-        campaign: {$ref: "#/components/schemas/Campaign"}
-        criteria:
-          type: array
-          items: {type: string}
-          description: Each condition as a readable line, e.g. "Has a Savings account"
-        productFit:
-          type: array
-          items: {type: string}
-    AgentSummary:
-      type: object
-      required: [campaigns, totals]
-      properties:
-        campaigns:
-          type: array
-          items: {$ref: "#/components/schemas/Campaign"}
-        totals:
-          type: object
-          required: [eligibleClients, callbacksDueToday, contactedThisWeek, convertedThisWeek]
-          properties:
-            eligibleClients: {type: integer}
-            callbacksDueToday: {type: integer}
-            contactedThisWeek: {type: integer}
-            convertedThisWeek: {type: integer}
 
-    # --- client page ---------------------------------------------------------------------------
-    ClientProfile:
-      type: object
-      required: [client, engagement, channels, limits, campaigns]
-      properties:
-        client:
-          type: object
-          required: [clientId, displayName, ageYears, ageBand, relationshipStart, tenureMonths, accountTypes,
-                     activeAccountCount, depositBand, clientLifecycle, verificationStatus, snapshotSyncedAt]
-          properties:
-            clientId: {type: string, format: uuid}
-            displayName: {type: string}
-            ageYears: {type: integer}
-            ageBand: {type: string}
-            relationshipStart: {type: string, format: date}
-            tenureMonths: {type: integer}
-            accountTypes:
-              type: array
-              items: {type: string}
-            activeAccountCount: {type: integer}
-            depositBand: {$ref: "#/components/schemas/DepositBand"}
-            clientLifecycle: {$ref: "#/components/schemas/ClientLifecycle"}
-            verificationStatus: {$ref: "#/components/schemas/VerificationStatus"}
-            snapshotSyncedAt: {type: string, format: date-time}
-        engagement:
-          type: object
-          required: [state, stateSince, lastActivityAt, failedAttemptsSinceDormant, unreachableAfter]
-          properties:
-            state: {$ref: "#/components/schemas/EngagementState"}
-            stateSince: {type: string, format: date-time}
-            lastActivityAt: {type: string, format: date-time}
-            lastSuccessfulContactAt: {type: [string, "null"], format: date-time}
-            lastAttemptAt: {type: [string, "null"], format: date-time}
-            failedAttemptsSinceDormant: {type: integer}
-            unreachableAfter: {type: integer}
-            cooldownUntil: {type: [string, "null"], format: date-time}
-            closure:
-              type: [object, "null"]
-              required: [closureId, reason, closedAt]
-              properties:
-                closureId: {type: string, format: uuid}
-                reason: {$ref: "#/components/schemas/ClosureReason"}
-                closedAt: {type: string, format: date-time}
-        channels:
-          type: array
-          items:
-            type: object
-            required: [channel, allowed]
-            properties:
-              channel: {$ref: "#/components/schemas/Channel"}
-              allowed: {type: boolean}
-              reason: {type: [string, "null"]}
-        limits:
-          type: object
-          required: [outboundInWindow, rollingLimit, rollingWindowDays, contactedToday]
-          properties:
-            outboundInWindow: {type: integer}
-            rollingLimit: {type: integer}
-            rollingWindowDays: {type: integer}
-            contactedToday: {type: boolean}
-            nextAllowedAt: {type: [string, "null"], format: date-time}
-        openCallback:
-          type: [object, "null"]
-          required: [callbackId, dueAt, overdue]
-          properties:
-            callbackId: {type: string, format: uuid}
-            dueAt: {type: string, format: date-time}
-            overdue: {type: boolean}
-            campaignId: {type: [string, "null"], format: uuid}
-            campaignName: {type: [string, "null"]}
-        campaigns:
-          type: array
-          items:
-            type: object
-            required: [campaignId, name, kind, status, attemptsUsed, attemptCap]
-            properties:
-              campaignId: {type: string, format: uuid}
-              name: {type: string}
-              kind: {$ref: "#/components/schemas/CampaignKind"}
-              status: {$ref: "#/components/schemas/MembershipStatus"}
-              statusReason: {type: [string, "null"]}
-              availableFrom: {type: [string, "null"], format: date-time}
-              attemptsUsed: {type: integer}
-              attemptCap: {type: integer}
-              priority:
-                anyOf:
-                  - {$ref: "#/components/schemas/Priority"}
-                  - {type: ["null"]}
-        nextBestAction:
-          type: [object, "null"]
-          required: [kind, why]
-          properties:
-            kind: {$ref: "#/components/schemas/ActionKind"}
-            campaignId: {type: [string, "null"], format: uuid}
-            why: {type: string}
+    # --- history -------------------------------------------------------------------------------
     Attempt:
       type: object
       required: [attemptId, occurredAt, recordedAt, agentId, direction, channel, purpose, outcome, ruleOverrides,
@@ -1148,27 +284,15 @@ components:
         direction: {$ref: "#/components/schemas/Direction"}
         channel: {$ref: "#/components/schemas/Channel"}
         purpose: {$ref: "#/components/schemas/Purpose"}
-        campaign:
-          type: [object, "null"]
-          required: [campaignId, name]
-          properties:
-            campaignId: {type: string, format: uuid}
-            name: {type: string}
-        attemptNumberInCampaign: {type: [integer, "null"]}
         outcome: {$ref: "#/components/schemas/Outcome"}
         durationSec: {type: [integer, "null"]}
         notes: {type: [string, "null"]}
         callbackAt: {type: [string, "null"], format: date-time}
-        priorityAtContact:
-          type: [object, "null"]
-          required: [score, tier]
-          properties:
-            score: {type: integer}
-            tier: {type: string}
         ruleOverrides:
           type: array
           items: {type: string}
-        backdated: {type: boolean, description: "Logged more than an hour after it happened"}
+          description: The rule codes acknowledged when it was recorded; earlier attempts may carry codes no longer in RuleCode
+        backdated: {type: boolean, description: Recorded more than an hour after it happened}
     AttemptPage:
       type: object
       required: [items, page]
@@ -1176,23 +300,6 @@ components:
         items:
           type: array
           items: {$ref: "#/components/schemas/Attempt"}
-        page: {$ref: "#/components/schemas/PageMetadata"}
-    TimelineEntry:
-      type: object
-      required: [type, at, refId, title]
-      properties:
-        type: {$ref: "#/components/schemas/TimelineType"}
-        at: {type: string, format: date-time}
-        refId: {type: string, format: uuid}
-        title: {type: string}
-        detail: {type: [string, "null"]}
-    TimelinePage:
-      type: object
-      required: [items, page]
-      properties:
-        items:
-          type: array
-          items: {$ref: "#/components/schemas/TimelineEntry"}
         page: {$ref: "#/components/schemas/PageMetadata"}
 
     # --- logging -------------------------------------------------------------------------------
@@ -1204,9 +311,11 @@ components:
         direction: {$ref: "#/components/schemas/Direction"}
         channel: {$ref: "#/components/schemas/Channel"}
         purpose: {$ref: "#/components/schemas/Purpose"}
-        campaignId: {type: [string, "null"], format: uuid}
         outcome: {$ref: "#/components/schemas/Outcome"}
-        callbackAt: {type: [string, "null"], format: date-time}
+        callbackAt:
+          type: [string, "null"]
+          format: date-time
+          description: Required for CALLBACK_REQUESTED and only then; in the future, at most 30 days ahead
         occurredAt:
           type: [string, "null"]
           format: date-time
@@ -1214,7 +323,7 @@ components:
         durationSec: {type: [integer, "null"], minimum: 0, maximum: 14400}
         notes: {type: [string, "null"], maxLength: 2000}
         acknowledgedViolations:
-          type: array
+          type: [array, "null"]
           items: {$ref: "#/components/schemas/RuleCode"}
     LogAttemptResponse:
       type: object
@@ -1223,233 +332,31 @@ components:
         attempt: {$ref: "#/components/schemas/Attempt"}
         effects:
           type: object
-          required: [membershipChanges, warnings]
+          required: [warnings]
           properties:
-            stateChange:
-              type: [object, "null"]
-              required: [from, to, reasonCode, reasonText]
-              properties:
-                from: {$ref: "#/components/schemas/EngagementState"}
-                to: {$ref: "#/components/schemas/EngagementState"}
-                reasonCode: {type: string}
-                reasonText: {type: string}
             callback:
               type: [object, "null"]
+              description: The callback this attempt booked (CALLBACK_REQUESTED)
               required: [callbackId, dueAt]
               properties:
                 callbackId: {type: string, format: uuid}
                 dueAt: {type: string, format: date-time}
-            resolvedCallbackId: {type: [string, "null"], format: uuid}
+            resolvedCallbackId:
+              type: [string, "null"]
+              format: uuid
+              description: The open callback this attempt completed or replaced
             closure:
               type: [object, "null"]
+              description: The closure this attempt created (DO_NOT_CONTACT)
               required: [closureId, reason]
               properties:
                 closureId: {type: string, format: uuid}
                 reason: {$ref: "#/components/schemas/ClosureReason"}
-            cooldownUntil: {type: [string, "null"], format: date-time}
-            membershipChanges:
-              type: array
-              items:
-                type: object
-                required: [campaignId, campaignName, to]
-                properties:
-                  campaignId: {type: string, format: uuid}
-                  campaignName: {type: string}
-                  from:
-                    anyOf:
-                      - {$ref: "#/components/schemas/MembershipStatus"}
-                      - {type: ["null"]}
-                  to: {$ref: "#/components/schemas/MembershipStatus"}
+            cooldownUntil:
+              type: [string, "null"]
+              format: date-time
+              description: Set when the outcome is NOT_INTERESTED
             warnings:
               type: array
               items: {type: string}
-        summary: {type: string, description: "One line for the toast"}
-
-    # --- statistics ----------------------------------------------------------------------------
-    StatsGroup:
-      type: object
-      required: [key, contacted, converted]
-      properties:
-        key: {type: string}
-        contacted: {type: integer}
-        converted: {type: integer}
-        conversionRate: {type: [number, "null"]}
-    CampaignStats:
-      type: object
-      required: [scope, targeted, eligibleNow, contacted, reached, conversions, byTier, byAgent, byChannel, byAgeBand,
-                 limits, ruleOverrides, compliance, funnel, headline]
-      properties:
-        scope: {type: string, enum: [ALL_AGENTS, OWN_ATTEMPTS]}
-        targeted: {type: integer}
-        eligibleNow: {type: integer}
-        contacted: {type: integer}
-        reached: {type: integer}
-        contactRate: {type: [number, "null"]}
-        conversions: {type: integer}
-        conversionRate: {type: [number, "null"]}
-        avgAttemptsPerConversion: {type: [number, "null"]}
-        byTier:
-          type: array
-          items: {$ref: "#/components/schemas/StatsGroup"}
-          description: By the tier at the client's first attempt; UNSCORED when none was recorded
-        byAgent:
-          type: array
-          items: {$ref: "#/components/schemas/StatsGroup"}
-        byChannel:
-          type: array
-          items: {$ref: "#/components/schemas/StatsGroup"}
-        byAgeBand:
-          type: array
-          items: {$ref: "#/components/schemas/StatsGroup"}
-        limits:
-          type: object
-          required: [capped, limited, declined, suppressed]
-          properties:
-            capped: {type: integer}
-            limited: {type: integer}
-            declined: {type: integer}
-            suppressed: {type: integer}
-        ruleOverrides:
-          type: object
-          additionalProperties: {type: integer}
-        compliance:
-          type: object
-          required: [blockedClosedContacts, outboundAfterClosure]
-          properties:
-            blockedClosedContacts: {type: integer}
-            outboundAfterClosure: {type: integer, description: "Must always be 0"}
-        funnel:
-          type: object
-          required: [targeted, contacted, reached, interested, converted]
-          properties:
-            targeted: {type: integer}
-            contacted: {type: integer}
-            reached: {type: integer}
-            interested: {type: integer}
-            converted: {type: integer}
-        headline:
-          type: object
-          properties:
-            highRate: {type: [number, "null"]}
-            lowRate: {type: [number, "null"]}
-            ratio: {type: [number, "null"]}
-            text: {type: [string, "null"]}
-
-    # --- admin ---------------------------------------------------------------------------------
-    CampaignDefinition:
-      type: object
-      required: [name, kind, startDate, attemptCap, criteria]
-      properties:
-        name: {type: string, minLength: 1, maxLength: 120}
-        description: {type: [string, "null"], maxLength: 500}
-        kind: {$ref: "#/components/schemas/CampaignKind"}
-        product:
-          anyOf:
-            - {$ref: "#/components/schemas/Product"}
-            - {type: ["null"]}
-        startDate: {type: string, format: date}
-        endDate: {type: [string, "null"], format: date}
-        attemptCap: {type: integer, minimum: 1, maximum: 10}
-        criteria:
-          type: object
-          description: 'Criteria language (spec 8.1): {"all": [{"field", "op", "value"}, ...]}'
-        productFit:
-          type: [array, "null"]
-          items:
-            type: object
-            required: [label, condition]
-            properties:
-              label: {type: string}
-              condition: {type: object}
-        controlShare: {type: [number, "null"], minimum: 0, maximum: 0.5}
-        recordVersion: {type: [integer, "null"], description: "Required on PUT"}
-    CampaignAdmin:
-      type: object
-      required: [campaignId, name, kind, status, startDate, attemptCap, criteria, productFit, controlShare, createdBy,
-                 createdAt, updatedAt, recordVersion, membershipCounts]
-      properties:
-        campaignId: {type: string, format: uuid}
-        name: {type: string}
-        description: {type: [string, "null"]}
-        kind: {$ref: "#/components/schemas/CampaignKind"}
-        product:
-          anyOf:
-            - {$ref: "#/components/schemas/Product"}
-            - {type: ["null"]}
-        status: {$ref: "#/components/schemas/CampaignStatus"}
-        startDate: {type: string, format: date}
-        endDate: {type: [string, "null"], format: date}
-        attemptCap: {type: integer}
-        criteria: {type: object}
-        productFit: {type: array}
-        controlShare: {type: number}
-        createdBy: {type: string}
-        createdAt: {type: string, format: date-time}
-        updatedAt: {type: string, format: date-time}
-        recordVersion: {type: integer}
-        membershipCounts:
-          type: object
-          additionalProperties: {type: integer}
-          description: Memberships by status, across all agents
-    CampaignPreviewRequest:
-      type: object
-      required: [kind, criteria]
-      properties:
-        kind: {$ref: "#/components/schemas/CampaignKind"}
-        product:
-          anyOf:
-            - {$ref: "#/components/schemas/Product"}
-            - {type: ["null"]}
-        criteria: {type: object}
-        productFit: {type: [array, "null"]}
-    CampaignPreview:
-      type: object
-      required: [evaluated, matching, byState, byAgent, byTier]
-      properties:
-        evaluated: {type: integer}
-        matching: {type: integer}
-        byState:
-          type: object
-          additionalProperties: {type: integer}
-        byAgent:
-          type: object
-          additionalProperties: {type: integer}
-        byTier:
-          type: object
-          additionalProperties: {type: integer}
-        topExcludingCondition:
-          type: [object, "null"]
-          required: [index, condition, excluded]
-          properties:
-            index: {type: integer}
-            condition: {type: string}
-            excluded: {type: integer}
-    ClosureRequest:
-      type: object
-      required: [reason]
-      properties:
-        reason: {$ref: "#/components/schemas/ClosureReason"}
-    ReopenRequest:
-      type: object
-      required: [reason]
-      properties:
-        reason: {type: string, minLength: 1, maxLength: 500}
-    Closure:
-      type: object
-      required: [closureId, clientId, reason, closedBy, closedAt]
-      properties:
-        closureId: {type: string, format: uuid}
-        clientId: {type: string, format: uuid}
-        reason: {$ref: "#/components/schemas/ClosureReason"}
-        closedBy: {type: string}
-        closedAt: {type: string, format: date-time}
-        reopenedBy: {type: [string, "null"]}
-        reopenedAt: {type: [string, "null"], format: date-time}
-    JobRunResult:
-      type: object
-      required: [status, processed]
-      properties:
-        status: {type: string, enum: [RAN, FAILED, SKIPPED_LOCKED, ALREADY_DONE]}
-        runId: {type: [string, "null"], format: uuid}
-        processed: {type: integer}
-        took: {type: [string, number], description: "ISO-8601 duration"}
+        summary: {type: string, description: 'One line for the toast, with no client name, e.g. "Recorded a phone call: connected."'}

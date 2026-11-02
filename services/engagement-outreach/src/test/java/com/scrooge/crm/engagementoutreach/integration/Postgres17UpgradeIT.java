@@ -13,13 +13,13 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** V2 data survives the additive audit, snapshot and development-receipt migrations. */
+/** Earlier data survives every later migration, and the previous release keeps working after V8. */
 @Testcontainers
 class Postgres17UpgradeIT {
     @Container static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(Postgres17.IMAGE);
 
     @Test void upgradeAndRepeatValidationPreserveFactsAndAudit() throws Exception {
-        Postgres17.requireVersion(POSTGRES,"outreach-v2-to-v7");
+        Postgres17.requireVersion(POSTGRES,"outreach-v2-to-latest");
         var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword());
         var configuration = Flyway.configure().dataSource(source).locations("classpath:db/migration");
         configuration.target("2").load().migrate();
@@ -34,7 +34,7 @@ class Postgres17UpgradeIT {
             VALUES (?, 'ATTEMPT_LOGGED', ?, 'agent', 'pg17-upgrade', now(), '{"synthetic":true}')
             """,event,client);
         var latest = configuration.target("latest").load();
-        assertThat(latest.migrate().migrationsExecuted).isEqualTo(5);
+        assertThat(latest.migrate().migrationsExecuted).isEqualTo(6);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM development_seed_receipt", Integer.class)).isZero();
         latest.validate();
         assertThat(jdbc.queryForObject("SELECT total_initial_deposit FROM client_profile_snapshot WHERE client_id=?",BigDecimal.class,client))
@@ -51,34 +51,54 @@ class Postgres17UpgradeIT {
             .isEqualByComparingTo("12345678901234567890.12345678");
         assertThat(jdbc.queryForObject("SELECT request_body FROM shared_audit_envelope WHERE event_id=?",String.class,event)).isEqualTo(envelope);
     }
-    @Test void versionSixDefinitionsRunsAndReservationsSurviveStepMigration() {
-        String url=POSTGRES.getJdbcUrl()+(POSTGRES.getJdbcUrl().contains("?")?"&":"?")+"currentSchema=workflow_upgrade";
+    @Test void versionEightBackfillsEntitiesDropsTheCopyReferencesAndKeepsThePreviousReleaseWorking() {
+        String url=POSTGRES.getJdbcUrl()+(POSTGRES.getJdbcUrl().contains("?")?"&":"?")+"currentSchema=v8_upgrade";
         var source=new DriverManagerDataSource(url,POSTGRES.getUsername(),POSTGRES.getPassword());
-        var configuration=Flyway.configure().dataSource(source).schemas("workflow_upgrade").defaultSchema("workflow_upgrade").locations("classpath:db/migration");
-        configuration.target("6").load().migrate();
+        var configuration=Flyway.configure().dataSource(source).schemas("v8_upgrade").defaultSchema("v8_upgrade").locations("classpath:db/migration");
+        configuration.target("7").load().migrate();
         var jdbc=new JdbcTemplate(source);
-        UUID client=UUID.randomUUID(), campaign=UUID.randomUUID(), workflow=UUID.randomUUID(), version=UUID.randomUUID(), run=UUID.randomUUID();
-        jdbc.update("INSERT INTO client_profile_snapshot(client_id,legal_entity_id,owning_agent_id,display_name,date_of_birth,relationship_start,client_lifecycle,verification_status,source,synced_at) VALUES (?,'sg','agent','Legacy synthetic','1980-01-01','2020-01-01','ACTIVE','APPROVED','DEMO_SEED',now())",client);
-        jdbc.update("INSERT INTO campaign(campaign_id,legal_entity_id,name,kind,status,start_date,attempt_cap,criteria,created_by,created_at,updated_at) VALUES (?,'sg','Legacy Check-in','LIFECYCLE','ACTIVE',CURRENT_DATE,3,'{\"all\":[]}','agent',now(),now())",campaign);
-        var definition=com.scrooge.crm.engagementoutreach.domain.workflow.WorkflowDefinition.standard();
-        var json=com.scrooge.crm.engagementoutreach.domain.workflow.WorkflowDefinition.JSON;
-        jdbc.update("INSERT INTO outreach_workflow(workflow_id,campaign_id,owner_id,draft) VALUES (?,?,?,?::jsonb)",workflow,campaign,"agent",json.writeValueAsString(definition));
-        jdbc.update("INSERT INTO outreach_workflow_version VALUES (?,?,?::jsonb,now())",version,workflow,json.writeValueAsString(definition));
-        jdbc.update("UPDATE outreach_workflow SET published_version=? WHERE workflow_id=?",version,workflow);
-        var now=java.time.Instant.now();
-        var legacy=new com.scrooge.crm.engagementoutreach.domain.workflow.WorkflowStore.Run(run,workflow,version,campaign,client,"agent","legacy-occasion","WAITING","CAPTURED",now,now.plusSeconds(86400*5),now.plusSeconds(86400*45),"Hello","Synthetic legacy body",null,"NONE");
-        var payload=(tools.jackson.databind.node.ObjectNode)json.valueToTree(legacy);
-        payload.remove("nextStep"); payload.remove("progress"); payload.remove("clientName");
-        jdbc.update("INSERT INTO outreach_workflow_run VALUES (?,?,?,?,?,?,?::jsonb)",run,workflow,version,campaign,client,"legacy-occasion",payload.toString());
-        jdbc.update("INSERT INTO outreach_workflow_dispatch VALUES (?,?,?,now())",run,client,campaign);
+        UUID client=UUID.randomUUID(), attempt=UUID.randomUUID(), callback=UUID.randomUUID(), closure=UUID.randomUUID();
+        snapshot(jdbc,client);
+        jdbc.update("INSERT INTO engagement_state(client_id,state,state_since,last_activity_at,computed_at) VALUES (?,'ACTIVE',now(),now(),now())",client);
+        attempt(jdbc,attempt,client,"CALLBACK_REQUESTED","now() + interval '1 day'");
+        jdbc.update("INSERT INTO scheduled_callback(callback_id,client_id,agent_id,due_at,source_attempt_id,status) VALUES (?,?,'agent',now() + interval '1 day',?,'OPEN')",callback,client,attempt);
+        jdbc.update("INSERT INTO client_closure(closure_id,client_id,reason,closed_by,closed_at) VALUES (?,?,'DECEASED','admin',now())",closure,client);
+
         var latest=configuration.target("latest").load();
-        assertThat(latest.migrate().migrationsExecuted).isEqualTo(1); latest.validate();
-        assertThat(jdbc.queryForObject("SELECT step_id FROM outreach_workflow_dispatch WHERE run_id=?",String.class,run)).isEqualTo("legacy-email");
-        String retained=jdbc.queryForObject("SELECT payload::text FROM outreach_workflow_run WHERE run_id=?",String.class,run);
-        var decoded=json.readValue(retained,com.scrooge.crm.engagementoutreach.domain.workflow.WorkflowStore.Run.class);
-        assertThat(decoded.progress()).isEmpty(); assertThat(decoded.dueAt()).isEqualTo(legacy.dueAt());
-        assertThat(com.scrooge.crm.engagementoutreach.domain.workflow.WorkflowDefinition.parse(jdbc.queryForObject("SELECT definition::text FROM outreach_workflow_version WHERE version_id=?",String.class,version))).isEqualTo(definition);
-        jdbc.update("INSERT INTO outreach_workflow_dispatch(run_id,client_id,campaign_id,reserved_at,step_id) VALUES (?,?,?,now(),'email-2')",run,client,campaign);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM outreach_workflow_dispatch WHERE run_id=?",Integer.class,run)).isEqualTo(2);
+        assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
+        latest.validate();
+        for (String table:new String[]{"contact_attempt","scheduled_callback","client_closure"}) {
+            assertThat(jdbc.queryForObject("SELECT legal_entity_id FROM "+table+" WHERE client_id=?",String.class,client)).as(table).isEqualTo("v8-entity");
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM pg_constraint WHERE contype='f' AND confrelid='v8_upgrade.client_profile_snapshot'::regclass",Integer.class)).isZero();
+
+        // The new release records history for a client Outreach never copied.
+        UUID uncopied=UUID.randomUUID(), uncopiedAttempt=UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO contact_attempt(attempt_id,client_id,agent_id,legal_entity_id,direction,channel,purpose,outcome,callback_at,
+                occurred_at,recorded_at,recorded_by,idempotency_key,source)
+            VALUES (?,?,'agent','v8-entity','OUTBOUND','PHONE','RELATIONSHIP','CALLBACK_REQUESTED',now() + interval '1 day',now(),now(),'agent',?,'AGENT')
+            """,uncopiedAttempt,uncopied,"new-"+uncopiedAttempt);
+        jdbc.update("INSERT INTO scheduled_callback(callback_id,client_id,agent_id,legal_entity_id,due_at,source_attempt_id,status) VALUES (?,?,'agent','v8-entity',now() + interval '1 day',?,'OPEN')",UUID.randomUUID(),uncopied,uncopiedAttempt);
+        jdbc.update("INSERT INTO client_closure(closure_id,client_id,legal_entity_id,reason,closed_by,closed_at) VALUES (?,?,'v8-entity','DO_NOT_CONTACT','agent',now())",UUID.randomUUID(),uncopied);
+
+        // The previous release, still running during the rollout, writes as it always did.
+        UUID legacy=UUID.randomUUID(), legacyAttempt=UUID.randomUUID();
+        snapshot(jdbc,legacy);
+        jdbc.update("INSERT INTO engagement_state(client_id,state,state_since,last_activity_at,computed_at) VALUES (?,'ACTIVE',now(),now(),now())",legacy);
+        jdbc.update("INSERT INTO engagement_transition(transition_id,client_id,from_state,to_state,reason_code,reason_text,triggered_by,occurred_at) VALUES (?,?,'QUIET','ACTIVE','CONTACT_REACHED','Reached','agent',now())",UUID.randomUUID(),legacy);
+        attempt(jdbc,legacyAttempt,legacy,"CONNECTED",null);
+        assertThat(jdbc.queryForObject("SELECT legal_entity_id FROM contact_attempt WHERE attempt_id=?",String.class,legacyAttempt)).isNull();
+        assertThat(jdbc.queryForObject("SELECT client_id FROM engagement_state WHERE client_id=? FOR UPDATE",UUID.class,legacy)).isEqualTo(legacy);
+
+        assertThat(latest.migrate().migrationsExecuted).isZero();
+        latest.validate();
+    }
+    private static void snapshot(JdbcTemplate jdbc, UUID client) {
+        jdbc.update("INSERT INTO client_profile_snapshot(client_id,legal_entity_id,owning_agent_id,display_name,date_of_birth,relationship_start,client_lifecycle,verification_status,source,synced_at) VALUES (?,'v8-entity','agent','Synthetic upgrade client','1980-01-01','2020-01-01','ACTIVE','APPROVED','SYNC',now())",client);
+    }
+    /** An attempt as the previous release writes it: no legal entity column. */
+    private static void attempt(JdbcTemplate jdbc, UUID attempt, UUID client, String outcome, String callbackAt) {
+        jdbc.update("INSERT INTO contact_attempt(attempt_id,client_id,agent_id,direction,channel,purpose,outcome,callback_at,occurred_at,recorded_at,recorded_by,idempotency_key,source) VALUES (?,?,'agent','OUTBOUND','PHONE','RELATIONSHIP','"+outcome+"',"+(callbackAt==null?"NULL":callbackAt)+",now(),now(),'agent',?,'AGENT')",attempt,client,"old-"+attempt);
     }
 }

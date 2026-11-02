@@ -9,8 +9,9 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * A closure stops all outreach to a client. Reopening fills the three reopen columns together;
- * the database allows at most one open closure per client.
+ * A closure stops all outbound outreach to a client. The database allows at most one open
+ * closure per client (uq_closure_open). Closures are no longer reopened through this service;
+ * reopened rows from earlier releases stay as history.
  */
 @Entity
 @Table(name = "client_closure")
@@ -21,6 +22,9 @@ public class ClientClosure {
 
     private UUID clientId;
 
+    /** Null only on rows the previous release wrote; read as the configured legal entity. */
+    private String legalEntityId;
+
     @Enumerated(EnumType.STRING)
     private ClosureReason reason;
 
@@ -30,37 +34,20 @@ public class ClientClosure {
 
     private UUID sourceAttemptId;
 
-    private String reopenedBy;
-
     private Instant reopenedAt;
-
-    private String reopenReason;
 
     protected ClientClosure() {
     }
 
-    public ClientClosure(UUID closureId, UUID clientId, ClosureReason reason, String closedBy, Instant closedAt,
-            UUID sourceAttemptId) {
+    public ClientClosure(UUID closureId, UUID clientId, String legalEntityId, ClosureReason reason, String closedBy,
+            Instant closedAt, UUID sourceAttemptId) {
         this.closureId = closureId;
         this.clientId = clientId;
+        this.legalEntityId = legalEntityId;
         this.reason = reason;
         this.closedBy = closedBy;
         this.closedAt = closedAt;
         this.sourceAttemptId = sourceAttemptId;
-    }
-
-    public boolean isOpen() {
-        return reopenedAt == null;
-    }
-
-    /** Lifts the closure; the client's engagement is then re-derived from their history. */
-    public void reopen(String by, Instant at, String reason) {
-        if (!isOpen()) {
-            throw new IllegalStateException("Closure " + closureId + " is already reopened");
-        }
-        this.reopenedBy = by;
-        this.reopenedAt = at;
-        this.reopenReason = reason;
     }
 
     public UUID getClosureId() {
@@ -69,6 +56,10 @@ public class ClientClosure {
 
     public UUID getClientId() {
         return clientId;
+    }
+
+    public String getLegalEntityId() {
+        return legalEntityId;
     }
 
     public ClosureReason getReason() {
@@ -87,15 +78,7 @@ public class ClientClosure {
         return sourceAttemptId;
     }
 
-    public String getReopenedBy() {
-        return reopenedBy;
-    }
-
     public Instant getReopenedAt() {
         return reopenedAt;
-    }
-
-    public String getReopenReason() {
-        return reopenReason;
     }
 }

@@ -4,7 +4,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 
 /**
- * Limits on what an agent may log (spec §9), bound from {@code crm.outreach.logging}.
+ * Limits on what an agent may log, bound from {@code crm.outreach.logging}.
  *
  * @param maxBackdateDays how far in the past {@code occurredAt} may be
  * @param futureSkewMinutes how far in the future {@code occurredAt} may be (clock skew)

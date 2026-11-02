@@ -36,7 +36,7 @@ Ordinary deployments preserve autoscaled capacity. Apply and Resume restore conf
 
 Migrations run as one-off ECS tasks with separate service-owned credentials, before application rollout. Keep SQL with its service and follow the [migration compatibility rules](../conventions/database-migrations.md).
 
-Full Apply provisions databases/roles; ordinary CD does not. A failed migration blocks rollout: inspect its CloudWatch task log before retrying. Importer passwords are retained across startup; external bank OAuth settings remain operator-supplied.
+Full Apply provisions databases/roles; ordinary CD does not. Deploy and Resume therefore refuse a saved release from before Engagement & Outreach until a full Apply has provisioned its database. A failed migration blocks rollout: inspect its CloudWatch task log before retrying. Importer passwords are retained across startup; external bank OAuth settings remain operator-supplied.
 
 Demo seeding skips existing data. Seed/lake-setup failures warn and retry on later deploy/resume; those features may remain unavailable meanwhile. Publishing a simulator roster restarts the simulator.
 

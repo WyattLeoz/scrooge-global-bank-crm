@@ -50,7 +50,7 @@ class SchemaMigrationIT {
         List<String> applied = jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
 
-        assertThat(applied).containsExactly("1", "2", "3", "4", "5", "6", "7");
+        assertThat(applied).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
     }
 
     @Test
@@ -65,5 +65,21 @@ class SchemaMigrationIT {
                 "channel_suppression", "campaign", "campaign_membership", "contact_attempt",
                 "scheduled_callback", "scheduled_job_run", "domain_event", "event_delivery", "attempt_log_response", "shared_audit_envelope", "snapshot_sync_run", "snapshot_sync_client",
                 "snapshot_sync_page", "snapshot_publication", "snapshot_sync_anomaly", "development_seed_receipt", "outreach_workflow", "outreach_workflow_version", "outreach_workflow_run", "outreach_workflow_dispatch");
+    }
+
+    @Test
+    void nothingReferencesTheClientCopy() {
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM pg_constraint
+                WHERE contype = 'f' AND confrelid = 'client_profile_snapshot'::regclass""", Integer.class)).isZero();
+    }
+
+    @Test
+    void historyRowsCarryAnOptionalLegalEntity() {
+        assertThat(jdbc.queryForList("""
+                SELECT table_name || ':' || is_nullable FROM information_schema.columns
+                WHERE table_schema = 'public' AND column_name = 'legal_entity_id'
+                  AND table_name IN ('contact_attempt', 'scheduled_callback', 'client_closure')""", String.class))
+                .containsExactlyInAnyOrder("contact_attempt:YES", "scheduled_callback:YES", "client_closure:YES");
     }
 }

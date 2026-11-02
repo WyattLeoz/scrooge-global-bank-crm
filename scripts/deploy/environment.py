@@ -1,6 +1,5 @@
 """GitHub delivery runner. Uses non-secret Terraform outputs and AWS APIs only."""
 import argparse
-from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -48,7 +47,6 @@ def release_variables(release):
                 enable_lake=release.get("lake", False),
                 enable_transaction_simulator=release.get("transaction_simulator", False),
                 enable_notetaker=release.get("notetaker", False),
-                enable_outreach_sync=release.get("outreach_sync", False),
                 paused=release.get("paused", False))
 
 
@@ -63,13 +61,12 @@ def apply(variables, destroy=False):
         terraform("apply", "-input=false", plan)
 
 
-def run_task(ecs, deployment, task_definition, overrides=None):
+def run_task(ecs, deployment, task_definition):
     result = ecs.run_task(cluster=deployment["cluster"], taskDefinition=task_definition,
                           launchType="FARGATE", platformVersion="1.4.0",
                           networkConfiguration={"awsvpcConfiguration": {
                               "subnets": deployment["subnets"],
-                              "securityGroups": [deployment["security_group"]], "assignPublicIp": "DISABLED"}},
-                          **({"overrides": overrides} if overrides else {}))
+                              "securityGroups": [deployment["security_group"]], "assignPublicIp": "DISABLED"}})
     if result.get("failures") or len(result.get("tasks", [])) != 1:
         raise RuntimeError("ECS could not start the migration/setup task")
     arn = result["tasks"][0]["taskArn"]
@@ -132,31 +129,6 @@ def wait_services(ecs, deployment):
             raise RuntimeError(f"{service['serviceName']} did not deploy the expected task revision (possible rollback)")
         if any(item.get("rolloutState") == "FAILED" for item in service.get("deployments", [])):
             raise RuntimeError(f"{service['serviceName']} deployment failed")
-
-
-def seed_outreach_data(ecs, deployment, sync_enabled):
-    """One-shot service-owned dev fixtures, after rollout and real snapshot publication.
-
-    Reuses the Outreach task's image, isolated runtime DB credentials and private network.
-    It does not register a new task definition, provision infrastructure or enable sync.
-    """
-    task = deployment.get("service_tasks", {}).get("engagement-outreach")
-    if not task:
-        return
-    if not sync_enabled:
-        print("::warning::Outreach seed deferred: snapshot sync is disabled. No synthetic snapshots were inserted.", flush=True)
-        return
-    overrides = {"containerOverrides": [{"name": "engagement-outreach", "environment": [
-        {"name": "CRM_MAINTENANCE_COMMAND", "value": "seed-development"},
-        {"name": "CRM_OUTREACH_DEVELOPMENT_SEED_ENABLED", "value": "true"},
-        {"name": "CRM_DEPLOYMENT_ENVIRONMENT", "value": "dev"},
-        {"name": "CRM_OUTREACH_DEVELOPMENT_SEED_WAIT_SECONDS", "value": "1200"},
-        {"name": "CRM_OUTREACH_DEVELOPMENT_SEED_NOT_BEFORE", "value": deployment["outreach_seed_not_before"]},
-    ]}]}
-    try:
-        run_task(ecs, deployment, task, overrides=overrides)
-    except Exception as error:
-        print(f"::warning::Outreach seed incomplete/deferred ({error}); inspect its CloudWatch log and retry on deploy/resume.", flush=True)
 
 
 def rollout_services(ecs, deployment, restore_minimum=False):
@@ -309,12 +281,10 @@ def resume(ssm, ecs, previous, session):
     # Idempotent: invites only root or staff emails added to the lists while dev was paused.
     run_task(ecs, deployment, deployment["bootstrap_root_task"])
     seed_demo_data(ecs, deployment)
-    deployment["outreach_seed_not_before"] = datetime.now(timezone.utc).isoformat()
     setup_lake(ecs, deployment)
     variables["start_services"] = True
     apply(variables)
     rollout_services(ecs, deployment, restore_minimum=True)
-    seed_outreach_data(ecs, deployment, variables.get("enable_outreach_sync", False))
     check_lake_agent(ecs, deployment)
     check_notetaker(ecs, deployment)
     publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, selected["frontend"])
@@ -353,7 +323,6 @@ def main():
     parser.add_argument("--enable-lake", action="store_true")
     parser.add_argument("--enable-transaction-simulator", action="store_true")
     parser.add_argument("--enable-notetaker", action="store_true")
-    parser.add_argument("--enable-outreach-sync", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--confirm", default="")
     args = parser.parse_args()
     session = boto3.Session(region_name="ap-southeast-1")
@@ -361,7 +330,7 @@ def main():
     status = read_parameter(ssm, STATUS)
     previous = read_parameter(ssm, RELEASE)
     if ((args.operation == "deploy" and status == "running") or (args.operation == "resume" and status == "paused")) and previous and "engagement-outreach" not in json.loads(previous).get("images", {}):
-        raise RuntimeError("Outreach needs its first database/runtime setup. Run Infrastructure Operations operation=apply with sync off before deploy or resume.")
+        raise RuntimeError("Outreach needs its first database/runtime setup. Run Infrastructure Operations operation=apply before deploy or resume.")
     if args.operation == "deploy":
         record_published_release(session, args.revision, previous)
     if args.operation == "deploy" and status is None:
@@ -409,11 +378,8 @@ def main():
         variables = dict(enable_case_gmail=args.enable_gmail, enable_lake=args.enable_lake,
                          enable_transaction_simulator=args.enable_transaction_simulator,
                          enable_notetaker=args.enable_notetaker,
-                         enable_outreach_sync=bool(args.enable_outreach_sync),
                          legal_entity_id=os.environ.get("LEGAL_ENTITY_ID") or "sg",
                          core_banking_base_url=os.environ.get("CORE_BANKING_BASE_URL") or "https://core-banking-unconfigured.invalid")
-    if args.operation in {"plan", "start"} and args.enable_outreach_sync is not None:
-        variables["enable_outreach_sync"] = args.enable_outreach_sync
     release = artifact_versions(args.revision)
     images = {name: release["images"][name] for name in IMPLEMENTED}
     if variables.get("enable_lake", False):
@@ -460,14 +426,12 @@ def main():
         run_task(ecs, deployment, deployment["bootstrap_root_task"])
     # Agents invited since the last run get their demo clients; others are skipped.
     seed_demo_data(ecs, deployment)
-    deployment["outreach_seed_not_before"] = datetime.now(timezone.utc).isoformat()
     setup_lake(ecs, deployment)
     if args.operation == "start":
         variables["start_services"] = True
         apply(variables)
     # Preserve live autoscaled capacity on deploy; Start explicitly restores the minimum.
     rollout_services(ecs, deployment, restore_minimum=args.operation == "start")
-    seed_outreach_data(ecs, deployment, variables.get("enable_outreach_sync", False))
     check_lake_agent(ecs, deployment)
     check_notetaker(ecs, deployment)
     publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, release["frontend"])

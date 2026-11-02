@@ -1,6 +1,7 @@
 package com.scrooge.crm.engagementoutreach.infrastructure.usermanagement;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.scrooge.crm.engagementoutreach.domain.event.DeliveryResult;
 import com.scrooge.crm.engagementoutreach.domain.event.DomainEvent;
@@ -87,7 +88,7 @@ class SharedAuditSubscriberTest {
     @Test
     void thePayloadTravelsEncryptedUnderTheEventIdAsIdempotencyKey() throws Exception {
         stub.answer(AUDIT, 201, "{}");
-        DomainEvent event = event("ENGAGEMENT_STATE_CHANGED", "{\"from\":\"DORMANT\",\"to\":\"UNREACHABLE\"}");
+        DomainEvent event = event("CLIENT_OUTREACH_CLOSED", "{\"reason\":\"DO_NOT_CONTACT\",\"closedAt\":\"2026-11-02T03:00:00Z\"}");
 
         subscriber.deliver(event);
 
@@ -95,26 +96,36 @@ class SharedAuditSubscriberTest {
         assertThat(sent.get("schemaVersion").intValue()).isEqualTo(1);
         assertThat(sent.get("eventId").stringValue()).isEqualTo(event.getEventId().toString());
         assertThat(sent.get("idempotencyKey").stringValue()).isEqualTo(event.getEventId().toString());
-        assertThat(sent.get("action").stringValue()).isEqualTo("ENGAGEMENT_STATE_CHANGED");
+        assertThat(sent.get("action").stringValue()).isEqualTo("CLIENT_OUTREACH_CLOSED");
         assertThat(sent.get("legalEntityId").stringValue()).isEqualTo("sg");
         String ciphertext = sent.get("encryptedPayload").get("ciphertext").stringValue();
         assertThat(sent.get("encryptedPayload").get("keyId").stringValue()).isEqualTo("test-key-1");
-        assertThat(stub.bodies(AUDIT).getFirst()).doesNotContain("DORMANT", "UNREACHABLE");
+        assertThat(stub.bodies(AUDIT).getFirst()).doesNotContain("DO_NOT_CONTACT", "2026-11-02T03:00:00Z");
         assertThat(new String(subscriber.cipher().decrypt(ciphertext), StandardCharsets.UTF_8))
                 .isEqualTo(event.getPayload().toString());
     }
 
+    /** Today's events, then those earlier releases wrote, which still deliver while the outbox drains. */
     @ParameterizedTest(name = "{0} {1} -> {2}")
     @CsvSource(delimiter = '|', value = {
             "ATTEMPT_LOGGED           | {}                          | OUTREACH_ATTEMPT_LOGGED",
             "CONTACT_RULE_OVERRIDDEN  | {}                          | CONTACT_RULE_OVERRIDDEN",
             "CLIENT_OUTREACH_CLOSED   | {}                          | CLIENT_OUTREACH_CLOSED",
+            "ENGAGEMENT_STATE_CHANGED | {}                          | ENGAGEMENT_STATE_CHANGED",
             "CLIENT_OUTREACH_REOPENED | {}                          | CLIENT_OUTREACH_REOPENED",
+            "WORKFLOW_CHANGED         | {}                          | OUTREACH_WORKFLOW_CHANGED",
+            "WORKFLOW_RUN_CHANGED     | {}                          | OUTREACH_WORKFLOW_RUN_CHANGED",
             "CAMPAIGN_CHANGED         | {\"change\":\"CREATED\"}        | CAMPAIGN_CREATED",
             "CAMPAIGN_CHANGED         | {\"change\":\"UPDATED\"}        | CAMPAIGN_UPDATED",
             "CAMPAIGN_CHANGED         | {\"change\":\"STATUS_CHANGED\"} | CAMPAIGN_STATUS_CHANGED",
     })
-    void eventsMapToTheAuditActionsOfSpecSection12(String type, String payload, String action) {
+    void eventsMapToSharedAuditActions(String type, String payload, String action) {
         assertThat(SharedAuditSubscriber.action(event(type, payload))).isEqualTo(action);
+    }
+
+    @Test
+    void anEventTypeWithNoActionIsRefused() {
+        assertThatThrownBy(() -> SharedAuditSubscriber.action(event("SOMETHING_NEW", "{}")))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

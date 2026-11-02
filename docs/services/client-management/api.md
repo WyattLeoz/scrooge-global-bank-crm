@@ -99,3 +99,18 @@ guarantee durable local capture.
 Human APIs validate access tokens and obtain current authorization from User Management. Agents operate on their own clients. Admins and Root Admins can read clients/accounts/transactions across Agents within their legal entity, and cannot perform client business writes. Identity, session, ownership and entity checks must remain enforced by the backend.
 
 Machine integrations use dedicated authenticated internal contracts; do not expose them through the public frontend or substitute machine scopes for human authorization. Consult the [canonical API](../../../services/client-management/openapi/client-management-v1.json) and current security configuration for exact endpoints and scopes.
+
+### Outreach access decisions
+
+```http
+POST /internal/v1/client-access-decisions
+```
+
+Engagement & Outreach asks here whether an Agent may record a contact attempt for a client (`RECORD_OUTREACH`) or read the client's contact history (`READ_OUTREACH_HISTORY`).
+
+- **Who may ask:** only the Outreach machine identity, the Cognito app client named by `crm.cognito.outreach-client-id`, with the `client-management/internal.access` scope. It may ask for those two actions in its own legal entity and nothing else; any other action or legal entity gets `403`, and it can reach no other route. No other caller may ask for either action (`403`).
+- **Decision:** both actions are decided the same way. `allowed` is `true` only when `requestingActorId` is the Agent who owns the client in that legal entity and the client is not deleted. Otherwise it is `false` with reason `CLIENT_UNAVAILABLE`, the same for absent, foreign, reassigned and deleted clients. Admins are not allowed through it.
+- **Shape:** the request is `{clientId, requestingActorId, legalEntityId, action}`; the response is `{allowed, clientId, legalEntityId, action, reason, checkedAt}`, with no client details.
+- **Audit:** a decision writes no audit record and logs no client details.
+
+Client Management no longer exports client facts to Outreach: the `/internal/v1/outreach-client-snapshots` routes are gone, and nothing uses the `client-management/outreach-facts.read` scope. The export's two tables stay until a later release drops them, and an hourly job still deletes each export's client facts once it expires, 24 hours after capture.

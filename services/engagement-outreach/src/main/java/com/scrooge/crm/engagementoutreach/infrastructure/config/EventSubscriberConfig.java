@@ -17,7 +17,7 @@ import com.scrooge.crm.engagementoutreach.infrastructure.eventbridge.AuditEventB
 @Configuration(proxyBeanMethods = false)
 public class EventSubscriberConfig {
 
-    /** The shared audit trail (spec §12): logged locally in demo mode, User Management's audit store when integrated. */
+    /** The shared audit trail: logged locally in demo mode, User Management's audit store when integrated. */
     @Bean
     EventSubscriberPort sharedAuditSubscriber(ModeProperties mode, ObjectProvider<IntegrationClients> integration,
             ObjectProvider<AuditEnvelopeStore> envelopes,

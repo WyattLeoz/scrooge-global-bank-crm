@@ -8,7 +8,10 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-/** A callback the client asked for. A client has at most one OPEN callback at a time. */
+/**
+ * A callback the client asked for, booked to the Agent who logged the request. A client has at
+ * most one OPEN callback at a time (uq_callback_one_open).
+ */
 @Entity
 @Table(name = "scheduled_callback")
 public class ScheduledCallback {
@@ -18,9 +21,10 @@ public class ScheduledCallback {
 
     private UUID clientId;
 
-    private String agentId;
+    /** Null only on rows the previous release wrote; read as the configured legal entity. */
+    private String legalEntityId;
 
-    private UUID campaignId;
+    private String agentId;
 
     private Instant dueAt;
 
@@ -37,26 +41,27 @@ public class ScheduledCallback {
     protected ScheduledCallback() {
     }
 
-    public ScheduledCallback(UUID callbackId, UUID clientId, String agentId, UUID campaignId, Instant dueAt,
-            UUID sourceAttemptId, CallbackStatus status) {
+    public ScheduledCallback(UUID callbackId, UUID clientId, String legalEntityId, String agentId, Instant dueAt,
+            UUID sourceAttemptId) {
         this.callbackId = callbackId;
         this.clientId = clientId;
+        this.legalEntityId = legalEntityId;
         this.agentId = agentId;
-        this.campaignId = campaignId;
         this.dueAt = dueAt;
         this.sourceAttemptId = sourceAttemptId;
-        this.status = status;
+        this.status = CallbackStatus.OPEN;
     }
 
     /** A callback with its resolution already known, as in seeded history. */
-    public ScheduledCallback(UUID callbackId, UUID clientId, String agentId, UUID campaignId, Instant dueAt,
+    public ScheduledCallback(UUID callbackId, UUID clientId, String legalEntityId, String agentId, Instant dueAt,
             UUID sourceAttemptId, CallbackStatus status, UUID resolvedByAttemptId, Instant resolvedAt) {
-        this(callbackId, clientId, agentId, campaignId, dueAt, sourceAttemptId, status);
+        this(callbackId, clientId, legalEntityId, agentId, dueAt, sourceAttemptId);
+        this.status = status;
         this.resolvedByAttemptId = resolvedByAttemptId;
         this.resolvedAt = resolvedAt;
     }
 
-    /** Replaced by a newer callback request, or cancelled by the agent. */
+    /** Replaced by a newer callback request. */
     public void cancel(Instant now) {
         if (status == CallbackStatus.OPEN) {
             status = CallbackStatus.CANCELLED;
@@ -81,12 +86,12 @@ public class ScheduledCallback {
         return clientId;
     }
 
-    public String getAgentId() {
-        return agentId;
+    public String getLegalEntityId() {
+        return legalEntityId;
     }
 
-    public UUID getCampaignId() {
-        return campaignId;
+    public String getAgentId() {
+        return agentId;
     }
 
     public Instant getDueAt() {

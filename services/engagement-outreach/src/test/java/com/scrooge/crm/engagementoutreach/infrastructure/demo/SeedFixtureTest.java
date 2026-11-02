@@ -2,19 +2,20 @@ package com.scrooge.crm.engagementoutreach.infrastructure.demo;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.scrooge.crm.engagementoutreach.domain.attempt.AttemptSource;
-import com.scrooge.crm.engagementoutreach.domain.attempt.Direction;
-import com.scrooge.crm.engagementoutreach.domain.attempt.Outcome;
+import com.scrooge.crm.engagementoutreach.domain.access.ClientAction;
+import com.scrooge.crm.engagementoutreach.domain.attempt.CallbackStatus;
 import com.scrooge.crm.engagementoutreach.domain.attempt.OutcomeChannelPolicy;
 import com.scrooge.crm.engagementoutreach.domain.attempt.Purpose;
-import com.scrooge.crm.engagementoutreach.domain.campaign.criteria.CriteriaParser;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -32,9 +33,6 @@ class SeedFixtureTest {
     private static final JsonMapper STRICT = JsonMapper.builder()
             .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .build();
-    private static final Set<String> STORIES = Set.of("tan-wei-ling", "rajesh-kumar", "ahmad-fadzil", "siti-aminah",
-            "marcus-lim", "vincent-teo", "nurul-huda", "daniel-koh", "grace-lim", "hafiz-rahman", "lim-boon-huat",
-            "farah-ismail");
     private static final String MAYA = "a1111111-1111-4111-8111-111111111111";
     private static final String BEN = "b2222222-2222-4222-8222-222222222222";
 
@@ -50,86 +48,85 @@ class SeedFixtureTest {
     }
 
     @Test
-    void parsesStrictly() {
+    void parsesStrictlyAndMatchesWhatTheLoaderReads() {
         assertThat(fixture.anchor()).isNotNull();
-        assertThat(fixture.clients()).hasSize(60);
-        assertThat(fixture.attempts()).isNotEmpty();
+        assertThat(SeedFixture.read()).isEqualTo(fixture);
     }
 
     @Test
-    void holdsNoScoreOrPriority() {
-        // Spec 13.6: scores are computed by the engine on load, never seeded or hand-tuned.
+    void holdsNoClientFacts() {
         List<String> keys = new ArrayList<>();
         collectKeys(tree, keys);
-        assertThat(keys).noneMatch(key -> key.toLowerCase().contains("priority") || key.toLowerCase().contains("score")
-                && !key.equals("scores"));
+        assertThat(keys).doesNotContain("displayName", "name.first", "dateOfBirth", "campaignId", "campaigns",
+                "priorityScore", "state");
+        tree.path("clients").values().forEach(client ->
+                assertThat(client.propertyNames()).containsExactlyInAnyOrder("clientId", "owningAgentId"));
+    }
+
+    @Test
+    void mayaHasSixteenClientsAndBenEight() {
+        Map<String, Long> perAgent = fixture.clients().stream()
+                .collect(Collectors.groupingBy(SeedFixture.Client::owningAgentId, Collectors.counting()));
+        assertThat(perAgent).containsExactlyInAnyOrderEntriesOf(Map.of(MAYA, 16L, BEN, 8L));
     }
 
     @Test
     void idsAreUnique() {
-        List<UUID> ids = Stream.of(
-                fixture.clients().stream().map(SeedFixture.Client::clientId),
-                fixture.campaigns().stream().map(SeedFixture.Campaign::campaignId),
-                fixture.attempts().stream().map(SeedFixture.Attempt::attemptId),
-                fixture.closures().stream().map(SeedFixture.Closure::closureId),
-                fixture.callbacks().stream().map(SeedFixture.Callback::callbackId)).flatMap(s -> s).toList();
-
-        assertThat(new HashSet<>(ids)).hasSameSizeAs(ids);
+        assertUnique(fixture.clients(), SeedFixture.Client::clientId);
+        assertUnique(fixture.attempts(), SeedFixture.Attempt::attemptId);
+        assertUnique(fixture.closures(), SeedFixture.Closure::closureId);
+        assertUnique(fixture.callbacks(), SeedFixture.Callback::callbackId);
     }
 
     @Test
-    void everyStoryClientExistsAndBelongsToMaya() {
-        assertThat(fixture.clients()).filteredOn(c -> c.story() != null)
-                .allMatch(c -> c.owningAgentId().equals(MAYA))
-                .extracting(SeedFixture.Client::story).containsExactlyInAnyOrderElementsOf(STORIES);
-    }
-
-    @Test
-    void mayaHas36ClientsAndBen24() {
-        assertThat(fixture.clients()).filteredOn(c -> c.owningAgentId().equals(MAYA)).hasSize(36);
-        assertThat(fixture.clients()).filteredOn(c -> c.owningAgentId().equals(BEN)).hasSize(24);
-    }
-
-    @Test
-    void campaignCriteriaAreValid() {
-        assertThat(fixture.campaigns()).hasSize(5).allSatisfy(campaign -> {
-            CriteriaParser.parse(campaign.criteria());
-            CriteriaParser.parseProductFit(campaign.productFit());
-        });
-    }
-
-    @Test
-    void everyAttemptSatisfiesTheSchemaRules() {
-        Set<UUID> clients = new HashSet<>(fixture.clients().stream().map(SeedFixture.Client::clientId).toList());
-        Set<UUID> campaigns = new HashSet<>(fixture.campaigns().stream().map(SeedFixture.Campaign::campaignId).toList());
+    void everyAttemptSatisfiesTheSchemaRulesAndBelongsToTheOwner() {
+        Map<UUID, String> owners = fixture.owners();
         assertThat(fixture.attempts()).allSatisfy(a -> {
-            assertThat(clients).contains(a.clientId());
-            assertThat(a.campaignId() == null || campaigns.contains(a.campaignId())).isTrue();
+            assertThat(owners.get(a.clientId())).isEqualTo(a.agentId());
+            assertThat(a.purpose()).isIn(Purpose.RELATIONSHIP, Purpose.SERVICE);
             assertThat(OutcomeChannelPolicy.isValid(a.direction(), a.channel(), a.outcome())).isTrue();
-            assertThat(a.outcome() == Outcome.CALLBACK_REQUESTED).isEqualTo(a.callbackAt() != null);
-            assertThat(a.purpose() != Purpose.CAMPAIGN || a.campaignId() != null).isTrue();
-            assertThat(a.purpose() != Purpose.SERVICE || a.campaignId() == null).isTrue();
-            assertThat(a.direction() == Direction.INBOUND).isEqualTo(a.purpose() == Purpose.SERVICE);
+            assertThat(a.callbackAt() != null).isEqualTo(a.outcome().name().equals("CALLBACK_REQUESTED"));
             assertThat(a.occurredAt()).isBefore(fixture.anchor().atStartOfDay(java.time.ZoneId.of("Asia/Singapore"))
                     .toInstant());
         });
-        assertThat(AttemptSource.DEMO_SEED).isNotNull();
     }
 
     @Test
-    void everyClientHasAnExpectedState() {
-        assertThat(fixture.expectations()).extracting(SeedFixture.Expectation::clientId)
-                .containsExactlyInAnyOrderElementsOf(fixture.clients().stream().map(SeedFixture.Client::clientId).toList());
+    void everyCallbackComesFromItsRequestAndAClientHasAtMostOneOpen() {
+        Map<UUID, SeedFixture.Attempt> attempts = fixture.attempts().stream()
+                .collect(Collectors.toMap(SeedFixture.Attempt::attemptId, Function.identity()));
+        assertThat(fixture.callbacks()).allSatisfy(callback -> {
+            SeedFixture.Attempt source = attempts.get(callback.sourceAttemptId());
+            assertThat(source.callbackAt()).isEqualTo(callback.dueAt());
+            assertThat(source.agentId()).isEqualTo(callback.agentId());
+        });
+        assertUnique(fixture.callbacks().stream().filter(c -> c.status() == CallbackStatus.OPEN).toList(),
+                SeedFixture.Callback::clientId);
+    }
+
+    @Test
+    void demoAccessFollowsTheSeedsOwners() {
+        var access = DemoClientAccessAdapter.fromSeed();
+        UUID mayas = fixture.clients().stream().filter(c -> c.owningAgentId().equals(MAYA)).findFirst()
+                .orElseThrow().clientId();
+
+        for (ClientAction action : ClientAction.values()) {
+            assertThat(access.allows(MAYA, mayas, action)).isTrue();
+            assertThat(access.allows(BEN, mayas, action)).isFalse();
+            assertThat(access.allows(MAYA, UUID.randomUUID(), action)).isFalse();
+        }
+    }
+
+    private static <T> void assertUnique(List<T> rows, Function<T, ?> id) {
+        Set<Object> seen = new HashSet<>();
+        assertThat(rows.stream().map(id).filter(value -> !seen.add(value)).toList()).isEmpty();
     }
 
     private static void collectKeys(JsonNode node, List<String> keys) {
-        if (node.isObject()) {
-            for (var entry : node.properties()) {
-                keys.add(entry.getKey());
-                collectKeys(entry.getValue(), keys);
-            }
-        } else if (node.isArray()) {
-            node.values().forEach(child -> collectKeys(child, keys));
-        }
+        Stream.concat(node.isObject() ? node.properties().stream().map(e -> {
+            keys.add(e.getKey());
+            return e.getValue();
+        }) : Stream.empty(), node.isArray() ? node.values().stream() : Stream.empty())
+                .forEach(child -> collectKeys(child, keys));
     }
 }

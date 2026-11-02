@@ -12,10 +12,7 @@ import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-/**
- * One logged contact with a client. Append-only: attempts are never edited or deleted, and the
- * engagement state is derived from them (ADR 0003).
- */
+/** One logged contact with a client. Append-only: attempts are never edited or deleted. */
 @Entity
 @Table(name = "contact_attempt")
 public class ContactAttempt {
@@ -25,9 +22,10 @@ public class ContactAttempt {
 
     private UUID clientId;
 
-    private String agentId;
+    /** Null only on rows the previous release wrote; read as the configured legal entity. */
+    private String legalEntityId;
 
-    private UUID campaignId;
+    private String agentId;
 
     @Enumerated(EnumType.STRING)
     private Direction direction;
@@ -56,12 +54,7 @@ public class ContactAttempt {
 
     private String recordedBy;
 
-    @JdbcTypeCode(SqlTypes.SMALLINT)
-    private Integer priorityScoreAtContact;
-
-    private String priorityTierAtContact;
-
-    /** Soft rule violations the agent acknowledged when logging (ADR 0005). */
+    /** Soft rule violations the agent acknowledged when logging. */
     @JdbcTypeCode(SqlTypes.ARRAY)
     private List<String> ruleOverrideCodes;
 
@@ -74,15 +67,14 @@ public class ContactAttempt {
     protected ContactAttempt() {
     }
 
-    public ContactAttempt(UUID attemptId, UUID clientId, String agentId, UUID campaignId, Direction direction,
+    public ContactAttempt(UUID attemptId, UUID clientId, String legalEntityId, String agentId, Direction direction,
             Channel channel, Purpose purpose, Outcome outcome, Integer durationSec, String notes, Instant callbackAt,
-            Instant occurredAt, Instant recordedAt, String recordedBy, Integer priorityScoreAtContact,
-            String priorityTierAtContact, List<String> ruleOverrideCodes, String idempotencyKey,
-            AttemptSource source) {
+            Instant occurredAt, Instant recordedAt, String recordedBy, List<String> ruleOverrideCodes,
+            String idempotencyKey, AttemptSource source) {
         this.attemptId = attemptId;
         this.clientId = clientId;
+        this.legalEntityId = legalEntityId;
         this.agentId = agentId;
-        this.campaignId = campaignId;
         this.direction = direction;
         this.channel = channel;
         this.purpose = purpose;
@@ -93,23 +85,9 @@ public class ContactAttempt {
         this.occurredAt = occurredAt;
         this.recordedAt = recordedAt;
         this.recordedBy = recordedBy;
-        this.priorityScoreAtContact = priorityScoreAtContact;
-        this.priorityTierAtContact = priorityTierAtContact;
         this.ruleOverrideCodes = List.copyOf(ruleOverrideCodes);
         this.idempotencyKey = idempotencyKey;
         this.source = source;
-    }
-
-    /**
-     * Records the priority the client had in this attempt's campaign when it was made. Only for
-     * attempts that never had one (seeded history); attempts are otherwise immutable.
-     */
-    public void assignPriorityAtContact(int score, String tier) {
-        if (priorityScoreAtContact != null) {
-            throw new IllegalStateException("Priority at contact is already recorded for " + attemptId);
-        }
-        this.priorityScoreAtContact = score;
-        this.priorityTierAtContact = tier;
     }
 
     public UUID getAttemptId() {
@@ -120,12 +98,12 @@ public class ContactAttempt {
         return clientId;
     }
 
-    public String getAgentId() {
-        return agentId;
+    public String getLegalEntityId() {
+        return legalEntityId;
     }
 
-    public UUID getCampaignId() {
-        return campaignId;
+    public String getAgentId() {
+        return agentId;
     }
 
     public Direction getDirection() {
@@ -166,14 +144,6 @@ public class ContactAttempt {
 
     public String getRecordedBy() {
         return recordedBy;
-    }
-
-    public Integer getPriorityScoreAtContact() {
-        return priorityScoreAtContact;
-    }
-
-    public String getPriorityTierAtContact() {
-        return priorityTierAtContact;
     }
 
     public List<String> getRuleOverrideCodes() {

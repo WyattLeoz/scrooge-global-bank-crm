@@ -30,6 +30,22 @@ class ClientAccessDecisionServiceTest {
     }
 
     @Test
+    void readingOutreachHistoryIsDecidedLikeRecordingOutreach() {
+        var allowed = service(Optional.of(mock(Client.class)))
+            .decide(clientId, "actor", "SG", ClientAccessAction.READ_OUTREACH_HISTORY);
+        var denied = service(Optional.empty())
+            .decide(clientId, "actor", "SG", ClientAccessAction.READ_OUTREACH_HISTORY);
+
+        assertThat(allowed.allowed()).isTrue();
+        assertThat(allowed.reason()).isNull();
+        assertThat(allowed.action()).isEqualTo(ClientAccessAction.READ_OUTREACH_HISTORY);
+        assertThat(denied.allowed()).isFalse();
+        assertThat(denied.reason()).isEqualTo("CLIENT_UNAVAILABLE");
+        assertThat(ClientAccessAction.OUTREACH)
+            .containsExactlyInAnyOrder(ClientAccessAction.RECORD_OUTREACH, ClientAccessAction.READ_OUTREACH_HISTORY);
+    }
+
+    @Test
     void allowsAnOwnedVisibleClientWithoutReturningProfileData() {
         var service = service(Optional.of(mock(Client.class)));
 

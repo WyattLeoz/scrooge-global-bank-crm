@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { callbackMoments, clientMoments, monthGrid, noteMoments, sgDate, shiftMonth } from '../src/lib/clientCalendar.ts';
+import { callbackMoments, clientMoments, endOfSgDay, monthGrid, noteMoments, sgDate, shiftMonth } from '../src/lib/clientCalendar.ts';
 
 const client = (id, dateOfBirth, createdAt, extra = {}) => ({
   clientId: id,
@@ -74,23 +74,19 @@ test('moments in a range crossing the new year use each year', () => {
   );
 });
 
-test('open callbacks show on their Singapore due day; other queue items do not', () => {
-  const item = (kind, dueAt, campaign = null) => ({
-    itemId: `${kind}-${dueAt}`,
-    kind,
-    dueAt,
-    campaign,
-    client: { clientId: 'c1', displayName: 'Arjun Pillai' },
-  });
-  const moments = callbackMoments([
-    item('CALLBACK', '2026-11-04T17:00:00Z', { name: 'Savings outreach' }),
-    item('CALLBACK', null),
-    item('CHECK_IN', '2026-11-04T01:00:00Z'),
-  ]);
+test("open callbacks show on their Singapore due day, named from the Agent's clients", () => {
+  const item = (id, clientId, dueAt) => ({ itemId: id, kind: 'CALLBACK', client: { clientId }, whyInQueue: '', dueAt, overdue: false });
+  const clients = [client('c1', '1980-06-01', '2024-03-01T02:00:00Z', { firstName: 'Arjun', lastName: 'Pillai' })];
+  const moments = callbackMoments([item('cb-1', 'c1', '2026-11-04T17:00:00Z'), item('cb-2', 'not-mine', '2026-11-04T01:00:00Z')], clients);
   assert.deepEqual(
-    moments.map((m) => [m.date, m.title, m.href]),
-    [['2026-11-05', 'Callback · Savings outreach', '/app/clients/c1?tab=contacts']],
+    moments.map((m) => [m.date, m.clientName, m.title, m.href]),
+    [['2026-11-05', 'Arjun Pillai', 'Callback', '/app/clients/c1?tab=contacts']],
   );
+});
+
+test('a Singapore day ends at 16:00 UTC', () => {
+  assert.equal(endOfSgDay('2026-11-02'), '2026-11-02T16:00:00.000Z');
+  assert.equal(endOfSgDay('2026-12-31'), '2026-12-31T16:00:00.000Z');
 });
 
 test('a month is shown as whole Monday-first weeks', () => {

@@ -44,7 +44,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 /** Real RSA decoding, production validators/converter/filter chain, and the real decision controller. */
-@WebMvcTest({ClientAccessDecisionController.class, com.scrooge.crm.clientmanagement.api.OutreachSnapshotController.class})
+@WebMvcTest(ClientAccessDecisionController.class)
 @Import({SecurityConfig.class, SecurityProblemHandler.class, OutreachMachineSecurityTest.DecoderConfig.class})
 @ImportAutoConfiguration({SecurityAutoConfiguration.class, ServletWebSecurityAutoConfiguration.class})
 @EnableConfigurationProperties({CognitoProperties.class, UserManagementProperties.class})
@@ -57,139 +57,6 @@ class OutreachMachineSecurityTest {
     @MockitoBean ClientAccessDecisionService decisions;
     @MockitoBean ClientOperationAuthorizationService users;
     @MockitoBean TransactionReadAuditRecorder audit;
-    @MockitoBean com.scrooge.crm.clientmanagement.domain.outreach.OutreachSnapshotService snapshots;
-
-    @Test
-    void signedMachineFactsTokenCanCaptureAndReadWithoutHumanClaimsOrInternalScope() throws Exception {
-        var manifest = new com.scrooge.crm.clientmanagement.domain.outreach.OutreachSnapshot.Manifest(
-                1, CLIENT, "SG-TEST-ENTITY", Instant.now(), Instant.now().plusSeconds(86400), 0);
-        when(snapshots.create(any(), any())).thenReturn(
-                new com.scrooge.crm.clientmanagement.domain.outreach.OutreachSnapshot.Created(manifest, false));
-        when(snapshots.manifest(any(), any())).thenReturn(manifest);
-        when(snapshots.page(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt())).thenReturn(
-                new com.scrooge.crm.clientmanagement.domain.outreach.OutreachSnapshot.Page(1, CLIENT,
-                    manifest.legalEntityId(), manifest.capturedAt(), manifest.expiresAt(), 0, java.util.List.of(), null));
-        String token = token("outreach-machine", "access", "client-management/outreach-facts.read", 300, KEY);
-        String base = "/internal/v1/outreach-client-snapshots";
-        assertThat(mvc.post().uri(base).header("Authorization", "Bearer " + token)
-                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON)
-                .content("{}").exchange()).hasStatus(HttpStatus.CREATED);
-        assertThat(mvc.get().uri(base + "/" + CLIENT).header("Authorization", "Bearer " + token).exchange()).hasStatusOk();
-        assertThat(mvc.get().uri(base + "/" + CLIENT + "/clients")
-                .header("Authorization", "Bearer " + token).exchange()).hasStatusOk();
-        // Facts permission cannot acquire a write access-decision permission.
-        assertThat(post(token, "RECORD_OUTREACH", "SG-TEST-ENTITY")).hasStatus(HttpStatus.FORBIDDEN);
-    }
-
-    @Test
-    void factsNamespaceDeniesLegacyHumansUnknownClientsAndMissingOrInvalidMachineTokens() throws Exception {
-        String path = "/internal/v1/outreach-client-snapshots/" + CLIENT;
-        assertThat(mvc.get().uri(path).exchange()).hasStatus(HttpStatus.UNAUTHORIZED);
-        assertThat(mvc.get().uri(path).header("Authorization", "Bearer " + token("outreach-machine", "access",
-                "client-management/internal.access", 300, KEY)).exchange()).hasStatus(HttpStatus.FORBIDDEN);
-        var legacy = SignedJWT.parse(token("test-frontend-client", "access",
-                "client-management/outreach-facts.read client-management/internal.access", 300, KEY));
-        var claims = new JWTClaimsSet.Builder(legacy.getJWTClaimsSet()).claim("origin_jti", "legacy-family")
-                .claim("auth_time", Instant.now().getEpochSecond()).build();
-        var signed = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).build(), claims);
-        signed.sign(new RSASSASigner(KEY));
-        assertThat(mvc.get().uri(path).header("Authorization", "Bearer " + signed.serialize()).exchange())
-                .hasStatus(HttpStatus.FORBIDDEN);
-        for (String invalid : new String[]{
-                token("unknown", "access", "client-management/outreach-facts.read", 300, KEY),
-                token("outreach-machine", "id", "client-management/outreach-facts.read", 300, KEY),
-                token("outreach-machine", "access", "client-management/outreach-facts.read", -300, KEY),
-                token("outreach-machine", "access", "client-management/outreach-facts.read", 300, key())}) {
-            assertThat(mvc.get().uri(path).header("Authorization", "Bearer " + invalid).exchange())
-                    .hasStatus(HttpStatus.UNAUTHORIZED);
-        }
-        org.mockito.Mockito.verifyNoInteractions(snapshots);
-    }
-
-    @Test
-    void exactFactsMethodsAndPathsCannotBeExpandedByExtraScopes() throws Exception {
-        String token = token("outreach-machine", "access", "client-management/outreach-facts.read "
-                + "client-management/internal.access client-management/clients.read", 300, KEY);
-        String base = "/internal/v1/outreach-client-snapshots";
-        for (String path : new String[]{base, base + "/" + CLIENT + "/other", base + "/bad-id", "/api/v1/clients",
-                "/internal/v1/client-eligibility-checks"}) {
-            assertThat(mvc.get().uri(path).header("Authorization", "Bearer " + token).exchange())
-                    .hasStatus(HttpStatus.FORBIDDEN);
-        }
-        assertThat(mvc.delete().uri(base + "/" + CLIENT).header("Authorization", "Bearer " + token).exchange())
-                .hasStatus(HttpStatus.FORBIDDEN);
-        assertThat(mvc.post().uri(base + "/" + CLIENT).header("Authorization", "Bearer " + token).exchange())
-                .hasStatus(HttpStatus.FORBIDDEN);
-        org.mockito.Mockito.verifyNoInteractions(snapshots);
-    }
-
-    @Test
-    void factsErrorsRemainSafeAndCaptureRejectsCallerSuppliedFilters() throws Exception {
-        String token = token("outreach-machine", "access", "client-management/outreach-facts.read", 300, KEY);
-        String base = "/internal/v1/outreach-client-snapshots";
-        assertThat(mvc.post().uri(base).header("Authorization", "Bearer " + token)
-                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"legalEntityId\":\"foreign\"}").exchange()).hasStatus(HttpStatus.BAD_REQUEST);
-        when(snapshots.manifest(any(), any())).thenThrow(new org.springframework.dao.DataAccessResourceFailureException(
-                "sensitive SQL and private data must not escape"));
-        var result = mvc.get().uri(base + "/" + CLIENT).header("Authorization", "Bearer " + token).exchange();
-        assertThat(result).hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
-        assertThat(result.getResponse().getHeader("Retry-After")).isEqualTo("5");
-        assertThat(result.getResponse().getContentAsString()).doesNotContain("sensitive", "SQL", "private data");
-    }
-
-
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void expectedTransactionFailuresAreSanitizedForEverySnapshotRouteAndRetriesKeepTheKey(boolean timeout) throws Exception {
-        RuntimeException failure = timeout
-                ? new org.springframework.transaction.TransactionTimedOutException("sensitive timeout SQL jdbc:private password=hidden")
-                : new org.springframework.transaction.CannotCreateTransactionException("sensitive connection jdbc:private password=hidden",
-                    new java.sql.SQLException("nested secret detail"));
-        String bearer = "Bearer " + token("outreach-machine", "access", "client-management/outreach-facts.read", 300, KEY);
-        String base = "/internal/v1/outreach-client-snapshots";
-        UUID key = UUID.randomUUID();
-        var manifest = new com.scrooge.crm.clientmanagement.domain.outreach.OutreachSnapshot.Manifest(
-                1, CLIENT, "SG-TEST-ENTITY", Instant.now(), Instant.now().plusSeconds(86400), 0);
-        when(snapshots.create(any(), any())).thenThrow(failure).thenReturn(
-                new com.scrooge.crm.clientmanagement.domain.outreach.OutreachSnapshot.Created(manifest, false));
-        when(snapshots.manifest(any(), any())).thenThrow(failure);
-        when(snapshots.page(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt())).thenThrow(failure);
-        var create = mvc.post().uri(base).header("Authorization", bearer)
-                .header("X-Correlation-ID", "snapshot-availability-regression")
-                .header("Idempotency-Key", key.toString()).contentType(MediaType.APPLICATION_JSON).content("{}").exchange();
-        var get = mvc.get().uri(base + "/" + CLIENT).header("Authorization", bearer).exchange();
-        var page = mvc.get().uri(base + "/" + CLIENT + "/clients").header("Authorization", bearer).exchange();
-        for (var result : java.util.List.of(create, get, page)) {
-            assertThat(result).hasStatus(HttpStatus.SERVICE_UNAVAILABLE);
-            assertThat(result.getResponse().getHeader("Retry-After")).isEqualTo("5");
-            assertThat(result.getResponse().getHeader("Content-Type")).contains("application/problem+json");
-            assertThat(result.getResponse().getHeader("Cache-Control")).contains("no-store");
-            assertThat(result.getResponse().getContentAsString())
-                    .contains("Snapshot storage is temporarily unavailable", "correlationId")
-                    .doesNotContain("sensitive", "jdbc:", "password", "nested secret", "SQL");
-        }
-        assertThat(create.getResponse().getContentAsString()).contains("snapshot-availability-regression");
-        assertThat(mvc.post().uri(base).header("Authorization", bearer).header("Idempotency-Key", key.toString())
-                .contentType(MediaType.APPLICATION_JSON).content("{}").exchange()).hasStatus(HttpStatus.CREATED);
-        org.mockito.Mockito.verify(snapshots, org.mockito.Mockito.times(2)).create(any(), org.mockito.ArgumentMatchers.eq(key));
-        // The local handler must not change an existing internal API's unexpected-error mapping.
-        when(decisions.decide(any(), any(), any(), any())).thenThrow(failure);
-        String decisionToken = token("outreach-machine", "access", "client-management/internal.access", 300, KEY);
-        assertThat(post(decisionToken, "RECORD_OUTREACH", "SG-TEST-ENTITY")).hasStatus(HttpStatus.INTERNAL_SERVER_ERROR);
-    }
-
-    @Test
-    void unexpectedTransactionErrorsAreNotReclassifiedAsAvailabilityFailures() throws Exception {
-        when(snapshots.manifest(any(), any())).thenThrow(new org.springframework.transaction.IllegalTransactionStateException(
-                "synthetic programming failure"));
-        String bearer = "Bearer " + token("outreach-machine", "access", "client-management/outreach-facts.read", 300, KEY);
-        var result = mvc.get().uri("/internal/v1/outreach-client-snapshots/" + CLIENT)
-                .header("Authorization", bearer).exchange();
-        assertThat(result).hasStatus(HttpStatus.INTERNAL_SERVER_ERROR);
-        assertThat(result.getResponse().getHeader("Retry-After")).isNull();
-        assertThat(result.getResponse().getContentAsString()).doesNotContain("synthetic programming failure");
-    }
 
     @TestConfiguration
     static class DecoderConfig {
@@ -200,20 +67,24 @@ class OutreachMachineSecurityTest {
         }
     }
 
-    @Test
-    void machineWithoutHumanClaimsCanRequestOnlyOutreachInItsEntity() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"RECORD_OUTREACH", "READ_OUTREACH_HISTORY"})
+    void machineWithoutHumanClaimsCanRequestOnlyOutreachInItsEntity(String action) throws Exception {
         when(decisions.decide(any(), any(), any(), any())).thenAnswer(call -> ClientAccessDecision.allowed(
                 call.getArgument(0), call.getArgument(2), call.getArgument(3), Instant.now()));
-        assertThat(post(token("outreach-machine", "access", "client-management/internal.access", 300, KEY),
-                "RECORD_OUTREACH", "SG-TEST-ENTITY")).hasStatusOk();
+        var allowed = post(token("outreach-machine", "access", "client-management/internal.access", 300, KEY),
+                action, "SG-TEST-ENTITY");
+        assertThat(allowed).hasStatusOk();
+        assertThat(allowed).bodyJson().extractingPath("$.action").asString().isEqualTo(action);
         assertThat(post(token("outreach-machine", "access", "client-management/internal.access", 300, KEY),
                 "DELETE_ACCOUNT", "SG-TEST-ENTITY")).hasStatus(HttpStatus.FORBIDDEN);
         assertThat(post(token("outreach-machine", "access", "client-management/internal.access", 300, KEY),
-                "RECORD_OUTREACH", "OTHER")).hasStatus(HttpStatus.FORBIDDEN);
+                action, "OTHER")).hasStatus(HttpStatus.FORBIDDEN);
     }
 
-    @Test
-    void existingCallerKeepsAccountDecisionsButCannotAcquireTheNewOutreachAction() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"RECORD_OUTREACH", "READ_OUTREACH_HISTORY"})
+    void existingCallerKeepsAccountDecisionsButCannotAcquireOutreachActions(String action) throws Exception {
         when(decisions.decide(any(), any(), any(), any())).thenAnswer(call -> ClientAccessDecision.allowed(
                 call.getArgument(0), call.getArgument(2), call.getArgument(3), Instant.now()));
         var original = SignedJWT.parse(token("test-frontend-client", "access", "client-management/internal.access", 300, KEY));
@@ -222,13 +93,18 @@ class OutreachMachineSecurityTest {
         var signed = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).build(), claims);
         signed.sign(new RSASSASigner(KEY));
         assertThat(post(signed.serialize(), "READ_ACCOUNTS", "SG-TEST-ENTITY")).hasStatusOk();
-        assertThat(post(signed.serialize(), "RECORD_OUTREACH", "SG-TEST-ENTITY")).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(post(signed.serialize(), action, "SG-TEST-ENTITY")).hasStatus(HttpStatus.FORBIDDEN);
     }
 
     @Test
     void insufficientScopesUnknownClientsIdTokensAndExpiredOrInvalidSignaturesFail() throws Exception {
+        assertThat(mvc.post().uri("/internal/v1/client-access-decisions").contentType(MediaType.APPLICATION_JSON)
+                .content("{}").exchange()).hasStatus(HttpStatus.UNAUTHORIZED);
         assertThat(post(token("outreach-machine", "access", "clients.read", 300, KEY), "RECORD_OUTREACH", "SG-TEST-ENTITY"))
                 .hasStatus(HttpStatus.FORBIDDEN);
+        // The retired export's scope grants nothing on its own.
+        assertThat(post(token("outreach-machine", "access", "client-management/outreach-facts.read", 300, KEY),
+                "READ_OUTREACH_HISTORY", "SG-TEST-ENTITY")).hasStatus(HttpStatus.FORBIDDEN);
         for (String token : new String[]{
                 token("unknown", "access", "client-management/internal.access", 300, KEY),
                 token("outreach-machine", "id", "client-management/internal.access", 300, KEY),
@@ -237,16 +113,25 @@ class OutreachMachineSecurityTest {
                 token("test-frontend-client", "access", "client-management/internal.access", 300, KEY)}) {
             assertThat(post(token, "RECORD_OUTREACH", "SG-TEST-ENTITY")).hasStatus(HttpStatus.UNAUTHORIZED);
         }
+        org.mockito.Mockito.verifyNoInteractions(decisions);
     }
 
     @Test
     void machineCannotCrossIntoPublicOrOtherInternalRoutesEvenWithExtraScopes() throws Exception {
-        String token = token("outreach-machine", "access",
-                "client-management/internal.access client-management/clients.read client-management/clients.write", 300, KEY);
-        assertThat(mvc.get().uri("/api/v1/clients").header("Authorization", "Bearer " + token).exchange())
-                .hasStatus(HttpStatus.FORBIDDEN);
-        assertThat(mvc.post().uri("/internal/v1/promotion-transitions/test")
-                .header("Authorization", "Bearer " + token).exchange()).hasStatus(HttpStatus.FORBIDDEN);
+        String token = "Bearer " + token("outreach-machine", "access", "client-management/internal.access "
+                + "client-management/outreach-facts.read client-management/clients.read client-management/clients.write",
+                300, KEY);
+        String snapshots = "/internal/v1/outreach-client-snapshots";
+        for (String path : new String[]{"/api/v1/clients", "/internal/v1/client-eligibility-checks",
+                "/internal/v1/client-access-decisions", snapshots, snapshots + "/" + CLIENT, snapshots + "/" + CLIENT + "/clients"}) {
+            assertThat(mvc.get().uri(path).header("Authorization", token).exchange()).hasStatus(HttpStatus.FORBIDDEN);
+        }
+        for (String path : new String[]{"/internal/v1/promotion-transitions/test", "/internal/v1/client-eligibility-checks",
+                snapshots}) {
+            assertThat(mvc.post().uri(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                    .content("{}").exchange()).hasStatus(HttpStatus.FORBIDDEN);
+        }
+        org.mockito.Mockito.verifyNoInteractions(decisions);
     }
 
     private org.springframework.test.web.servlet.assertj.MvcTestResult post(String token, String action, String entity) {

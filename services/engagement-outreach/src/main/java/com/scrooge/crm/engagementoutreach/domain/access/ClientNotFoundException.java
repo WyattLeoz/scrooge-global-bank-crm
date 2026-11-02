@@ -4,7 +4,7 @@ import java.util.UUID;
 
 /**
  * The client does not exist <em>or</em> is not the caller's. Both give the same 404 so that an
- * agent cannot discover which client ids exist (spec §21.2 A01).
+ * agent cannot discover which client ids exist.
  */
 public class ClientNotFoundException extends RuntimeException {
 

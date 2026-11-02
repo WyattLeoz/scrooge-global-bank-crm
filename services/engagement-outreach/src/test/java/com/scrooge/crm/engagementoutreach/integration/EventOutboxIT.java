@@ -43,9 +43,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * The transactional outbox (spec §12.1): events are written with the business change, and the
- * dispatcher delivers each to each subscriber at least once, with retries and a dead letter.
- * Test subscribers listen to CAMPAIGN_CHANGED only, so they don't see the write path's events.
+ * The transactional outbox: events are written with the business change, and the dispatcher
+ * delivers each to each subscriber at least once, with retries and a dead letter. Test
+ * subscribers listen to CONTACT_RULE_OVERRIDDEN only, which these tests' logs never produce.
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = "crm.outreach.demo.seed-on-startup=true")
@@ -57,9 +57,9 @@ class EventOutboxIT {
     @ServiceConnection
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(Postgres17.IMAGE);
 
-    private static final UUID VINCENT = UUID.fromString("5e1e0000-0000-4000-8000-000000000006");
-    private static final UUID NURUL = UUID.fromString("5e1e0000-0000-4000-8000-000000000007");
-    private static final UUID FD = UUID.fromString("ca000000-0000-4000-8000-000000000001");
+    /** Seeded for Maya: history only, and one closed after asking not to be contacted. */
+    private static final UUID QUIET = UUID.fromString("5e1e0000-0000-4000-8000-000000000012");
+    private static final UUID CLOSED = UUID.fromString("5e1e0000-0000-4000-8000-000000000007");
 
     @Autowired
     private MockMvcTester mvc;
@@ -80,9 +80,9 @@ class EventOutboxIT {
                 .contentType(MediaType.APPLICATION_JSON).content(body).exchange();
     }
 
-    private DomainEvent campaignChanged() {
-        return transaction.execute(status -> publisher.publish(EventType.CAMPAIGN_CHANGED, null, "test",
-                Map.of("campaignId", FD, "change", "TEST")));
+    private DomainEvent overridden() {
+        return transaction.execute(status -> publisher.publish(EventType.CONTACT_RULE_OVERRIDDEN, UUID.randomUUID(),
+                "test", Map.of("attemptId", UUID.randomUUID(), "violationCodes", List.of("DAILY_LIMIT"))));
     }
 
     /** Dispatches until nothing is due, making backed-off retries due immediately each round. */
@@ -105,43 +105,45 @@ class EventOutboxIT {
 
     @Test
     void aLoggedAttemptWritesItsEventsAndOneDeliveryEachWithoutTheNotes() {
-        MvcTestResult visit = log(VINCENT, """
-                {"direction":"INBOUND","channel":"BRANCH","purpose":"SERVICE","outcome":"CONNECTED",
+        MvcTestResult dnc = log(QUIET, """
+                {"direction":"OUTBOUND","channel":"PHONE","purpose":"RELATIONSHIP","outcome":"DO_NOT_CONTACT",
                  "notes":"Mentioned his divorce settlement"}""");
-        assertThat(visit).hasStatus(201);
+        assertThat(dnc).hasStatus(201);
 
         List<Map<String, Object>> events = jdbc.queryForList("""
-                SELECT event_id, event_type, payload::text AS payload FROM domain_event WHERE client_id = ?""", VINCENT);
+                SELECT event_id, event_type, actor_id, payload::text AS payload FROM domain_event WHERE client_id = ?""",
+                QUIET);
         assertThat(events).extracting(e -> e.get("event_type"))
-                .containsExactlyInAnyOrder("ATTEMPT_LOGGED", "ENGAGEMENT_STATE_CHANGED");
+                .containsExactlyInAnyOrder("ATTEMPT_LOGGED", "CLIENT_OUTREACH_CLOSED");
         assertThat(events).allSatisfy(e -> {
+            assertThat(e.get("actor_id")).isEqualTo(MAYA);
             assertThat(e.get("payload").toString()).doesNotContain("divorce").doesNotContain("\"notes\"");
             assertThat(jdbc.queryForList("SELECT subscriber, state FROM event_delivery WHERE event_id = ?",
                     e.get("event_id"))).containsExactly(Map.of("subscriber", "SHARED_AUDIT", "state", "PENDING"));
         });
-        assertThat(events.stream().filter(e -> e.get("event_type").equals("ENGAGEMENT_STATE_CHANGED")).findFirst()
-                .orElseThrow().get("payload").toString()).contains("\"from\": \"DORMANT\"", "\"to\": \"ACTIVE\"");
+        assertThat(events.stream().filter(e -> e.get("event_type").equals("CLIENT_OUTREACH_CLOSED")).findFirst()
+                .orElseThrow().get("payload").toString()).contains("\"reason\": \"DO_NOT_CONTACT\"");
 
         drain();
         assertThat(jdbc.queryForList("""
                 SELECT d.state FROM event_delivery d JOIN domain_event e USING (event_id) WHERE e.client_id = ?""",
-                String.class, VINCENT)).containsOnly("DELIVERED");
+                String.class, QUIET)).containsOnly("DELIVERED");
     }
 
     @Test
     void aRefusedLogLeavesNoEvent() {
         int before = jdbc.queryForObject("SELECT COUNT(*) FROM domain_event", Integer.class);
 
-        assertThat(log(NURUL, """
-                {"direction":"OUTBOUND","channel":"PHONE","purpose":"CAMPAIGN","campaignId":"%s","outcome":"CONNECTED"}"""
-                .formatted(FD))).hasStatus(409);
+        assertThat(log(CLOSED, """
+                {"direction":"OUTBOUND","channel":"PHONE","purpose":"RELATIONSHIP","outcome":"CONNECTED"}"""))
+                .hasStatus(422);
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM domain_event", Integer.class)).isEqualTo(before);
     }
 
     @Test
     void eachSubscriberRetriesOnItsOwnUntilDeliveredOrDeadLettered() {
-        DomainEvent event = campaignChanged();
+        DomainEvent event = overridden();
 
         drain();
 
@@ -160,7 +162,7 @@ class EventOutboxIT {
 
     @Test
     void failedDeliveriesCanBeRedriven() {
-        DomainEvent event = campaignChanged();
+        DomainEvent event = overridden();
         drain();
         assertThat(delivery(event.getEventId(), Subscribers.BROKEN).get("state")).isEqualTo("FAILED");
 
@@ -175,7 +177,7 @@ class EventOutboxIT {
     void twoDispatchersInParallelNeverDeliverTheSameRowTwice() throws Exception {
         List<UUID> published = new ArrayList<>();
         for (int i = 0; i < 40; i++) {
-            published.add(campaignChanged().getEventId());
+            published.add(overridden().getEventId());
         }
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -200,14 +202,14 @@ class EventOutboxIT {
 
     @Test
     void eventsArePublishedOnlyInsideATransactionAndNeverWithNotes() {
-        assertThatThrownBy(() -> publisher.publish(EventType.CAMPAIGN_CHANGED, null, "test", Map.of()))
+        assertThatThrownBy(() -> publisher.publish(EventType.CONTACT_RULE_OVERRIDDEN, QUIET, "test", Map.of()))
                 .isInstanceOf(IllegalTransactionStateException.class);
-        assertThatThrownBy(() -> transaction.execute(status -> publisher.publish(EventType.ATTEMPT_LOGGED, VINCENT,
+        assertThatThrownBy(() -> transaction.execute(status -> publisher.publish(EventType.ATTEMPT_LOGGED, QUIET,
                 "test", Map.of("attempt", Map.of("notes", "private")))))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    /** Subscribers that misbehave on purpose, for CAMPAIGN_CHANGED only. */
+    /** Subscribers that misbehave on purpose, for CONTACT_RULE_OVERRIDDEN only. */
     @TestConfiguration(proxyBeanMethods = false)
     static class Subscribers {
 
@@ -255,7 +257,7 @@ class EventOutboxIT {
 
                 @Override
                 public boolean accepts(EventType type) {
-                    return type == EventType.CAMPAIGN_CHANGED;
+                    return type == EventType.CONTACT_RULE_OVERRIDDEN;
                 }
 
                 @Override

@@ -41,14 +41,10 @@ test('note reminders and callbacks are due on their day and stay overdue until d
       { noteId: 'n-late', clientId: 'c2', clientName: 'Amelia Tan', body: 'Send the comparison', remindOn: '2026-10-10' },
       { noteId: 'n-future', clientId: 'c3', clientName: 'Ben Tan', body: 'Later', remindOn: '2026-11-05' },
     ],
+    clients: [{ ...client('c4', 'Arjun', '1980-06-01'), lastName: 'Pillai' }],
     queue: [
-      {
-        itemId: 'cb-7',
-        kind: 'CALLBACK',
-        dueAt: '2026-11-02T02:00:00Z',
-        campaign: null,
-        client: { clientId: 'c4', displayName: 'Arjun Pillai' },
-      },
+      { itemId: 'cb-7', kind: 'CALLBACK', dueAt: '2026-11-02T02:00:00Z', overdue: false, whyInQueue: '', client: { clientId: 'c4' } },
+      { itemId: 'cb-8', kind: 'CALLBACK', dueAt: '2026-11-02T02:00:00Z', overdue: false, whyInQueue: '', client: { clientId: 'not-mine' } },
     ],
   });
   assert.deepEqual(

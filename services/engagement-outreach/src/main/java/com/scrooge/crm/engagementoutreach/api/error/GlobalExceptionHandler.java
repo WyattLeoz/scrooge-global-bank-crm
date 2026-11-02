@@ -2,25 +2,16 @@ package com.scrooge.crm.engagementoutreach.api.error;
 
 import com.scrooge.crm.engagementoutreach.domain.access.ClientAccessUnavailableException;
 import com.scrooge.crm.engagementoutreach.domain.access.ClientNotFoundException;
-import com.scrooge.crm.engagementoutreach.domain.admin.AdminValidationException;
-import com.scrooge.crm.engagementoutreach.domain.admin.AlreadyClosedException;
-import com.scrooge.crm.engagementoutreach.domain.admin.ClosureNotFoundException;
-import com.scrooge.crm.engagementoutreach.domain.admin.IllegalCampaignTransitionException;
-import com.scrooge.crm.engagementoutreach.domain.admin.StaleVersionException;
-import com.scrooge.crm.engagementoutreach.domain.campaign.criteria.CriteriaException;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import com.scrooge.crm.engagementoutreach.domain.access.ForbiddenOperationException;
 import com.scrooge.crm.engagementoutreach.domain.attempt.AttemptValidationException;
-import com.scrooge.crm.engagementoutreach.domain.attempt.CallbackNotFoundException;
 import com.scrooge.crm.engagementoutreach.domain.attempt.ContactHardBlockException;
 import com.scrooge.crm.engagementoutreach.domain.attempt.ContactRuleViolationException;
 import com.scrooge.crm.engagementoutreach.domain.attempt.IdempotencyKeyReusedException;
 import com.scrooge.crm.engagementoutreach.domain.attempt.RateLimitExceededException;
-import com.scrooge.crm.engagementoutreach.domain.queue.CampaignNotFoundException;
 import com.scrooge.crm.engagementoutreach.domain.rules.RuleViolation;
-import java.time.Instant;
-import com.scrooge.crm.engagementoutreach.domain.access.ForbiddenOperationException;
 import jakarta.validation.ConstraintViolationException;
 import java.net.URI;
+import java.time.Instant;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,70 +49,17 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.NOT_FOUND, "client-not-found", "No such client");
     }
 
-    /** Criteria or product fit that is not valid: 400 with an RFC 6901 pointer into the request body. */
-    @ExceptionHandler(CriteriaException.class)
-    ProblemDetail invalidCriteria(CriteriaException exception) {
-        ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "invalid-criteria", exception.getMessage());
-        problem.setProperty("pointer", exception.pointer());
-        return problem;
-    }
-
-    @ExceptionHandler(AdminValidationException.class)
-    ProblemDetail invalidAdminRequest(AdminValidationException exception) {
-        ProblemDetail problem = problem(HttpStatus.UNPROCESSABLE_CONTENT, "validation-failed", "The request is invalid");
-        problem.setProperty("fields", exception.violations().stream()
-                .map(v -> new FieldProblem(v.field(), v.message())).toList());
-        return problem;
-    }
-
-    /** Someone else saved the campaign first: reload, then edit again. */
-    @ExceptionHandler({StaleVersionException.class, ObjectOptimisticLockingFailureException.class})
-    ProblemDetail staleVersion(RuntimeException exception) {
-        return problem(HttpStatus.CONFLICT, "stale-version", "The campaign changed since it was loaded");
-    }
-
-    @ExceptionHandler(IllegalCampaignTransitionException.class)
-    ProblemDetail illegalTransition(IllegalCampaignTransitionException exception) {
-        return problem(HttpStatus.CONFLICT, "illegal-transition", exception.getMessage());
-    }
-
-    @ExceptionHandler(AlreadyClosedException.class)
-    ProblemDetail alreadyClosed(AlreadyClosedException exception) {
-        return problem(HttpStatus.CONFLICT, "already-closed", "The client is already closed to outreach");
-    }
-
-    @ExceptionHandler(ClosureNotFoundException.class)
-    ProblemDetail closureNotFound(ClosureNotFoundException exception) {
-        return problem(HttpStatus.NOT_FOUND, "closure-not-found", "No such closure for this client");
-    }
-
-    /** Client Management could not decide a write: fail closed, nothing written (spec §23.2). */
+    /** Client Management could not decide: fail closed, nothing read or written. */
     @ExceptionHandler(ClientAccessUnavailableException.class)
     ResponseEntity<ProblemDetail> clientAccessUnavailable(ClientAccessUnavailableException exception) {
-        LOG.warn("Client access decision unavailable; refusing the write", exception);
+        LOG.warn("Client access decision unavailable; refusing the request", exception);
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .header(HttpHeaders.RETRY_AFTER, "5")
                 .body(problem(HttpStatus.SERVICE_UNAVAILABLE, "dependency-unavailable",
                         "A required service is temporarily unavailable; try again shortly"));
     }
 
-    @ExceptionHandler(com.scrooge.crm.engagementoutreach.domain.scope.PublishedDataUnavailableException.class)
-    ResponseEntity<ProblemDetail> staleClientFacts(RuntimeException exception) {
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header(HttpHeaders.RETRY_AFTER, "5")
-                .body(problem(HttpStatus.SERVICE_UNAVAILABLE, "client-facts-unavailable", "Fresh client facts are temporarily unavailable; try again shortly"));
-    }
-
-    @ExceptionHandler(CampaignNotFoundException.class)
-    ProblemDetail campaignNotFound(CampaignNotFoundException exception) {
-        return problem(HttpStatus.NOT_FOUND, "campaign-not-found", "No such campaign");
-    }
-
-    @ExceptionHandler(CallbackNotFoundException.class)
-    ProblemDetail callbackNotFound(CallbackNotFoundException exception) {
-        return problem(HttpStatus.NOT_FOUND, "callback-not-found", "No such callback");
-    }
-
-    /** The request is well-formed but its values are not acceptable (spec §9 validation). */
+    /** The request is well-formed but its values are not acceptable. */
     @ExceptionHandler(AttemptValidationException.class)
     ProblemDetail invalidAttempt(AttemptValidationException exception) {
         ProblemDetail problem = problem(HttpStatus.UNPROCESSABLE_CONTENT, "validation-failed", "The attempt is invalid");
@@ -130,7 +68,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return problem;
     }
 
-    /** Contacting a closed or inactive client outbound: never allowed, cannot be acknowledged (ADR 0005). */
+    /** Contacting a closed client outbound: never allowed, cannot be acknowledged. */
     @ExceptionHandler(ContactHardBlockException.class)
     ProblemDetail hardBlock(ContactHardBlockException exception) {
         ProblemDetail problem = problem(HttpStatus.UNPROCESSABLE_CONTENT, "contact-hard-block",

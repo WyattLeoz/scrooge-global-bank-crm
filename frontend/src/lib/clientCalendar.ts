@@ -44,6 +44,16 @@ export function sgDate(instant: string | Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Singapore', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 }
 
+/** The instant a Singapore calendar day ends (Singapore has no daylight saving), for the callbacks due by then. */
+export function endOfSgDay(date: string): string {
+  return new Date(Date.parse(`${date}T00:00:00+08:00`) + 86_400_000).toISOString();
+}
+
+/** The Agent's clients by id, with the name the app shows. Deleted clients are left out. */
+export function clientNames(clients: Client[]): Map<string, string> {
+  return new Map(clients.filter((c) => c.lifecycle !== 'DELETED').map((c) => [c.clientId, `${c.firstName} ${c.lastName}`]));
+}
+
 /** Birthdays, milestone ages and round years with the bank between from and to, inclusive. */
 export function clientMoments(clients: Client[], from: string, to: string): Moment[] {
   const moments: Moment[] = [];
@@ -88,20 +98,28 @@ export function clientMoments(clients: Client[], from: string, to: string): Mome
   return sortMoments(moments);
 }
 
-/** Open callbacks from the outreach queue, on the day they are due. */
-export function callbackMoments(items: QueueItem[]): Moment[] {
+/**
+ * Open callbacks from the outreach queue, on the day they are due. Outreach sends no names, so each takes the client's
+ * name from the Agent's own clients; a callback for a client not among them is left out.
+ */
+export function callbackMoments(items: QueueItem[], clients: Client[]): Moment[] {
+  const names = clientNames(clients);
   return sortMoments(
-    items
-      .filter((item) => item.kind === 'CALLBACK' && item.dueAt)
-      .map((item) => ({
-        id: `callback:${item.itemId}`,
-        date: sgDate(item.dueAt as string),
-        kind: 'CALLBACK' as const,
-        clientId: item.client.clientId,
-        clientName: item.client.displayName,
-        title: item.campaign ? `Callback · ${item.campaign.name}` : 'Callback',
-        href: `/app/clients/${item.client.clientId}?tab=contacts`,
-      })),
+    items.flatMap((item) => {
+      const clientName = names.get(item.client.clientId);
+      if (!clientName) return [];
+      return [
+        {
+          id: `callback:${item.itemId}`,
+          date: sgDate(item.dueAt),
+          kind: 'CALLBACK' as const,
+          clientId: item.client.clientId,
+          clientName,
+          title: 'Callback',
+          href: `/app/clients/${item.client.clientId}?tab=contacts`,
+        },
+      ];
+    }),
   );
 }
 

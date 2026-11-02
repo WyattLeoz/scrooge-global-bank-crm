@@ -21,7 +21,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** Spec §21.2 A06: an agent may log only so many attempts a minute. The limit is lowered to 2 here. */
+/** An Agent may log only so many attempts a minute. The limit is lowered to 2 here. */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
         "crm.outreach.demo.seed-on-startup=true",

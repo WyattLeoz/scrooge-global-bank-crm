@@ -49,8 +49,6 @@ class LocalValidationWorkspaceIT {
 
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
-    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
-    @Autowired tools.jackson.databind.ObjectMapper mapper;
     @Autowired com.scrooge.crm.clientmanagement.domain.promotion.AssignmentGuardPort assignments;
 
     @BeforeEach
@@ -69,22 +67,28 @@ class LocalValidationWorkspaceIT {
     }
 
     @Test
-    void fixtureResetPreservesPermanentReceiptsAndUnexpiredExportPages() throws Exception {
+    void fixtureResetLeavesTheRetiredOutreachExportTables() throws Exception {
         mvc.perform(post("/local-validation/v1/seed")
                 .header(LocalIdentityAuthenticationFilter.HEADER, "agent.active-assigned")).andExpect(status().isOk());
-        var exports = new com.scrooge.crm.clientmanagement.infrastructure.outreach.JdbcOutreachSnapshotStore(
-                jdbc, transactions, java.time.Clock.systemUTC(), mapper);
-        UUID key = UUID.randomUUID();
-        var manifest = exports.capture(ENTITY, "reset-test-machine", key).manifest();
-        var page = exports.page(ENTITY, "reset-test-machine", manifest.snapshotId(), null, 100);
-        assertThat(page.items()).isNotEmpty();
+        UUID snapshot = UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO outreach_snapshot_receipt (snapshot_id, legal_entity_id, caller_id, idempotency_key,
+                schema_version, captured_at, expires_at, total_clients)
+            VALUES (?, ?, 'reset-test-machine', ?, 1, now(), now() + interval '24 hours', 1)
+            """, snapshot, ENTITY, UUID.randomUUID());
+        jdbc.update("""
+            INSERT INTO outreach_snapshot_client (snapshot_id, client_id, page_cursor, payload)
+            VALUES (?, ?, ?, '{}'::jsonb)
+            """, snapshot, UUID.randomUUID(), UUID.randomUUID());
         mvc.perform(post("/local-validation/v1/reset")
                 .header(LocalIdentityAuthenticationFilter.HEADER, "agent.active-assigned")
                 .contentType("application/json").content("{\"confirm\":true,\"reason\":\"isolated regression test\"}"))
                 .andExpect(status().isOk());
         assertThat(count("client")).isZero();
-        assertThat(exports.capture(ENTITY, "reset-test-machine", key).manifest()).isEqualTo(manifest);
-        assertThat(exports.page(ENTITY, "reset-test-machine", manifest.snapshotId(), null, 100)).isEqualTo(page);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outreach_snapshot_client WHERE snapshot_id = ?",
+                Long.class, snapshot)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outreach_snapshot_receipt WHERE snapshot_id = ?",
+                Long.class, snapshot)).isEqualTo(1L);
     }
 
     @Test

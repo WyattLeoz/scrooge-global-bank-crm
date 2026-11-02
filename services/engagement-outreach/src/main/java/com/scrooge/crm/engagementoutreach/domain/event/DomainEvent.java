@@ -11,7 +11,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * An event in the outbox, written in the same transaction as the change it describes. Each
- * subscriber gets its own {@link EventDelivery} row (spec §12.1).
+ * subscriber gets its own {@link EventDelivery} row.
  */
 @Entity
 @Table(name = "domain_event")

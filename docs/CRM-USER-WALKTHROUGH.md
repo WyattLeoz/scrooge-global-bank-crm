@@ -31,9 +31,9 @@ services and approved test accounts are available.
 
 ## Campaigns and check-in workflows
 
-The Engagement & Outreach service still supports campaigns and AI-assisted check-in workflows, but
-the app no longer offers them: Agents work from Client Memory's follow-ups. Their service-level guides remain under
-[Engagement & Outreach](services/engagement-outreach/README.md).
+Campaigns and AI-assisted check-in workflows have been removed. Agents work from Client Memory's
+follow-ups, and [Engagement & Outreach](services/engagement-outreach/README.md) keeps only contact
+history and callbacks.
 
 ## Choose the right testing setup
 

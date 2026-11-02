@@ -14,7 +14,7 @@ The Python lake exporter produces a de-identified data lake every 15 minutes. Ad
 
 The AI notetaker is a preview that dev runs only while its `enable_notetaker` switch is on, and that has not yet been tried in a real call. The case service asks a self-hosted Vexa, inside the VPC, to send a bot into an Agent's Google Meet call once the Agent confirms the client agreed. Vexa sends the call's audio to the notetaker transcription service, which streams it to Amazon Transcribe in ap-southeast-1. Recording is off and no audio is kept. The transcript stays in Vexa's database until the meeting is debriefed, and at most 48 hours; the case service never stores it. See the [case service guide](../services/client-request-case-management/README.md#notetaker) and the [transcription service](../services/notetaker-transcription/README.md).
 
-Engagement & Outreach synchronizes client/account facts from Client Management for contact history, callbacks and deterministic campaign targeting. Its application is implemented; live deployment acceptance is tracked separately from local verification.
+Engagement & Outreach owns contact history and callbacks. It reads client ownership from Client Management on each request and keeps no copy of Client Management's client facts. Its application is implemented; live deployment acceptance is tracked separately from local verification.
 
 ## Access and ownership
 

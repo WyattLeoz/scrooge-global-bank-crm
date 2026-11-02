@@ -98,26 +98,18 @@ class OpenApiIT {
     }
 
     @Test
-    void publishedAndRunningSnapshotContractDescribeExactRoutesScopeAndMinimalFields() throws Exception {
+    void publishedAndRunningContractsNoLongerOfferTheOutreachSnapshotExport() throws Exception {
         var running = objectMapper.readTree(mvc.get().uri("/v3/api-docs").exchange().getResponse().getContentAsString());
         var published = objectMapper.readTree(Files.readString(Path.of("openapi/client-management-v1.json")));
-        String base = "/internal/v1/outreach-client-snapshots";
         for (var contract : java.util.List.of(running, published)) {
-            for (var route : java.util.Map.of(base, "post", base + "/{snapshotId}", "get",
-                    base + "/{snapshotId}/clients", "get").entrySet()) {
-                var operation = contract.path("paths").path(route.getKey()).path(route.getValue());
-                assertThat(operation.path("security").get(0).path("bearerAuth").get(0).asString())
-                        .isEqualTo("client-management/outreach-facts.read");
-                assertThat(operation.path("responses").has("410")).isTrue();
-                assertThat(operation.path("responses").has("503")).isTrue();
-            }
-            assertThat(contract.path("paths").path(base).path("post").path("responses").has("201")).isTrue();
-            var facts = contract.path("components").path("schemas").path("OutreachClientFacts");
-            assertThat(facts.path("properties").propertyNames()).containsExactlyInAnyOrder("clientId", "legalEntityId",
-                    "owningAgentId", "displayName", "dateOfBirth", "relationshipStart", "clientLifecycle",
-                    "verificationStatus", "accountTypes", "activeAccountCount", "totalInitialDeposit");
-            assertThat(facts.path("properties").path("totalInitialDeposit").path("type").asString()).isEqualTo("string");
-            assertThat(facts.path("required").size()).isEqualTo(11);
+            assertThat(contract.path("paths").propertyNames())
+                    .noneMatch(path -> path.startsWith("/internal/v1/outreach-client-snapshots"));
+            assertThat(contract.path("components").path("schemas").propertyNames())
+                    .doesNotContain("OutreachSnapshotManifest", "OutreachSnapshotPage", "OutreachClientFacts");
+            assertThat(contract.toString()).doesNotContain("client-management/outreach-facts.read");
+            var action = contract.path("components").path("schemas").path("ClientAccessDecisionRequest")
+                    .path("properties").path("action").path("enum");
+            assertThat(action.toString()).contains("\"RECORD_OUTREACH\"", "\"READ_OUTREACH_HISTORY\"");
         }
     }
 

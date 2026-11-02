@@ -1,20 +1,41 @@
 package com.scrooge.crm.engagementoutreach.domain.attempt;
 
-import java.util.Collection;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
+/**
+ * Callbacks in one legal entity. A row the previous release wrote has no legal entity and counts
+ * as the configured one ({@code coalesce}).
+ */
 public interface ScheduledCallbackRepository extends JpaRepository<ScheduledCallback, UUID> {
 
-    @org.springframework.data.jpa.repository.Query("select cb from ScheduledCallback cb, ClientProfileSnapshot s where cb.callbackId = :id and s.clientId = cb.clientId and s.legalEntityId = :#{@outreachEntity.entity()} and (cb.campaignId is null or exists (select c from Campaign c where c.campaignId = cb.campaignId and c.legalEntityId = :#{@outreachEntity.entity()}))")
-    Optional<ScheduledCallback> findById(UUID id);
+    /** The client's callback in this status; at most one is OPEN (uq_callback_one_open). */
+    @Query("""
+            select cb from ScheduledCallback cb
+            where cb.clientId = :clientId and cb.status = :status and coalesce(cb.legalEntityId, :entity) = :entity""")
+    List<ScheduledCallback> findForClient(UUID clientId, CallbackStatus status, String entity);
 
-    /** A client has at most one OPEN callback (uq_callback_one_open). */
-    @org.springframework.data.jpa.repository.Query("select cb from ScheduledCallback cb, ClientProfileSnapshot s where s.clientId = cb.clientId and s.legalEntityId = :#{@outreachEntity.entity()} and (cb.campaignId is null or exists (select c from Campaign c where c.campaignId = cb.campaignId and c.legalEntityId = :#{@outreachEntity.entity()})) and cb.clientId = :clientId and cb.status = :status")
-    Optional<ScheduledCallback> findByClientIdAndStatus(UUID clientId, CallbackStatus status);
+    default Optional<ScheduledCallback> findOpen(UUID clientId, String entity) {
+        return findForClient(clientId, CallbackStatus.OPEN, entity).stream().findFirst();
+    }
 
-    @org.springframework.data.jpa.repository.Query("select cb from ScheduledCallback cb, ClientProfileSnapshot s where s.clientId = cb.clientId and s.legalEntityId = :#{@outreachEntity.entity()} and (cb.campaignId is null or exists (select c from Campaign c where c.campaignId = cb.campaignId and c.legalEntityId = :#{@outreachEntity.entity()})) and cb.clientId in :clientIds and cb.status = :status")
-    List<ScheduledCallback> findByStatusAndClientIdIn(CallbackStatus status, Collection<UUID> clientIds);
+    /** One Agent's callbacks in this status due before {@code until}, soonest first (ix_callback_agent_due). */
+    @Query("""
+            select cb from ScheduledCallback cb
+            where cb.agentId = :agentId and cb.status = :status and cb.dueAt < :until
+              and coalesce(cb.legalEntityId, :entity) = :entity
+            order by cb.dueAt, cb.callbackId""")
+    List<ScheduledCallback> findDueBefore(String agentId, CallbackStatus status, Instant until, String entity,
+            Pageable page);
+
+    @Query("""
+            select count(cb) from ScheduledCallback cb
+            where cb.agentId = :agentId and cb.status = :status and cb.dueAt < :until
+              and coalesce(cb.legalEntityId, :entity) = :entity""")
+    long countDueBefore(String agentId, CallbackStatus status, Instant until, String entity);
 }

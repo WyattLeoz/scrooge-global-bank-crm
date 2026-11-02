@@ -34,25 +34,18 @@ public class IntegrationClients {
 
     public static final String AUTHORIZATION = "user-management";
     public static final String AUDIT = "user-management-audit";
-    public static final String CLIENT_FACTS = "client-management-facts";
     public static final String CLIENT_ACCESS = "client-management";
     public static final String MACHINE_PRINCIPAL = "engagement-outreach-service";
 
     private final IntegrationProperties properties;
-    private final java.util.concurrent.ExecutorService factsExecutor = new java.util.concurrent.ThreadPoolExecutor(
-            1, 1, 0, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.ArrayBlockingQueue<>(16),
-            Thread.ofPlatform().daemon(true).name("snapshot-http-", 0).factory(),
-            new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
     private final OAuth2AuthorizedClientManager tokens;
-    private final InMemoryOAuth2AuthorizedClientService authorized;
 
     public IntegrationClients(IntegrationProperties properties) {
         this.properties = properties.requireComplete();
         var registrations = new InMemoryClientRegistrationRepository(
                 registration(AUTHORIZATION, properties.authorizationScope()),
                 registration(AUDIT, properties.auditScope()),
-                registration(CLIENT_ACCESS, properties.clientAccessScope()),
-                registration(CLIENT_FACTS, "client-management/outreach-facts.read"));
+                registration(CLIENT_ACCESS, properties.clientAccessScope()));
         RestClientClientCredentialsTokenResponseClient tokenClient = new RestClientClientCredentialsTokenResponseClient();
         tokenClient.setRestClient(RestClient.builder()
                 .requestFactory(requestFactory(Duration.ofMillis(500), Duration.ofSeconds(2)))
@@ -62,16 +55,12 @@ public class IntegrationClients {
                         .addCustomConverter(new OAuth2AccessTokenResponseHttpMessageConverter()))
                 .defaultStatusHandler(new OAuth2ErrorResponseErrorHandler())
                 .build());
-        this.authorized = new InMemoryOAuth2AuthorizedClientService(registrations);
-        var manager = new AuthorizedClientServiceOAuth2AuthorizedClientManager(registrations, authorized);
+        var manager = new AuthorizedClientServiceOAuth2AuthorizedClientManager(registrations,
+                new InMemoryOAuth2AuthorizedClientService(registrations));
         manager.setAuthorizedClientProvider(OAuth2AuthorizedClientProviderBuilder.builder()
                 .clientCredentials(configurer -> configurer.accessTokenResponseClient(tokenClient))
                 .build());
         this.tokens = manager;
-    }
-
-    public void invalidateFactsToken() {
-        authorized.removeAuthorizedClient(CLIENT_FACTS, MACHINE_PRINCIPAL);
     }
 
     public IntegrationProperties properties() {
@@ -85,20 +74,6 @@ public class IntegrationClients {
     public RestClient clientManagement(ResiliencePolicy policy) {
         return client(properties.clientManagementBaseUrl(), policy);
     }
-
-    public RestClient clientFacts() {
-        var oauth = new OAuth2ClientHttpRequestInterceptor(tokens);
-        oauth.setPrincipalResolver(new RequestAttributePrincipalResolver());
-        var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(500)).followRedirects(HttpClient.Redirect.NEVER)
-                .executor(factsExecutor).build());
-        factory.setReadTimeout(Duration.ofSeconds(2));
-        return RestClient.builder().baseUrl(properties.clientManagementBaseUrl())
-                .requestFactory(factory).requestInterceptor(oauth).build();
-    }
-
-    @jakarta.annotation.PreDestroy
-    public void closeFactsExecutor() { factsExecutor.shutdownNow(); }
 
     private RestClient client(String baseUrl, ResiliencePolicy policy) {
         OAuth2ClientHttpRequestInterceptor oauth = new OAuth2ClientHttpRequestInterceptor(tokens);

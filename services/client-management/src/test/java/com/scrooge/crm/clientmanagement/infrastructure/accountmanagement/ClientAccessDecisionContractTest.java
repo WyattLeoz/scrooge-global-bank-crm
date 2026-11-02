@@ -30,10 +30,11 @@ class ClientAccessDecisionContractTest {
             "clientId", "requestingActorId", "legalEntityId", "action"
         );
         Schema<?> action = (Schema<?>) request.getProperties().get("action");
-        // Phase 3 added the three transaction read actions to the shared access-decision vocabulary.
+        // Phase 3 added the three transaction read actions to the shared access-decision vocabulary;
+        // Outreach asks for RECORD_OUTREACH and READ_OUTREACH_HISTORY.
         assertThat(action.getEnum()).extracting(Object::toString)
             .containsExactlyInAnyOrder(
-                "READ_ACCOUNTS", "DELETE_ACCOUNT", "RECORD_OUTREACH",
+                "READ_ACCOUNTS", "DELETE_ACCOUNT", "RECORD_OUTREACH", "READ_OUTREACH_HISTORY",
                 "READ_CLIENT_TRANSACTIONS", "READ_ACCOUNT_TRANSACTIONS", "READ_TRANSACTION");
 
         var response = api.getComponents().getSchemas().get("ClientAccessDecisionResponse");

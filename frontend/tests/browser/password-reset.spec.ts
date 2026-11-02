@@ -97,6 +97,8 @@ test('successful reset clears a previously authenticated local session', async (
       },
     }),
   );
+  // The Agent's reminders sit under /clients too; added later, so this route wins over the client list above.
+  await page.route('**/api/v1/clients/reminders**', (route) => route.fulfill({ json: { notes: [], states: [] } }));
   await page.goto('/sign-in');
   await page.evaluate(() =>
     sessionStorage.setItem(
@@ -145,6 +147,8 @@ test('an idle Agent is sent to sign-in when their session is revoked, without re
       json: { items: [], page: { page: 0, size: 20, totalElements: 0, totalPages: 0 } },
     }),
   );
+  // The Agent's reminders sit under /clients too; added later, so this route wins over the client list above.
+  await page.route('**/api/v1/clients/reminders**', (route) => route.fulfill({ json: { notes: [], states: [] } }));
   await page.goto('/sign-in');
   await page.evaluate(() =>
     sessionStorage.setItem(

@@ -2,7 +2,7 @@ import type { ClientCases, OpenClientCase } from '@/api/clientRequests';
 import type { QueueItem } from '@/api/outreachTypes';
 import type { NoteReminderResponse, ReminderStateResponse } from '@/api/schema';
 import type { Client } from '@/api/types';
-import { sgDate } from './clientCalendar';
+import { clientNames, sgDate } from './clientCalendar';
 import { addDays, buildReminders, type Reminder, type ReminderKind } from './reminders';
 
 /**
@@ -72,9 +72,8 @@ function fromReminder(r: Reminder): FollowUpReason {
   };
 }
 
-/** A callback within the week; anything else in Outreach's queue is campaign work and not a follow-up. */
+/** A callback within the week. */
 function fromCallback(item: QueueItem, today: string): FollowUpReason | null {
-  if (item.kind !== 'CALLBACK' || !item.dueAt) return null;
   const date = sgDate(item.dueAt);
   if (date > addDays(today, WEEK_DAYS)) return null;
   return {
@@ -92,11 +91,13 @@ const pressing = (a: FollowUpReason, b: FollowUpReason) => ORDER[a.column] - ORD
 
 /**
  * Every client to follow up with this week, most pressing first. Client memory reasons show up to a week ahead; done
- * ones are left out, and snoozed ones until their day.
+ * ones are left out, and snoozed ones until their day. Outreach sends callbacks without names, so each takes its
+ * client's name from the Agent's own clients, and one for a client not among them is left out.
  */
 export function buildFollowUps(input: {
   today: string;
   clients: Client[];
+  /** Open callbacks from Engagement & Outreach; empty when it can't be reached. */
   queue: QueueItem[];
   notes: NoteReminderResponse[];
   states: ReminderStateResponse[];
@@ -113,9 +114,11 @@ export function buildFollowUps(input: {
     reasons.set(clientId, [...(reasons.get(clientId) ?? []), reason]);
   };
   for (const r of memory) add(r.clientId, r.clientName, fromReminder(r));
+  const mine = clientNames(input.clients);
   for (const item of input.queue) {
+    const name = mine.get(item.client.clientId);
     const reason = fromCallback(item, input.today);
-    if (reason) add(item.client.clientId, item.client.displayName, reason);
+    if (name && reason) add(item.client.clientId, name, reason);
   }
   return [...reasons.entries()]
     .map(([clientId, list]) => {

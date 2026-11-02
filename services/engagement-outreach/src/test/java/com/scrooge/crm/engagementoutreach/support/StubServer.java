@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 /**
  * A tiny HTTP server standing in for Cognito's token endpoint, User Management and Client
@@ -23,7 +24,7 @@ public final class StubServer implements AutoCloseable {
     public static final String TOKEN_PATH = "/oauth2/token";
 
     private final HttpServer server;
-    private final Map<String, Response> responses = new ConcurrentHashMap<>();
+    private final Map<String, Function<String, Response>> responses = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> hits = new ConcurrentHashMap<>();
     private final Map<String, List<String>> bodies = new ConcurrentHashMap<>();
 
@@ -36,9 +37,10 @@ public final class StubServer implements AutoCloseable {
         server.createContext("/", exchange -> {
             String path = exchange.getRequestURI().getPath();
             hits.computeIfAbsent(path, p -> new AtomicInteger()).incrementAndGet();
-            bodies.computeIfAbsent(path, p -> new CopyOnWriteArrayList<>())
-                    .add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            Response response = responses.getOrDefault(path, new Response(404, "{}", Duration.ZERO));
+            String request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            bodies.computeIfAbsent(path, p -> new CopyOnWriteArrayList<>()).add(request);
+            Response response = responses.getOrDefault(path, body -> new Response(404, "{}", Duration.ZERO))
+                    .apply(request);
             try {
                 Thread.sleep(response.delay().toMillis());
             } catch (InterruptedException e) {
@@ -72,7 +74,13 @@ public final class StubServer implements AutoCloseable {
     }
 
     public StubServer answer(String path, int status, String body, Duration delay) {
-        responses.put(path, new Response(status, body, delay));
+        Response response = new Response(status, body, delay);
+        return respond(path, request -> response);
+    }
+
+    /** Answers from the request body, e.g. to echo what was asked. */
+    public StubServer respond(String path, Function<String, Response> responder) {
+        responses.put(path, responder);
         return this;
     }
 

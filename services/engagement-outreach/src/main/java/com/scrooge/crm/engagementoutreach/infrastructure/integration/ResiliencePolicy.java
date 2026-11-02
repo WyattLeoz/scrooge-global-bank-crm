@@ -7,7 +7,7 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import java.time.Duration;
 
 /**
- * One dependency's timeouts, circuit breaker and bulkhead (spec §23.2). No retries on the request
+ * One dependency's timeouts, circuit breaker and bulkhead. No retries on the request
  * path: the budget is too small, and callers retry idempotently.
  *
  * @param window the breaker judges the last {@code window} calls

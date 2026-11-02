@@ -16,6 +16,7 @@ import {
   type MomentKind,
   callbackMoments,
   clientMoments,
+  endOfSgDay,
   monthGrid,
   noteMoments,
   sgDate,
@@ -32,6 +33,8 @@ const DOT: Record<MomentKind, string> = {
   NOTE: 'bg-slate-500',
 };
 const KINDS: MomentKind[] = ['BIRTHDAY', 'MILESTONE', 'ANNIVERSARY', 'CALLBACK', 'NOTE'];
+/** The most callbacks Engagement & Outreach returns in one request. */
+const QUEUE_LIMIT = 200;
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const dayLabel = (date: string) =>
@@ -67,16 +70,21 @@ export function CalendarPage() {
   const dayPanel = useRef<HTMLElement>(null);
   const [view, setView] = useState<'month' | 'list'>('month');
   const clients = useQuery({ queryKey: ['calendar', 'clients'], queryFn: allMyClients });
-  const queue = useQuery({ queryKey: ['calendar', 'outreach-queue'], queryFn: () => outreach.today({ limit: 100 }) });
 
   const weeks = monthGrid(month);
   const from = weeks[0][0].date;
   const to = weeks[weeks.length - 1][6].date;
+  // Open callbacks due by the last day the grid shows; overdue ones come first, so ask for the most the service allows.
+  const until = endOfSgDay(to);
+  const queue = useQuery({
+    queryKey: ['calendar', 'outreach-queue', until],
+    queryFn: () => outreach.queue({ until, limit: QUEUE_LIMIT }),
+  });
   const reminders = useQuery({ queryKey: ['reminders', from, to], queryFn: () => clientManagement.reminders(from, to) });
   const byDate = useMemo(() => {
     const moments = sortMoments([
       ...clientMoments(clients.data ?? [], from, to),
-      ...callbackMoments(queue.data?.items ?? []).filter((m) => m.date >= from && m.date <= to),
+      ...callbackMoments(queue.data?.items ?? [], clients.data ?? []).filter((m) => m.date >= from && m.date <= to),
       ...noteMoments(reminders.data?.notes ?? []),
     ]);
     const grouped = new Map<string, Moment[]>();

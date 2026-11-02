@@ -39,7 +39,9 @@ public class ClientAccessDecisionController {
     @Operation(
         operationId = "decideClientAccess",
         summary = "Decide whether an actor may access accounts for a client",
-        description = "Checks client ownership, legal entity and lifecycle without returning PII.",
+        description = "Checks client ownership, legal entity and lifecycle without returning PII. "
+            + "The Outreach machine identity may ask only for RECORD_OUTREACH or READ_OUTREACH_HISTORY "
+            + "in its own legal entity, and no other caller may ask for those two actions.",
         security = @SecurityRequirement(
             name = OpenApiConfig.BEARER_AUTH,
             scopes = {"client-management/internal.access"}
@@ -78,7 +80,8 @@ public class ClientAccessDecisionController {
         ),
         @ApiResponse(
             responseCode = "403",
-            description = "Token lacks client-management/internal.access scope",
+            description = "Token lacks client-management/internal.access scope, or the caller may not ask "
+                + "for this action or legal entity",
             content = @Content(
                 mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                 schema = @Schema(ref = "#/components/schemas/Problem")
@@ -88,13 +91,13 @@ public class ClientAccessDecisionController {
     public ClientAccessDecisionResponse decide(@Valid @RequestBody ClientAccessDecisionRequest request,
             Authentication authentication) {
         Object caller = authentication == null ? null : authentication.getPrincipal();
+        boolean outreachAction = ClientAccessAction.OUTREACH.contains(request.action());
         if (caller instanceof OutreachMachineIdentity machine) {
-            if (request.action() != ClientAccessAction.RECORD_OUTREACH
-                    || !machine.legalEntityId().equals(request.legalEntityId())) {
+            if (!outreachAction || !machine.legalEntityId().equals(request.legalEntityId())) {
                 throw new ClientForbiddenException();
             }
-        } else if (request.action() == ClientAccessAction.RECORD_OUTREACH) {
-            // This new action is reserved for the dedicated outreach machine caller.
+        } else if (outreachAction) {
+            // Outreach actions are reserved for the dedicated outreach machine caller.
             throw new ClientForbiddenException();
         }
         return ClientAccessDecisionResponse.from(decisions.decide(

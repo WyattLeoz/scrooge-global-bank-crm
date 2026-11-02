@@ -13,13 +13,13 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Writes a domain event and one PENDING delivery per interested subscriber, in the caller's
- * transaction (transactional outbox, spec §12.1). If the business change rolls back, so does the
+ * transaction (transactional outbox). If the business change rolls back, so does the
  * event; if it commits, the event will be delivered. It cannot be called outside a transaction.
  */
 @Component
 public class DomainEventPublisher {
 
-    /** Attempt notes are free text about a person; they never leave the service (spec §12). */
+    /** Attempt notes are free text about a person; they never leave the service. */
     static final String FORBIDDEN_KEY = "notes";
     private static final String NO_CORRELATION = "none";
 
@@ -39,7 +39,7 @@ public class DomainEventPublisher {
     }
 
     /**
-     * @param clientId null for events not about one client (campaign changes)
+     * @param clientId the client the event is about
      * @param actorId a CRM user id, or {@code system:...}
      * @param payload plain values only; must not contain {@code notes} at any depth
      */

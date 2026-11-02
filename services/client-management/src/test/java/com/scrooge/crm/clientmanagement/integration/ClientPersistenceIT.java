@@ -54,12 +54,15 @@ class ClientPersistenceIT {
         clients.deleteAll();
     }
 
-    @Test
-    void outreachDecisionTracksPersistedOwnershipEntityReassignmentAndDeletion() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(
+            value = com.scrooge.crm.clientmanagement.domain.security.ClientAccessAction.class,
+            names = {"RECORD_OUTREACH", "READ_OUTREACH_HISTORY"})
+    void outreachDecisionTracksPersistedOwnershipEntityReassignmentAndDeletion(
+            com.scrooge.crm.clientmanagement.domain.security.ClientAccessAction action) {
         Client saved = clients.saveAndFlush(client("entity-sg", "agent-1", "outreach@example.com", "+6581234567"));
         var decisions = new com.scrooge.crm.clientmanagement.domain.security.ClientAccessDecisionService(
                 clients, java.time.Clock.systemUTC());
-        var action = com.scrooge.crm.clientmanagement.domain.security.ClientAccessAction.RECORD_OUTREACH;
         UUID id = saved.clientId().value();
         assertThat(decisions.decide(id, "agent-1", "entity-sg", action).allowed()).isTrue();
         assertThat(decisions.decide(id, "agent-2", "entity-sg", action).allowed()).isFalse();

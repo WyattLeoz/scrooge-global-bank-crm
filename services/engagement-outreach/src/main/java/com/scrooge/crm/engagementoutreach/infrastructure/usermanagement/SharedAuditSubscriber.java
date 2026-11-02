@@ -8,6 +8,7 @@ import com.scrooge.crm.engagementoutreach.domain.event.DeliveryResult;
 import com.scrooge.crm.engagementoutreach.domain.event.DomainEvent;
 import com.scrooge.crm.engagementoutreach.domain.event.EventSubscriberPort;
 import com.scrooge.crm.engagementoutreach.domain.event.EventType;
+import com.scrooge.crm.engagementoutreach.infrastructure.event.AuditActions;
 import com.scrooge.crm.engagementoutreach.infrastructure.integration.DependencyFailure;
 import com.scrooge.crm.engagementoutreach.infrastructure.integration.IntegrationClients;
 import com.scrooge.crm.engagementoutreach.infrastructure.integration.ResiliencePolicy;
@@ -22,7 +23,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 /**
- * Delivers domain events to the shared audit store in User Management (spec §12):
+ * Delivers domain events to the shared audit store in User Management:
  * {@code POST /internal/v1/audit-events} with the canonical ingest request client-management uses,
  * the payload encrypted with AES-GCM. {@code eventId} is the idempotency key, so redelivery is safe.
  *
@@ -88,22 +89,8 @@ public final class SharedAuditSubscriber implements EventSubscriberPort {
         return cipher;
     }
 
-    /** The §12 audit action names. Campaign changes split by what changed. */
     static String action(DomainEvent event) {
-        return switch (EventType.valueOf(event.getEventType())) {
-            case WORKFLOW_CHANGED -> "OUTREACH_WORKFLOW_CHANGED";
-            case WORKFLOW_RUN_CHANGED -> "OUTREACH_WORKFLOW_RUN_CHANGED";
-            case ATTEMPT_LOGGED -> "OUTREACH_ATTEMPT_LOGGED";
-            case CONTACT_RULE_OVERRIDDEN -> "CONTACT_RULE_OVERRIDDEN";
-            case ENGAGEMENT_STATE_CHANGED -> "ENGAGEMENT_STATE_CHANGED";
-            case CLIENT_OUTREACH_CLOSED -> "CLIENT_OUTREACH_CLOSED";
-            case CLIENT_OUTREACH_REOPENED -> "CLIENT_OUTREACH_REOPENED";
-            case CAMPAIGN_CHANGED -> switch (event.getPayload().path("change").asString("")) {
-                case "CREATED" -> "CAMPAIGN_CREATED";
-                case "STATUS_CHANGED" -> "CAMPAIGN_STATUS_CHANGED";
-                default -> "CAMPAIGN_UPDATED";
-            };
-        };
+        return AuditActions.of(event.getEventType(), event.getPayload());
     }
 
     /** Throws {@link DependencyFailure} for the statuses worth retrying, so the breaker counts them. */

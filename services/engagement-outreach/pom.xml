@@ -16,7 +16,7 @@
   <version>0.1.0-SNAPSHOT</version>
   <name>engagement-outreach</name>
   <description>Engagement and Outreach microservice for the Scrooge Global Bank CRM: contact attempts,
-    engagement state, campaign eligibility and agent call queues</description>
+    contact rules, callbacks and the Agent's call queue</description>
 
   <properties>
     <java.version>25</java.version>
@@ -50,20 +50,6 @@
   </dependencyManagement>
 
   <dependencies>
-    <!-- Normal AWS_PROFILE credential chain support for browser-based aws login sessions. -->
-    <dependency>
-      <groupId>software.amazon.awssdk</groupId><artifactId>signin</artifactId><version>2.54.17</version>
-      <exclusions><exclusion><groupId>software.amazon.awssdk</groupId><artifactId>netty-nio-client</artifactId></exclusion><exclusion><groupId>software.amazon.awssdk</groupId><artifactId>apache-client</artifactId></exclusion></exclusions>
-    </dependency>
-    <dependency>
-      <groupId>software.amazon.awssdk</groupId><artifactId>bedrockruntime</artifactId><version>2.54.17</version>
-      <exclusions><exclusion><groupId>software.amazon.awssdk</groupId><artifactId>netty-nio-client</artifactId></exclusion><exclusion><groupId>software.amazon.awssdk</groupId><artifactId>apache-client</artifactId></exclusion></exclusions>
-    </dependency>
-    <dependency>
-      <groupId>software.amazon.awssdk</groupId><artifactId>sesv2</artifactId><version>2.54.17</version>
-      <exclusions><exclusion><groupId>software.amazon.awssdk</groupId><artifactId>netty-nio-client</artifactId></exclusion><exclusion><groupId>software.amazon.awssdk</groupId><artifactId>apache-client</artifactId></exclusion></exclusions>
-    </dependency>
-    <dependency><groupId>software.amazon.awssdk</groupId><artifactId>url-connection-client</artifactId><version>2.54.17</version></dependency>
     <dependency>
       <groupId>software.amazon.awssdk</groupId>
       <artifactId>eventbridge</artifactId>
@@ -103,16 +89,6 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-oauth2-client</artifactId>
-    </dependency>
-
-    <!-- In-process cache for ACTIVE campaign definitions (spec §24.2). -->
-    <dependency>
-      <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-cache</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>com.github.ben-manes.caffeine</groupId>
-      <artifactId>caffeine</artifactId>
     </dependency>
 
     <!-- Circuit breakers and bulkheads for calls to other services (spec §23.2). Core modules only,
@@ -219,11 +195,8 @@
                 <rule>
                   <element>CLASS</element>
                   <includes>
-                    <include>com.scrooge.crm.engagementoutreach.domain.engagement.EngagementCalculator*</include>
                     <include>com.scrooge.crm.engagementoutreach.domain.rules.ContactRules*</include>
-                    <include>com.scrooge.crm.engagementoutreach.domain.campaign.criteria.*</include>
-                    <include>com.scrooge.crm.engagementoutreach.domain.campaign.scoring.*</include>
-                    <include>com.scrooge.crm.engagementoutreach.domain.campaign.scoring.factors.*</include>
+                    <include>com.scrooge.crm.engagementoutreach.domain.attempt.AttemptValidator*</include>
                   </includes>
                   <limits>
                     <limit>

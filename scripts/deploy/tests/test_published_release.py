@@ -108,7 +108,7 @@ class ResumeLatestTests(unittest.TestCase):
                 if name == "migrate" and failure:
                     raise RuntimeError("migration failed")
             stack.enter_context(patch.object(environment, "run_task", side_effect=task))
-            for name in ("seed_demo_data", "setup_lake", "seed_outreach_data", "check_lake_agent"):
+            for name in ("seed_demo_data", "setup_lake", "check_lake_agent"):
                 stack.enter_context(patch.object(environment, name))
             stack.enter_context(patch.object(environment, "rollout_services", side_effect=lambda *a, **kw: events.append(("rollout",))))
             stack.enter_context(patch.object(environment, "publish_frontend", side_effect=lambda *a: events.append(("frontend", a[-1]))))
@@ -130,7 +130,8 @@ class ResumeLatestTests(unittest.TestCase):
             self.assertTrue(variables["enable_case_gmail"])
             self.assertTrue(variables["enable_lake"])
             self.assertTrue(variables["enable_transaction_simulator"])
-            self.assertTrue(variables["enable_outreach_sync"])
+            # A release saved before the Outreach sync switch was removed still carries it; it is ignored.
+            self.assertNotIn("enable_outreach_sync", variables)
             self.assertEqual(variables["service_image_tags"]["client-management"], "1" * 40)
             self.assertEqual(variables["service_image_tags"]["user-management"], "a" * 40)
             self.assertEqual(variables["migration_image_tags"]["client-management"], "b" * 40)

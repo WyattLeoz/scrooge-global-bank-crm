@@ -34,10 +34,6 @@ on:
         description: OPTIONAL - Run Client Memory's AI notetaker, about USD 140 a month (apply foundation first)
         type: boolean
         default: false
-      enable_outreach_sync:
-        description: Enable automatic Outreach sync only after receiver and database acceptance
-        type: boolean
-        default: false
 permissions:
   contents: read
   id-token: write
@@ -76,7 +72,6 @@ jobs:
           LAKE: ${{ inputs.enable_lake }}
           SIMULATOR: ${{ inputs.enable_transaction_simulator }}
           NOTETAKER: ${{ inputs.enable_notetaker }}
-          OUTREACH_SYNC: ${{ inputs.enable_outreach_sync }}
           LEGAL_ENTITY_ID: ${{ vars.LEGAL_ENTITY_ID || 'sg' }}
           CORE_BANKING_BASE_URL: ${{ vars.CORE_BANKING_BASE_URL }}
         run: python3 scripts/deploy/infrastructure.py
