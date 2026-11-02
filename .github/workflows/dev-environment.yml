@@ -27,7 +27,7 @@ on:
         type: boolean
         default: false
       enable_transaction_simulator:
-        description: OPTIONAL - Run the mock core-banking transaction source for the seeded demo clients (apply foundation first)
+        description: OPTIONAL - Run the synthetic bank that drops transaction files for the seeded demo clients (apply foundation first)
         type: boolean
         default: false
       enable_notetaker:

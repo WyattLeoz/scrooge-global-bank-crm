@@ -6,6 +6,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 import com.scrooge.crm.clientmanagement.domain.audit.AuditStoreException;
+import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditAction;
+import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditOutbox;
+import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditOutcome;
 import com.scrooge.crm.clientmanagement.infrastructure.config.BusinessEventProperties;
 import java.time.Instant;
 import java.util.UUID;
@@ -35,6 +38,24 @@ class CanonicalAuditPublisherTest {
         var detail = JsonMapper.builder().build().readTree(entry.detail());
         assertThat(detail.path("eventId").asString()).isEqualTo(event.toString());
         assertThat(detail.has("encryptedPayload")).isFalse();
+        assertThat(detail.has("sanitizedPayload")).isFalse();
+    }
+
+    @Test
+    void aSkippedDuplicateFileIsPublishedAsSucceededWithItsReason() {
+        when(client.putEvents(any(PutEventsRequest.class))).thenReturn(PutEventsResponse.builder().failedEntryCount(0).build());
+        UUID run = UUID.randomUUID();
+        publisher.eventBridgeImportAudit().deliver(new ImportAuditOutbox(UUID.randomUUID(),
+                "import-run:" + run + ":completed", "import:" + run, "SYSTEM", run,
+                ImportAuditAction.TRANSACTION_IMPORT_COMPLETED, ImportAuditOutcome.SKIPPED, "DUPLICATE_FILE",
+                Instant.parse("2026-11-02T09:20:00Z"), "{\"processedCount\":0}"), "sg");
+        var request = ArgumentCaptor.forClass(PutEventsRequest.class);
+        verify(client).putEvents(request.capture());
+        var detail = JsonMapper.builder().build().readTree(request.getValue().entries().getFirst().detail());
+        // The shared audit vocabulary is SUCCEEDED, DENIED and FAILED only.
+        assertThat(detail.path("outcome").asString()).isEqualTo("SUCCEEDED");
+        assertThat(detail.path("reasonCode").asString()).isEqualTo("DUPLICATE_FILE");
+        assertThat(detail.path("action").asString()).isEqualTo("TRANSACTION_IMPORT_COMPLETED");
         assertThat(detail.has("sanitizedPayload")).isFalse();
     }
 

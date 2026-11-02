@@ -107,13 +107,9 @@ class DeliverySafetyTests(unittest.TestCase):
         task.assert_called_once()
         self.assertIn("Demo data was not seeded", printed.call_args.args[0])
 
-    def test_simulator_restarts_after_a_successful_seed(self):
+    def test_seed_restarts_no_service(self):
+        # The bank file producer reads the roster on every run, so a new roster needs no restart.
         with patch.object(environment, "run_task"):
-            environment.seed_demo_data(self.ecs, dict(self.deployment, seed_demo_task="seed", simulator_service="core-banking-simulator"))
-        self.ecs.update_service.assert_called_once_with(cluster="dev", service="core-banking-simulator", forceNewDeployment=True)
-
-    def test_simulator_is_left_alone_when_the_seed_fails(self):
-        with patch.object(environment, "run_task", side_effect=RuntimeError("Task failed")), patch("builtins.print"):
             environment.seed_demo_data(self.ecs, dict(self.deployment, seed_demo_task="seed", simulator_service="core-banking-simulator"))
         self.ecs.update_service.assert_not_called()
 

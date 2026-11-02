@@ -1,0 +1,2 @@
+bank_transaction_id,client_id,account_id,legal_entity_id,type,amount,currency,occurred_at,status,source_updated_at
+TRAILER,0

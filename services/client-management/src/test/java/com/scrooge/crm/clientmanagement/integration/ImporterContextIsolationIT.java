@@ -4,7 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.scrooge.crm.clientmanagement.domain.importing.ImportPageProcessor;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionImportService;
+import com.scrooge.crm.clientmanagement.infrastructure.bankfiles.BankFileImportService;
+import com.scrooge.crm.clientmanagement.infrastructure.config.CoreBankingProperties;
 import com.scrooge.crm.clientmanagement.infrastructure.corebanking.CoreBankingImportService;
+import com.scrooge.crm.clientmanagement.infrastructure.corebanking.TransactionImportRunner;
+import com.scrooge.crm.importer.ImporterOAuthConfig;
 import com.scrooge.crm.clientmanagement.infrastructure.dispatch.AccountNotificationOutboxScheduler;
 import com.scrooge.crm.clientmanagement.infrastructure.dispatch.AuditDeliveryScheduler;
 import com.scrooge.crm.clientmanagement.infrastructure.dispatch.AuditOutboxScheduler;
@@ -41,9 +45,22 @@ class ImporterContextIsolationIT {
 
     @Test
     void providesTheImportServiceAndCoreBeans() {
-        assertThat(context.getBean(CoreBankingImportService.class)).isNotNull();
+        assertThat(context.getBean(TransactionImportRunner.class)).isInstanceOf(BankFileImportService.class);
         assertThat(context.getBean(ImportPageProcessor.class)).isNotNull();
         assertThat(context.getBean(TransactionImportService.class)).isNotNull();
+    }
+
+    @Test
+    void readsBankFilesWithoutTheCoreBankingConnection() {
+        // The default source is files, so the task starts with no CRM_CORE_BANKING_* settings and no
+        // OAuth client registration.
+        for (Class<?> httpSource : new Class<?>[] {
+            CoreBankingImportService.class, CoreBankingProperties.class, ImporterOAuthConfig.class
+        }) {
+            assertThat(context.getBeanNamesForType(httpSource))
+                .as("%s belongs to the HTTP source only", httpSource.getSimpleName())
+                .isEmpty();
+        }
     }
 
     @Test

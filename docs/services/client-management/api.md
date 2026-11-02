@@ -59,32 +59,97 @@ An Agent's reminders. Birthdays, ages 55 and 65 and years with the bank are work
 
 ## Transaction import
 
-The external core-banking source is a separately runnable simulator under
-`services/client-management/simulator/`: `GET /transactions/changes` with a
-bounded page size and an opaque cursor, protected by OAuth 2.0 client
-credentials. It is a dummy external HTTP process, not a bank system.
+The bank writes transaction files to an external file store; Client Management
+imports each one. In dev that store is an S3 bucket filled by the synthetic file
+producer ([transaction simulator](transaction-simulator.md)); locally and in tests
+it is a directory with the same layout:
 
-Amazon EventBridge Scheduler starts one import run every 5 minutes in dev, as a
-task apart from the website (`terraform/environments/dev/transaction-import.tf`). For each page the
-worker loads the committed cursor, fetches the next page, validates the envelope
-and every record, resolves the client/account relationship, idempotently
-inserts or updates accepted transactions, stores sanitized rejection evidence,
-and commits accepted rows, rejections, counts, and the next cursor atomically.
-The cursor advances only with the page transaction, so a crash replays the same
-page safely and no source change is skipped or duplicated. A newer source change
-updates source-owned fields without changing `transactionId`, `clientId`, or
-`accountId`. Rejected payloads and import-run records are retained 30 days and
-then purged; immutable audit records are not affected.
+```text
+inbound/                     files waiting to be imported
+processing/<runId>/<name>    a file being imported by that run
+processed/yyyy/MM/dd/<name>  imported (and skipped duplicates, with <name>.result.json)
+failed/yyyy/MM/dd/<name>     refused, all records rejected, or out of retries, with <name>.result.json
+```
 
-A run ends `SUCCEEDED`, `PARTIALLY_SUCCESSFUL` (some records rejected, a later page
-failed after earlier pages were read, or the page bound left changes for the next
-run) or `FAILED` (its first page failed, or every record it read was rejected).
-Records already imported count as read, so a replay that finds nothing new does not
-fail. A run that stops early keeps why on its `import_run` row: the stage
-(`FETCH` from core banking or `SAVE`), the category (a core-banking category such
-as `MALFORMED_ENVELOPE`, or `INTERNAL_FAILURE`), the page, and a short detail. For an
-internal failure the detail and the log name exception types and the code location
-only, because database messages can quote the row.
+Amazon EventBridge Scheduler starts the headless importer every 5 minutes in dev, as
+a task apart from the website (`terraform/environments/dev/transaction-import.tf`).
+One invocation takes the import lock, recovers anything a dead runner left in
+`processing/`, then imports up to `CRM_BANK_FILES_MAX_FILES_PER_RUN` (20) files from
+`inbound/` in name order, each as its own run:
+
+1. The run is recorded (`RUNNING`, with the file name and listed size) and the file
+   moves to `processing/<runId>/`.
+2. The whole file is read and checked before anything is saved: size (10 MiB),
+   the stored SHA-256 (S3 checksum mode), what the content is (a spreadsheet, XML,
+   JSON or binary file is refused whatever its name), the `.csv` name, UTF-8,
+   the exact header, and a `TRAILER,<n>` last line whose count matches.
+3. A file with the SHA-256 of one already imported is `SKIPPED` (`DUPLICATE_FILE`)
+   and writes nothing. A different file reusing an imported name fails
+   (`FILE_NAME_REUSED`).
+4. Each data line is checked by itself with the same record rules as the change
+   stream. A bad line is rejected with its line number and the column at fault;
+   the others are imported. Lines are saved in chunks of
+   `CRM_BANK_FILES_CHUNK_SIZE` (500); each chunk commits its transactions,
+   rejections, counts and `TransactionsImported` event together.
+5. The run completes and the file is filed away.
+
+CSV v1 has exactly these columns, no quoting, LF or CRLF line ends, and an optional
+UTF-8 BOM:
+
+```text
+bank_transaction_id,client_id,account_id,legal_entity_id,type,amount,currency,occurred_at,status,source_updated_at
+BTX-1,<client uuid>,<account uuid>,SG-TEST-ENTITY,DEPOSIT,125.50,SGD,2026-10-01T02:00:00Z,COMPLETED,2026-10-01T02:05:00Z
+TRAILER,1
+```
+
+Amounts are plain positive decimals (at most four places); instants are ISO 8601
+UTC. A record goes through the existing upsert on `(source_system,
+bank_transaction_id)`: an identical record counts as read, a newer
+`source_updated_at` updates the transaction without changing its `transactionId`,
+`clientId` or `accountId`, and an older one is rejected as `STALE_SOURCE_CHANGE`.
+Rejections and import-run records are retained 30 days and then purged; immutable
+audit records are not affected.
+
+A run ends:
+
+| Status | When | File goes to |
+| --- | --- | --- |
+| `SUCCEEDED` | Every line imported (an empty file with `TRAILER,0` too) | `processed/` |
+| `PARTIALLY_SUCCESSFUL` | Some lines rejected; or a chunk failed after earlier chunks committed | `processed/`; `inbound/` to try again after a chunk failure |
+| `FAILED` | The file failed a check (stage `VALIDATE`), every line was rejected, it could not be read, or its first chunk failed | `failed/`; `inbound/` to try again after a read, save or internal failure |
+| `SKIPPED` | Same SHA-256 as a file already imported | `processed/` |
+
+A file that stopped for a transient reason (stage `FETCH` or `SAVE`,
+`INTERNAL_FAILURE`, `INTERRUPTED`) goes back to `inbound/` until it has stopped
+`CRM_BANK_FILES_MAX_ATTEMPTS` (3) times with that name and content, then to `failed/`.
+Records are idempotent, so trying again is safe. A failed run keeps why on its
+`import_run` row: the stage (`FETCH`, `VALIDATE` or `SAVE`), the category
+(`EMPTY_FILE`, `UNSUPPORTED_FORMAT`, `INVALID_ENCODING`, `INVALID_HEADER`,
+`MISSING_TRAILER`, `RECORD_COUNT_MISMATCH`, `CHECKSUM_MISMATCH`, `FILE_TOO_LARGE`,
+`FILE_NAME_REUSED`, `DUPLICATE_FILE`, `SOURCE_UNAVAILABLE`, `TIMEOUT`,
+`SOURCE_ACCESS_DENIED`, `SOURCE_NOT_FOUND`, `INTERRUPTED` or `INTERNAL_FAILURE`), the
+line when one line made the file fail, and a short detail. Details, results and logs
+name categories, counts, line numbers, field names, exception types and code
+locations only; no value from a file is kept or logged. A store that cannot be
+listed is one `FAILED` run with no file. An empty inbox records nothing. The task
+exits 1 when any run in it `FAILED`; `SKIPPED` does not fail it.
+
+`crm.transaction-import.source` (`CRM_TRANSACTION_IMPORT_SOURCE`) chooses the
+source: `files` (the default) or `api`, the transitional HTTP change stream from the
+simulator's `GET /transactions/changes` (cursor pages, OAuth 2.0 client
+credentials), which keeps its own checkpoint, page stages and categories such as
+`MALFORMED_ENVELOPE`. In `files` mode neither the web service nor the importer needs
+any `CRM_CORE_BANKING_*` setting. The bank file settings are:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `CRM_BANK_FILES_STORE` | `directory` | `s3` or `directory` |
+| `CRM_BANK_FILES_BUCKET` | | Bucket, required for `s3` when an import starts |
+| `CRM_BANK_FILES_DIRECTORY` | | Root folder, required for `directory` when an import starts |
+| `CRM_CORE_BANKING_SOURCE_SYSTEM` | `CORE-BANK` | Source system the transactions are recorded under |
+| `CRM_LEGAL_ENTITY_ID` | | Whose files these are |
+| `CRM_BANK_FILES_MAX_FILE_BYTES`, `_MAX_RECORDS`, `_MAX_LINE_BYTES` | 10485760, 100000, 4096 | Limits for one file |
+| `CRM_BANK_FILES_MAX_FILES_PER_RUN`, `_CHUNK_SIZE`, `_MAX_ATTEMPTS` | 20, 500, 3 | Limits for one invocation |
 
 ### Import runs (Admins)
 
@@ -94,11 +159,24 @@ GET /api/v1/import-runs/{runId}
 GET /api/v1/import-runs/{runId}/rejections?page=0&size=50
 ```
 
-Newest runs first, each with its status, times, processed/accepted/rejected counts
-and, when it stopped early, its failure. Rejections list each rejected record's
-source key and reason. Admins and Root Admins in the legal entity only: Agents get
-`403`, and a run in another entity or one already purged gets `404`. Reading runs is
-not audited: they hold no client details. The frontend shows them under **Import runs**.
+Newest runs first, each with its status, times, processed/accepted/rejected counts,
+its bank file (`file`: name, size, SHA-256, recognised format and the trailer's
+record count; null for a change-stream run) and, when it stopped early or was
+skipped, its failure (stage, category, detail, and `lineNumber` for a file or
+`pageIndex` for the change stream; either may be null). Rejections list each
+rejected record's source key, reason, `lineNumber` and `fieldName`, ordered by line,
+those without a line last. The object key in the store is never shown. Admins and
+Root Admins in the legal entity only: Agents get `403`, and a run in another entity
+or one already purged gets `404`. Reading runs is not audited: they hold no client
+details. The frontend shows them under **Import runs**.
+
+Each run writes a start and a completion import audit. The completion evidence of a
+file run carries the file name and SHA-256, the trailer count, rejections by reason
+and the first 100 rejected lines as line, field and reason. Local outcomes are
+`SUCCEEDED`, `PARTIALLY_SUCCESSFUL`, `FAILED` and `SKIPPED`; the shared audit store
+accepts only `SUCCEEDED`, `DENIED` and `FAILED`, so delivery sends
+`PARTIALLY_SUCCESSFUL` as `FAILED` with reason `PARTIALLY_SUCCESSFUL`, and `SKIPPED`
+as `SUCCEEDED` with reason `DUPLICATE_FILE`.
 
 ## Audit
 
@@ -112,7 +190,7 @@ and dependency-failed current-state authorization checks append a separate minim
 event containing no bearer token, refresh-family identifier, authentication time,
 role, or account-status snapshot. Immutable event history is separated from mutable
 delivery state. Successful and denied client/account/transaction reads, import
-start/end and outcomes, rejections, and simulator failures are recorded as sanitized
+start/end and outcomes, rejections, and bank file failures are recorded as sanitized
 intent — no payloads, amounts, tokens, or unnecessary identifiers. A successful
 read returns only after its audit intent is durably committed. The audit dispatcher
 publishes metadata to EventBridge (see [shared audit operations](../user-management/audit.md)) and the SES

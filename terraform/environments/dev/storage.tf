@@ -173,17 +173,16 @@ resource "aws_secretsmanager_secret" "database" {
 }
 
 resource "aws_secretsmanager_secret" "runtime" {
-  for_each                = toset(concat(["client-machine", "client-crypto", "verification", "case-crypto", "outreach-machine", "outreach-audit"], var.enable_transaction_simulator ? ["core-banking-oauth", "core-banking-roster", "transaction-import-db"] : [], var.enable_notetaker ? ["notetaker-transcription", "vexa-admin", "notetaker-vexa-key"] : []))
+  for_each                = toset(concat(["client-machine", "client-crypto", "verification", "case-crypto", "outreach-machine", "outreach-audit"], var.enable_transaction_simulator ? ["core-banking-roster", "transaction-import-db"] : [], var.enable_notetaker ? ["notetaker-transcription", "vexa-admin", "notetaker-vexa-key"] : []))
   name                    = "${local.name}/runtime/${each.key}"
   recovery_window_in_days = 0
 }
 
-# Placeholders only, so tasks start before the seed task writes the real values: it generates the
-# simulator's OAuth secret and publishes the roster of seeded accounts. Terraform never overwrites them.
-# The import task's database login has none: the seed task writes it, and runs fail until then.
+# A placeholder only, so the bank file producer runs before the seed task publishes the roster of
+# seeded accounts; until then it writes empty files. Terraform never overwrites it. The import task's
+# database login has none: the seed task writes it, and runs fail until then.
 resource "aws_secretsmanager_secret_version" "simulator" {
   for_each = var.enable_transaction_simulator ? {
-    core-banking-oauth  = jsonencode({ client_id = "core-banking-client", client_secret = "pending-seed" })
     core-banking-roster = jsonencode({ legalEntityId = "sg", accounts = [] })
   } : {}
   secret_id     = aws_secretsmanager_secret.runtime[each.key].id

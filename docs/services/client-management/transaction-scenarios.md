@@ -1,8 +1,8 @@
 # Transaction dummy data and acceptance scenarios
 
-This pack supplies synthetic external-bank transactions and acceptance scenarios for transaction import. Fixtures stay under [services/client-management/demo/transaction-scenarios](../../../services/client-management/demo/transaction-scenarios); the optional bootstrap script imports valid records into the local app. The scenario list does not represent completed acceptance testing.
+This pack supplies synthetic bank transaction files and acceptance scenarios for transaction import. Fixtures stay under [services/client-management/demo/transaction-scenarios](../../../services/client-management/demo/transaction-scenarios); the optional bootstrap script imports valid records into the local app. The scenario list does not represent completed acceptance testing.
 
-The brief requires an external server supplying client-account transactions to the CRM's own transaction table. It requires import audit records covering start/end times, processing outcome, processed/accepted/rejected counts, parsing failures and reasons, corrupted/invalid/unsupported formats, external connection failures, and system exceptions. It does not specify HTTP routes, pagination, currency fields, or error-category names; those below follow the current implementation.
+The brief requires an external server supplying client-account transactions to the CRM's own transaction table. It requires import audit records covering start/end times, processing outcome, processed/accepted/rejected counts, parsing failures and reasons, corrupted/invalid/unsupported formats, external connection failures, and system exceptions. It does not specify a file layout or error-category names; those below follow the current implementation, described in [transaction import](api.md#transaction-import).
 
 Commands below explicitly identify their working directory; bare fixture filenames refer to the source fixture directory linked above.
 
@@ -23,26 +23,32 @@ When exactly one eligible account exists, it is selected automatically. If sever
 bash services/client-management/bootstrap-transactions.sh --account-id YOUR-ACCOUNT-UUID
 ```
 
-This builds the service, starts a temporary loopback-only banking source with random in-memory credentials, and runs the existing headless importer once. No service configuration is changed and no application restart is required. The temporary server stops when the command finishes; the main app can remain running.
+This builds the service, writes one bank file into a temporary local inbox, and runs the existing headless importer once against it with `CRM_BANK_FILES_STORE=directory`. No server is started, no credentials are needed, no service configuration is changed and no application restart is required. The temporary inbox is deleted when the command finishes; the main app can remain running.
 
-Only the 12 valid transactions from `01-successful.json` are loaded. The script substitutes the selected client/account/entity IDs and uses the account creation timestamp for stable, non-future transaction timestamps. Other fixtures are not loaded. Each account gets a separate `DUMMY-BOOTSTRAP-<account UUID>` source namespace. Repeating the command replays the same source records without duplicating rows or changing their CRM transaction IDs. Each invocation still creates real import-run/audit evidence. `--check` performs read-only preflight checks without building, starting a listener, or importing anything.
+Only the 12 valid transactions from `01-successful.csv` are loaded. The script substitutes the selected client/account/entity IDs and uses the account creation timestamp for stable, non-future transaction timestamps. Other fixtures are not loaded. Each account gets a separate `DUMMY-BOOTSTRAP-<account UUID>` source namespace. Repeating the command writes the same file again, which the importer records as `SKIPPED` (`DUPLICATE_FILE`) without touching any row or CRM transaction ID. Each invocation still creates real import-run/audit evidence. `--check` performs read-only preflight checks without building or importing anything.
 
-Open the selected client in the app and select **Transactions** to see the dummy data. The existing importer records counts, checkpoint state, import audit intents, and page business-event intents. This does not initiate bank transfers or change account balances. Shared audit visibility still depends on the normal dispatcher configuration.
+Open the selected client in the app and select **Transactions** to see the dummy data. The importer records counts, import audit intents, and chunk business-event intents. This does not initiate bank transfers or change account balances. Shared audit visibility still depends on the normal dispatcher configuration.
 
-## Required fields and implementation mapping
+## File format and field mapping
 
-| Appendix 2 field | Source JSON field | Example |
+Each fixture is a CSV v1 file: the header below, one record per line, then `TRAILER,<number of data lines>`.
+
+```text
+bank_transaction_id,client_id,account_id,legal_entity_id,type,amount,currency,occurred_at,status,source_updated_at
+```
+
+| Appendix 2 field | Column | Example |
 | --- | --- | --- |
-| ID | `bankTransactionId` | `DUMMY-DEPOSIT-COMPLETED-01` |
-| Client ID | `clientId` | `11111111-1111-4111-8111-111111111111` |
+| ID | `bank_transaction_id` | `DUMMY-DEPOSIT-COMPLETED-01` |
+| Client ID | `client_id` | `11111111-1111-4111-8111-111111111111` |
 | Transaction | `type` | `DEPOSIT` or `WITHDRAWAL` |
-| Amount | `amount` | `125.5` |
-| Date | `occurredAt` | `2026-10-01T02:00:00Z` |
+| Amount | `amount` | `125.50` |
+| Date | `occurred_at` | `2026-10-01T02:00:00Z` |
 | Status | `status` | `COMPLETED`, `PENDING`, or `FAILED` |
 
-The source ID is distinct from the stable CRM-generated `transactionId`. Additional fields required by the existing importer are `accountId`, `legalEntityId`, `currency`, and `sourceUpdatedAt`. Amounts are positive SGD amounts; direction comes from `type`. Dates are ISO 8601 UTC instants. JSON numbers are parsed as decimal amounts by the backend.
+The source ID is distinct from the stable CRM-generated `transactionId`. The importer also needs `account_id`, `legal_entity_id`, `currency`, and `source_updated_at`. Amounts are plain positive decimals; direction comes from `type`. Dates are ISO 8601 UTC instants, and `source_updated_at` may not be before `occurred_at`.
 
-`01-successful.json` contains two records for every required type/status combination, on October 1 and 2, 2026:
+`01-successful.csv` contains two records for every required type/status combination, on October 1 and 2, 2026:
 
 | Scenario | Type | Status | Amount (SGD) | Records |
 | --- | --- | --- | --- | --- |
@@ -57,73 +63,60 @@ A valid transaction whose bank status is `FAILED` is still an accepted import re
 
 ## Scenarios and expected results
 
-Counts below assume a first import, existing matching client/account fixtures, the matching legal entity, and no previously imported `DUMMY-` source IDs. `manifest.json` provides the same counts and rejection categories in machine-readable form.
+Counts below assume a first import into a fresh schema, existing matching client/account fixtures, and the matching legal entity. `manifest.json` holds the same expectations in machine-readable form, and `BankFileImportIT` imports every fixture in one invocation and checks each against it. Every fixture is its own run.
 
-| Scenario | Input or action | Expected current behavior | Requirement covered |
+| Scenario | Fixture or action | Expected result | Requirement covered |
 | --- | --- | --- | --- |
-| IMP-01 | `01-successful.json` | `SUCCEEDED`; 12 processed, 12 accepted, 0 rejected; 12 stored rows | Successful processing and counts; all six type/status combinations |
-| IMP-02 | `02-partially-successful.json` | `PARTIALLY_SUCCESSFUL`; 8 processed, 2 accepted, 6 rejected; valid rows remain available | Partial success, rejection counts and reasons |
-| IMP-03 | `03-all-records-rejected.json` | `FAILED`; 6 processed, 0 accepted, 6 rejected; no transaction writes. A run fails when every record it read was rejected | Rejected records and the outcome label |
-| IMP-04 | `04-malformed-envelope.json`, HTTP 200, `application/json` | `FAILED`, `MALFORMED_ENVELOPE`; no rows or cursor advancement when this is the first response | Invalid format and failed processing |
-| IMP-05 | Raw `05-corrupted-json.txt`, HTTP 200, **`application/json`** | `FAILED`, `MALFORMED_ENVELOPE`; no rows or cursor advancement on the first response | Corrupted data and parsing failure |
-| IMP-06 | Raw `06-unsupported-format.xml`, HTTP 200, **`application/xml`** | `FAILED`, `UNSUPPORTED_MEDIA_TYPE`; no rows or cursor advancement on the first response | Unsupported format |
-| IMP-07 | Refuse the transaction connection, time out, or return HTTP 503; see `09-failure-injection.json` | `FAILED` before any page commits; safe `UNAVAILABLE` or `TIMEOUT` category | External service connection failures |
-| IMP-08 | Isolated test: throw during first-page persistence; see `09-failure-injection.json` | `FAILED`, `INTERNAL_FAILURE`; current page rolls back | System exceptions and processing errors |
-| IMP-09 | `07-empty.json` | `SUCCEEDED`; 0 processed, 0 accepted, 0 rejected | Supplemental empty-source boundary |
-| IMP-10 | `08-status-change-pages.json`, in order | 4 processed, 4 accepted, 0 rejected; only 2 stored transactions; pending deposit becomes completed, pending withdrawal becomes failed; CRM IDs stay stable | Supplemental source corrections |
-| IMP-11 | Explicitly replay an already imported page with the same source identity in an isolated test | No duplicate transaction rows; replayed records count as processed, not newly accepted | Supplemental retry/idempotency |
-| IMP-12 | Commit a valid page, then fail the next page; see `09-failure-injection.json` | `PARTIALLY_SUCCESSFUL`; committed page survives; checkpoint stays at the last committed page | Partial processing after a connection/processing failure |
+| IMP-01 | `01-successful.csv` | `SUCCEEDED`; 12 processed, 12 accepted, 0 rejected; 12 stored rows; file under `processed/` | Successful processing and counts; all six type/status combinations |
+| IMP-02 | `02-partially-successful.csv` | `PARTIALLY_SUCCESSFUL`; 9 processed, 2 accepted, 7 rejected, each with its line and column; valid rows remain available | Partial success, rejection counts and reasons |
+| IMP-03 | `03-all-records-rejected.csv` | `FAILED`; 6 processed, 0 accepted, 6 rejected; no transaction writes; file under `failed/` with its result | Rejected records and the outcome label |
+| IMP-04 | `04-truncated.csv`, `04b-no-trailer.csv` | `FAILED` at `VALIDATE`: `RECORD_COUNT_MISMATCH` at line 9 ("trailer says 12, file has 7 data lines"), or `MISSING_TRAILER` at line 4; nothing saved | Invalid format, truncated file |
+| IMP-05 | `05-corrupted-encoding.csv` | `FAILED` at `VALIDATE`, `INVALID_ENCODING`, line 5; nothing saved | Corrupted data and parsing failure |
+| IMP-06 | `06-unsupported-format.xml`, `06b-unsupported-format.xlsx`, `06c-xlsx-named.csv` | `FAILED` at `VALIDATE`, `UNSUPPORTED_FORMAT`; `file_format` `XML`, `XLSX`, `XLSX` (a spreadsheet renamed `.csv` is still a spreadsheet) | Unsupported format |
+| IMP-07 | Make the store unreachable or slow; see `09-failure-injection.json` | `FAILED` at `FETCH`: `SOURCE_NOT_FOUND`, `SOURCE_ACCESS_DENIED`, `SOURCE_UNAVAILABLE` or `TIMEOUT`; the file is tried again up to 3 times | External service connection failures |
+| IMP-08 | A chunk fails to save; see `09-failure-injection.json` | `SAVE`, `INTERNAL_FAILURE`; that chunk rolls back whole; `FAILED` if it was the first chunk, otherwise `PARTIALLY_SUCCESSFUL`; the file goes back to `inbound/` | System exceptions and processing errors |
+| IMP-09 | `07-empty.csv` (header and `TRAILER,0`), `07b-zero-bytes.csv` | `SUCCEEDED` 0/0/0; and `FAILED`, `EMPTY_FILE` | Empty-source boundary |
+| IMP-10 | `08a-status-change-pending.csv`, then `08b-status-change.csv` | Both `SUCCEEDED`; 4 processed, 4 accepted in all; only 2 stored transactions; pending deposit becomes completed, pending withdrawal becomes failed; CRM IDs stay stable | Source corrections |
+| IMP-11 | `11-duplicate.csv` after `01-successful.csv` | `SKIPPED`, `DUPLICATE_FILE`, "same SHA-256 as run <id>"; nothing written; file under `processed/` with its result | Retry and idempotency |
+| IMP-12 | `10-wrong-header.csv` | `FAILED` at `VALIDATE`, `INVALID_HEADER`, line 1 | Invalid format |
 
-For IMP-02, the first two items are valid. The next six each isolate one invalid condition:
+For IMP-02, lines 2 and 3 are valid. The next seven each isolate one invalid condition:
 
-| Invalid condition | Current rejection category |
-| --- | --- |
-| Type `TRANSFER` | `INVALID_ENUM_VALUE` |
-| Status `REVERSED` | `INVALID_ENUM_VALUE` |
-| Negative amount | `INVALID_MONEY` |
-| Missing bank transaction ID | `MISSING_REQUIRED_FIELD` |
-| Malformed client UUID | `MISSING_REQUIRED_FIELD` |
-| Unparseable transaction date | `MISSING_REQUIRED_FIELD` |
+| Line | Invalid condition | Rejection | Column |
+| --- | --- | --- | --- |
+| 4 | Type `TRANSFER` | `INVALID_ENUM_VALUE` | `type` |
+| 5 | Status `REVERSED` | `INVALID_ENUM_VALUE` | `status` |
+| 6 | Negative amount | `INVALID_MONEY` | `amount` |
+| 7 | Missing bank transaction ID | `MISSING_REQUIRED_FIELD` | `bank_transaction_id` |
+| 8 | Malformed client UUID | `INVALID_FIELD_FORMAT` | `client_id` |
+| 9 | Unparseable transaction date | `INVALID_FIELD_FORMAT` | `occurred_at` |
+| 10 | Three fields instead of ten | `MALFORMED_LINE` | none |
 
-The last two category names describe current adapter behavior; the scenario guide does not invent new error codes. The all-rejected outcome label is likewise an implementation observation, not a requirement from the brief.
+The all-rejected outcome label is an implementation choice, not a requirement from the brief.
 
-## Serving the data with the existing external simulator
+## Running a scenario by hand
 
-Use the dedicated local-validation environment. The client/account UUIDs in these files match `LocalFixtures.ASSIGNED_CLIENT` and `LocalFixtures.ACTIVE_ACCOUNT`; those fixtures must already exist under `SG-TEST-ENTITY`. They are not the real local client IDs discussed elsewhere in the project. To use another test account, replace `clientId`, `accountId`, and `legalEntityId` consistently with an existing ownership pair; currency must match its account.
+The client/account UUIDs in these files match `LocalFixtures.ASSIGNED_CLIENT` and `LocalFixtures.ACTIVE_ACCOUNT` under `SG-TEST-ENTITY`; those fixtures must already exist (use the local-validation console). To use another test account, replace `client_id`, `account_id`, and `legal_entity_id` consistently with an existing ownership pair; currency must match its account.
 
-Run the following from `services/client-management/`. This selects a fixture in memory and reuses the existing loopback-only simulator without replacing `simulator/pages.json`:
+From `services/client-management/`, with the local-console profile running against its default folder:
 
 ```bash
-export DEMO_CORE_BANKING_CLIENT_ID=demo-client
-export DEMO_CORE_BANKING_CLIENT_SECRET=synthetic-demo-only-secret
-export TRANSACTION_FIXTURE=demo/transaction-scenarios/01-successful.json
-python3 - <<'PY'
-import json
-import os
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path('simulator').resolve()))
-import server
-
-payload = json.loads(Path(os.environ['TRANSACTION_FIXTURE']).read_text())
-server.PAGES = payload if isinstance(payload, list) else [{'items': payload['items']}]
-server.main()
-PY
+mkdir -p target/local-bank-files/inbound
+cp demo/transaction-scenarios/02-partially-successful.csv target/local-bank-files/inbound/
 ```
 
-Configure the validation service with `CRM_CORE_BANKING_BASE_URL=http://127.0.0.1:8089`, `CRM_CORE_BANKING_TOKEN_URI=http://127.0.0.1:8089/oauth/token`, the same synthetic client ID/secret, and `CRM_CORE_BANKING_PAGE_SIZE=20`. Restart it after configuration changes. Use a distinct `CRM_CORE_BANKING_SOURCE_SYSTEM`, such as `DUMMY-REQ-IMP01`, for each independent scenario so that previous checkpoints and source identities cannot contaminate the expected counts. For IMP-10, allow at least three pages per run. Keep the same source identity throughout its three pages.
+Then start one import through the authenticated `POST /local-validation/v1/import-runs` flow. Use a distinct `CRM_CORE_BANKING_SOURCE_SYSTEM`, such as `DUMMY-REQ-IMP02`, for each independent scenario, so earlier runs cannot make a file a duplicate or a record a replay. For IMP-10 and IMP-11, drop both files in order. In dev, upload a fixture to the bucket's `inbound/` prefix instead; see the [transaction simulator](transaction-simulator.md).
 
-Invoke import through the existing authenticated local-validation `POST /local-validation/v1/import-runs` flow when using that profile. Normal deployments use the existing importer entry point; the validation endpoint is not available there. This pack does not start a scheduler, create clients/accounts, or reset existing checkpoints.
-
-The simulator selection command supports `01`, `02`, `03`, `07`, and `08` only. It normalizes the response envelope, so it cannot reproduce corrupted JSON, missing envelopes, or XML. For `04`, `05`, and `06`, an isolated HTTP stub must return the fixture's **raw bytes** and the specified content type. `09-failure-injection.json` describes fault setup, not a bank response or a runnable fault injector. Malformed files and fault descriptors must never be inserted as valid transaction rows.
+`09-failure-injection.json` describes fault setup, not a bank file or a runnable fault injector. Fixtures that fail on purpose are never inserted as transaction rows.
 
 ## Evidence to collect
 
-For each import, record the actual run ID, source system, start/end timestamps, terminal status, processed/accepted/rejected counts, and safe rejection/failure reasons. Check `client_management.import_run`, `client_management.import_rejection`, `client_management.import_checkpoint`, `client_management.bank_transaction`, and `client_management.import_audit_outbox`. Successful page commits should have matching import business-event intent. Failure before a page commits must not advance its checkpoint.
+For each run, record its run ID, file name and SHA-256, start/end timestamps, terminal status, processed/accepted/rejected counts, and safe rejection/failure reasons. Check `client_management.import_run`, `client_management.import_rejection` (`line_number`, `field_name`), `client_management.bank_transaction`, and `client_management.import_audit_outbox`, and where the file was filed, with its `.result.json` when it failed or was skipped. Committed chunks have matching import business-event intent. A file refused at `VALIDATE` saves nothing.
+
+The import audit outbox keeps the local outcome, including `SKIPPED`. The shared audit store accepts only `SUCCEEDED`, `DENIED` and `FAILED`, so a skipped duplicate reaches it as `SUCCEEDED` with reason `DUPLICATE_FILE`, and a partial run as `FAILED` with reason `PARTIALLY_SUCCESSFUL`; the completion payload keeps the local detail.
 
 Confirm that owning agents can read imported transactions and other agents cannot. Imported data describes bank history; do not infer that importing these records changes account balances or initiates banking operations.
 
 Local outbox persistence is separate from shared audit visibility. If shared audit evidence is required, verify delivery through the existing import-audit dispatcher and the shared store. Do not claim that audit delivery passed merely because an outbox row exists.
 
-Existing tests for response failures and processing outcomes are `SimulatorChangesAdapterTest` and `CoreBankingImportServiceTest`; persistence/rollback checks also live in `TransactionImportPersistenceIT`. These tests are references. Bootstrapping the happy-path records does not establish that corrupted-file, connection-failure, or system-error acceptance scenarios passed.
+The automated references are `BankFileParserTest`, `BankFileImportServiceTest`, `BankFileImportIT` and `BankFileChunkAtomicityIT`; the transitional HTTP change stream keeps `SimulatorChangesAdapterTest` and `CoreBankingImportServiceTest`, with its JSON fixtures under `src/test/resources/contracts/simulator/scenarios/`. Bootstrapping the happy-path records does not establish that corrupted-file, connection-failure, or system-error acceptance scenarios passed.

@@ -36,11 +36,40 @@ Ordinary deployments preserve autoscaled capacity. Apply and Resume restore conf
 
 Migrations run as one-off ECS tasks with separate service-owned credentials, before application rollout. Keep SQL with its service and follow the [migration compatibility rules](../conventions/database-migrations.md).
 
-Full Apply provisions databases/roles; ordinary CD does not. Deploy and Resume therefore refuse a saved release from before Engagement & Outreach until a full Apply has provisioned its database. A failed migration blocks rollout: inspect its CloudWatch task log before retrying. Importer passwords are retained across startup; external bank OAuth settings remain operator-supplied.
+Full Apply provisions databases/roles; ordinary CD does not. Deploy and Resume therefore refuse a saved release from before Engagement & Outreach until a full Apply has provisioned its database. A failed migration blocks rollout: inspect its CloudWatch task log before retrying. Importer passwords are retained across startup.
 
-Demo seeding skips existing data. Seed/lake-setup failures warn and retry on later deploy/resume; those features may remain unavailable meanwhile. Publishing a simulator roster restarts the simulator.
+Demo seeding skips existing data. Seed/lake-setup failures warn and retry on later deploy/resume; those features may remain unavailable meanwhile. The seed publishes the roster of demo accounts to `runtime/core-banking-roster`; the bank file producer reads it on each run, so nothing is restarted.
 
 With the simulator on, the seed task also gives the transaction import task its `crm_client_importer` login, stored in `runtime/transaction-import-db`. Until the first seed after the simulator is switched on, import runs fail to start; read their log group `/ecs/scrooge-crm-dev/transaction-import`.
+
+## Bank transaction files
+
+With `enable_transaction_simulator`, the synthetic bank drops transaction files into the bucket `scrooge-crm-dev-<account>-bank-files` ([bank-files.tf](../../terraform/environments/dev/bank-files.tf)), and Client Management imports each file as its own import run. Both run as scheduled ECS tasks, disabled while dev is paused or still starting:
+
+| Task | Schedule | Log group (stream prefix) |
+| --- | --- | --- |
+| Bank file producer (`files.py --once` on the simulator image) | a minute after each 15-minute window closes (UTC) | `/ecs/scrooge-crm-dev/core-banking-simulator` (`files/`) |
+| Transaction import | every 5 minutes | `/ecs/scrooge-crm-dev/transaction-import` (`import/`) |
+
+| Prefix | Holds | Kept |
+| --- | --- | --- |
+| `inbound/` | Files waiting to be imported, such as `transactions_2026-11-02T0900.csv` | Until imported |
+| `processing/<runId>/` | The file a run has claimed. A file left here after a crash goes back to `inbound/` on the next run. | Until the run ends |
+| `processed/<yyyy>/<MM>/<dd>/` | Imported files, and skipped duplicates with their `<name>.result.json` | 30 days |
+| `failed/<yyyy>/<MM>/<dd>/` | Files that failed, each with a `<name>.result.json` giving the run ID, status, reason and counts | 30 days |
+| `produced/` | The producer's markers of windows it has sent, so it never sends one twice | 2 days |
+
+The bucket is private, encrypted with the dev KMS key and HTTPS-only. The producer may only write to `inbound/` and `produced/`; the importer lists and reads `inbound/` and `processing/` and moves files between the prefixes. Traffic to S3 goes through the VPC's S3 gateway endpoint; reading the roster secret, pulling images and logging go through the NAT gateway.
+
+To import a file by hand, for example one of the scenario files in `services/client-management/demo/transaction-scenarios/`, copy it into `inbound/` and the next run picks it up, within 5 minutes. Name it `transactions_<yyyy-MM-dd'T'HHmm>.csv` with a time the bank has not used, such as a past date; any other name is recorded as an unsupported format, and a name already imported with different content fails as reused:
+
+```bash
+bucket="scrooge-crm-dev-$(aws sts get-caller-identity --query Account --output text)-bank-files"
+aws s3 cp 02-partially-successful.csv "s3://$bucket/inbound/transactions_2026-01-01T0000.csv"
+aws s3 ls "s3://$bucket/" --recursive | grep 2026-01-01T0000
+```
+
+Admins see the result on the **Import runs** page. Your role needs `s3:PutObject` on the bucket and use of the dev KMS key.
 
 ## Failed deployments
 

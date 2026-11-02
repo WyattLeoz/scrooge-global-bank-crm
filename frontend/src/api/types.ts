@@ -186,9 +186,35 @@ export interface ClientActivityPage {
   page: ClientPageMetadata;
 }
 
-export type ImportRunStatus = 'RUNNING' | 'SUCCEEDED' | 'PARTIALLY_SUCCESSFUL' | 'FAILED';
+/** SKIPPED: the bank sent a file already imported, so nothing was written. */
+export type ImportRunStatus = 'RUNNING' | 'SUCCEEDED' | 'PARTIALLY_SUCCESSFUL' | 'FAILED' | 'SKIPPED';
 
-/** One scheduled pull of transactions from the core banking system. Kept for 30 days. */
+/**
+ * The bank file a run imported. The name and size come from the file server's listing; the SHA-256, the detected
+ * format (CSV_V1, XLSX, XML, JSON, BINARY, TEXT or EMPTY) and the trailer's record count are known only once the file
+ * has been read, so a run that is still running or failed early may not have them.
+ */
+export interface ImportRunFile {
+  name: string;
+  sizeBytes: number;
+  sha256: string | null;
+  format: string | null;
+  expectedRecordCount: number | null;
+}
+
+/**
+ * Why the run stopped. FETCH is reading from the file server, VALIDATE is checking the whole file before anything is
+ * written, SAVE is storing the records. lineNumber counts from 1; pageIndex (from 0) is only set by the older API import.
+ */
+export interface ImportRunFailure {
+  stage: 'FETCH' | 'VALIDATE' | 'SAVE';
+  category: string;
+  detail: string | null;
+  lineNumber: number | null;
+  pageIndex: number | null;
+}
+
+/** One bank transaction file picked up by the scheduled import. Kept for 30 days. */
 export interface ImportRun {
   runId: string;
   sourceSystem: string;
@@ -198,8 +224,10 @@ export interface ImportRun {
   processedCount: number;
   acceptedCount: number;
   rejectedCount: number;
-  /** Why the run stopped; null when it finished, even if every record was rejected. pageIndex counts from 0. */
-  failure: null | { stage: 'FETCH' | 'SAVE'; category: string; detail: string | null; pageIndex: number | null };
+  /** null when the file server couldn't be listed, so no file was picked up. */
+  file: ImportRunFile | null;
+  /** Why the run stopped, or why a SKIPPED file was skipped; null when it finished, even if every record was rejected. */
+  failure: ImportRunFailure | null;
 }
 
 export interface ImportRunPage {
@@ -207,8 +235,11 @@ export interface ImportRunPage {
   page: ClientPageMetadata;
 }
 
+/** One rejected line, ordered by line number. fieldName names the CSV column, never its value. */
 export interface ImportRejection {
   rejectionId: string;
+  lineNumber: number | null;
+  fieldName: string | null;
   sourceRecordKey: string | null;
   reasonCode: string;
   reasonDetail: string | null;

@@ -10,8 +10,8 @@ import java.util.UUID;
 
 /**
  * Sanitized record-rejection evidence. The {@code redactedPayload} is already sanitized by the
- * caller; raw source payloads and secrets are never stored here. Retained for 30 days via
- * {@code expiresAt}.
+ * caller; raw source payloads and secrets are never stored here. A rejected bank file line also keeps
+ * its line number and the name of the field that failed. Retained for 30 days via {@code expiresAt}.
  */
 @Entity
 @Table(name = "import_rejection")
@@ -49,6 +49,12 @@ public class ImportRejection {
 
     @Column(name = "expires_at", nullable = false, updatable = false)
     private Instant expiresAt;
+
+    @Column(name = "line_number", updatable = false)
+    private Integer lineNumber;
+
+    @Column(name = "field_name", updatable = false, length = 64)
+    private String fieldName;
 
     protected ImportRejection() {
     }
@@ -90,6 +96,29 @@ public class ImportRejection {
         this.expiresAt = occurredAt.plus(RETENTION);
     }
 
+    /**
+     * A rejected bank file line: the line it was on and the field that failed, a column name and
+     * never a value. Either may be null when it does not apply.
+     */
+    public ImportRejection(
+        UUID runId,
+        String sourceSystem,
+        String legalEntityId,
+        String sourceRecordKey,
+        String reasonCode,
+        String reasonDetail,
+        Integer lineNumber,
+        String fieldName,
+        Instant occurredAt
+    ) {
+        this(runId, sourceSystem, legalEntityId, sourceRecordKey, reasonCode, reasonDetail, null, occurredAt);
+        if (lineNumber != null && lineNumber < 1) {
+            throw new IllegalArgumentException("a line number starts at 1");
+        }
+        this.lineNumber = lineNumber;
+        this.fieldName = fieldName;
+    }
+
     public UUID rejectionId() {
         return rejectionId;
     }
@@ -128,5 +157,13 @@ public class ImportRejection {
 
     public Instant expiresAt() {
         return expiresAt;
+    }
+
+    public Integer lineNumber() {
+        return lineNumber;
+    }
+
+    public String fieldName() {
+        return fieldName;
     }
 }

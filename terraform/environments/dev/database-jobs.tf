@@ -200,7 +200,6 @@ resource "aws_ecs_task_definition" "seed_demo" {
       { name = "LEGAL_ENTITY_ID", value = "sg" },
       ], var.enable_transaction_simulator ? [
       { name = "SIMULATOR_ROSTER_SECRET_ID", value = aws_secretsmanager_secret.runtime["core-banking-roster"].arn },
-      { name = "SIMULATOR_OAUTH_SECRET_ID", value = aws_secretsmanager_secret.runtime["core-banking-oauth"].arn },
       { name = "IMPORTER_DB_SECRET_ID", value = aws_secretsmanager_secret.runtime["transaction-import-db"].arn },
       { name = "AWS_REGION", value = var.aws_region },
     ] : [])

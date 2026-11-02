@@ -1,40 +1,50 @@
 {
-  "description": "HTTP/test-double instructions, not a transaction response. Use before any page commits unless specified.",
+  "description": "Fault setup for the bank file importer, not a bank file. Each case names how to cause the fault and what the run records.",
   "cases": [
     {
       "id": "FAULT-01",
-      "scenario": "connection-refused",
-      "injection": "Keep the OAuth token endpoint reachable; make only the transaction endpoint refuse the connection.",
-      "expectedCategory": "UNAVAILABLE",
-      "expectedRunStatus": "FAILED"
+      "scenario": "bucket-unreachable",
+      "injection": "Point CRM_BANK_FILES_BUCKET at a bucket that does not exist, or deny s3:ListBucket on inbound/.",
+      "expectedStage": "FETCH",
+      "expectedCategory": "SOURCE_NOT_FOUND or SOURCE_ACCESS_DENIED",
+      "expectedRunStatus": "FAILED",
+      "expectedFileLocation": "inbound/ (one failed run with no file)"
     },
     {
       "id": "FAULT-02",
       "scenario": "read-timeout",
-      "injection": "Keep OAuth available; delay the transaction response beyond the configured read timeout.",
+      "injection": "In an isolated test, make the store's read throw a TIMEOUT source failure.",
+      "expectedStage": "FETCH",
       "expectedCategory": "TIMEOUT",
-      "expectedRunStatus": "FAILED"
+      "expectedRunStatus": "FAILED",
+      "expectedFileLocation": "inbound/ until it has stopped CRM_BANK_FILES_MAX_ATTEMPTS times, then failed/"
     },
     {
       "id": "FAULT-03",
-      "scenario": "upstream-unavailable",
-      "injection": "Return HTTP 503 from the transaction endpoint.",
-      "expectedCategory": "UNAVAILABLE",
-      "expectedRunStatus": "FAILED"
+      "scenario": "checksum-mismatch",
+      "injection": "In an isolated test, return bytes whose SHA-256 differs from the object's stored checksum.",
+      "expectedStage": "VALIDATE",
+      "expectedCategory": "CHECKSUM_MISMATCH",
+      "expectedRunStatus": "FAILED",
+      "expectedFileLocation": "failed/yyyy/MM/dd/ with <name>.result.json"
     },
     {
       "id": "FAULT-04",
-      "scenario": "internal-processing-error",
-      "injection": "In an isolated backend test, make page persistence throw a RuntimeException before its transaction commits.",
+      "scenario": "chunk-save-failure",
+      "injection": "Set CRM_BANK_FILES_CHUNK_SIZE=2 and put a record with a future occurred_at in the second chunk, so the database rejects it.",
+      "expectedStage": "SAVE",
       "expectedCategory": "INTERNAL_FAILURE",
-      "expectedRunStatus": "FAILED"
+      "expectedRunStatus": "PARTIALLY_SUCCESSFUL",
+      "expectedFileLocation": "inbound/ to try again; the first chunk stays committed"
     },
     {
       "id": "FAULT-05",
-      "scenario": "later-page-failure",
-      "injection": "Commit a valid first page, then return HTTP 503 for its next cursor.",
-      "expectedCategory": "UNAVAILABLE",
-      "expectedRunStatus": "PARTIALLY_SUCCESSFUL"
+      "scenario": "runner-stopped",
+      "injection": "Stop the importer while a file is under processing/<runId>/, then run it again.",
+      "expectedStage": "SAVE",
+      "expectedCategory": "INTERRUPTED",
+      "expectedRunStatus": "FAILED",
+      "expectedFileLocation": "inbound/ to try again, by the next run's recovery"
     }
   ]
 }

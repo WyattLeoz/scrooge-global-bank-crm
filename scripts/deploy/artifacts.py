@@ -57,7 +57,7 @@ def artifact_specs():
              dockerfile="services/client-management/simulator/Dockerfile",
              context="services/client-management/simulator", service="", suffix="", optional=True,
              paths=[f"services/client-management/simulator/{name}" for name in
-                    ["Dockerfile", ".dockerignore", "Dockerfile.dockerignore", "server.py", "live.py", "pages.json"]]),
+                    ["Dockerfile", ".dockerignore", "Dockerfile.dockerignore", "server.py", "live.py", "files.py", "pages.json"]]),
     ])
     return specs
 

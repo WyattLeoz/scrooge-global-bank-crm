@@ -8,7 +8,7 @@ import java.util.List;
  * can quote the row it failed on, amounts included, so only exception types and stack frames are
  * kept: enough to find the failing code, nothing from the record.
  */
-final class ImportFailureDescription {
+public final class ImportFailureDescription {
 
     private static final String OWN_CODE = "com.scrooge.";
     private static final int MAX_CAUSES = 5;
@@ -18,7 +18,7 @@ final class ImportFailureDescription {
     }
 
     /** Exception types from outermost to root, and where in this service the root was thrown. */
-    static String summary(Throwable failure) {
+    public static String summary(Throwable failure) {
         List<String> types = new ArrayList<>();
         Throwable root = failure;
         for (Throwable cause = failure; cause != null && types.size() < MAX_CAUSES; cause = cause.getCause()) {
@@ -33,7 +33,7 @@ final class ImportFailureDescription {
     }
 
     /** The cause chain with each cause's top stack frames, for the operational log. */
-    static String trace(Throwable failure) {
+    public static String trace(Throwable failure) {
         StringBuilder trace = new StringBuilder();
         int causes = 0;
         for (Throwable cause = failure; cause != null && causes < MAX_CAUSES; cause = cause.getCause(), causes++) {

@@ -8,6 +8,8 @@ import type {
   CrmUser,
   ImportRejection,
   ImportRun,
+  ImportRunFailure,
+  ImportRunFile,
 } from '@/api/types';
 import { profileRecord, updateRecord } from './auditRecords';
 
@@ -434,17 +436,44 @@ function seedAuditRecords(events: AuditEvent[]): Record<string, ClientAuditRecor
   return records;
 }
 
-/** One run of each outcome, a few minutes apart and newest first. Read-only, so built fresh on each load rather than stored. */
+/**
+ * One run per kind of bank file, newest first. The bank drops a file every 15 minutes, named for the window it covers,
+ * so the names move with the clock. Read-only, so built fresh on each load rather than stored.
+ */
 export function seedImportRuns(): MockImportRun[] {
-  const at = (minutesAgo: number, seconds = 0) => new Date(Date.now() - minutesAgo * 60_000 + seconds * 1000).toISOString();
+  const windowMs = 15 * 60_000;
+  const now = Date.now();
+  const at = (minutesAgo: number, seconds = 0) => new Date(now - minutesAgo * 60_000 + seconds * 1000).toISOString();
+  // A file picked up minutesAgo covers the window that closed before it, e.g. transactions_2026-11-02T0900.csv.
+  const fileName = (minutesAgo: number, extension = 'csv') => {
+    const start = new Date(Math.floor((now - minutesAgo * 60_000) / windowMs) * windowMs - windowMs).toISOString();
+    return `transactions_${start.slice(0, 13)}${start.slice(14, 16)}.${extension}`;
+  };
+  const sha256 = (n: number) => `${uuid(4000 + n)}${uuid(4100 + n)}`.replaceAll('-', '');
+  // About 150 bytes a line, plus the header and trailer.
+  const csv = (n: number, minutesAgo: number, lines: number): ImportRunFile => ({
+    name: fileName(minutesAgo),
+    sizeBytes: 140 + lines * 152,
+    sha256: sha256(n),
+    format: 'CSV_V1',
+    expectedRecordCount: lines,
+  });
+  const failed = (
+    stage: ImportRunFailure['stage'],
+    category: string,
+    detail: string,
+    lineNumber: number | null = null,
+  ): ImportRunFailure => ({ stage, category, detail, lineNumber, pageIndex: null });
+  type Line = [lineNumber: number | null, transactionId: string | null, field: string | null, reason: string, detail: string];
   const run = (
     n: number,
     minutesAgo: number,
     seconds: number | null,
     status: ImportRun['status'],
     [processedCount, acceptedCount, rejectedCount]: [number, number, number],
-    failure: ImportRun['failure'] = null,
-    rejections: Array<[string | null, string, string | null]> = [],
+    file: ImportRunFile | null,
+    failure: ImportRunFailure | null = null,
+    rejections: Line[] = [],
   ): MockImportRun => ({
     runId: uuid(3000 + n),
     sourceSystem: 'CORE-BANK',
@@ -454,43 +483,81 @@ export function seedImportRuns(): MockImportRun[] {
     processedCount,
     acceptedCount,
     rejectedCount,
+    file,
     failure,
-    rejections: rejections.map(([sourceRecordKey, reasonCode, reasonDetail], i) => ({
+    rejections: rejections.map(([lineNumber, sourceRecordKey, fieldName, reasonCode, reasonDetail], i) => ({
       rejectionId: uuid(3100 + n * 10 + i),
+      lineNumber,
+      fieldName,
       sourceRecordKey,
       reasonCode,
       reasonDetail,
-      occurredAt: at(minutesAgo, 2 + i),
+      occurredAt: at(minutesAgo, 1 + i),
     })),
   });
-  const rejectedAll: Array<[string | null, string, string | null]> = [
-    ['CB-TX-88213', 'UNKNOWN_ACCOUNT', 'No CRM account matches the source account number'],
-    ['CB-TX-88214', 'UNKNOWN_ACCOUNT', 'No CRM account matches the source account number'],
-    ['CB-TX-88215', 'INVALID_AMOUNT', 'Amount must be greater than zero'],
-    ['CB-TX-88216', 'INVALID_AMOUNT', 'Amount has more than 4 decimal places'],
-    ['CB-TX-88217', 'UNKNOWN_ACCOUNT', 'No CRM account matches the source account number'],
-    [null, 'MISSING_IDENTIFIER', 'The record has no transaction ID'],
+
+  // Line 1 is the header, so the first transaction is on line 2.
+  const someRejected: Line[] = [
+    [4, 'SIM-5893472-02', 'amount', 'INVALID_MONEY', 'Amount has more than 4 decimal places'],
+    [9, 'SIM-5893472-07', 'account_id', 'UNKNOWN_ACCOUNT', 'No CRM account matches the account ID'],
+    [15, null, null, 'MALFORMED_LINE', 'The line has 9 fields; the header has 10'],
+    [22, 'SIM-5893472-20', 'occurred_at', 'INVALID_FIELD_FORMAT', 'Not an ISO 8601 UTC instant'],
+    [31, 'SIM-5893472-29', 'currency', 'CURRENCY_MISMATCH', "The currency does not match the account's currency"],
+    [40, 'SIM-5893472-38', 'type', 'INVALID_ENUM_VALUE', 'Type must be DEPOSIT or WITHDRAWAL'],
+    [52, null, 'bank_transaction_id', 'MISSING_REQUIRED_FIELD', 'The record has no transaction ID'],
   ];
+  const allRejected: Line[] = [
+    [2, 'SIM-5891204-00', 'account_id', 'UNKNOWN_ACCOUNT', 'No CRM account matches the account ID'],
+    [3, 'SIM-5891204-01', 'account_id', 'UNKNOWN_ACCOUNT', 'No CRM account matches the account ID'],
+    [4, 'SIM-5891204-02', 'amount', 'INVALID_MONEY', 'Amount must be greater than zero'],
+    [5, 'SIM-5891204-03', 'amount', 'INVALID_MONEY', 'Amount has more than 4 decimal places'],
+    [6, 'SIM-5891204-04', 'client_id', 'CLIENT_ACCOUNT_MISMATCH', 'The client does not own the account'],
+    [7, null, 'bank_transaction_id', 'MISSING_REQUIRED_FIELD', 'The record has no transaction ID'],
+  ];
+  const resent = csv(7, 107, 38);
   return [
-    run(0, 1, null, 'RUNNING', [0, 0, 0]),
-    run(1, 6, 4, 'SUCCEEDED', [42, 42, 0]),
-    run(2, 11, 6, 'PARTIALLY_SUCCESSFUL', [57, 55, 2], null, [
-      ['CB-TX-88102', 'INVALID_AMOUNT', 'Amount must be greater than zero'],
-      ['CB-TX-88117', 'UNKNOWN_ACCOUNT', 'No CRM account matches the source account number'],
-    ]),
-    run(3, 16, 1, 'FAILED', [0, 0, 0], {
-      stage: 'FETCH',
-      category: 'MALFORMED_ENVELOPE',
-      detail: 'The response was not valid JSON',
-      pageIndex: 0,
-    }),
-    run(4, 21, 3, 'FAILED', [6, 0, 6], null, rejectedAll),
-    run(5, 26, 9, 'FAILED', [200, 200, 0], {
-      stage: 'SAVE',
-      category: 'INTERNAL_FAILURE',
-      detail: 'DataIntegrityViolationException <- PSQLException at ImportPageProcessor.commitPage',
-      pageIndex: 2,
-    }),
+    run(0, 2, null, 'RUNNING', [0, 0, 0], { name: fileName(2), sizeBytes: 6_524, sha256: null, format: null, expectedRecordCount: null }),
+    run(1, 17, 3, 'SUCCEEDED', [42, 42, 0], csv(1, 17, 42)),
+    run(2, 32, 1, 'SKIPPED', [0, 0, 0], resent, failed('VALIDATE', 'DUPLICATE_FILE', 'Identical to a file already imported')),
+    run(3, 47, 5, 'PARTIALLY_SUCCESSFUL', [57, 50, 7], csv(3, 47, 57), null, someRejected),
+    run(
+      4,
+      62,
+      1,
+      'FAILED',
+      [0, 0, 0],
+      { ...csv(4, 62, 12), sizeBytes: 1_204 },
+      failed('VALIDATE', 'RECORD_COUNT_MISMATCH', 'The trailer says 12 records, but the file has 7', 9),
+    ),
+    run(
+      5,
+      77,
+      1,
+      'FAILED',
+      [0, 0, 0],
+      { name: fileName(77, 'xlsx'), sizeBytes: 18_944, sha256: sha256(5), format: 'XLSX', expectedRecordCount: null },
+      failed('VALIDATE', 'UNSUPPORTED_FORMAT', 'Only CSV files are imported; this file is an Excel workbook'),
+    ),
+    run(
+      6,
+      92,
+      30,
+      'FAILED',
+      [0, 0, 0],
+      null,
+      failed('FETCH', 'SOURCE_UNAVAILABLE', 'Listing the bank file bucket failed: 503 Service Unavailable'),
+    ),
+    run(7, 107, 4, 'SUCCEEDED', [38, 38, 0], resent),
+    run(8, 122, 2, 'FAILED', [6, 0, 6], csv(8, 122, 6), null, allRejected),
+    run(
+      9,
+      137,
+      9,
+      'PARTIALLY_SUCCESSFUL',
+      [500, 500, 0],
+      csv(9, 137, 1000),
+      failed('SAVE', 'INTERNAL_FAILURE', 'DataIntegrityViolationException <- PSQLException at ImportPageProcessor.commitChunk'),
+    ),
   ];
 }
 

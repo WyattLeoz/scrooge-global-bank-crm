@@ -1,6 +1,6 @@
 package com.scrooge.crm.clientmanagement.infrastructure.dispatch;
 
-import com.scrooge.crm.clientmanagement.infrastructure.corebanking.CoreBankingImportService;
+import com.scrooge.crm.clientmanagement.infrastructure.corebanking.TransactionImportRunner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -9,7 +9,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * In-process core-banking import trigger. <strong>Disabled by default.</strong> Deployed
+ * In-process transaction import trigger, for whichever source {@code crm.transaction-import.source}
+ * selects. <strong>Disabled by default.</strong> Deployed
  * environments run the scheduled import task (EventBridge Scheduler starting
  * {@code CoreBankingImportApplication}) instead. It exists so a single-deployment environment can run
  * the same import entry point without infrastructure. Every task that enables it runs the timer, but
@@ -26,18 +27,18 @@ public class CoreBankingImportScheduler {
 
     private static final Logger log = LoggerFactory.getLogger(CoreBankingImportScheduler.class);
 
-    private final CoreBankingImportService importService;
+    private final TransactionImportRunner importer;
 
-    public CoreBankingImportScheduler(CoreBankingImportService importService) {
-        this.importService = importService;
+    public CoreBankingImportScheduler(TransactionImportRunner importer) {
+        this.importer = importer;
     }
 
     @Scheduled(fixedDelayString = "${crm.client.import.interval-ms:3600000}")
     public void run() {
         try {
-            importService.importChanges();
+            importer.runImport();
         } catch (Exception failure) {
-            log.error("Error in scheduled core-banking import run: {}", failure.getMessage(), failure);
+            log.error("Error in scheduled transaction import run: {}", failure.getClass().getSimpleName(), failure);
         }
     }
 }

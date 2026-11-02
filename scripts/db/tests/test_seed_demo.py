@@ -198,21 +198,8 @@ class RosterTest(unittest.TestCase):
         self.assertFalse(seed_demo.publish_roster({"legalEntityId": "sg", "accounts": []}, None))
         self.assertFalse(seed_demo.publish_roster({"legalEntityId": "sg", "accounts": []}, ""))
 
-    def test_oauth_secret_is_generated_once_and_only_over_the_placeholder(self):
-        client = MagicMock()
-        client.get_secret_value.return_value = {"SecretString": '{"client_id":"core-banking-client","client_secret":"pending-seed"}'}
-        with patch("boto3.client", return_value=client):
-            self.assertTrue(seed_demo.ensure_oauth_secret("arn:oauth"))
-            stored = json.loads(client.put_secret_value.call_args.kwargs["SecretString"])
-            self.assertEqual(stored["client_id"], "core-banking-client")
-            self.assertNotEqual(stored["client_secret"], "pending-seed")
-            client.get_secret_value.return_value = {"SecretString": json.dumps(stored)}
-            client.put_secret_value.reset_mock()
-            self.assertFalse(seed_demo.ensure_oauth_secret("arn:oauth"))
-            client.put_secret_value.assert_not_called()
-
-    def test_oauth_secret_is_skipped_without_a_secret(self):
-        self.assertFalse(seed_demo.ensure_oauth_secret(None))
+    def test_no_core_banking_credentials_are_generated(self):
+        self.assertFalse(hasattr(seed_demo, "ensure_oauth_secret"))
 
     @staticmethod
     def importer_role(attributes):

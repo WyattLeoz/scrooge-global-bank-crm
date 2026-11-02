@@ -7,23 +7,18 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.scrooge.crm.clientmanagement.domain.importing.CoreBankingException;
 import com.scrooge.crm.clientmanagement.domain.importing.CoreBankingFailureCategory;
-import com.scrooge.crm.clientmanagement.domain.account.IsoCurrency;
 import com.scrooge.crm.clientmanagement.domain.importing.SourceChangePage;
 import com.scrooge.crm.clientmanagement.domain.importing.SourceChangePort;
 import com.scrooge.crm.clientmanagement.domain.importing.SourceRecordRejection;
+import com.scrooge.crm.clientmanagement.domain.importing.SourceRecordValidator;
 import com.scrooge.crm.clientmanagement.domain.transaction.SourceTransaction;
-import com.scrooge.crm.clientmanagement.domain.transaction.TransactionMoney;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionRejectionReason;
-import com.scrooge.crm.clientmanagement.domain.transaction.TransactionStatus;
-import com.scrooge.crm.clientmanagement.domain.transaction.TransactionType;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CoreBankingProperties;
-import java.math.BigDecimal;
+import com.scrooge.crm.clientmanagement.infrastructure.config.TransactionImportSource;
 import java.net.SocketTimeoutException;
-import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -42,7 +37,8 @@ import org.springframework.web.client.RestClient;
  * The response content type and envelope shape are validated before any record is surfaced. Record
  * fields are validated individually: a valid record is returned as a {@link SourceTransaction} and
  * an invalid record becomes sanitized {@link SourceRecordRejection} evidence, so one bad record never
- * blocks the rest of the page. Envelope corruption, unsupported media types, authentication
+ * blocks the rest of the page. The field rules are {@link SourceRecordValidator}'s, shared with the
+ * bank file importer. Envelope corruption, unsupported media types, authentication
  * failures, timeouts, and source unavailability raise {@link CoreBankingException} so the caller
  * fails the page without advancing the committed cursor.
  *
@@ -50,6 +46,7 @@ import org.springframework.web.client.RestClient;
  * OAuth tokens, client secrets, transaction amounts, descriptions, and raw payloads are never logged
  * or attached to an exception.
  */
+@ConditionalOnProperty(name = TransactionImportSource.PROPERTY, havingValue = TransactionImportSource.API)
 @Component
 public class SimulatorChangesAdapter implements SourceChangePort {
 
@@ -139,6 +136,8 @@ public class SimulatorChangesAdapter implements SourceChangePort {
             nextCursor = nextCursorNode.asText();
         }
 
+        SourceRecordValidator validator =
+            new SourceRecordValidator(properties.sourceSystem(), properties.legalEntityId());
         List<SourceTransaction> transactions = new ArrayList<>();
         List<SourceRecordRejection> rejections = new ArrayList<>();
         for (JsonNode item : items) {
@@ -147,99 +146,30 @@ public class SimulatorChangesAdapter implements SourceChangePort {
                     "source record is not a JSON object"));
                 continue;
             }
-            SourceTransaction transaction = toTransaction(item);
-            if (transaction == null) {
-                rejections.add(toRejection(item));
-            } else {
-                transactions.add(transaction);
+            switch (validator.validate(fields(item))) {
+                case SourceRecordValidator.Valid valid -> transactions.add(valid.transaction());
+                case SourceRecordValidator.Invalid invalid -> rejections.add(invalid.rejection());
             }
         }
         return new SourceChangePage(transactions, rejections, nextCursor, hasMore.asBoolean());
     }
 
     /**
-     * Validates one record. Returns the mapped transaction when accepted, or {@code null} when the
-     * record must be rejected; the caller derives the sanitized rejection from {@link #rejectReason}.
+     * The record's fields as text for the shared field rules. A field that is not a JSON string is
+     * treated as missing, except an amount, which may also be a JSON number.
      */
-    private SourceTransaction toTransaction(JsonNode item) {
-        return rejectReason(item) == null ? map(item) : null;
-    }
-
-    private SourceRecordRejection toRejection(JsonNode item) {
-        TransactionRejectionReason reason = rejectReason(item);
-        return new SourceRecordRejection(recordKey(item), reason, sanitizedDetail(reason));
-    }
-
-    private TransactionRejectionReason rejectReason(JsonNode item) {
-        if (text(item, "bankTransactionId") == null) {
-            return TransactionRejectionReason.MISSING_REQUIRED_FIELD;
-        }
-        if (uuid(item, "clientId") == null) {
-            return TransactionRejectionReason.MISSING_REQUIRED_FIELD;
-        }
-        if (uuid(item, "accountId") == null) {
-            return TransactionRejectionReason.MISSING_REQUIRED_FIELD;
-        }
-        String legalEntityId = text(item, "legalEntityId");
-        if (legalEntityId == null) {
-            return TransactionRejectionReason.MISSING_REQUIRED_FIELD;
-        }
-        if (!properties.legalEntityId().equals(legalEntityId)) {
-            return TransactionRejectionReason.LEGAL_ENTITY_MISMATCH;
-        }
-        if (enumValue(item, "type", TransactionType.class) == null) {
-            return TransactionRejectionReason.INVALID_ENUM_VALUE;
-        }
-        if (!validMoney(item.get("amount"))) {
-            return TransactionRejectionReason.INVALID_MONEY;
-        }
-        if (!validCurrency(item.get("currency"))) {
-            return TransactionRejectionReason.INVALID_CURRENCY;
-        }
-        if (instant(item.get("occurredAt")) == null) {
-            return TransactionRejectionReason.MISSING_REQUIRED_FIELD;
-        }
-        if (instant(item.get("sourceUpdatedAt")) == null) {
-            return TransactionRejectionReason.MISSING_REQUIRED_FIELD;
-        }
-        if (enumValue(item, "status", TransactionStatus.class) == null) {
-            return TransactionRejectionReason.INVALID_ENUM_VALUE;
-        }
-        return null;
-    }
-
-    private SourceTransaction map(JsonNode item) {
-        return new SourceTransaction(
-            properties.sourceSystem(),
+    private static SourceRecordValidator.Fields fields(JsonNode item) {
+        return new SourceRecordValidator.Fields(
             text(item, "bankTransactionId"),
-            uuid(item, "clientId"),
-            uuid(item, "accountId"),
+            text(item, "clientId"),
+            text(item, "accountId"),
             text(item, "legalEntityId"),
-            enumValue(item, "type", TransactionType.class),
+            text(item, "type"),
             amount(item.get("amount")),
             text(item, "currency"),
-            instant(item.get("occurredAt")),
-            enumValue(item, "status", TransactionStatus.class),
-            instant(item.get("sourceUpdatedAt"))
-        );
-    }
-
-    /**
-     * A fixed, neutral detail for a rejection category. It never echoes a field name, value, amount,
-     * or any part of the source payload.
-     */
-    private static String sanitizedDetail(TransactionRejectionReason reason) {
-        return switch (reason) {
-            case LEGAL_ENTITY_MISMATCH -> "record belongs to a different legal entity";
-            case INVALID_ENUM_VALUE -> "record carries an unsupported coded value";
-            case INVALID_MONEY -> "record value is not a positive fixed-precision number";
-            case INVALID_CURRENCY -> "record currency code is not ISO 4217";
-            default -> "record is missing a required field";
-        };
-    }
-
-    private static String recordKey(JsonNode item) {
-        return text(item, "bankTransactionId");
+            text(item, "occurredAt"),
+            text(item, "status"),
+            text(item, "sourceUpdatedAt"));
     }
 
     private static String text(JsonNode item, String field) {
@@ -250,81 +180,14 @@ public class SimulatorChangesAdapter implements SourceChangePort {
         return node.asText();
     }
 
-    private static UUID uuid(JsonNode item, String field) {
-        String value = text(item, field);
-        if (value == null) {
-            return null;
-        }
-        try {
-            return UUID.fromString(value);
-        } catch (IllegalArgumentException invalid) {
-            return null;
-        }
-    }
-
-    private static <E extends Enum<E>> E enumValue(JsonNode item, String field, Class<E> type) {
-        String value = text(item, field);
-        if (value == null) {
-            return null;
-        }
-        try {
-            return Enum.valueOf(type, value);
-        } catch (IllegalArgumentException unknown) {
-            return null;
-        }
-    }
-
-    private static Instant instant(JsonNode node) {
-        if (node == null || node.isNull() || !node.isTextual()) {
-            return null;
-        }
-        try {
-            return Instant.parse(node.asText());
-        } catch (DateTimeParseException invalid) {
-            return null;
-        }
-    }
-
-    private static boolean validMoney(JsonNode node) {
-        BigDecimal value = amount(node);
-        if (value == null) {
-            return false;
-        }
-        try {
-            TransactionMoney.of(value);
-            return true;
-        } catch (IllegalArgumentException invalid) {
-            return false;
-        }
-    }
-
-    private static BigDecimal amount(JsonNode node) {
+    private static String amount(JsonNode node) {
         if (node == null || node.isNull()) {
             return null;
         }
         if (node.isNumber()) {
-            return node.decimalValue();
+            return node.decimalValue().toPlainString();
         }
-        if (node.isTextual()) {
-            try {
-                return new BigDecimal(node.asText());
-            } catch (NumberFormatException invalid) {
-                return null;
-            }
-        }
-        return null;
-    }
-
-    private static boolean validCurrency(JsonNode node) {
-        if (node == null || !node.isTextual()) {
-            return false;
-        }
-        try {
-            IsoCurrency.of(node.asText());
-            return true;
-        } catch (IllegalArgumentException invalid) {
-            return false;
-        }
+        return node.isTextual() ? node.asText() : null;
     }
 
     private static CoreBankingException classifyStatus(int status) {

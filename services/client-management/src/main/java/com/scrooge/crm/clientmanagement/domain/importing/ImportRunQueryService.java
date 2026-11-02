@@ -45,7 +45,7 @@ public class ImportRunQueryService {
     @Transactional(readOnly = true)
     public Page<ImportRejection> rejections(UUID runId, Actor actor, Pageable pageable, String correlationId) {
         ImportRun run = get(runId, actor, correlationId);
-        return rejections.findByRunIdOrderByOccurredAtAscRejectionIdAsc(run.runId(), pageable);
+        return rejections.findRunRejectionsInLineOrder(run.runId(), pageable);
     }
 
     private Actor requireAdmin(Actor actor, String correlationId) {

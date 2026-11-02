@@ -94,6 +94,8 @@ export function transactionStatusTone(status: string): Tone {
 
 export function importRunStatusTone(status: string): Tone {
   if (status === 'RUNNING') return 'sky';
+  // A file the bank sent again: nothing went wrong, so it isn't red.
+  if (status === 'SKIPPED') return 'slate';
   return status === 'SUCCEEDED' ? 'emerald' : status === 'PARTIALLY_SUCCESSFUL' ? 'amber' : 'rose';
 }
 

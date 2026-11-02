@@ -1,15 +1,35 @@
 # Synthetic core-banking source
 
-This loopback-only server is a separate HTTP process inside the Client Management repository folder. It is for local demonstration and tests, not production banking data or identity assurance.
+The synthetic bank lives in `services/client-management/simulator/`. It is for local demonstration, tests and the dev environment, not production banking data or identity assurance. It has two modes: the file producer, which is how dev runs now, and the HTTP change stream, which stays for one release while the JSON importer is still compiled.
 
-Set `DEMO_CORE_BANKING_CLIENT_ID` and `DEMO_CORE_BANKING_CLIENT_SECRET` to arbitrary test values, then run `python3 simulator/server.py` from `services/client-management/`. The OAuth token endpoint is `http://127.0.0.1:8089/oauth/token`; the change stream is `http://127.0.0.1:8089/transactions/changes`. Point the Client Management core-banking base URL and token URI at those loopback endpoints, use the same test client credentials, and set page size to `1`. The stream contains two new transactions, one rejected record, an update to the first transaction, then an empty completion page. The client and account UUIDs in `pages.json` must exist in the local database for the valid records to be accepted.
+Run `python3 -m unittest discover -s simulator -p 'test_*.py'` from `services/client-management/` to check both. The tests use no network and no AWS.
 
-Run `python3 -m unittest discover -s simulator -p 'test_*.py'` from `services/client-management/` to check the source independently. No credentials are stored in this folder, and by default the listener cannot bind to a non-loopback interface.
+## File producer
 
-## Live mode (dev environment)
+`files.py --once` writes the most recent closed 15-minute window as `inbound/transactions_<yyyy-MM-dd'T'HHmm>.csv`, named by the window's start in UTC, then exits. It also writes up to 8 earlier windows it has not produced yet, so a pause of up to two hours leaves no gap. Each file is CSV v1: the fixed header, one line per transaction, and a `TRAILER,<count>` last line, in UTF-8 with LF line endings and no quoting. An empty roster gives the header and `TRAILER,0`.
 
-With `DEMO_CORE_BANKING_MODE=live` the server keeps emitting new transactions instead of replaying `pages.json`, and may bind a private interface (`DEMO_CORE_BANKING_HOST`, `DEMO_CORE_BANKING_PORT`). Dev runs it as the `core-banking-simulator` ECS service when **enable_transaction_simulator** is on, and the `transaction-import` scheduled task imports from it every 5 minutes; see [shared dev operations](../../cloud/operations.md#environment-controls). The website tasks hold no bank credentials.
+- **Rows:** the live feed's transactions for the window's thirty 30-second slots (see below), with the same `SIM-<slot>-<n>` IDs. A window already imported over HTTP is replayed by the importer, not duplicated.
+- **Never overwritten:** every write is "create if absent". On S3 that is `put_object` with `IfNoneMatch='*'` and `ChecksumAlgorithm='SHA256'`; a key that already exists (HTTP 412) is left as it is.
+- **Ledger:** the importer moves files out of `inbound/`, so the producer also writes `produced/<name>`, holding the file's SHA-256, before each file. A window with a ledger entry is not sent again. If the run fails between the two writes, that window is skipped from then on; the data is synthetic.
+- **Output:** the log names keys and counts only, never record values. The exit code is 0 on success, 1 on a failure (roster unavailable, S3 error) and 2 when no destination is set.
 
-- Only the accounts in the roster are used. The roster is `{"legalEntityId", "accounts": [{"clientId", "accountId"}]}`, read from the Secrets Manager secret `DEMO_ROSTER_SECRET_ID` (written by `scripts/db/seed_demo.py`) or from the file `DEMO_ROSTER_FILE`, and refreshed every minute.
-- The feed is deterministic and stateless: one slot every `DEMO_TICK_SECONDS` (default 30) yields 0 to 2 transactions, `bankTransactionId` is `SIM-<slot>-<n>`, so a restart or a repeated request returns the same records. The first request with no cursor starts from now and returns an empty page.
-- `GET /health` needs no token. Everything else is as above.
+Locally, write into a directory instead of S3. `DIR/inbound/` is the layout the importer's directory store reads:
+
+```bash
+cd services/client-management
+DEMO_ROSTER_FILE=/path/to/roster.json python3 simulator/files.py --once --out-dir /tmp/bank-files
+```
+
+In dev, an ECS task on the simulator image runs it every 15 minutes with `entryPoint` set to `["python", "-u", "files.py", "--once"]`. It reads `BANK_FILES_BUCKET`, `AWS_REGION` and `DEMO_ROSTER_SECRET_ID`, and needs `s3:PutObject` on `inbound/*` and `produced/*`. See [shared dev operations](../../cloud/operations.md#environment-controls).
+
+## Roster and live feed
+
+Both modes emit transactions only for the accounts in the roster: `{"legalEntityId", "accounts": [{"clientId", "accountId"}]}`, read from the Secrets Manager secret `DEMO_ROSTER_SECRET_ID` (written by `scripts/db/seed_demo.py`) or from the file `DEMO_ROSTER_FILE`.
+
+`live.py` is deterministic and stateless. One 30-second slot yields 0 to 2 transactions with `bankTransactionId` `SIM-<slot>-<n>`, so a restart, a repeated request or a second file run produces the same records.
+
+## HTTP change stream (transitional)
+
+`server.py` is removed with the JSON importer in the release after the file import. By default it serves `pages.json` on loopback only. Set `DEMO_CORE_BANKING_CLIENT_ID` and `DEMO_CORE_BANKING_CLIENT_SECRET` to arbitrary test values, then run `python3 simulator/server.py` from `services/client-management/`. The OAuth token endpoint is `http://127.0.0.1:8089/oauth/token` and the change stream is `http://127.0.0.1:8089/transactions/changes`. Point the Client Management core-banking base URL and token URI at them, use the same test client credentials, and set page size to `1`. The stream holds two new transactions, one rejected record, an update to the first transaction, then an empty completion page. The client and account UUIDs in `pages.json` must exist in the local database for the valid records to be accepted. No credentials are stored in the folder.
+
+With `DEMO_CORE_BANKING_MODE=live`, the server serves the live feed instead of `pages.json`, refreshes the roster every minute, and may bind a private interface (`DEMO_CORE_BANKING_HOST`, `DEMO_CORE_BANKING_PORT`). The slot length is `DEMO_TICK_SECONDS` (default 30); the file producer always uses 30. The first request with no cursor starts from now and returns an empty page. `GET /health` needs no token.

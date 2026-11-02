@@ -36,7 +36,7 @@ variable "enable_lake" {
 }
 
 variable "enable_transaction_simulator" {
-  description = "Run the synthetic core-banking transaction source (services/client-management/simulator) and have Client Management import its new transactions every minute for the seeded demo clients. Needs the core-banking-simulator repository from the foundation."
+  description = "Have the synthetic bank (services/client-management/simulator) drop a transaction file for the seeded demo clients into the bank-files bucket every 15 minutes, and have Client Management import new files every 5 minutes. Needs the core-banking-simulator repository from the foundation."
   type        = bool
   default     = false
 }
@@ -135,7 +135,7 @@ variable "paused" {
 }
 
 variable "core_banking_base_url" {
-  description = "Core banking API that transaction import reads; the placeholder keeps Client Management starting while import is off."
+  description = "Unused since transaction import reads bank files; kept until the follow-up change removes it with the JSON import path."
   type        = string
   default     = "https://core-banking-unconfigured.invalid"
   validation {

@@ -4,145 +4,6 @@
  */
 
 export interface paths {
-    "/api/v1/clients/{clientId}/reminders/{key}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Mark a reminder done, snooze it or open it again
-         * @description For the owning Agent. The key names one reminder occurrence, such as BIRTHDAY:2026-11-05 or NOTE:<note id>. Snoozing needs a day after today. Not audited: it is workflow state, not client data.
-         */
-        put: operations["setReminderState"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/clients/reminders": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List the Agent's note reminders and reminder states
-         * @description Returns notes on the Agent's own clients with a reminder date in the range (at most 400 days), and the reminders the Agent marked done in the last 400 days or has snoozed. Agents only.
-         */
-        get: operations["listReminders"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/clients/{clientId}/notes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List a client's notes
-         * @description Returns the client's pinned facts first, then its newest notes, at most 200, for the owning Agent or a read-only administrator within the legal entity.
-         */
-        get: operations["listClientNotes"];
-        put?: never;
-        /**
-         * Add a note or pinned fact
-         * @description Adds a note for the owning Agent. A pinned fact is at most 160 characters and a client has at most 8. Records audit intent with the note text encrypted.
-         */
-        post: operations["addClientNote"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/clients/{clientId}/notes/{noteId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete a note
-         * @description Soft-deletes a note for the owning Agent and records audit intent with the removed text encrypted.
-         */
-        delete: operations["deleteClientNote"];
-        options?: never;
-        head?: never;
-        /**
-         * Edit, pin or unpin a note
-         * @description Changes a note's text, kind or pin for the owning Agent, with optimistic concurrency on recordVersion. Records audit intent with the before and after text encrypted.
-         */
-        patch: operations["updateClientNote"];
-        trace?: never;
-    };
-    "/api/v1/client-reassignments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Admin or Root Admin reassignment of selected clients or all clients of one owner */
-        post: operations["reassignClients"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/client-reassignments/owners": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Administrator list of owners with remaining clients, including disabled or deleted owners */
-        get: operations["listClientOwners"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/internal/v1/promotion-transitions/{transitionId}/release": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Root-only release of a completed promotion block before demotion */
-        post: operations["releaseCompletedPromotion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/clients/{clientId}": {
         parameters: {
             query?: never;
@@ -171,6 +32,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/clients/{clientId}/reminders/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark a reminder done, snooze it or open it again
+         * @description For the owning Agent. The key names one reminder occurrence, such as BIRTHDAY:2026-11-05 or NOTE:<note id>. Snoozing needs a day after today. Not audited: it is workflow state, not client data.
+         */
+        put: operations["setReminderState"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/v1/promotion-transitions/{transitionId}": {
         parameters: {
             query?: never;
@@ -194,6 +75,23 @@ export interface paths {
          * @description Releases the per-Agent assignment block. A persisted CANCELLING or CANCELLED promotion intent is required, and a cancelled transition can never reactivate.
          */
         delete: operations["cancelPromotionTransition"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/promotion-transitions/{transitionId}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Root-only release of a completed promotion block before demotion */
+        post: operations["releaseCompletedPromotion"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -335,6 +233,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/onboarding/{token}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit identity and proof of address documents
+         * @description Accepts multipart file uploads for identity and proof-of-address documents, securely stores them, and requests automated extraction.
+         */
+        post: operations["submitDocuments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/clients": {
         parameters: {
             query?: never;
@@ -380,6 +298,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/clients/{clientId}/verification-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate and send onboarding magic link
+         * @description Generates a 48-hour onboarding verification magic link token, sets client status to PENDING_SUBMISSION, and dispatches magic link email notification.
+         */
+        post: operations["createVerificationLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clients/{clientId}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a client's notes
+         * @description Returns the client's pinned facts first, then its newest notes, at most 200, for the owning Agent or a read-only administrator within the legal entity.
+         */
+        get: operations["listClientNotes"];
+        put?: never;
+        /**
+         * Add a note or pinned fact
+         * @description Adds a note for the owning Agent. A pinned fact is at most 160 characters and a client has at most 8. Records audit intent with the note text encrypted.
+         */
+        post: operations["addClientNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-reassignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Administrator reassignment of selected clients or an Agent's entire client list */
+        post: operations["reassignClients"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts": {
         parameters: {
             query?: never;
@@ -398,6 +377,30 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clients/{clientId}/notes/{noteId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a note
+         * @description Soft-deletes a note for the owning Agent and records audit intent with the removed text encrypted.
+         */
+        delete: operations["deleteClientNote"];
+        options?: never;
+        head?: never;
+        /**
+         * Edit, pin or unpin a note
+         * @description Changes a note's text, kind or pin for the owning Agent, with optimistic concurrency on recordVersion. Records audit intent with the before and after text encrypted.
+         */
+        patch: operations["updateClientNote"];
         trace?: never;
     };
     "/api/v1/transactions/{transactionId}": {
@@ -420,6 +423,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/onboarding/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Validate onboarding token and retrieve requirements
+         * @description Validates the magic link token and returns the client first name and document upload requirements.
+         */
+        get: operations["getOnboardingInfo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List transaction import runs
+         * @description Newest first, for an Admin in the legal entity. Runs are kept 30 days.
+         */
+        get: operations["listImportRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import-runs/{runId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get one transaction import run
+         * @description Its counts, status, bank file and, when it stopped early or was skipped, why. For an Admin in the legal entity.
+         */
+        get: operations["getImportRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import-runs/{runId}/rejections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the records an import run rejected
+         * @description Each rejected record's key, line, field and reason, by file line (records without a line last, in the order rejected). For an Admin in the legal entity.
+         */
+        get: operations["listImportRejections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/clients/{clientId}/transactions": {
         parameters: {
             query?: never;
@@ -432,6 +515,26 @@ export interface paths {
          * @description Read-only imported transactions for the assigned Agent or an active Admin or Root Admin within the legal entity, after a fresh User Management authorization decision.
          */
         get: operations["listClientTransactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clients/{clientId}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get client onboarding documents
+         * @description Returns the list of uploaded onboarding documents for the client with fresh presigned download URLs and check results.
+         */
+        get: operations["getClientDocuments"];
         put?: never;
         post?: never;
         delete?: never;
@@ -472,6 +575,63 @@ export interface paths {
          * @description Returns active (non-deleted) accounts for a client the caller is authorized to read, and atomically records collection audit intent with no account identifier.
          */
         get: operations["listClientAccounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clients/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the Agent's note reminders and reminder states
+         * @description Returns notes on the Agent's own clients with a reminder date in the range (at most 400 days), and the reminders the Agent marked done in the last 400 days or has snoozed. Agents only.
+         */
+        get: operations["listReminders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-reassignments/owners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Administrator list of owner IDs with remaining clients, including disabled and deleted owners */
+        get: operations["listClientOwners"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit-records/{eventId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get what a client audit event changed
+         * @description Decrypts the before and after values of one client create, update, delete or verification event for an Admin in the event's legal entity. The look is itself audited as a client read.
+         */
+        get: operations["getClientAuditRecord"];
         put?: never;
         post?: never;
         delete?: never;
@@ -528,152 +688,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description Mark a reminder done, snooze it to a later day, or open it again */
-        SetReminderStateRequest: {
-            /** @enum {string} */
-            status: "DONE" | "SNOOZED" | "OPEN";
-            /**
-             * Format: date
-             * @description Required when snoozing: the day it comes back
-             * @example 2026-11-09
-             */
-            snoozedUntil?: string | null;
-        };
-        /** @description A reminder the Agent marked done or snoozed */
-        ReminderStateResponse: {
-            /** Format: uuid */
-            clientId: string;
-            /**
-             * @description Which reminder: its kind and occurrence
-             * @example BIRTHDAY:2026-11-05
-             */
-            key: string;
-            /** @enum {string} */
-            status: "DONE" | "SNOOZED";
-            /** Format: date */
-            snoozedUntil?: string | null;
-            /** Format: date-time */
-            updatedAt: string;
-        };
-        /** @description A note the Agent asked to be reminded about */
-        NoteReminderResponse: {
-            /** Format: uuid */
-            noteId: string;
-            /** Format: uuid */
-            clientId: string;
-            /** @example Amelia Tan */
-            clientName: string;
-            body: string;
-            /** Format: date */
-            remindOn: string;
-        };
-        /** @description The Agent's note reminders in a date range, and what they did about their reminders */
-        ReminderListResponse: {
-            notes: components["schemas"]["NoteReminderResponse"][];
-            states: components["schemas"]["ReminderStateResponse"][];
-        };
-        /** @description A new note, or a pinned fact when pinned is true */
-        AddClientNoteRequest: {
-            /**
-             * @description Note text; at most 160 characters when pinned
-             * @example Daughter starts university in August
-             */
-            body: string;
-            /**
-             * @description What the note is about
-             * @enum {string|null}
-             */
-            kind?: "PERSONAL" | "FAMILY" | "PREFERENCE" | "FOLLOW_UP" | null;
-            /**
-             * @description Pin it as a short fact kept in view
-             * @default false
-             */
-            pinned: boolean;
-            /**
-             * Format: date
-             * @description Remind the Agent about this note on this day
-             * @example 2027-01-04
-             */
-            remindOn?: string | null;
-        };
-        /** @description A client's notes: pinned facts first, then the newest notes (at most 200) */
-        ClientNoteListResponse: {
-            items: components["schemas"]["ClientNoteResponse"][];
-        };
-        /** @description A note about a client, or a pinned fact */
-        ClientNoteResponse: {
-            /**
-             * Format: uuid
-             * @description Unique note identifier
-             */
-            noteId: string;
-            /**
-             * Format: uuid
-             * @description Client identifier
-             */
-            clientId: string;
-            /** @description User identifier of the Agent who wrote the note */
-            authorId: string;
-            /**
-             * @description Note text; at most 160 characters when pinned
-             * @example Prefers calls after 6pm
-             */
-            body: string;
-            /**
-             * @description What the note is about, when given
-             * @enum {string|null}
-             */
-            kind?: "PERSONAL" | "FAMILY" | "PREFERENCE" | "FOLLOW_UP" | null;
-            /** @description Whether the note is a pinned fact kept in view */
-            pinned: boolean;
-            /**
-             * Format: date
-             * @description The day the Agent asked to be reminded about this note
-             */
-            remindOn?: string | null;
-            /**
-             * Format: date-time
-             * @description When the note was written
-             */
-            createdAt: string;
-            /**
-             * Format: date-time
-             * @description When the note last changed
-             */
-            updatedAt: string;
-            /**
-             * Format: int64
-             * @description Version for optimistic concurrency on edits
-             * @example 0
-             */
-            recordVersion: number;
-        };
-        /** @description Changes to a note; an omitted field stays as it is */
-        UpdateClientNoteRequest: {
-            /** @description New note text */
-            body?: string | null;
-            /**
-             * @description New kind
-             * @enum {string|null}
-             */
-            kind?: "PERSONAL" | "FAMILY" | "PREFERENCE" | "FOLLOW_UP" | null;
-            /** @description Pin or unpin the note */
-            pinned?: boolean | null;
-            /**
-             * Format: date
-             * @description New reminder date
-             * @example 2027-01-04
-             */
-            remindOn?: string | null;
-            /** @description Remove the reminder date */
-            clearRemindOn?: boolean | null;
-            /**
-             * Format: int64
-             * @description The note's current recordVersion
-             * @example 0
-             */
-            recordVersion: number;
-        };
         /** @description RFC 9457 problem details with stable service extensions. */
         Problem: {
             /**
@@ -927,6 +941,33 @@ export interface components {
              * @example 2026-09-18T10:00:00Z
              */
             updatedAt?: string;
+        };
+        /** @description Mark a reminder done, snooze it to a later day, or open it again */
+        SetReminderStateRequest: {
+            /** @enum {string} */
+            status: "DONE" | "SNOOZED" | "OPEN";
+            /**
+             * Format: date
+             * @description Required when snoozing: the day it comes back
+             * @example 2026-11-09
+             */
+            snoozedUntil?: string | null;
+        };
+        /** @description A reminder the Agent marked done or snoozed */
+        ReminderStateResponse: {
+            /** Format: uuid */
+            clientId: string;
+            /**
+             * @description Which reminder: its kind and occurrence
+             * @example BIRTHDAY:2026-11-05
+             */
+            key: string;
+            /** @enum {string} */
+            status: "DONE" | "SNOOZED";
+            /** Format: date */
+            snoozedUntil?: string | null;
+            /** Format: date-time */
+            updatedAt: string;
         };
         BlockRequest: {
             /** Format: uuid */
@@ -1214,6 +1255,94 @@ export interface components {
             reviewedAt?: string;
             approvedAtSubmission?: boolean;
         };
+        CreateVerificationLinkResponse: {
+            token?: string;
+            verificationUrl?: string;
+        };
+        /** @description A new note, or a pinned fact when pinned is true */
+        AddClientNoteRequest: {
+            /**
+             * @description Note text; at most 160 characters when pinned
+             * @example Daughter starts university in August
+             */
+            body: string;
+            /**
+             * @description What the note is about
+             * @enum {string|null}
+             */
+            kind?: "PERSONAL" | "FAMILY" | "PREFERENCE" | "FOLLOW_UP" | null;
+            /**
+             * @description Pin it as a short fact kept in view
+             * @default false
+             */
+            pinned: boolean;
+            /**
+             * Format: date
+             * @description Remind the Agent about this note on this day
+             * @example 2027-01-04
+             */
+            remindOn?: string | null;
+        };
+        /** @description A note about a client, or a pinned fact */
+        ClientNoteResponse: {
+            /**
+             * Format: uuid
+             * @description Unique note identifier
+             */
+            noteId: string;
+            /**
+             * Format: uuid
+             * @description Client identifier
+             */
+            clientId: string;
+            /** @description User identifier of the Agent who wrote the note */
+            authorId: string;
+            /**
+             * @description Note text; at most 160 characters when pinned
+             * @example Prefers calls after 6pm
+             */
+            body: string;
+            /**
+             * @description What the note is about, when given
+             * @enum {string|null}
+             */
+            kind?: "PERSONAL" | "FAMILY" | "PREFERENCE" | "FOLLOW_UP" | null;
+            /** @description Whether the note is a pinned fact kept in view */
+            pinned: boolean;
+            /**
+             * Format: date
+             * @description The day the Agent asked to be reminded about this note
+             */
+            remindOn?: string | null;
+            /**
+             * Format: date-time
+             * @description When the note was written
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the note last changed
+             */
+            updatedAt: string;
+            /**
+             * Format: int64
+             * @description Version for optimistic concurrency on edits
+             * @example 0
+             */
+            recordVersion: number;
+        };
+        ClientReassignment: {
+            /** Format: uuid */
+            sourceAgentId?: string;
+            /** Format: uuid */
+            targetAgentId?: string;
+            clientIds?: string[];
+            allClients?: boolean;
+        };
+        ClientReassignmentResult: {
+            /** Format: int32 */
+            transferredCount?: number;
+        };
         CreateAccountRequest: {
             /** Format: uuid */
             clientId: string;
@@ -1283,6 +1412,32 @@ export interface components {
              */
             recordVersion?: number;
         };
+        /** @description Changes to a note; an omitted field stays as it is */
+        UpdateClientNoteRequest: {
+            /** @description New note text */
+            body?: string | null;
+            /**
+             * @description New kind
+             * @enum {string|null}
+             */
+            kind?: "PERSONAL" | "FAMILY" | "PREFERENCE" | "FOLLOW_UP" | null;
+            /** @description Pin or unpin the note */
+            pinned?: boolean | null;
+            /**
+             * Format: date
+             * @description New reminder date
+             * @example 2027-01-04
+             */
+            remindOn?: string | null;
+            /** @description Remove the reminder date */
+            clearRemindOn?: boolean | null;
+            /**
+             * Format: int64
+             * @description The note's current recordVersion
+             * @example 0
+             */
+            recordVersion: number;
+        };
         /** @description Public read-only transaction view. Internal import metadata is excluded. */
         TransactionResponse: {
             /**
@@ -1346,6 +1501,152 @@ export interface components {
              */
             importedAt?: string;
         };
+        PublicOnboardingInfoResponse: {
+            firstName?: string;
+            requirements?: {
+                [key: string]: string;
+            };
+        };
+        /** @description Why an import run stopped early, or why a file was skipped */
+        ImportRunFailure: {
+            /**
+             * @description Reading (a page from core banking, or the file), checking the file, or saving
+             * @enum {string}
+             */
+            stage: "FETCH" | "VALIDATE" | "SAVE";
+            /**
+             * @description Failure category
+             * @example RECORD_COUNT_MISMATCH
+             */
+            category: string;
+            /** @description Short detail with no record data: a reason, counts, or exception types and code location */
+            detail?: string | null;
+            /**
+             * Format: int32
+             * @description Zero-based change-stream page the run failed on; empty for a bank file run
+             */
+            pageIndex?: number | null;
+            /**
+             * Format: int32
+             * @description The bank file line that made the file fail, the header being line 1; empty when no one line did
+             */
+            lineNumber?: number | null;
+        };
+        /** @description A bank transaction file as its import run recorded it */
+        ImportRunFile: {
+            /**
+             * @description The file's name as the bank gave it
+             * @example transactions_2026-11-02T0900.csv
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description Size in bytes, from the file store's listing
+             */
+            sizeBytes: number;
+            /** @description SHA-256 of the content, in lowercase hex; empty until the file was read */
+            sha256?: string | null;
+            /**
+             * @description What the content was recognised as; empty until the file was read
+             * @enum {string|null}
+             */
+            format?: "CSV_V1" | "XLSX" | "XML" | "JSON" | "BINARY" | "TEXT" | "EMPTY" | null;
+            /**
+             * Format: int32
+             * @description The record count the file's trailer declared; empty when it has no valid trailer
+             */
+            expectedRecordCount?: number | null;
+        };
+        ImportRunPageResponse: {
+            items?: components["schemas"]["ImportRunResponse"][];
+            page?: components["schemas"]["PageMetadata"];
+        };
+        /** @description One transaction import: one bank file, or one pull from the core banking change stream */
+        ImportRunResponse: {
+            /**
+             * Format: uuid
+             * @description Unique import run identifier
+             */
+            runId: string;
+            /**
+             * @description The core banking system imported from
+             * @example CORE_BANKING_SIMULATOR
+             */
+            sourceSystem: string;
+            /**
+             * @description How the run went. FAILED when it could use nothing it read: the file failed its checks, its first page or chunk failed, or it rejected every record. SKIPPED when the file is identical to one already imported; nothing was written.
+             * @enum {string}
+             */
+            status: "RUNNING" | "SUCCEEDED" | "PARTIALLY_SUCCESSFUL" | "FAILED" | "SKIPPED";
+            /**
+             * Format: date-time
+             * @description When the run started
+             */
+            startedAt: string;
+            /**
+             * Format: date-time
+             * @description When the run ended; empty while running
+             */
+            completedAt?: string | null;
+            /**
+             * Format: int32
+             * @description Records read: data lines of the file, or records from core banking
+             */
+            processedCount: number;
+            /**
+             * Format: int32
+             * @description Records saved as transactions
+             */
+            acceptedCount: number;
+            /**
+             * Format: int32
+             * @description Records rejected, each with a reason
+             */
+            rejectedCount: number;
+            /** @description The bank file this run imported; empty for a change-stream run, or when the file store could not be listed */
+            file?: components["schemas"]["ImportRunFile"];
+            /** @description Why the run stopped early, or why a file was skipped; empty when it read to its end */
+            failure?: components["schemas"]["ImportRunFailure"];
+        };
+        ImportRejectionPageResponse: {
+            items?: components["schemas"]["ImportRejectionResponse"][];
+            page?: components["schemas"]["PageMetadata"];
+        };
+        /** @description A record an import run could not accept, and why. A bank file's rejections are listed by line. */
+        ImportRejectionResponse: {
+            /**
+             * Format: uuid
+             * @description Unique rejection identifier
+             */
+            rejectionId: string;
+            /**
+             * @description The record's key in core banking, when it could be read
+             * @example SIM-3-118
+             */
+            sourceRecordKey?: string | null;
+            /**
+             * @description Why it was rejected
+             * @example INVALID_MONEY
+             */
+            reasonCode: string;
+            /** @description More about the reason, with no record values */
+            reasonDetail?: string | null;
+            /**
+             * Format: date-time
+             * @description When it was rejected
+             */
+            occurredAt: string;
+            /**
+             * Format: int32
+             * @description The bank file line it was on, the header being line 1; empty for a change-stream record
+             */
+            lineNumber?: number | null;
+            /**
+             * @description The file column at fault, a name and never a value; empty when no one column is
+             * @example amount
+             */
+            fieldName?: string | null;
+        };
         /** @description Paginated client profile list response */
         ClientPageResponse: {
             /** @description List of client profiles on the current page */
@@ -1388,6 +1689,27 @@ export interface components {
         TransactionPageResponse: {
             items?: components["schemas"]["TransactionResponse"][];
             page?: components["schemas"]["TransactionPageMetadata"];
+        };
+        /** @description A client's notes: pinned facts first, then the newest notes (at most 200) */
+        ClientNoteListResponse: {
+            items: components["schemas"]["ClientNoteResponse"][];
+        };
+        ClientDocumentResponse: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            clientId?: string;
+            documentType?: string;
+            filename?: string;
+            mimeType?: string;
+            /** Format: int64 */
+            sizeBytes?: number;
+            status?: string;
+            downloadUrl?: string;
+            extractionJson?: string;
+            checkResultsJson?: string;
+            /** Format: date-time */
+            uploadedAt?: string;
         };
         /** @description Paginated client activity log response */
         ClientActivityPageResponse: {
@@ -1445,6 +1767,54 @@ export interface components {
             /** Format: int32 */
             totalPages?: number;
         };
+        /** @description A note the Agent asked to be reminded about */
+        NoteReminderResponse: {
+            /** Format: uuid */
+            noteId: string;
+            /** Format: uuid */
+            clientId: string;
+            /** @example Amelia Tan */
+            clientName: string;
+            body: string;
+            /** Format: date */
+            remindOn: string;
+        };
+        /** @description The Agent's note reminders in a date range, and what they did about their reminders */
+        ReminderListResponse: {
+            notes: components["schemas"]["NoteReminderResponse"][];
+            states: components["schemas"]["ReminderStateResponse"][];
+        };
+        /** @description One client audit event with the values it changed. Attribute names and values are "|"-joined lists aligned by position; a literal "|" or "\" in a value is backslash-escaped. */
+        ClientAuditRecordResponse: {
+            /**
+             * @description What happened to the client record
+             * @enum {string}
+             */
+            operation: "CREATE" | "UPDATE" | "DELETE" | "VERIFY";
+            /**
+             * @description Changed attributes, "|"-joined; empty for an event recorded before values were kept
+             * @example Email Address|Phone Number
+             */
+            attributeName: string;
+            /** @description Each attribute's value before, "|"-joined; empty where it had none */
+            beforeValue: string;
+            /** @description Each attribute's value after, "|"-joined; empty where it has none */
+            afterValue: string;
+            /** @description User identifier of whoever made the change */
+            agentId: string;
+            /**
+             * Format: uuid
+             * @description Client identifier
+             */
+            clientId: string;
+            /**
+             * Format: date-time
+             * @description When the change happened
+             */
+            dateTime: string;
+            /** @description Why, when one was given */
+            reason?: string | null;
+        };
     };
     responses: never;
     parameters: {
@@ -1459,660 +1829,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    setReminderState: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Unique client identifier */
-                clientId: string;
-                /** @description Reminder key */
-                key: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetReminderStateRequest"];
-            };
-        };
-        responses: {
-            /** @description Stored state, or no body once opened again */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReminderStateResponse"];
-                };
-            };
-            /** @description Unknown reminder key or invalid snooze day */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Authentication required or session rejected */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Reminders belong to Agents */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Client not found, belonging to another owner/entity, or soft-deleted */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Downstream authorization dependency unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    listReminders: {
-        parameters: {
-            query: {
-                /** @description First day, inclusive */
-                from: string;
-                /** @description Last day, inclusive */
-                to: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Reminders */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReminderListResponse"];
-                };
-            };
-            /** @description Invalid range */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Authentication required or session rejected */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Reminders belong to Agents */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Downstream authorization dependency unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    listClientNotes: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Caller correlation ID */
-                "X-Correlation-ID"?: string;
-            };
-            path: {
-                /** @description Unique client identifier */
-                clientId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Notes */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClientNoteListResponse"];
-                };
-            };
-            /** @description Authentication required or session rejected */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Operation forbidden for current role, account status, or entity */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Client not found, belonging to another owner/entity, or soft-deleted */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Downstream authorization dependency unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    addClientNote: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Caller correlation ID */
-                "X-Correlation-ID"?: string;
-                /** @description User initiated request indicator */
-                "X-CRM-User-Initiated"?: boolean;
-            };
-            path: {
-                /** @description Unique client identifier */
-                clientId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AddClientNoteRequest"];
-            };
-        };
-        responses: {
-            /** @description Note added */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClientNoteResponse"];
-                };
-            };
-            /** @description Validation error or malformed request payload */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Authentication required or session rejected */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Only the owning Agent writes notes */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Client not found, belonging to another owner/entity, or soft-deleted */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The client already has 8 pinned facts */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Downstream authorization dependency unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    deleteClientNote: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Caller correlation ID */
-                "X-Correlation-ID"?: string;
-                /** @description User initiated request indicator */
-                "X-CRM-User-Initiated"?: boolean;
-            };
-            path: {
-                /** @description Unique client identifier */
-                clientId: string;
-                /** @description Unique note identifier */
-                noteId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Note deleted */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Authentication required or session rejected */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Only the owning Agent writes notes */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Client or note not found or inaccessible */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Downstream authorization dependency unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    updateClientNote: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Caller correlation ID */
-                "X-Correlation-ID"?: string;
-                /** @description User initiated request indicator */
-                "X-CRM-User-Initiated"?: boolean;
-            };
-            path: {
-                /** @description Unique client identifier */
-                clientId: string;
-                /** @description Unique note identifier */
-                noteId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateClientNoteRequest"];
-            };
-        };
-        responses: {
-            /** @description Note changed, or unchanged */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClientNoteResponse"];
-                };
-            };
-            /** @description Validation error or malformed request payload */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Authentication required or session rejected */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Only the owning Agent writes notes */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Client or note not found or inaccessible */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Stale recordVersion, or the client already has 8 pinned facts */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Downstream authorization dependency unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    reassignClients: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** Format: uuid */
-                    sourceAgentId: string;
-                    /** Format: uuid */
-                    targetAgentId: string;
-                    clientIds?: string[];
-                    /** @description True transfers every non-deleted client of the source at execution time; otherwise clientIds must be nonempty. */
-                    allClients: boolean;
-                };
-            };
-        };
-        responses: {
-            /** @description Atomic transfer completed or original receipt replayed */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** Format: int32 */
-                        transferredCount: number;
-                    };
-                };
-            };
-            /** @description Request refused */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Request refused */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Request refused */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Request refused */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Authorization dependency unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    listClientOwners: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Stable owner IDs within the current legal entity */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string[];
-                };
-            };
-            /** @description Request refused */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Request refused */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Request refused */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Request refused */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Authorization dependency unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    releaseCompletedPromotion: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                transitionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** Format: uuid */
-                    agentUserId: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Completed block released idempotently */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Request refused */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Request refused */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Request refused */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Request refused */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Authorization dependency unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     getClient: {
         parameters: {
             query?: never;
@@ -2352,6 +2068,80 @@ export interface operations {
             };
         };
     };
+    setReminderState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Unique client identifier */
+                clientId: string;
+                /** @description Reminder key */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetReminderStateRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored state, or no body once opened again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderStateResponse"];
+                };
+            };
+            /** @description Unknown reminder key or invalid snooze day */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Reminders belong to Agents */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Client not found, belonging to another owner/entity, or soft-deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getPromotionTransition: {
         parameters: {
             query?: never;
@@ -2554,6 +2344,30 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
+            };
+        };
+    };
+    releaseCompletedPromotion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transitionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlockRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -2963,10 +2777,42 @@ export interface operations {
             };
         };
     };
+    submitDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    idDocument: string;
+                    /** Format: binary */
+                    addressDocument: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+    };
     listClients: {
         parameters: {
             query?: {
-                owningAgentId?: string;
                 /** @description Case-insensitive substring search across client name, email, or phone */
                 search?: string;
                 /** @description Filter by client lifecycle state (INACTIVE, ACTIVE) */
@@ -2977,6 +2823,7 @@ export interface operations {
                 page?: number;
                 /** @description Page size (1 to 100) */
                 size?: number;
+                owningAgentId?: string;
             };
             header?: {
                 /** @description Caller correlation ID */
@@ -3282,6 +3129,202 @@ export interface operations {
             };
         };
     };
+    createVerificationLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateVerificationLinkResponse"];
+                };
+            };
+        };
+    };
+    listClientNotes: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Caller correlation ID */
+                "X-Correlation-ID"?: string;
+            };
+            path: {
+                /** @description Unique client identifier */
+                clientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientNoteListResponse"];
+                };
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Operation forbidden for current role, account status, or entity */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Client not found, belonging to another owner/entity, or soft-deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addClientNote: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Caller correlation ID */
+                "X-Correlation-ID"?: string;
+                /** @description User initiated request indicator */
+                "X-CRM-User-Initiated"?: boolean;
+            };
+            path: {
+                /** @description Unique client identifier */
+                clientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddClientNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Note added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientNoteResponse"];
+                };
+            };
+            /** @description Validation error or malformed request payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Only the owning Agent writes notes */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Client not found, belonging to another owner/entity, or soft-deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The client already has 8 pinned facts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reassignClients: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientReassignment"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ClientReassignmentResult"];
+                };
+            };
+        };
+    };
     openAccount: {
         parameters: {
             query?: never;
@@ -3369,6 +3412,158 @@ export interface operations {
             };
         };
     };
+    deleteClientNote: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Caller correlation ID */
+                "X-Correlation-ID"?: string;
+                /** @description User initiated request indicator */
+                "X-CRM-User-Initiated"?: boolean;
+            };
+            path: {
+                /** @description Unique client identifier */
+                clientId: string;
+                /** @description Unique note identifier */
+                noteId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Note deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Only the owning Agent writes notes */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Client or note not found or inaccessible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateClientNote: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Caller correlation ID */
+                "X-Correlation-ID"?: string;
+                /** @description User initiated request indicator */
+                "X-CRM-User-Initiated"?: boolean;
+            };
+            path: {
+                /** @description Unique client identifier */
+                clientId: string;
+                /** @description Unique note identifier */
+                noteId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateClientNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Note changed, or unchanged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientNoteResponse"];
+                };
+            };
+            /** @description Validation error or malformed request payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Only the owning Agent writes notes */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Client or note not found or inaccessible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stale recordVersion, or the client already has 8 pinned facts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getTransaction: {
         parameters: {
             query?: never;
@@ -3427,6 +3622,239 @@ export interface operations {
                 };
             };
             /** @description Authorization or durable local audit capture unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getOnboardingInfo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicOnboardingInfoResponse"];
+                };
+            };
+        };
+    };
+    listImportRuns: {
+        parameters: {
+            query?: {
+                /** @description Zero-based page index */
+                page?: number;
+                /** @description Page size (1-100) */
+                size?: number;
+            };
+            header?: {
+                /** @description Caller correlation ID */
+                "X-Correlation-ID"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Import runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportRunPageResponse"];
+                };
+            };
+            /** @description Malformed pagination parameter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Only Admins see import runs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getImportRun: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Caller correlation ID */
+                "X-Correlation-ID"?: string;
+            };
+            path: {
+                /** @description Import run identifier */
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportRunResponse"];
+                };
+            };
+            /** @description Malformed run ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Only Admins see import runs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such run in the caller's legal entity, or it was purged */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listImportRejections: {
+        parameters: {
+            query?: {
+                /** @description Zero-based page index */
+                page?: number;
+                /** @description Page size (1-100) */
+                size?: number;
+            };
+            header?: {
+                /** @description Caller correlation ID */
+                "X-Correlation-ID"?: string;
+            };
+            path: {
+                /** @description Import run identifier */
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rejected records */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportRejectionPageResponse"];
+                };
+            };
+            /** @description Malformed run ID or pagination parameter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Only Admins see import runs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such run in the caller's legal entity, or it was purged */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3532,6 +3960,28 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getClientDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientDocumentResponse"][];
                 };
             };
         };
@@ -3661,6 +4111,158 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountPageResponse"];
+                };
+            };
+        };
+    };
+    listReminders: {
+        parameters: {
+            query: {
+                /** @description First day, inclusive */
+                from: string;
+                /** @description Last day, inclusive */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reminders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderListResponse"];
+                };
+            };
+            /** @description Invalid range */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Reminders belong to Agents */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listClientOwners: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string[];
+                };
+            };
+        };
+    };
+    getClientAuditRecord: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Caller correlation ID */
+                "X-Correlation-ID"?: string;
+            };
+            path: {
+                /** @description Audit event identifier, as in the shared audit log */
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The event's changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientAuditRecordResponse"];
+                };
+            };
+            /** @description Malformed event ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Only Admins read audit records */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No client record change with this ID in the caller's legal entity */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

@@ -35,6 +35,13 @@ export function formatDuration(start: string, end: string | null) {
   return `${Math.floor(seconds / 3600)}h ${pad(Math.floor(seconds / 60) % 60)}m`;
 }
 
+/** A file size as "812 B", "4.2 KB" or "2.45 MB", counting in 1024s as the rest of the app does. */
+export function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export function formatRelative(value: string) {
   const diff = Date.now() - new Date(value).getTime();
   const minutes = Math.round(diff / 60_000);

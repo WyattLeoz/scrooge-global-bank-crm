@@ -4,21 +4,25 @@ import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditRecorder;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportCheckpointStore;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportPageProcessor;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRunLifecycleService;
-import com.scrooge.crm.clientmanagement.domain.importing.ImportRunStatus;
-import com.scrooge.crm.clientmanagement.domain.importing.ImportRunSummary;
 import com.scrooge.crm.clientmanagement.domain.shared.LegalEntityContext;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionImportService;
+import com.scrooge.crm.clientmanagement.infrastructure.bankfiles.BankFileImportService;
+import com.scrooge.crm.clientmanagement.infrastructure.bankfiles.BankFileProperties;
+import com.scrooge.crm.clientmanagement.infrastructure.bankfiles.BankFileStoreConfig;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CoreBankingConfig;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CoreBankingProperties;
 import com.scrooge.crm.clientmanagement.infrastructure.config.TimeConfig;
+import com.scrooge.crm.clientmanagement.infrastructure.config.TransactionImportSource;
 import com.scrooge.crm.clientmanagement.infrastructure.corebanking.CoreBankingImportService;
+import com.scrooge.crm.clientmanagement.infrastructure.corebanking.ImportInvocation;
 import com.scrooge.crm.clientmanagement.infrastructure.corebanking.PostgresImportRunLock;
 import com.scrooge.crm.clientmanagement.infrastructure.corebanking.SimulatorChangesAdapter;
+import com.scrooge.crm.clientmanagement.infrastructure.corebanking.TransactionImportRunner;
 import com.scrooge.crm.clientmanagement.infrastructure.serialization.JacksonSanitizedJson;
-import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -28,9 +32,11 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 
 /**
- * Minimal, headless Spring Boot context for a one-off core-banking import run: the scheduled import
+ * Minimal, headless Spring Boot context for a one-off transaction import run: the scheduled import
  * task runs {@link #main}, and the local {@code demo/transaction-scenarios} bootstrap builds the same
- * context. It boots <strong>only</strong> the
+ * context. It imports bank files by default; {@code crm.transaction-import.source=api} selects the
+ * transitional core-banking change stream instead, and only that source's beans and settings are
+ * built, so a file import needs no core-banking URL or OAuth identity. It boots <strong>only</strong> the
  * beans on the core-banking import path, so the worker process cannot accidentally start a servlet
  * container, a scheduler, or an outbox dispatcher that belongs to the continuously running ECS
  * service.
@@ -47,7 +53,7 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
  */
 @SpringBootConfiguration
 @EnableAutoConfiguration
-@EnableConfigurationProperties(CoreBankingProperties.class)
+@EnableConfigurationProperties(BankFileProperties.class)
 @EnableJpaRepositories(basePackages = "com.scrooge.crm.clientmanagement.domain")
 @EntityScan(basePackages = "com.scrooge.crm.clientmanagement.domain")
 @Import({
@@ -56,6 +62,8 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
     CoreBankingConfig.class,
     SimulatorChangesAdapter.class,
     CoreBankingImportService.class,
+    BankFileStoreConfig.class,
+    BankFileImportService.class,
     PostgresImportRunLock.class,
     ImportCheckpointStore.class,
     ImportPageProcessor.class,
@@ -69,31 +77,40 @@ public class CoreBankingImportApplication {
     private static final Logger log = LoggerFactory.getLogger(CoreBankingImportApplication.class);
 
     /**
-     * One import run, as the scheduled import task starts it. The exit status is 1 only when the run
-     * failed, so ECS shows that task as failed; a run with rejected records, or one skipped because
-     * another run held the import lock, exits 0.
+     * One import invocation, as the scheduled import task starts it. The exit status is 1 only when a
+     * run failed, so ECS shows that task as failed; a run with rejected records, a skipped duplicate
+     * file, an empty inbox, or an invocation skipped because another run held the import lock exits 0.
      */
     public static void main(String[] args) {
         int status;
         try (var context = new SpringApplicationBuilder(CoreBankingImportApplication.class)
                 .profiles("importer")
                 .run(args)) {
-            Optional<ImportRunSummary> run = context.getBean(CoreBankingImportService.class).importChanges();
-            if (run.isEmpty()) {
+            ImportInvocation invocation = context.getBean(TransactionImportRunner.class).runImport();
+            if (invocation.lockHeldElsewhere()) {
                 log.info("Another import run holds the lock; nothing to do");
             }
-            status = run.map(summary -> summary.status() == ImportRunStatus.FAILED ? 1 : 0).orElse(0);
+            status = invocation.exitStatus();
         }
         System.exit(status);
     }
 
     /**
-     * The importer's legal entity comes from the core-banking configuration. Binding it here rather
-     * than through {@code UserManagementConfig} keeps the headless importer context off the
+     * The legal entity whose transactions this run imports, from the bank file settings or, for the
+     * change stream, the core-banking settings; both come from {@code CRM_LEGAL_ENTITY_ID}. Binding it
+     * here rather than through {@code UserManagementConfig} keeps the headless importer context off the
      * User Management audit/authorization clients, which it never calls.
      */
     @Bean
-    LegalEntityContext legalEntityContext(CoreBankingProperties properties) {
+    @ConditionalOnProperty(name = TransactionImportSource.PROPERTY, havingValue = TransactionImportSource.FILES,
+        matchIfMissing = true)
+    LegalEntityContext bankFileLegalEntityContext(BankFileProperties properties) {
+        return new LegalEntityContext(properties.legalEntityId());
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = TransactionImportSource.PROPERTY, havingValue = TransactionImportSource.API)
+    LegalEntityContext coreBankingLegalEntityContext(CoreBankingProperties properties) {
         return new LegalEntityContext(properties.legalEntityId());
     }
 }

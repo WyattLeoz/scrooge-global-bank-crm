@@ -1,15 +1,15 @@
 # Client Management
 
-One deployable service owns client profiles, bank accounts and read-only transactions imported from the core-banking source. Agents manage their own clients and record manual identity reviews; administrators read clients across their legal entity. Changes are audited. Account and Transaction are capabilities of this service, not separate applications.
+One deployable service owns client profiles, bank accounts and read-only transactions imported from the bank's transaction files. Agents manage their own clients and record manual identity reviews; administrators read clients across their legal entity. Changes are audited. Account and Transaction are capabilities of this service, not separate applications.
 
-The Spring Boot application keeps API, domain and infrastructure code together and uses service-owned PostgreSQL persistence with Flyway migrations. User Management supplies current authorization and shared audit ingestion. A separately runnable simulator represents the external transaction source.
+The Spring Boot application keeps API, domain and infrastructure code together and uses service-owned PostgreSQL persistence with Flyway migrations. User Management supplies current authorization and shared audit ingestion. A separately runnable simulator plays the bank, writing transaction files to the file store.
 
 ## Service boundary
 
 - **Owner of:** client profiles, lifecycle, verification state, assigned-agent
   ownership; bank-account records and lifecycle; read-only transaction history
-  imported from the external core-banking source; transaction-import runs,
-  checkpoints, and rejected-record evidence; client, account, and transaction
+  imported from the bank's transaction files; transaction-import runs (one per
+  file), checkpoints, and rejected-record evidence; client, account, and transaction
   access decisions; Agents' notes and pinned facts about each client; audit and
   notification outboxes.
 - Other services — and the frontend gateway — read Client, Account, and
@@ -17,10 +17,14 @@ The Spring Boot application keeps API, domain and infrastructure code together a
 - Transaction import is part of the Client Management bounded context: the
   headless `CoreBankingImportApplication`, from the same image, invokes Client
   Management ingestion logic. It is a worker, not a second owner of transaction
-  data. In dev a scheduled ECS task runs it every 5 minutes while the simulator is
-  on, logging in as `crm_client_importer`, whose grants cover only the import
-  tables; the local transaction bootstrap runs it once. The in-service timer
-  (`CRM_IMPORT_TRIGGER_ENABLED`) is off in deployments.
+  data. It reads CSV files from the bank file store (`inbound/` in an S3 bucket in
+  dev, a local directory otherwise), imports each as its own run, and files it
+  under `processed/` or `failed/`; the HTTP change stream remains selectable with
+  `CRM_TRANSACTION_IMPORT_SOURCE=api` while it is retired. In dev a scheduled ECS
+  task runs it every 5 minutes, logging in as `crm_client_importer`, whose grants
+  cover only the import tables; the local transaction bootstrap runs it once. The
+  in-service timer (`CRM_IMPORT_TRIGGER_ENABLED`) is off in deployments. See
+  [transaction import](api.md#transaction-import).
 - One import runs at a time per source and legal entity. A run first takes a
   PostgreSQL advisory lock; a run that can't take it skips without recording a run,
   an audit entry or an alert. PostgreSQL frees the lock if the runner dies.

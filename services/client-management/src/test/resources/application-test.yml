@@ -16,6 +16,12 @@ crm:
     base-url: http://127.0.0.1:1
     timeout: 250ms
     legal-entity-id: SG-TEST-ENTITY
+  bank-files:
+    store: directory
+    # Bank file ITs create and empty this before each test; nothing else reads it.
+    directory: ${java.io.tmpdir}/crm-bank-files-it
+    legal-entity-id: SG-TEST-ENTITY
+    source-system: CORE-BANK
   core-banking:
     base-url: http://127.0.0.1:1
     timeout: 5s

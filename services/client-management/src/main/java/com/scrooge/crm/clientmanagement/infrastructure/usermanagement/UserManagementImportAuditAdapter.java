@@ -42,8 +42,8 @@ public class UserManagementImportAuditAdapter implements AuditDeliveryPort<Impor
                 event.correlationId(),
                 event.actorId(),
                 event.action().name(),
-                canonicalOutcome(event),
-                canonicalReason(event),
+                canonicalOutcome(event.outcome()),
+                canonicalReason(event.outcome(), event.reasonCategory()),
                 event.occurredAt(),
                 event.sanitizedPayload()
             )
@@ -52,22 +52,27 @@ public class UserManagementImportAuditAdapter implements AuditDeliveryPort<Impor
 
     /**
      * The shared audit owner keeps a closed {@code SUCCEEDED}/{@code DENIED}/{@code FAILED}
-     * vocabulary. A partially successful run is delivered as {@code FAILED} with a distinct reason
-     * so no information is lost while the owner's contract is respected.
+     * vocabulary. A partially successful run is delivered as {@code FAILED} with a distinct reason, and
+     * a skipped duplicate bank file as {@code SUCCEEDED} with its reason ({@code DUPLICATE_FILE}): the
+     * run did what it should and nothing failed. No information is lost, since the reason and the
+     * payload carry the local outcome, and the owner's contract is respected.
      */
-    private static String canonicalOutcome(ImportAuditOutbox event) {
-        return switch (event.outcome()) {
-            case "SUCCEEDED" -> "SUCCEEDED";
+    public static String canonicalOutcome(String outcome) {
+        return switch (outcome) {
+            case "SUCCEEDED", "SKIPPED" -> "SUCCEEDED";
             case "DENIED" -> "DENIED";
             default -> "FAILED";
         };
     }
 
-    private static String canonicalReason(ImportAuditOutbox event) {
-        if ("PARTIALLY_SUCCESSFUL".equals(event.outcome())) {
+    public static String canonicalReason(String outcome, String reasonCategory) {
+        if ("PARTIALLY_SUCCESSFUL".equals(outcome)) {
             return "PARTIALLY_SUCCESSFUL";
         }
-        return event.reasonCategory();
+        if ("SKIPPED".equals(outcome) && reasonCategory == null) {
+            return "SKIPPED";
+        }
+        return reasonCategory;
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

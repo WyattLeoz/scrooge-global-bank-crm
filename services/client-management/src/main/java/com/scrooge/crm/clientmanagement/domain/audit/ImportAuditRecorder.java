@@ -61,6 +61,7 @@ public class ImportAuditRecorder {
         return switch (status) {
             case SUCCEEDED -> ImportAuditOutcome.SUCCEEDED;
             case PARTIALLY_SUCCESSFUL -> ImportAuditOutcome.PARTIALLY_SUCCESSFUL;
+            case SKIPPED -> ImportAuditOutcome.SKIPPED;
             case FAILED, RUNNING -> ImportAuditOutcome.FAILED;
         };
     }

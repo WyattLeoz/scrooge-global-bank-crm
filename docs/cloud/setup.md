@@ -91,7 +91,7 @@ Dev Apply provisions databases/roles, runs service migrations, bootstraps staff,
 | --- | --- |
 | `enable_gmail` | Populate `scrooge-crm/operator/gmail` before Apply. Register `https://<cloudfront-host>/api/v1/mailbox/callback` as the Google OAuth redirect URI; Agents then connect their own mailbox in the app. |
 | `enable_lake` | Apply foundation and publish the lake-exporter image first, then Apply dev with this input checked. |
-| `enable_transaction_simulator` | Apply foundation and publish the simulator/database-tool images first. It is a synthetic transaction source, and a scheduled task imports from it every 5 minutes; real bank OAuth configuration is separate. |
+| `enable_transaction_simulator` | Apply foundation and publish the simulator/database-tool images first. The synthetic bank then drops a transaction file for the demo accounts into the `bank-files` bucket every 15 minutes, and a scheduled task imports new files every 5 minutes; see [bank transaction files](operations.md#bank-transaction-files). |
 | `enable_notetaker` | Apply foundation, then let CD publish the notetaker-transcription image (rerun **Build & Deploy** on `main` if no merge has since), then Apply dev with this input checked. Costs about USD 140 a month while on, plus Amazon Transcribe per minute of meeting. |
 
 For the lake, sign in as an Admin and open **Ask the lake** after the first export, normally within 15 minutes. Export runs every 15 minutes; the online judge runs at 02:00 Singapore time. Both schedules are disabled while dev is paused. A failed lake-setup task warns rather than blocking the entire deployment; exports will fail until setup succeeds on a later deploy/resume.

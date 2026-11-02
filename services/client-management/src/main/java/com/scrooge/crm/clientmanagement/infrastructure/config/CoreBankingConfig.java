@@ -3,6 +3,8 @@ package com.scrooge.crm.clientmanagement.infrastructure.config;
 import java.net.http.HttpClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -15,9 +17,12 @@ import org.springframework.web.client.RestClient;
  * HTTPS JSON client for the core-banking change stream. It authenticates with the dedicated
  * client-credentials machine identity registered as {@code core-banking-changes}; the client id,
  * client secret, token URI, and scope are supplied through the Spring OAuth2 client registration
- * (AWS Secrets Manager at runtime), never from request data.
+ * (AWS Secrets Manager at runtime), never from request data. Built only when transactions are
+ * imported from the change stream ({@code crm.transaction-import.source=api}).
  */
+@ConditionalOnProperty(name = TransactionImportSource.PROPERTY, havingValue = TransactionImportSource.API)
 @Configuration
+@EnableConfigurationProperties(CoreBankingProperties.class)
 public class CoreBankingConfig {
 
     @Bean

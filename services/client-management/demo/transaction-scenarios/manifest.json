@@ -1,5 +1,6 @@
 {
   "synthetic": true,
+  "format": "CSV v1: a header line, one record per line, then TRAILER,<data line count>",
   "sourceDocument": "1- CS301-Project-v18.0 (1).docx",
   "sourceSections": [
     "Feature 3: Bank Account Transactions Management",
@@ -10,69 +11,83 @@
   "legalEntityId": "SG-TEST-ENTITY",
   "freshImportExpectations": [
     {
-      "fixture": "01-successful.json",
+      "fixture": "01-successful.csv",
       "status": "SUCCEEDED",
+      "fileFormat": "CSV_V1",
+      "expectedRecordCount": 12,
       "processed": 12,
       "accepted": 12,
-      "rejected": 0
+      "rejected": 0,
+      "storedTransactions": 12
     },
     {
-      "fixture": "02-partially-successful.json",
+      "fixture": "02-partially-successful.csv",
       "status": "PARTIALLY_SUCCESSFUL",
-      "processed": 8,
+      "fileFormat": "CSV_V1",
+      "expectedRecordCount": 9,
+      "processed": 9,
       "accepted": 2,
-      "rejected": 6
+      "rejected": 7,
+      "storedTransactions": 2,
+      "rejections": [
+        { "lineNumber": 4, "reasonCode": "INVALID_ENUM_VALUE", "fieldName": "type" },
+        { "lineNumber": 5, "reasonCode": "INVALID_ENUM_VALUE", "fieldName": "status" },
+        { "lineNumber": 6, "reasonCode": "INVALID_MONEY", "fieldName": "amount" },
+        { "lineNumber": 7, "reasonCode": "MISSING_REQUIRED_FIELD", "fieldName": "bank_transaction_id" },
+        { "lineNumber": 8, "reasonCode": "INVALID_FIELD_FORMAT", "fieldName": "client_id" },
+        { "lineNumber": 9, "reasonCode": "INVALID_FIELD_FORMAT", "fieldName": "occurred_at" },
+        { "lineNumber": 10, "reasonCode": "MALFORMED_LINE", "fieldName": null }
+      ]
     },
     {
-      "fixture": "03-all-records-rejected.json",
+      "fixture": "03-all-records-rejected.csv",
       "status": "FAILED",
+      "fileFormat": "CSV_V1",
+      "expectedRecordCount": 6,
       "processed": 6,
       "accepted": 0,
-      "rejected": 6
+      "rejected": 6,
+      "storedTransactions": 0
     },
     {
-      "fixture": "07-empty.json",
+      "fixture": "07-empty.csv",
       "status": "SUCCEEDED",
+      "fileFormat": "CSV_V1",
+      "expectedRecordCount": 0,
       "processed": 0,
       "accepted": 0,
-      "rejected": 0
-    },
-    {
-      "fixture": "08-status-change-pages.json",
-      "status": "SUCCEEDED",
-      "processed": 4,
-      "accepted": 4,
-      "rejected": 0
+      "rejected": 0,
+      "storedTransactions": 0
     }
   ],
-  "partialRejectionReasonsInItemOrder": [
-    null,
-    null,
-    "INVALID_ENUM_VALUE",
-    "INVALID_ENUM_VALUE",
-    "INVALID_MONEY",
-    "MISSING_REQUIRED_FIELD",
-    "MISSING_REQUIRED_FIELD",
-    "MISSING_REQUIRED_FIELD"
+  "fileFailureExpectations": [
+    { "fixture": "04-truncated.csv", "status": "FAILED", "stage": "VALIDATE", "category": "RECORD_COUNT_MISMATCH", "fileFormat": "CSV_V1", "lineNumber": 9 },
+    { "fixture": "04b-no-trailer.csv", "status": "FAILED", "stage": "VALIDATE", "category": "MISSING_TRAILER", "fileFormat": "CSV_V1", "lineNumber": 4 },
+    { "fixture": "05-corrupted-encoding.csv", "status": "FAILED", "stage": "VALIDATE", "category": "INVALID_ENCODING", "fileFormat": "TEXT", "lineNumber": 5 },
+    { "fixture": "06-unsupported-format.xml", "status": "FAILED", "stage": "VALIDATE", "category": "UNSUPPORTED_FORMAT", "fileFormat": "XML", "lineNumber": null },
+    { "fixture": "06b-unsupported-format.xlsx", "status": "FAILED", "stage": "VALIDATE", "category": "UNSUPPORTED_FORMAT", "fileFormat": "XLSX", "lineNumber": null },
+    { "fixture": "06c-xlsx-named.csv", "status": "FAILED", "stage": "VALIDATE", "category": "UNSUPPORTED_FORMAT", "fileFormat": "XLSX", "lineNumber": null },
+    { "fixture": "07b-zero-bytes.csv", "status": "FAILED", "stage": "VALIDATE", "category": "EMPTY_FILE", "fileFormat": "EMPTY", "lineNumber": null },
+    { "fixture": "10-wrong-header.csv", "status": "FAILED", "stage": "VALIDATE", "category": "INVALID_HEADER", "fileFormat": "TEXT", "lineNumber": 1 }
   ],
-  "responseFailureExpectations": [
-    {
-      "fixture": "04-malformed-envelope.json",
-      "contentType": "application/json",
-      "status": "FAILED",
-      "category": "MALFORMED_ENVELOPE"
-    },
-    {
-      "fixture": "05-corrupted-json.txt",
-      "contentType": "application/json",
-      "status": "FAILED",
-      "category": "MALFORMED_ENVELOPE"
-    },
-    {
-      "fixture": "06-unsupported-format.xml",
-      "contentType": "application/xml",
-      "status": "FAILED",
-      "category": "UNSUPPORTED_MEDIA_TYPE"
+  "statusChangeSequence": {
+    "fixtures": ["08a-status-change-pending.csv", "08b-status-change.csv"],
+    "processed": 4,
+    "accepted": 4,
+    "rejected": 0,
+    "storedTransactions": 2,
+    "finalStatuses": {
+      "DUMMY-CHANGE-COMPLETED": "COMPLETED",
+      "DUMMY-CHANGE-FAILED": "FAILED"
     }
-  ]
+  },
+  "duplicateExpectation": {
+    "fixture": "11-duplicate.csv",
+    "after": "01-successful.csv",
+    "status": "SKIPPED",
+    "stage": "VALIDATE",
+    "category": "DUPLICATE_FILE",
+    "processed": 0,
+    "storedTransactions": 0
+  }
 }

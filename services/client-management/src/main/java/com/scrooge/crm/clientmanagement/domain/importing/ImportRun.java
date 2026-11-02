@@ -20,6 +20,7 @@ import java.util.UUID;
 public class ImportRun {
 
     public static final Duration RETENTION = Duration.ofDays(30);
+    public static final int MAX_FILE_NAME_LENGTH = 255;
 
     @Id
     @Column(name = "run_id", nullable = false, updatable = false)
@@ -72,6 +73,27 @@ public class ImportRun {
     @Column(name = "failed_page_index")
     private Integer failedPageIndex;
 
+    @Column(name = "file_name", updatable = false, length = MAX_FILE_NAME_LENGTH)
+    private String fileName;
+
+    @Column(name = "file_object_key", updatable = false, length = 1024)
+    private String fileObjectKey;
+
+    @Column(name = "file_size_bytes", updatable = false)
+    private Long fileSizeBytes;
+
+    @Column(name = "file_sha256", length = 64)
+    private String fileSha256;
+
+    @Column(name = "file_format", length = 16)
+    private String fileFormat;
+
+    @Column(name = "expected_record_count")
+    private Integer expectedRecordCount;
+
+    @Column(name = "failed_line_number")
+    private Integer failedLineNumber;
+
     protected ImportRun() {
     }
 
@@ -94,11 +116,53 @@ public class ImportRun {
         this.expiresAt = startedAt.plus(RETENTION);
     }
 
+    /**
+     * A run that imports one bank file, recorded as soon as the file is claimed: its name, where it
+     * was found, and its size from the listing.
+     */
+    public static ImportRun startFile(String sourceSystem, String legalEntityId, String fileName,
+        String objectKey, long sizeBytes, Instant startedAt) {
+        if (fileName == null || fileName.isBlank() || objectKey == null || objectKey.isBlank()) {
+            throw new IllegalArgumentException("file name and object key are required");
+        }
+        if (sizeBytes < 0) {
+            throw new IllegalArgumentException("file size must not be negative");
+        }
+        ImportRun run = new ImportRun(sourceSystem, legalEntityId, null, startedAt);
+        run.fileName = fileName.length() > MAX_FILE_NAME_LENGTH ? fileName.substring(0, MAX_FILE_NAME_LENGTH) : fileName;
+        run.fileObjectKey = objectKey;
+        run.fileSizeBytes = sizeBytes;
+        return run;
+    }
+
+    /**
+     * What reading the file found: its SHA-256, the format its content was recognised as, and the
+     * record count its trailer declared, each when known.
+     */
+    public void recordFileContent(String sha256, String format, Integer expectedRecordCount) {
+        if (sha256 != null) {
+            this.fileSha256 = sha256;
+        }
+        if (format != null) {
+            this.fileFormat = format;
+        }
+        if (expectedRecordCount != null) {
+            this.expectedRecordCount = expectedRecordCount;
+        }
+    }
+
     public void recordPage(int processed, int accepted, int rejected, String cursorAfter) {
         this.processedCount += processed;
         this.acceptedCount += accepted;
         this.rejectedCount += rejected;
         this.cursorAfter = cursorAfter;
+    }
+
+    /** Adds one committed bank file chunk's counts; a file run has no cursor. */
+    public void recordChunk(int processed, int accepted, int rejected) {
+        this.processedCount += processed;
+        this.acceptedCount += accepted;
+        this.rejectedCount += rejected;
     }
 
     public void complete(ImportRunStatus terminalStatus, Instant at) {
@@ -114,6 +178,7 @@ public class ImportRun {
         this.failureCategory = failure.category();
         this.failureDetail = failure.detail();
         this.failedPageIndex = failure.pageIndex();
+        this.failedLineNumber = failure.lineNumber();
     }
 
     /** Why the run stopped early, or empty when it ran to its end. */
@@ -121,7 +186,7 @@ public class ImportRun {
         return failureStage == null
             ? Optional.empty()
             : Optional.of(new ImportFailure(failureStage, failureCategory, failureDetail,
-                failedPageIndex == null ? 0 : failedPageIndex));
+                failedPageIndex, failedLineNumber));
     }
 
     public UUID runId() {
@@ -170,5 +235,18 @@ public class ImportRun {
 
     public Instant expiresAt() {
         return expiresAt;
+    }
+
+    /** The bank file this run imported, or empty for a change-stream run or a failed listing. */
+    public Optional<FileDetails> file() {
+        return fileName == null
+            ? Optional.empty()
+            : Optional.of(new FileDetails(fileName, fileObjectKey, fileSizeBytes, fileSha256, fileFormat,
+                expectedRecordCount));
+    }
+
+    /** A bank file as its run recorded it; the SHA-256, format and count are null until it was read. */
+    public record FileDetails(String name, String objectKey, Long sizeBytes, String sha256, String format,
+        Integer expectedRecordCount) {
     }
 }

@@ -1,5 +1,7 @@
 package com.scrooge.crm.importer;
 
+import com.scrooge.crm.clientmanagement.infrastructure.config.TransactionImportSource;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
@@ -25,8 +27,11 @@ import org.springframework.web.client.RestClient;
  * package so the headless import context does not depend on the User Management audit/authorization clients (or their
  * required configuration) that the ECS service owns. The only registration the importer uses is
  * {@code core-banking-changes}, resolved from {@code spring.security.oauth2.client.registration.*}.
+ * It is built only for the transitional change stream ({@code crm.transaction-import.source=api});
+ * importing bank files needs no OAuth identity.
  */
 @Configuration
+@ConditionalOnProperty(name = TransactionImportSource.PROPERTY, havingValue = TransactionImportSource.API)
 public class ImporterOAuthConfig {
 
     @Bean

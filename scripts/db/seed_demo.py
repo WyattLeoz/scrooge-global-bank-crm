@@ -391,7 +391,7 @@ def seed_cases(connection, agents_with_subjects, now):
 
 
 def roster(connection, legal_entity):
-    """Active demo accounts with a seeded history, for the simulator to emit new transactions on."""
+    """Active demo accounts with a seeded history, for the synthetic bank to write new transactions for."""
     rows = connection.execute(
         "SELECT DISTINCT a.client_id, a.account_id FROM client_management.bank_account a "
         "JOIN client_management.bank_transaction t ON t.account_id = a.account_id AND t.client_id = a.client_id "
@@ -402,27 +402,12 @@ def roster(connection, legal_entity):
 
 
 def publish_roster(document, secret_id):
-    """Store the roster where the simulator reads it. Skipped when no secret is configured."""
+    """Store the roster where the bank file producer reads it. Skipped when no secret is configured."""
     if not secret_id:
         return False
     import boto3
     boto3.client("secretsmanager", region_name=os.environ.get("AWS_REGION")).put_secret_value(
         SecretId=secret_id, SecretString=json.dumps(document, separators=(",", ":")))
-    return True
-
-
-def ensure_oauth_secret(secret_id):
-    """Give the simulator and Client Management one shared client secret, replacing Terraform's placeholder once."""
-    if not secret_id:
-        return False
-    import boto3
-    import secrets
-    client = boto3.client("secretsmanager", region_name=os.environ.get("AWS_REGION"))
-    current = json.loads(client.get_secret_value(SecretId=secret_id)["SecretString"])
-    if current.get("client_secret") != "pending-seed":
-        return False
-    client.put_secret_value(SecretId=secret_id, SecretString=json.dumps(
-        {"client_id": current["client_id"], "client_secret": secrets.token_urlsafe(32)}))
     return True
 
 
@@ -479,11 +464,9 @@ def main():
         document = roster(connection, os.environ.get("LEGAL_ENTITY_ID", "sg"))
     print(f"Demo data: {added} client(s) added across {len(found)} Agent(s); {notes} demo note(s) written or re-dated.")
     try:
-        if ensure_oauth_secret(os.environ.get("SIMULATOR_OAUTH_SECRET_ID")):
-            print("Simulator credentials generated.")
         if publish_roster(document, os.environ.get("SIMULATOR_ROSTER_SECRET_ID")):
             print(f"Simulator roster: {len(document['accounts'])} account(s) published.")
-    except Exception as error:  # The demo data is already in place; the simulator just keeps its last roster.
+    except Exception as error:  # The demo data is already in place; the producer just keeps its last roster.
         print(f"Warning: the simulator roster was not published ({error}).", flush=True)
     if os.environ.get("IMPORTER_DB_SECRET_ID"):
         try:

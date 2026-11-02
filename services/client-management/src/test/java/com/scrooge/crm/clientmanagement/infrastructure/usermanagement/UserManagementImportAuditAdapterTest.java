@@ -81,6 +81,53 @@ class UserManagementImportAuditAdapterTest {
     }
 
     @Test
+    void sendsASkippedDuplicateFileAsSucceededWithItsReason() {
+        var fixture = fixture();
+        fixture.server.expect(requestTo(INGEST_URL))
+            .andExpect(content().json("""
+                {
+                  "schemaVersion": 1,
+                  "eventId": "66666666-6666-4666-8666-666666666666",
+                  "idempotencyKey": "import-run:77777777-7777-4777-8777-777777777777:completed",
+                  "legalEntityId": "SG-TEST-ENTITY",
+                  "correlationId": "import:77777777-7777-4777-8777-777777777777",
+                  "actorId": "SYSTEM",
+                  "action": "TRANSACTION_IMPORT_COMPLETED",
+                  "outcome": "SUCCEEDED",
+                  "reasonCode": "DUPLICATE_FILE",
+                  "occurredAt": "2026-10-11T00:00:00Z",
+                  "sanitizedPayload": "{\\\"processedCount\\\":0}"
+                }
+                """, JsonCompareMode.STRICT))
+            .andRespond(withStatus(HttpStatus.CREATED));
+
+        fixture.adapter.deliver(new ImportAuditOutbox(EVENT_ID,
+            "import-run:77777777-7777-4777-8777-777777777777:completed",
+            "import:77777777-7777-4777-8777-777777777777", "SYSTEM",
+            UUID.fromString("77777777-7777-4777-8777-777777777777"),
+            ImportAuditAction.TRANSACTION_IMPORT_COMPLETED, ImportAuditOutcome.SKIPPED, "DUPLICATE_FILE",
+            OCCURRED_AT, "{\"processedCount\":0}"), "SG-TEST-ENTITY");
+
+        fixture.server.verify();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(nullValues = "NULL", value = {
+        "SUCCEEDED, NULL, SUCCEEDED, NULL",
+        "SKIPPED, DUPLICATE_FILE, SUCCEEDED, DUPLICATE_FILE",
+        "SKIPPED, NULL, SUCCEEDED, SKIPPED",
+        "PARTIALLY_SUCCESSFUL, NULL, FAILED, PARTIALLY_SUCCESSFUL",
+        "FAILED, INVALID_HEADER, FAILED, INVALID_HEADER",
+        "DENIED, OPERATOR_REQUEST, DENIED, OPERATOR_REQUEST"
+    })
+    void mapsEveryLocalOutcomeOntoTheSharedVocabulary(String local, String category, String outcome, String reason) {
+        org.assertj.core.api.Assertions.assertThat(UserManagementImportAuditAdapter.canonicalOutcome(local))
+            .isEqualTo(outcome).isIn("SUCCEEDED", "DENIED", "FAILED");
+        org.assertj.core.api.Assertions.assertThat(UserManagementImportAuditAdapter.canonicalReason(local, category))
+            .isEqualTo(reason);
+    }
+
+    @Test
     void classifiesTransportFailureAsRetryable() {
         var fixture = fixture();
         fixture.server.expect(requestTo(INGEST_URL)).andRespond(request -> {

@@ -37,6 +37,12 @@ crm:
   user-management:
     base-url: ${CRM_USER_MANAGEMENT_BASE_URL:http://localhost:8081}
     legal-entity-id: ${CRM_LEGAL_ENTITY_ID:SG-TEST-ENTITY}
+  # The on-demand import reads bank files dropped into <directory>/inbound/; set
+  # CRM_TRANSACTION_IMPORT_SOURCE=api to read the HTTP simulator instead.
+  bank-files:
+    store: ${CRM_BANK_FILES_STORE:directory}
+    directory: ${CRM_BANK_FILES_DIRECTORY:target/local-bank-files}
+    legal-entity-id: ${CRM_LEGAL_ENTITY_ID:SG-TEST-ENTITY}
   core-banking:
     base-url: ${CRM_CORE_BANKING_BASE_URL:http://localhost:8089}
     legal-entity-id: ${CRM_LEGAL_ENTITY_ID:SG-TEST-ENTITY}

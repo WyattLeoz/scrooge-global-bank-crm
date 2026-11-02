@@ -113,14 +113,16 @@ class CoreBankingConfigurationTest {
 
     @Test
     void awsProfileAllowsOnlyTheSimulatorAndRegistersTheMachineClient() throws IOException {
+        // Files are the default source, so the web service starts without the simulator's URL; the
+        // defaults only make the unused OAuth registration resolvable.
         assertThat(property("application-aws.yml", "crm.core-banking.allowed-private-http-base-url"))
-            .isEqualTo("${CRM_CORE_BANKING_BASE_URL}");
+            .isEqualTo("${CRM_CORE_BANKING_BASE_URL:}");
         assertThat(property("application-aws.yml", "spring.security.oauth2.client.registration.core-banking-changes.client-id"))
             .isEqualTo("${CRM_CORE_BANKING_CLIENT_ID:unconfigured}");
         assertThat(property("application-aws.yml", "spring.security.oauth2.client.registration.core-banking-changes.client-secret"))
             .isEqualTo("${CRM_CORE_BANKING_CLIENT_SECRET:unconfigured}");
         assertThat(property("application-aws.yml", "spring.security.oauth2.client.provider.core-banking.token-uri"))
-            .isEqualTo("${CRM_CORE_BANKING_BASE_URL}/oauth/token");
+            .isEqualTo("${CRM_CORE_BANKING_BASE_URL:http://127.0.0.1:1}/oauth/token");
     }
 
     private static CoreBankingProperties properties(

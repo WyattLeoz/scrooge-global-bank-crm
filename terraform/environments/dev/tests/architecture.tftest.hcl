@@ -285,12 +285,16 @@ run "lake_schedule_is_off_while_paused" {
 run "simulator_is_absent_by_default" {
   command = plan
   assert {
-    condition     = length(aws_ecs_service.simulator) == 0 && length(aws_secretsmanager_secret.runtime) == 6 && output.deployment.simulator_service == null && local.core_banking_url == var.core_banking_base_url && length(aws_scheduler_schedule.transaction_import) == 0 && length(aws_ecs_task_definition.transaction_import) == 0
-    error_message = "Without enable_transaction_simulator there is no simulator, no extra secret and no import task."
+    condition     = length(aws_s3_bucket.bank_files) == 0 && length(aws_ecs_task_definition.bank_file_producer) == 0 && length(aws_scheduler_schedule.bank_file_producer) == 0 && length(aws_secretsmanager_secret.runtime) == 6 && length(aws_scheduler_schedule.transaction_import) == 0 && length(aws_ecs_task_definition.transaction_import) == 0 && length(aws_iam_role.transaction_import) == 0
+    error_message = "Without enable_transaction_simulator there is no bank-files bucket, no producer, no extra secret and no import task."
+  }
+  assert {
+    condition     = !contains(keys(output.deployment), "simulator_service") && !contains(keys(local.service_environment["client-management"]), "CRM_CORE_BANKING_BASE_URL")
+    error_message = "There is no simulator service to restart, and Client Management starts without a core-banking URL."
   }
 }
 
-run "simulator_feeds_the_scheduled_import_over_private_http" {
+run "bank_files_feed_the_scheduled_import" {
   command = plan
   variables {
     enable_transaction_simulator = true
@@ -303,17 +307,121 @@ run "simulator_feeds_the_scheduled_import_over_private_http" {
       engagement-outreach            = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
   }
-  assert {
-    condition     = aws_ecs_service.simulator["enabled"].desired_count == 1 && length(aws_service_discovery_service.simulator) == 1 && aws_scheduler_schedule.transaction_import["enabled"].state == "ENABLED" && aws_scheduler_schedule.transaction_import["enabled"].schedule_expression == "rate(5 minutes)"
-    error_message = "The import task must run on its schedule against the private simulator."
+  # Known at plan, so the policies and container definitions below can be read.
+  override_resource {
+    target          = aws_kms_key.main
+    override_during = plan
+    values          = { arn = "arn:aws:kms:ap-southeast-1:123456789012:key/main" }
+  }
+  override_resource {
+    target          = aws_secretsmanager_secret.runtime
+    override_during = plan
+    values          = { arn = "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:runtime" }
+  }
+  override_resource {
+    target          = aws_iam_role.transaction_import
+    override_during = plan
+    values          = { arn = "arn:aws:iam::123456789012:role/scrooge-crm-dev-transaction-import" }
+  }
+  override_resource {
+    target          = aws_iam_role.execution
+    override_during = plan
+    values          = { arn = "arn:aws:iam::123456789012:role/scrooge-crm-dev-execution" }
+  }
+  override_resource {
+    target          = aws_ecs_cluster.main
+    override_during = plan
+    values          = { arn = "arn:aws:ecs:ap-southeast-1:123456789012:cluster/scrooge-crm-dev" }
+  }
+  override_resource {
+    target          = aws_ecs_task_definition.transaction_import
+    override_during = plan
+    values          = { arn = "arn:aws:ecs:ap-southeast-1:123456789012:task-definition/scrooge-crm-dev-transaction-import:1", arn_without_revision = "arn:aws:ecs:ap-southeast-1:123456789012:task-definition/scrooge-crm-dev-transaction-import" }
   }
   assert {
-    condition     = local.transaction_import_environment.CRM_CORE_BANKING_BASE_URL == "http://core-banking-simulator.crm.local:8080" && local.transaction_import_environment.CRM_CORE_BANKING_ALLOWED_PRIVATE_HTTP_BASE_URL == "http://core-banking-simulator.crm.local:8080" && contains(local.transaction_import_command, "com.scrooge.crm.importer.CoreBankingImportApplication") && aws_ecs_task_definition.transaction_import["enabled"].task_role_arn == null
-    error_message = "The import task must start the headless importer, reach the simulator and need no AWS access of its own."
+    condition = alltrue([
+      aws_s3_bucket.bank_files["enabled"].bucket == "scrooge-crm-dev-123456789012-bank-files",
+      aws_s3_bucket_public_access_block.bank_files["enabled"].block_public_acls, aws_s3_bucket_public_access_block.bank_files["enabled"].block_public_policy,
+      aws_s3_bucket_public_access_block.bank_files["enabled"].ignore_public_acls, aws_s3_bucket_public_access_block.bank_files["enabled"].restrict_public_buckets,
+      one(aws_s3_bucket_ownership_controls.bank_files["enabled"].rule).object_ownership == "BucketOwnerEnforced",
+      one(aws_s3_bucket_server_side_encryption_configuration.bank_files["enabled"].rule).apply_server_side_encryption_by_default[0].sse_algorithm == "aws:kms",
+      one(aws_s3_bucket_server_side_encryption_configuration.bank_files["enabled"].rule).apply_server_side_encryption_by_default[0].kms_master_key_id == "arn:aws:kms:ap-southeast-1:123456789012:key/main",
+      one(aws_s3_bucket_server_side_encryption_configuration.bank_files["enabled"].rule).bucket_key_enabled,
+      one(data.aws_iam_policy_document.bank_files["enabled"].statement).effect == "Deny",
+      one(one(data.aws_iam_policy_document.bank_files["enabled"].statement).condition).variable == "aws:SecureTransport",
+    ])
+    error_message = "The bank-files bucket must be private, encrypted with the main key and a bucket key, and refuse anything but HTTPS."
   }
   assert {
-    condition     = toset(keys(local.transaction_import_secrets)) == toset(["SPRING_DATASOURCE_USERNAME", "SPRING_DATASOURCE_PASSWORD", "CRM_CORE_BANKING_CLIENT_ID", "CRM_CORE_BANKING_CLIENT_SECRET"]) && length(aws_secretsmanager_secret.runtime) == 9
-    error_message = "The import task must receive the simulator credentials and its own database login."
+    condition = {
+      for rule in aws_s3_bucket_lifecycle_configuration.bank_files["enabled"].rule : rule.id => [rule.filter[0].prefix, rule.expiration[0].days] if rule.id != "abort-incomplete-uploads"
+      } == {
+      expire-processed = ["processed/", 30], expire-failed = ["failed/", 30], expire-produced = ["produced/", 2]
+    }
+    error_message = "Only processed/ and failed/ expire, after 30 days, and the producer's produced/ markers after 2; inbound/ and processing/ never do."
+  }
+  assert {
+    condition     = one([for rule in aws_s3_bucket_lifecycle_configuration.bank_files["enabled"].rule : rule.abort_incomplete_multipart_upload[0].days_after_initiation if rule.id == "abort-incomplete-uploads"]) == 1
+    error_message = "Incomplete uploads are aborted after a day."
+  }
+  assert {
+    condition = jsondecode(aws_iam_role_policy.bank_file_producer["enabled"].policy).Statement == [
+      { Effect = "Allow", Action = ["s3:PutObject"], Resource = ["arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/inbound/*", "arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/produced/*"] },
+      { Effect = "Allow", Action = ["kms:GenerateDataKey"], Resource = ["arn:aws:kms:ap-southeast-1:123456789012:key/main"] },
+      { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = ["arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:runtime"] },
+    ]
+    error_message = "The producer may only put files into inbound/ and its markers into produced/, encrypt them and read the roster; it cannot list, read or delete."
+  }
+  assert {
+    condition = alltrue([
+      jsondecode(aws_ecs_task_definition.bank_file_producer["enabled"].container_definitions)[0].entryPoint == ["python", "-u", "files.py", "--once"],
+      { for item in jsondecode(aws_ecs_task_definition.bank_file_producer["enabled"].container_definitions)[0].environment : item.name => item.value } == {
+        BANK_FILES_BUCKET = "scrooge-crm-dev-123456789012-bank-files", DEMO_ROSTER_SECRET_ID = "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:runtime"
+        AWS_REGION        = "ap-southeast-1"
+      },
+      aws_ecs_task_definition.bank_file_producer["enabled"].cpu == "256", aws_ecs_task_definition.bank_file_producer["enabled"].memory == "512",
+    ])
+    error_message = "The producer runs files.py once on the simulator image, told the bucket and the roster."
+  }
+  assert {
+    condition = {
+      for statement in jsondecode(aws_iam_role_policy.transaction_import["enabled"].policy).Statement : join(",", statement.Action) => {
+        resources = statement.Resource, prefixes = try(statement.Condition.StringLike["s3:prefix"], null)
+      }
+      } == {
+      "s3:ListBucket"                   = { resources = ["arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files"], prefixes = ["inbound/*", "processing/*"] }
+      "s3:GetObject"                    = { resources = ["arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/inbound/*", "arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/processing/*"], prefixes = null }
+      "s3:PutObject"                    = { resources = ["arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/inbound/*", "arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/processing/*", "arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/processed/*", "arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/failed/*"], prefixes = null }
+      "s3:DeleteObject"                 = { resources = ["arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/inbound/*", "arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/processing/*"], prefixes = null }
+      "kms:Decrypt,kms:GenerateDataKey" = { resources = ["arn:aws:kms:ap-southeast-1:123456789012:key/main"], prefixes = null }
+    }
+    error_message = "The importer may list and read inbound/ and processing/, move files between the prefixes and use the main key, and nothing else."
+  }
+  assert {
+    condition     = aws_ecs_task_definition.transaction_import["enabled"].task_role_arn == "arn:aws:iam::123456789012:role/scrooge-crm-dev-transaction-import" && contains(local.transaction_import_command, "com.scrooge.crm.importer.CoreBankingImportApplication")
+    error_message = "The import task must start the headless importer with its own task role."
+  }
+  assert {
+    condition = alltrue([
+      local.transaction_import_environment.CRM_TRANSACTION_IMPORT_SOURCE == "files", local.transaction_import_environment.CRM_BANK_FILES_STORE == "s3",
+      local.transaction_import_environment.CRM_BANK_FILES_BUCKET == "scrooge-crm-dev-123456789012-bank-files", local.transaction_import_environment.AWS_REGION == "ap-southeast-1",
+      length([for name in keys(local.transaction_import_environment) : name if startswith(name, "CRM_CORE_BANKING_")]) == 0,
+      toset(keys(local.transaction_import_secrets)) == toset(["SPRING_DATASOURCE_USERNAME", "SPRING_DATASOURCE_PASSWORD"]),
+      !contains(keys(local.service_environment["client-management"]), "CRM_CORE_BANKING_BASE_URL"),
+    ])
+    error_message = "The import task must read files from the bucket with only its database login, and nothing may still point at the HTTP simulator."
+  }
+  assert {
+    condition     = length(aws_secretsmanager_secret.runtime) == 8 && !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-oauth") && toset(keys(aws_secretsmanager_secret_version.simulator)) == toset(["core-banking-roster"]) && !contains(keys(output.deployment), "simulator_service")
+    error_message = "Only the roster and the import login are added; there is no simulator OAuth secret and no simulator service."
+  }
+  assert {
+    condition     = aws_scheduler_schedule.transaction_import["enabled"].state == "ENABLED" && aws_scheduler_schedule.transaction_import["enabled"].schedule_expression == "rate(5 minutes)" && aws_scheduler_schedule.bank_file_producer["enabled"].state == "ENABLED" && aws_scheduler_schedule.bank_file_producer["enabled"].schedule_expression == "cron(1/15 * * * ? *)"
+    error_message = "The bank drops a file every 15 minutes and the import runs every 5."
+  }
+  assert {
+    condition     = jsondecode(aws_iam_role_policy.transaction_import_schedule["enabled"].policy).Statement[1].Resource == ["arn:aws:iam::123456789012:role/scrooge-crm-dev-execution", "arn:aws:iam::123456789012:role/scrooge-crm-dev-transaction-import"]
+    error_message = "The import schedule must be able to pass the importer's task role, or every run fails to start."
   }
   assert {
     condition     = !contains(keys(local.extra_secrets["client-management"]), "CRM_CORE_BANKING_CLIENT_SECRET") && !contains(keys(local.service_environment["client-management"]), "CRM_IMPORT_TRIGGER_ENABLED")
@@ -328,8 +436,8 @@ run "simulator_is_off_while_paused" {
     paused                       = true
   }
   assert {
-    condition     = aws_ecs_service.simulator["enabled"].desired_count == 0 && aws_scheduler_schedule.transaction_import["enabled"].state == "DISABLED"
-    error_message = "A paused environment runs no simulator and no imports."
+    condition     = aws_scheduler_schedule.bank_file_producer["enabled"].state == "DISABLED" && aws_scheduler_schedule.transaction_import["enabled"].state == "DISABLED" && length(aws_s3_bucket.bank_files) == 1
+    error_message = "A paused environment drops no files and runs no imports, but keeps the bucket."
   }
 }
 

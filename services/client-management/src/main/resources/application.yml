@@ -89,9 +89,30 @@ crm:
     base-url: ${CRM_USER_MANAGEMENT_BASE_URL}
     timeout: ${CRM_USER_MANAGEMENT_TIMEOUT:250ms}
     legal-entity-id: ${CRM_LEGAL_ENTITY_ID}
-  # Core-banking change stream. The base URL, legal entity, source system, and page bounds come from
-  # trusted deployment configuration and are never supplied by a request. The OAuth machine
-  # credentials live in the Spring OAuth2 client registration (Secrets Manager at runtime).
+  # Where transactions are imported from: bank files (the default) or, for one more release, the JSON
+  # change stream over HTTP (api). Only the chosen source's beans and settings are built.
+  transaction-import:
+    source: ${CRM_TRANSACTION_IMPORT_SOURCE:files}
+  # Bank transaction files. The store is an S3 bucket (s3) or a local directory holding inbound/,
+  # processing/, processed/ and failed/ (directory); only the chosen one's location is required, and
+  # only when an import starts. The source system and legal entity say whose files these are.
+  bank-files:
+    store: ${CRM_BANK_FILES_STORE:directory}
+    bucket: ${CRM_BANK_FILES_BUCKET:}
+    region: ${AWS_REGION:}
+    directory: ${CRM_BANK_FILES_DIRECTORY:}
+    source-system: ${CRM_CORE_BANKING_SOURCE_SYSTEM:CORE-BANK}
+    legal-entity-id: ${CRM_LEGAL_ENTITY_ID}
+    max-file-bytes: ${CRM_BANK_FILES_MAX_FILE_BYTES:10485760}
+    max-records: ${CRM_BANK_FILES_MAX_RECORDS:100000}
+    max-line-bytes: ${CRM_BANK_FILES_MAX_LINE_BYTES:4096}
+    max-files-per-run: ${CRM_BANK_FILES_MAX_FILES_PER_RUN:20}
+    chunk-size: ${CRM_BANK_FILES_CHUNK_SIZE:500}
+    max-attempts: ${CRM_BANK_FILES_MAX_ATTEMPTS:3}
+  # Core-banking change stream, used only when the import source is api. The base URL, legal entity,
+  # source system, and page bounds come from trusted deployment configuration and are never supplied
+  # by a request. The OAuth machine credentials live in the Spring OAuth2 client registration
+  # (Secrets Manager at runtime).
   core-banking:
     base-url: ${CRM_CORE_BANKING_BASE_URL}
     timeout: ${CRM_CORE_BANKING_TIMEOUT:5s}

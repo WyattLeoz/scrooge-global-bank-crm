@@ -183,6 +183,81 @@ class AdminAuditAndImportApiIT {
             .with(auth("agent-user", READ)).exchange()).hasStatus(HttpStatus.FORBIDDEN);
     }
 
+    @Test
+    void aBankFileRunShowsItsFileItsFailedLineAndRejectionsInLineOrder() {
+        Instant started = Instant.now().minusSeconds(120);
+        String sha256 = "ab".repeat(32);
+        ImportRun imported = ImportRun.startFile(SOURCE, ENTITY, "transactions_2026-11-02T0900.csv",
+            "processing/run/transactions_2026-11-02T0900.csv", 2048, started);
+        imported.recordFileContent(sha256, "CSV_V1", 9);
+        imported.recordChunk(9, 6, 3);
+        imported.complete(ImportRunStatus.PARTIALLY_SUCCESSFUL, started.plusSeconds(3));
+        imported = runs.saveAndFlush(imported);
+        // Saved out of line order, and one without a line, as a JSON stream run would have.
+        rejections.saveAndFlush(new ImportRejection(imported.runId(), SOURCE, ENTITY, "BTX-9", "MALFORMED_LINE",
+            "line is not a CSV v1 record", 9, null, started.plusSeconds(1)));
+        rejections.saveAndFlush(new ImportRejection(imported.runId(), SOURCE, ENTITY, null, "INVALID_FIELD_FORMAT",
+            "record field value cannot be read", null, null, started.plusSeconds(1)));
+        rejections.saveAndFlush(new ImportRejection(imported.runId(), SOURCE, ENTITY, "BTX-4", "INVALID_MONEY",
+            "record value is not a positive fixed-precision number", 4, "amount", started.plusSeconds(2)));
+
+        var run = mvc.get().uri("/api/v1/import-runs/{id}", imported.runId()).with(auth("admin-user", READ)).exchange();
+        assertThat(run).hasStatusOk();
+        assertThat(run).bodyJson().extractingPath("$.file.name").asString().isEqualTo("transactions_2026-11-02T0900.csv");
+        assertThat(run).bodyJson().extractingPath("$.file.sizeBytes").asNumber().isEqualTo(2048);
+        assertThat(run).bodyJson().extractingPath("$.file.sha256").asString().isEqualTo(sha256);
+        assertThat(run).bodyJson().extractingPath("$.file.format").asString().isEqualTo("CSV_V1");
+        assertThat(run).bodyJson().extractingPath("$.file.expectedRecordCount").asNumber().isEqualTo(9);
+        assertThat(run).bodyJson().extractingPath("$.failure").isNull();
+        // The bucket key is internal and never shown.
+        assertThat(run).bodyText().doesNotContain("processing/run/");
+
+        var rejected = mvc.get().uri("/api/v1/import-runs/{id}/rejections", imported.runId())
+            .with(auth("admin-user", READ)).exchange();
+        assertThat(rejected).hasStatusOk();
+        assertThat(rejected).bodyJson().extractingPath("$.items[*].lineNumber").asArray().containsExactly(4, 9, null);
+        assertThat(rejected).bodyJson().extractingPath("$.items[0].fieldName").asString().isEqualTo("amount");
+        assertThat(rejected).bodyJson().extractingPath("$.items[1].fieldName").isNull();
+        assertThat(rejected).bodyJson().extractingPath("$.items[2].reasonCode").asString()
+            .isEqualTo("INVALID_FIELD_FORMAT");
+
+        ImportRun refused = ImportRun.startFile(SOURCE, ENTITY, "05-corrupted-encoding.csv",
+            "processing/run/05-corrupted-encoding.csv", 852, started);
+        refused.recordFileContent("cd".repeat(32), "TEXT", null);
+        refused.complete(ImportRunStatus.FAILED, started.plusSeconds(1));
+        refused.recordFailure(ImportFailure.ofFile(ImportFailure.Stage.VALIDATE, "INVALID_ENCODING",
+            "line 5 is not valid UTF-8", 5));
+        refused = runs.saveAndFlush(refused);
+        ImportRun skipped = ImportRun.startFile(SOURCE, ENTITY, "transactions_copy.csv",
+            "processing/run/transactions_copy.csv", 2048, started);
+        skipped.recordFileContent(sha256, "CSV_V1", 9);
+        skipped.complete(ImportRunStatus.SKIPPED, started.plusSeconds(1));
+        skipped.recordFailure(ImportFailure.ofFile(ImportFailure.Stage.VALIDATE, "DUPLICATE_FILE",
+            "same SHA-256 as run " + imported.runId(), null));
+        skipped = runs.saveAndFlush(skipped);
+
+        var failedRun = mvc.get().uri("/api/v1/import-runs/{id}", refused.runId()).with(auth("admin-user", READ))
+            .exchange();
+        assertThat(failedRun).bodyJson().extractingPath("$.failure.stage").asString().isEqualTo("VALIDATE");
+        assertThat(failedRun).bodyJson().extractingPath("$.failure.category").asString().isEqualTo("INVALID_ENCODING");
+        assertThat(failedRun).bodyJson().extractingPath("$.failure.lineNumber").asNumber().isEqualTo(5);
+        assertThat(failedRun).bodyJson().extractingPath("$.failure.pageIndex").isNull();
+        assertThat(failedRun).bodyJson().extractingPath("$.file.expectedRecordCount").isNull();
+
+        var skippedRun = mvc.get().uri("/api/v1/import-runs/{id}", skipped.runId()).with(auth("admin-user", READ))
+            .exchange();
+        assertThat(skippedRun).bodyJson().extractingPath("$.status").asString().isEqualTo("SKIPPED");
+        assertThat(skippedRun).bodyJson().extractingPath("$.failure.category").asString().isEqualTo("DUPLICATE_FILE");
+        assertThat(skippedRun).bodyJson().extractingPath("$.failure.detail").asString()
+            .isEqualTo("same SHA-256 as run " + imported.runId());
+        assertThat(skippedRun).bodyJson().extractingPath("$.failure.lineNumber").isNull();
+
+        // A JSON stream run has no file.
+        ImportRun stream = runs.saveAndFlush(new ImportRun(SOURCE, ENTITY, null, started));
+        assertThat(mvc.get().uri("/api/v1/import-runs/{id}", stream.runId()).with(auth("admin-user", READ))
+            .exchange()).bodyJson().extractingPath("$.file").isNull();
+    }
+
     private UUID eventId(UUID clientId, String action) {
         return jdbc.queryForObject("SELECT event_id FROM audit_event WHERE client_id = ? AND action = ?",
             UUID.class, clientId, action);

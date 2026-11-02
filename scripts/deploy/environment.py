@@ -102,13 +102,6 @@ def seed_demo_data(ecs, deployment):
         run_task(ecs, deployment, task)
     except Exception as error:  # A release whose tools image predates the seed lands here too.
         print(f"::warning::Demo data was not seeded ({error}). Dev still works; the next deploy or resume retries.", flush=True)
-        return
-    service = deployment.get("simulator_service")
-    if service:
-        try:  # The seed has just written the simulator's credentials and roster; its tasks read them at start.
-            ecs.update_service(cluster=deployment["cluster"], service=service, forceNewDeployment=True)
-        except Exception as error:
-            print(f"::warning::The transaction simulator was not restarted ({error}).", flush=True)
 
 
 def wait_services(ecs, deployment):

@@ -2,14 +2,18 @@ package com.scrooge.crm.clientmanagement.infrastructure.config;
 
 import java.net.URI;
 import java.time.Duration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * Trusted configuration for the external core-banking change stream. The base URL, legal entity, and
  * source system come from deployment configuration only; they are never supplied by a request. The
  * OAuth client credentials themselves live in {@code spring.security.oauth2.client.registration}
- * and are stored in AWS Secrets Manager at runtime.
+ * and are stored in AWS Secrets Manager at runtime. Bound only when transactions are imported from
+ * the change stream ({@code crm.transaction-import.source=api}), so a service importing bank files
+ * starts without {@code CRM_CORE_BANKING_BASE_URL}.
  */
+@ConditionalOnProperty(name = TransactionImportSource.PROPERTY, havingValue = TransactionImportSource.API)
 @ConfigurationProperties("crm.core-banking")
 public record CoreBankingProperties(
     URI baseUrl,

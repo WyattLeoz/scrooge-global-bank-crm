@@ -34,7 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** Transaction import runs and the records they rejected, for Admins. */
 @RestController
 @RequestMapping("/api/v1/import-runs")
-@Tag(name = "Transaction imports", description = "How each import from core banking went, for Admins")
+@Tag(name = "Transaction imports", description = "How each import of bank transactions went, for Admins")
 public class ImportRunController {
 
     private final ImportRunQueryService imports;
@@ -76,7 +76,7 @@ public class ImportRunController {
     @Operation(
         operationId = "getImportRun",
         summary = "Get one transaction import run",
-        description = "Its counts, status and, when it stopped early, why. For an Admin in the legal entity.",
+        description = "Its counts, status, bank file and, when it stopped early or was skipped, why. For an Admin in the legal entity.",
         security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.read"}),
         parameters = {
             @Parameter(name = "runId", in = ParameterIn.PATH, description = "Import run identifier", required = true, schema = @Schema(type = "string", format = "uuid")),
@@ -103,7 +103,7 @@ public class ImportRunController {
     @Operation(
         operationId = "listImportRejections",
         summary = "List the records an import run rejected",
-        description = "Each rejected record's key and reason, in the order they were rejected. For an Admin in the legal entity.",
+        description = "Each rejected record's key, line, field and reason, by file line (records without a line last, in the order rejected). For an Admin in the legal entity.",
         security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH, scopes = {"client-management/clients.read"}),
         parameters = {
             @Parameter(name = "runId", in = ParameterIn.PATH, description = "Import run identifier", required = true, schema = @Schema(type = "string", format = "uuid")),

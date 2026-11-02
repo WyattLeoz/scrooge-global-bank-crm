@@ -13,9 +13,6 @@
     "name" : "Promotion Transitions",
     "description" : "Root-authorized Agent assignment-block handover"
   }, {
-    "name" : "Transaction imports",
-    "description" : "How each import from core banking went, for Admins"
-  }, {
     "name" : "Client Eligibility",
     "description" : "Internal service-to-service client eligibility verification"
   }, {
@@ -24,6 +21,9 @@
   }, {
     "name" : "Transactions",
     "description" : "Read-only imported transaction history"
+  }, {
+    "name" : "Transaction imports",
+    "description" : "How each import of bank transactions went, for Admins"
   }, {
     "name" : "Accounts",
     "description" : "Bank-account lifecycle management (consolidated)"
@@ -2616,7 +2616,7 @@
       "get" : {
         "tags" : [ "Transaction imports" ],
         "summary" : "Get one transaction import run",
-        "description" : "Its counts, status and, when it stopped early, why. For an Admin in the legal entity.",
+        "description" : "Its counts, status, bank file and, when it stopped early or was skipped, why. For an Admin in the legal entity.",
         "operationId" : "getImportRun",
         "parameters" : [ {
           "name" : "runId",
@@ -2706,7 +2706,7 @@
       "get" : {
         "tags" : [ "Transaction imports" ],
         "summary" : "List the records an import run rejected",
-        "description" : "Each rejected record's key and reason, in the order they were rejected. For an Admin in the legal entity.",
+        "description" : "Each rejected record's key, line, field and reason, by file line (records without a line last, in the order rejected). For an Admin in the legal entity.",
         "operationId" : "listImportRejections",
         "parameters" : [ {
           "name" : "runId",
@@ -4901,30 +4901,70 @@
       },
       "ImportRunFailure" : {
         "type" : "object",
-        "description" : "Why an import run stopped early",
+        "description" : "Why an import run stopped early, or why a file was skipped",
         "properties" : {
           "stage" : {
             "type" : "string",
-            "description" : "Fetching a page from core banking, or saving it",
-            "enum" : [ "FETCH", "SAVE" ]
+            "description" : "Reading (a page from core banking, or the file), checking the file, or saving",
+            "enum" : [ "FETCH", "VALIDATE", "SAVE" ]
           },
           "category" : {
             "type" : "string",
             "description" : "Failure category",
-            "example" : "MALFORMED_ENVELOPE"
+            "example" : "RECORD_COUNT_MISMATCH"
           },
           "detail" : {
             "type" : [ "string", "null" ],
-            "description" : "Short detail with no record data: a core banking reason, or exception types and code location"
+            "description" : "Short detail with no record data: a reason, counts, or exception types and code location"
           },
           "pageIndex" : {
-            "type" : "integer",
+            "type" : [ "integer", "null" ],
             "format" : "int32",
-            "description" : "Zero-based page the run failed on",
+            "description" : "Zero-based change-stream page the run failed on; empty for a bank file run",
+            "minimum" : 0
+          },
+          "lineNumber" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32",
+            "description" : "The bank file line that made the file fail, the header being line 1; empty when no one line did",
+            "minimum" : 1
+          }
+        },
+        "required" : [ "category", "stage" ]
+      },
+      "ImportRunFile" : {
+        "type" : "object",
+        "description" : "A bank transaction file as its import run recorded it",
+        "properties" : {
+          "name" : {
+            "type" : "string",
+            "description" : "The file's name as the bank gave it",
+            "example" : "transactions_2026-11-02T0900.csv"
+          },
+          "sizeBytes" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "Size in bytes, from the file store's listing",
+            "minimum" : 0
+          },
+          "sha256" : {
+            "type" : [ "string", "null" ],
+            "description" : "SHA-256 of the content, in lowercase hex; empty until the file was read",
+            "pattern" : "^[0-9a-f]{64}$"
+          },
+          "format" : {
+            "type" : [ "string", "null" ],
+            "description" : "What the content was recognised as; empty until the file was read",
+            "enum" : [ "CSV_V1", "XLSX", "XML", "JSON", "BINARY", "TEXT", "EMPTY" ]
+          },
+          "expectedRecordCount" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32",
+            "description" : "The record count the file's trailer declared; empty when it has no valid trailer",
             "minimum" : 0
           }
         },
-        "required" : [ "category", "pageIndex", "stage" ]
+        "required" : [ "name", "sizeBytes" ]
       },
       "ImportRunPageResponse" : {
         "type" : "object",
@@ -4942,7 +4982,7 @@
       },
       "ImportRunResponse" : {
         "type" : "object",
-        "description" : "One transaction import from core banking",
+        "description" : "One transaction import: one bank file, or one pull from the core banking change stream",
         "properties" : {
           "runId" : {
             "type" : "string",
@@ -4956,8 +4996,8 @@
           },
           "status" : {
             "type" : "string",
-            "description" : "How the run went. FAILED when its first page failed or it rejected every record it read.",
-            "enum" : [ "RUNNING", "SUCCEEDED", "PARTIALLY_SUCCESSFUL", "FAILED" ]
+            "description" : "How the run went. FAILED when it could use nothing it read: the file failed its checks, its first page or chunk failed, or it rejected every record. SKIPPED when the file is identical to one already imported; nothing was written.",
+            "enum" : [ "RUNNING", "SUCCEEDED", "PARTIALLY_SUCCESSFUL", "FAILED", "SKIPPED" ]
           },
           "startedAt" : {
             "type" : "string",
@@ -4972,7 +5012,7 @@
           "processedCount" : {
             "type" : "integer",
             "format" : "int32",
-            "description" : "Records read from core banking",
+            "description" : "Records read: data lines of the file, or records from core banking",
             "minimum" : 0
           },
           "acceptedCount" : {
@@ -4987,10 +5027,15 @@
             "description" : "Records rejected, each with a reason",
             "minimum" : 0
           },
+          "file" : {
+            "type" : "null",
+            "$ref" : "#/components/schemas/ImportRunFile",
+            "description" : "The bank file this run imported; empty for a change-stream run, or when the file store could not be listed"
+          },
           "failure" : {
             "type" : "null",
             "$ref" : "#/components/schemas/ImportRunFailure",
-            "description" : "Why the run stopped early; empty when it read to its end"
+            "description" : "Why the run stopped early, or why a file was skipped; empty when it read to its end"
           }
         },
         "required" : [ "acceptedCount", "processedCount", "rejectedCount", "runId", "sourceSystem", "startedAt", "status" ]
@@ -5011,7 +5056,7 @@
       },
       "ImportRejectionResponse" : {
         "type" : "object",
-        "description" : "A record an import run could not accept, and why",
+        "description" : "A record an import run could not accept, and why. A bank file's rejections are listed by line.",
         "properties" : {
           "rejectionId" : {
             "type" : "string",
@@ -5026,7 +5071,7 @@
           "reasonCode" : {
             "type" : "string",
             "description" : "Why it was rejected",
-            "example" : "INVALID_AMOUNT"
+            "example" : "INVALID_MONEY"
           },
           "reasonDetail" : {
             "type" : [ "string", "null" ],
@@ -5036,6 +5081,17 @@
             "type" : "string",
             "format" : "date-time",
             "description" : "When it was rejected"
+          },
+          "lineNumber" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32",
+            "description" : "The bank file line it was on, the header being line 1; empty for a change-stream record",
+            "minimum" : 1
+          },
+          "fieldName" : {
+            "type" : [ "string", "null" ],
+            "description" : "The file column at fault, a name and never a value; empty when no one column is",
+            "example" : "amount"
           }
         },
         "required" : [ "occurredAt", "reasonCode", "rejectionId" ]

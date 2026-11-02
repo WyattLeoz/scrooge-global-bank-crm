@@ -1,18 +1,15 @@
-"""Explicit local bootstrap through the existing external source and Java import pipeline."""
+"""Explicit local bootstrap: one bank file, dropped into a temporary inbox, read by the Java importer."""
 
 import argparse
 from datetime import datetime, timezone
-import importlib.util
 import json
 import os
 from pathlib import Path
 import re
-import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 from urllib.parse import urlparse
 from uuid import UUID
 import zipfile
@@ -140,52 +137,44 @@ def main():
     if len(jars) != 1:
         raise ValueError('Expected one packaged Client Management JAR in target/.')
 
-    payload = json.loads((PACK / '01-successful.json').read_text())
-    # Stable timestamps derived from the account make repeated runs exact replays.
+    # Stable timestamps derived from the account make repeated runs exact replays: the same file
+    # content, so the importer skips it as a duplicate and nothing changes.
     timestamp = datetime.fromisoformat(account['created_at']).astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
-    for item in payload['items']:
-        item.update(clientId=account['client_id'], accountId=account['account_id'],
-                    legalEntityId=account['legal_entity_id'], occurredAt=timestamp, sourceUpdatedAt=timestamp)
+    lines = (PACK / '01-successful.csv').read_text().splitlines()
+    header, records, trailer = lines[0], lines[1:-1], lines[-1]
+    fields = header.split(',')
+    rows = []
+    for record in records:
+        row = dict(zip(fields, record.split(',')))
+        row.update(client_id=account['client_id'], account_id=account['account_id'],
+                   legal_entity_id=account['legal_entity_id'], occurred_at=timestamp, source_updated_at=timestamp)
+        rows.append(','.join(row[field] for field in fields))
+    content = '\n'.join([header, *rows, trailer]) + '\n'
 
-    spec = importlib.util.spec_from_file_location('dummy_banking_source', SERVICE / 'simulator/server.py')
-    simulator = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(simulator)
-    simulator.PAGES = [{'items': payload['items']}]
-    client_id, secret = 'dummy-bootstrap', secrets.token_urlsafe(32)
-    server = simulator.Simulator(('127.0.0.1', 0), client_id, secret)
-    worker = threading.Thread(target=server.serve_forever, daemon=True)
-    worker.start()
-    try:
-        endpoint = f'http://127.0.0.1:{server.server_port}'
+    with tempfile.TemporaryDirectory(prefix='crm-dummy-transactions-') as temporary:
+        bank_files = Path(temporary) / 'bank-files'
+        (bank_files / 'inbound').mkdir(parents=True)
+        (bank_files / 'inbound' / f"bootstrap-{account['account_id']}.csv").write_text(content)
         # Supply only the headless importer's configuration. No service .env is modified.
         env.update({
             'SPRING_DATASOURCE_URL': values['DB_URL'],
             'SPRING_DATASOURCE_USERNAME': values['DB_USERNAME'],
             'SPRING_DATASOURCE_PASSWORD': values['DB_PASSWORD'],
-            'CRM_CORE_BANKING_BASE_URL': endpoint,
-            'CRM_CORE_BANKING_TOKEN_URI': endpoint + '/oauth/token',
+            'CRM_TRANSACTION_IMPORT_SOURCE': 'files',
+            'CRM_BANK_FILES_STORE': 'directory',
+            'CRM_BANK_FILES_DIRECTORY': str(bank_files),
             'CRM_CORE_BANKING_SOURCE_SYSTEM': source,
             'CRM_LEGAL_ENTITY_ID': account['legal_entity_id'],
-            'CRM_CORE_BANKING_PAGE_SIZE': '20',
-            'CRM_CORE_BANKING_MAX_PAGES_PER_RUN': '5',
-            'CRM_CORE_BANKING_CLIENT_ID': client_id,
-            'CRM_CORE_BANKING_CLIENT_SECRET': secret,
         })
-        values['BOOTSTRAP_SECRET'] = secret
-        with tempfile.TemporaryDirectory(prefix='crm-dummy-transactions-') as temporary:
-            libs = Path(temporary) / 'lib'
-            libs.mkdir()
-            with zipfile.ZipFile(jars[0]) as jar:
-                for name in jar.namelist():
-                    if name.startswith('BOOT-INF/lib/') and name.endswith('.jar'):
-                        (libs / Path(name).name).write_bytes(jar.read(name))
-            classpath = str(SERVICE / 'target/classes') + os.pathsep + str(libs / '*')
-            run_checked([str(Path(home) / 'bin/java'), '-cp', classpath,
-                         str(PACK / 'ImportDummyTransactions.java')], env, values)
-    finally:
-        server.shutdown()
-        server.server_close()
-        worker.join()
+        libs = Path(temporary) / 'lib'
+        libs.mkdir()
+        with zipfile.ZipFile(jars[0]) as jar:
+            for name in jar.namelist():
+                if name.startswith('BOOT-INF/lib/') and name.endswith('.jar'):
+                    (libs / Path(name).name).write_bytes(jar.read(name))
+        classpath = str(SERVICE / 'target/classes') + os.pathsep + str(libs / '*')
+        run_checked([str(Path(home) / 'bin/java'), '-cp', classpath,
+                     str(PACK / 'ImportDummyTransactions.java')], env, values)
 
     # The source is generated from a UUID above, not arbitrary SQL input.
     counts = query(values, f"""

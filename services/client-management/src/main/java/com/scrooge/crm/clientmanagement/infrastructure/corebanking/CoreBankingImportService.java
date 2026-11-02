@@ -12,16 +12,19 @@ import com.scrooge.crm.clientmanagement.domain.shared.LegalEntityContext;
 import com.scrooge.crm.clientmanagement.domain.importing.SourceChangePage;
 import com.scrooge.crm.clientmanagement.domain.importing.SourceChangePort;
 import com.scrooge.crm.clientmanagement.infrastructure.config.CoreBankingProperties;
+import com.scrooge.crm.clientmanagement.infrastructure.config.TransactionImportSource;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,10 +49,12 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>
  * This orchestrator lives in the infrastructure layer because it depends on trusted core-banking
- * configuration, which the domain layer must not reference.
+ * configuration, which the domain layer must not reference. It is the transitional source, built only
+ * with {@code crm.transaction-import.source=api}; bank files are the default.
  */
 @Service
-public class CoreBankingImportService {
+@ConditionalOnProperty(name = TransactionImportSource.PROPERTY, havingValue = TransactionImportSource.API)
+public class CoreBankingImportService implements TransactionImportRunner {
 
     private static final Logger log = LoggerFactory.getLogger(CoreBankingImportService.class);
 
@@ -109,6 +114,12 @@ public class CoreBankingImportService {
         }
     }
 
+    @Override
+    public ImportInvocation runImport() {
+        return importChanges().map(summary -> ImportInvocation.of(List.of(summary)))
+            .orElseGet(ImportInvocation::lockHeld);
+    }
+
     private ImportRunSummary run(String sourceSystem) {
         String cursor = committedCursor(sourceSystem);
         Instant startedAt = clock.instant();
@@ -157,8 +168,7 @@ public class CoreBankingImportService {
                 pageIndex++;
             }
         } catch (RuntimeException failure) {
-            ImportRunStatus status = processed > rejected
-                ? ImportRunStatus.PARTIALLY_SUCCESSFUL : ImportRunStatus.FAILED;
+            ImportRunStatus status = ImportRunStatus.afterStoppingEarly(processed, rejected);
             ImportFailure cause = failureOf(failure, stage, pageIndex);
             complete(runId, status, committedCursor, cause,
                 new ImportRunLifecycleService.CompletionEvidence(startedAt, clock.instant(), processed,
@@ -183,11 +193,7 @@ public class CoreBankingImportService {
      * finds nothing new is not a failure.
      */
     static ImportRunStatus terminalStatus(int processed, int rejected, boolean boundedBeforeExhaustion) {
-        if (rejected > 0 && rejected == processed) {
-            return ImportRunStatus.FAILED;
-        }
-        return rejected > 0 || boundedBeforeExhaustion
-            ? ImportRunStatus.PARTIALLY_SUCCESSFUL : ImportRunStatus.SUCCEEDED;
+        return ImportRunStatus.afterReading(processed, rejected, boundedBeforeExhaustion);
     }
 
     /**

@@ -7,9 +7,12 @@ import com.scrooge.crm.clientmanagement.domain.shared.SanitizedJson;
 import com.scrooge.crm.clientmanagement.domain.transaction.SourceTransaction;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionImportOutcome;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionImportService;
+import com.scrooge.crm.clientmanagement.domain.transaction.TransactionRejectionReason;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -26,6 +29,12 @@ import org.springframework.transaction.annotation.Transactional;
  * the locked checkpoint's committed cursor is compared with the cursor the page was requested with;
  * a mismatch means another run already advanced it, and the page aborts without writing so only one
  * run ever advances a source checkpoint.
+ *
+ * <p>
+ * A bank file is committed the same way in chunks of its lines through {@link #commitChunk}, without
+ * the checkpoint: a file has no cursor, and the import lock keeps a second run off it instead. Its
+ * lines are applied in file order, so a later line of the same transaction updates an earlier one,
+ * and every rejection keeps its line number and, when known, the field that failed.
  */
 @Service
 public class ImportPageProcessor {
@@ -104,7 +113,7 @@ public class ImportPageProcessor {
             rejectionCategories.add(sourceRejection.reason().name());
             rejections.save(new ImportRejection(runId, run.sourceSystem(), legalEntity.id(),
                 sourceRejection.sourceRecordKey(), sourceRejection.reason().name(),
-                sourceRejection.sanitizedDetail(), null, clock.instant()));
+                sourceRejection.sanitizedDetail(), null, sourceRejection.fieldName(), clock.instant()));
         }
 
         run.recordPage(processed, accepted, rejected, page.nextCursor());
@@ -113,14 +122,80 @@ public class ImportPageProcessor {
         checkpoint.advance(page.nextCursor(), runId, clock.instant());
         checkpoints.save(checkpoint);
 
-        Instant committedAt = clock.instant();
-        businessEvents.save(new BusinessEventOutbox(
-            TRANSACTIONS_IMPORTED, AGGREGATE_TYPE, runId, legalEntity.id(),
-            json.write(new TransactionsImportedPayload(runId, run.sourceSystem(), run.legalEntityId(),
-                pageIndex, processed, accepted, rejected, run.startedAt(), committedAt, page.hasMore())),
-            "transactions-imported:" + runId + ":" + pageIndex, committedAt));
+        recordImported(run, pageIndex, processed, accepted, rejected, page.hasMore());
 
         return new PageCommit(processed, accepted, rejected, page.nextCursor(), Set.copyOf(rejectionCategories));
+    }
+
+    /**
+     * Applies and commits one chunk of a bank file's lines, in file order. {@code chunkIndex} is
+     * zero-based and keys the chunk's {@code TransactionsImported} event; {@code hasMore} says whether
+     * further chunks of the same file follow.
+     */
+    @Transactional
+    public ChunkCommit commitChunk(UUID runId, List<SourceLine> chunk, int chunkIndex, boolean hasMore) {
+        ImportRun run = runs.findById(runId)
+            .orElseThrow(() -> new IllegalStateException("import run is not known"));
+
+        int processed = 0;
+        int accepted = 0;
+        List<RejectedLine> rejectedLines = new ArrayList<>();
+        for (SourceLine line : chunk) {
+            processed++;
+            switch (line) {
+                case SourceLine.Transaction transaction -> {
+                    TransactionImportOutcome outcome = importService.apply(transaction.transaction());
+                    if (outcome instanceof TransactionImportOutcome.Accepted) {
+                        accepted++;
+                    } else if (outcome instanceof TransactionImportOutcome.Rejected rejection) {
+                        String field = fieldOf(rejection.reason());
+                        rejections.save(new ImportRejection(runId, run.sourceSystem(), legalEntity.id(),
+                            transaction.transaction().bankTransactionId(), rejection.reason().name(),
+                            rejection.detail(), line.lineNumber(), field, clock.instant()));
+                        rejectedLines.add(new RejectedLine(line.lineNumber(), field, rejection.reason().name()));
+                    }
+                }
+                case SourceLine.Rejected rejected -> {
+                    SourceRecordRejection rejection = rejected.rejection();
+                    rejections.save(new ImportRejection(runId, run.sourceSystem(), legalEntity.id(),
+                        rejection.sourceRecordKey(), rejection.reason().name(), rejection.sanitizedDetail(),
+                        line.lineNumber(), rejection.fieldName(), clock.instant()));
+                    rejectedLines.add(new RejectedLine(line.lineNumber(), rejection.fieldName(),
+                        rejection.reason().name()));
+                }
+            }
+        }
+
+        run.recordChunk(processed, accepted, rejectedLines.size());
+        runs.save(run);
+        recordImported(run, chunkIndex, processed, accepted, rejectedLines.size(), hasMore);
+        return new ChunkCommit(processed, accepted, rejectedLines.size(), List.copyOf(rejectedLines));
+    }
+
+    private void recordImported(ImportRun run, int index, int processed, int accepted, int rejected,
+        boolean hasMore) {
+        Instant committedAt = clock.instant();
+        businessEvents.save(new BusinessEventOutbox(
+            TRANSACTIONS_IMPORTED, AGGREGATE_TYPE, run.runId(), legalEntity.id(),
+            json.write(new TransactionsImportedPayload(run.runId(), run.sourceSystem(), run.legalEntityId(),
+                index, processed, accepted, rejected, run.startedAt(), committedAt, hasMore)),
+            "transactions-imported:" + run.runId() + ":" + index, committedAt));
+    }
+
+    /**
+     * The bank file column a stored-record rejection is about, so an Admin knows where to look; null
+     * when no single column is at fault.
+     */
+    static String fieldOf(TransactionRejectionReason reason) {
+        return switch (reason) {
+            case UNKNOWN_CLIENT -> SourceRecordValidator.CLIENT_ID;
+            case UNKNOWN_ACCOUNT, CLIENT_ACCOUNT_MISMATCH, ACCOUNT_DELETED -> SourceRecordValidator.ACCOUNT_ID;
+            case LEGAL_ENTITY_MISMATCH -> SourceRecordValidator.LEGAL_ENTITY_ID;
+            case INVALID_MONEY -> SourceRecordValidator.AMOUNT;
+            case INVALID_CURRENCY, CURRENCY_MISMATCH -> SourceRecordValidator.CURRENCY;
+            case STALE_SOURCE_CHANGE -> SourceRecordValidator.SOURCE_UPDATED_AT;
+            default -> null;
+        };
     }
 
     /**
@@ -130,6 +205,14 @@ public class ImportPageProcessor {
     private record TransactionsImportedPayload(UUID runId, String sourceSystem, String legalEntityId,
         int pageIndex, int processedCount, int acceptedCount, int rejectedCount, Instant startedAt,
         Instant pageCommittedAt, boolean hasMore) { }
+
+    /** One committed bank file chunk: its counts, and each rejected line with its field and reason. */
+    public record ChunkCommit(int processed, int accepted, int rejected, List<RejectedLine> rejectedLines) {
+    }
+
+    /** A rejected bank file line: its number, the field at fault when known, and the reason. */
+    public record RejectedLine(int lineNumber, String fieldName, String reason) {
+    }
 
     public record PageCommit(int processed, int accepted, int rejected, String committedCursor,
         Set<String> rejectionCategories) {

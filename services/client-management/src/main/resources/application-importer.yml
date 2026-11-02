@@ -1,6 +1,8 @@
-# Importer profile — the headless one-off core-banking import context (CoreBankingImportApplication),
+# Importer profile — the headless one-off transaction import context (CoreBankingImportApplication),
 # run by the scheduled import task and by the local demo/transaction-scenarios bootstrap. The caller
-# supplies the database URL and login, the OAuth token URI and the bank credentials.
+# supplies the database URL and login and, for bank files (the default), the file store
+# (CRM_BANK_FILES_STORE with CRM_BANK_FILES_BUCKET or CRM_BANK_FILES_DIRECTORY). Only with
+# CRM_TRANSACTION_IMPORT_SOURCE=api does it also need the core-banking URL, token URI and credentials.
 #
 # The importer process owns ONLY the core-banking import path. The continuously running Client
 # Management ECS service owns the web API, outbox delivery, and retention. Every scheduler and the
@@ -26,7 +28,8 @@ spring:
             scope: core-banking/transactions.read
         provider:
           core-banking:
-            token-uri: ${CRM_CORE_BANKING_TOKEN_URI}
+            # A placeholder default, so a bank file import starts with no CRM_CORE_BANKING_* set.
+            token-uri: ${CRM_CORE_BANKING_TOKEN_URI:http://127.0.0.1:1/oauth/token}
 
 crm:
   core-banking:

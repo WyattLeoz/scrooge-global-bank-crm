@@ -34,7 +34,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /** Real HTTP/OAuth process and PostgreSQL proof of the synthetic source-to-import path. */
-@SpringBootTest
+@SpringBootTest(properties = "crm.transaction-import.source=api")
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
 @SharedDatabase

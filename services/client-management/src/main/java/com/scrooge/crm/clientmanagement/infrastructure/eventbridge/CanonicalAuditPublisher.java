@@ -2,6 +2,7 @@ package com.scrooge.crm.clientmanagement.infrastructure.eventbridge;
 
 import com.scrooge.crm.clientmanagement.domain.audit.*;
 import com.scrooge.crm.clientmanagement.infrastructure.config.BusinessEventProperties;
+import com.scrooge.crm.clientmanagement.infrastructure.usermanagement.UserManagementImportAuditAdapter;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -78,10 +79,8 @@ public class CanonicalAuditPublisher {
     AuditDeliveryPort<ImportAuditOutbox> eventBridgeImportAudit() {
         return (event, entity) -> publish(event.eventId(), event.operationId(), entity,
                 event.correlationId(), event.actorId(), null, null, null, event.action().name(),
-                switch (event.outcome()) {
-                    case "SUCCEEDED", "DENIED" -> event.outcome();
-                    default -> "FAILED";
-                }, "PARTIALLY_SUCCESSFUL".equals(event.outcome()) ? "PARTIALLY_SUCCESSFUL" : event.reasonCategory(),
+                UserManagementImportAuditAdapter.canonicalOutcome(event.outcome()),
+                UserManagementImportAuditAdapter.canonicalReason(event.outcome(), event.reasonCategory()),
                 event.occurredAt());
     }
 

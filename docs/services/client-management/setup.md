@@ -6,7 +6,7 @@ Working directory for component commands and source paths: `services/client-mana
 
 Requires Java 25, Maven 3.9+, and PostgreSQL 18 (18.6). The ECS task definition injects production secrets from Secrets Manager at task launch; the local profile contains synthetic local-only credentials.
 
-The local profile imports the ignored `.env` file. Copy `.env.example` to `.env`, then configure the PostgreSQL connection, host port, application port, timeouts, deployment region, Cognito issuer, JWKS URI, allowed frontend app-client ID, User Management and synthetic core-banking base/token URLs and machine client credentials, payload-encryption key ID and key, and trusted legal-entity ID there. Compose reads the same `.env` automatically, so the database container and application share credentials without tracked secrets. `DB_URL` must use the same host port as `DB_HOST_PORT`. The committed example contains synthetic values only; production secrets must come from the deployment secret mechanism rather than an `.env` file.
+The local profile imports the ignored `.env` file. Copy `.env.example` to `.env`, then configure the PostgreSQL connection, host port, application port, timeouts, deployment region, Cognito issuer, JWKS URI, allowed frontend app-client ID, User Management and synthetic core-banking base/token URLs and machine client credentials (the local profile still registers that OAuth client; they are read only with `CRM_TRANSACTION_IMPORT_SOURCE=api`), the bank file directory, payload-encryption key ID and key, and trusted legal-entity ID there. Compose reads the same `.env` automatically, so the database container and application share credentials without tracked secrets. `DB_URL` must use the same host port as `DB_HOST_PORT`. The committed example contains synthetic values only; production secrets must come from the deployment secret mechanism rather than an `.env` file.
 
 ```powershell
 docker compose up -d postgres
@@ -17,6 +17,17 @@ mvn verify
 The API base path is `/api/v1`.
 
 With the local profile running, interactive documentation is available at `http://localhost:<SERVER_PORT>/swagger-ui.html`. The complete JSON and YAML contracts are at `/v3/api-docs` and `/v3/api-docs.yaml`; grouped contracts are at `/v3/api-docs/public` and `/v3/api-docs/internal`. Documentation endpoints are disabled in the default and production profiles.
+
+### Importing bank files locally
+
+The importer reads `inbound/` under `CRM_BANK_FILES_DIRECTORY` (the local profile's `.env.example` uses `target/local-bank-files`). Create the folder, drop a CSV v1 file in, and run the importer once:
+
+```sh
+mkdir -p target/local-bank-files/inbound
+cp demo/transaction-scenarios/07-empty.csv target/local-bank-files/inbound/
+```
+
+The local console's `POST /local-validation/v1/import-runs` runs one import with the `local-console` profile, which defaults the folder to `target/local-bank-files`. `bash bootstrap-transactions.sh` imports the 12 demo transactions into an existing local account without any of this; see [transaction scenarios](transaction-scenarios.md). Files the importer has finished with are under `processed/` or `failed/`, the latter with a `.result.json` saying why. Set `CRM_TRANSACTION_IMPORT_SOURCE=api` to read the HTTP simulator instead, with the `CRM_CORE_BANKING_*` settings.
 
 ### Shared development dependency transport
 

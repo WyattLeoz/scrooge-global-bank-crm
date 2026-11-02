@@ -242,7 +242,7 @@ class SimulatorChangesAdapterTest {
     void projectBriefScenarioFilesAreParsedWithTheirExpectedCounts(String file, int accepted, int rejected) throws IOException {
         var fixture = fixture(100);
         fixture.server.expect(requestTo("https://simulator.test" + CHANGES_PATH + "?limit=100"))
-            .andRespond(withSuccess(Files.readString(Path.of("demo/transaction-scenarios", file)), MediaType.APPLICATION_JSON));
+            .andRespond(withSuccess(Files.readString(Path.of("src/test/resources/contracts/simulator/scenarios", file)), MediaType.APPLICATION_JSON));
 
         SourceChangePage page = fixture.adapter.fetchPage(null);
 
@@ -272,7 +272,7 @@ class SimulatorChangesAdapterTest {
     void projectBriefRawFailureFilesAreRejectedWithoutNormalization(String file, String mediaType, String category) throws IOException {
         var fixture = fixture(100);
         fixture.server.expect(requestTo("https://simulator.test" + CHANGES_PATH + "?limit=100"))
-            .andRespond(withSuccess(Files.readString(Path.of("demo/transaction-scenarios", file)), MediaType.parseMediaType(mediaType)));
+            .andRespond(withSuccess(Files.readString(Path.of("src/test/resources/contracts/simulator/scenarios", file)), MediaType.parseMediaType(mediaType)));
 
         assertThatThrownBy(() -> fixture.adapter.fetchPage(null))
             .isInstanceOfSatisfying(CoreBankingException.class,
