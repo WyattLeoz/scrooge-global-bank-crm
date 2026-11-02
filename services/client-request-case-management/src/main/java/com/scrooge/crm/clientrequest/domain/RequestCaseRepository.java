@@ -34,12 +34,16 @@ public interface RequestCaseRepository extends JpaRepository<RequestCase, UUID>,
     /** This agent's open cases, soonest due first. */
     List<RequestCase> findByAssignedUserIdAndStatusNotInOrderByDueAtAsc(UUID assignedUserId, Collection<CaseStatus> closed);
 
-    /** This agent's cases completed since then, with when each was completed, most recent first. */
+    /**
+     * Cases completed since then that this agent checks in on, with when each was completed, most recent first: their own,
+     * unless the client has since moved to another agent, and those passed to them with a client they took over.
+     */
     @Query("""
         select c, e.occurredAt from RequestCase c join CaseEvent e on e.caseId = c.id
-        where c.assignedUserId = :userId and c.status = :completed and e.toStatus = :completed and e.occurredAt >= :since
+        where ((c.assignedUserId = :userId and c.checkInUserId is null) or c.checkInUserId = :userId)
+        and c.status = :completed and e.toStatus = :completed and e.occurredAt >= :since
         order by e.occurredAt desc""")
-    List<Object[]> findCompletedSince(UUID userId, CaseStatus completed, Instant since);
+    List<Object[]> findCheckInsSince(UUID userId, CaseStatus completed, Instant since);
 
     /** This agent's cases in one category closed since then, with when each closed, most recent first; merged repeats left out. */
     @Query("""

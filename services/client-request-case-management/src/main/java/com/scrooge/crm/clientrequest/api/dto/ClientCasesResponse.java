@@ -10,7 +10,8 @@ import java.util.List;
 
 /**
  * The agent's cases by client, for Follow-ups: open ones carry a warning on the client, and recently completed ones bring
- * a check-in. Only what those need; no details or email text.
+ * a check-in. Only what those need; no details or email text. {@code handedOver} marks a check-in on a case the client's
+ * previous agent completed: the new agent can't open that case.
  */
 public record ClientCasesResponse(List<OpenCase> open, List<CompletedCase> completed) {
 
@@ -18,7 +19,8 @@ public record ClientCasesResponse(List<OpenCase> open, List<CompletedCase> compl
                            Instant dueAt, CaseDeadlines.State deadline) {
     }
 
-    public record CompletedCase(String caseNumber, String clientRef, String clientName, RequestCategory category, Instant completedAt) {
+    public record CompletedCase(String caseNumber, String clientRef, String clientName, RequestCategory category, Instant completedAt,
+                                boolean handedOver) {
     }
 
     public static ClientCasesResponse from(CaseService.ClientCases cases) {
@@ -29,7 +31,7 @@ public record ClientCasesResponse(List<OpenCase> open, List<CompletedCase> compl
             }).toList(),
             cases.completed().stream().map(done -> {
                 RequestCase c = done.requestCase();
-                return new CompletedCase(c.caseNumber(), c.clientRef(), c.clientName(), c.category(), done.completedAt());
+                return new CompletedCase(c.caseNumber(), c.clientRef(), c.clientName(), c.category(), done.completedAt(), done.handedOver());
             }).toList());
     }
 }

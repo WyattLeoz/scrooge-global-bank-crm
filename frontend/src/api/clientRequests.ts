@@ -84,6 +84,8 @@ export interface CompletedClientCase {
   clientName: string;
   category: RequestCategory;
   completedAt: string;
+  /** Completed by the client's previous agent, before the client moved to this one, who can't open the case. */
+  handedOver?: boolean;
 }
 
 /** The agent's open cases, soonest due first, and those completed in the last 30 days. */
@@ -740,10 +742,14 @@ export interface MemoryReading {
   modelId: string;
 }
 
-/** Case numbers that went with their clients to a new agent, and how many open cases stayed. */
+/**
+ * Case numbers that went with their clients to a new agent, and how many open cases stayed. Completed cases stay with
+ * the agent who completed them; their check-ins go to the new agent.
+ */
 export interface CaseHandover {
   moved: string[];
   stayed: number;
+  checkIns?: string[];
 }
 
 /**

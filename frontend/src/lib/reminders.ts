@@ -22,6 +22,8 @@ export interface Reminder {
   href: string;
   /** Birthdays, milestones, anniversaries and follow-ups can open a drafted email. */
   draftable: boolean;
+  /** A check-in on a case the client's previous agent completed: the Agent is new to them. */
+  handedOver?: true;
 }
 
 export const REMINDER_LABEL: Record<ReminderKind, string> = {
@@ -102,16 +104,30 @@ function fromNote(n: NoteReminderResponse): Omit<Reminder, 'section'> {
 
 function fromFixedCase(c: CompletedClientCase): Omit<Reminder, 'section'> {
   const fixedOn = sgDate(c.completedAt);
-  return {
+  const category = CATEGORY_LABEL[c.category].toLowerCase();
+  const fixed = {
     key: `CASE_FIXED:${keyPart(c.caseNumber)}`,
-    kind: 'CASE_FIXED',
+    kind: 'CASE_FIXED' as const,
     clientId: c.clientRef,
     clientName: c.clientName,
     date: addDays(fixedOn, CHECK_IN_AFTER_FIX_DAYS),
-    title: `Check in after ${CATEGORY_LABEL[c.category].toLowerCase()} ${c.caseNumber}`,
-    why: `You completed their ${CATEGORY_LABEL[c.category].toLowerCase()} on ${dayLabel(fixedOn)}. Ask how it went.`,
-    href: `/app/cases/${c.caseNumber}`,
     draftable: true,
+  };
+  if (c.handedOver) {
+    // The case stays with the agent who completed it, so the new agent is sent to the client instead.
+    return {
+      ...fixed,
+      title: `Introduce yourself after ${category} ${c.caseNumber}`,
+      why: `Their ${category} was completed on ${dayLabel(fixedOn)}, before they moved to you. Say hello and ask how it went.`,
+      href: `/app/clients/${c.clientRef}`,
+      handedOver: true,
+    };
+  }
+  return {
+    ...fixed,
+    title: `Check in after ${category} ${c.caseNumber}`,
+    why: `You completed their ${category} on ${dayLabel(fixedOn)}. Ask how it went.`,
+    href: `/app/cases/${c.caseNumber}`,
   };
 }
 
@@ -197,6 +213,12 @@ export function draftFor(reminder: Reminder, client: { firstName: string }, agen
       };
     }
     case 'CASE_FIXED':
+      if (reminder.handedOver) {
+        return {
+          subject: 'Your new relationship manager',
+          body: `Hi ${first},\n\nI'm ${agentName}, and I'm now your relationship manager. I saw your recent request was sorted out, so I wanted to say hello and check that everything has been working as it should since. If anything still isn't right, or there's anything else I can help with, just reply.${sign}`,
+        };
+      }
       return {
         subject: 'Checking in',
         body: `Hi ${first},\n\nI wanted to check that everything has been working as it should since we sorted out your request. If anything still isn't right, just reply and I'll look into it.${sign}`,

@@ -50,6 +50,10 @@ public class RequestCase {
     @Column(name = "assigned_user_id", nullable = false)
     private UUID assignedUserId;
 
+    // Who checks in after the case was completed, once the client has moved to another agent; null means the assigned agent.
+    @Column(name = "check_in_user_id")
+    private UUID checkInUserId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private CaseSource source;
@@ -186,6 +190,12 @@ public class RequestCase {
         this.updatedAt = now;
     }
 
+    /** The client moved after the case was completed: their new agent checks in, and the case stays with whoever completed it. */
+    public void passCheckIn(UUID userId, Instant now) {
+        this.checkInUserId = userId.equals(assignedUserId) ? null : userId;
+        this.updatedAt = now;
+    }
+
     public void edit(String clientName, String clientRef, String details, Instant now) {
         if (clientName != null) {
             this.clientName = clientName;
@@ -260,6 +270,11 @@ public class RequestCase {
     /** Whether this is the case of the agent with this User Management id. */
     public boolean assignedTo(UUID userId) {
         return userId != null && userId.equals(assignedUserId);
+    }
+
+    /** Whether this agent is the one to check in with the client once the case is completed. */
+    public boolean checksInWith(UUID userId) {
+        return userId != null && userId.equals(checkInUserId == null ? assignedUserId : checkInUserId);
     }
 
     /**

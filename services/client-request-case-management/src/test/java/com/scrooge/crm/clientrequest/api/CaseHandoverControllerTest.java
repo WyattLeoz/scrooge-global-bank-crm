@@ -43,8 +43,9 @@ class CaseHandoverControllerTest {
     MockMvcTester mvc;
 
     @Test
-    void returnsTheCasesThatMovedAndHowManyStayed() {
-        when(handovers.handOver(FROM, "admin-1")).thenReturn(new CaseHandoverService.Handover(List.of("CASE-2026-1010"), 2));
+    void returnsTheCasesThatMovedHowManyStayedAndTheCheckInsPassedOn() {
+        when(handovers.handOver(FROM, "admin-1"))
+            .thenReturn(new CaseHandoverService.Handover(List.of("CASE-2026-1010"), 2, List.of("CASE-2026-0990")));
 
         var response = mvc.post().uri(URI).header("X-Agent-Id", "admin-1").contentType(MediaType.APPLICATION_JSON)
             .content("{\"fromAgentId\":\"" + FROM + "\"}");
@@ -52,6 +53,7 @@ class CaseHandoverControllerTest {
         assertThat(response).hasStatus(HttpStatus.OK);
         assertThat(response).bodyJson().extractingPath("$.moved[0]").isEqualTo("CASE-2026-1010");
         assertThat(response).bodyJson().extractingPath("$.stayed").isEqualTo(2);
+        assertThat(response).bodyJson().extractingPath("$.checkIns[0]").isEqualTo("CASE-2026-0990");
     }
 
     @Test

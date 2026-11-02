@@ -8,8 +8,8 @@ Working directory for component commands and source paths: `services/client-requ
 |---|---|---|
 | POST | `/` | Create a case: `{category, clientName, clientRef, details, proposedFrom?}`. `proposedFrom` (`TRANSCRIPT` or `DEBRIEF`) when the agent opens a case Client Memory proposed; the timeline's first entry then says so |
 | GET | `/` | List my cases (`status`, `category`, `flagged`, `dueSoon` (open cases due within a day or overdue), `priority` (a rule number, or 0 for none), `sort` (`newest` or `priority`), `page`, `size` up to 100) |
-| GET | `/by-client` | My open cases (soonest due first) and those completed in the last 30 days, for Follow-ups: case number, client, category, status, deadline or completion time; no details or email text. Administrators get none |
-| POST | `/handovers` | Admins only: `{fromAgentId}`. Moves that agent's open cases to the agents their clients have now; see below |
+| GET | `/by-client` | My open cases (soonest due first) and the cases completed in the last 30 days that I check in on, for Follow-ups: case number, client, category, status, deadline or completion time; no details or email text. A completed case carries `handedOver: true` when the client's previous agent completed it. Administrators get none |
+| POST | `/handovers` | Admins only: `{fromAgentId}`. Moves that agent's open cases, and the check-ins on their recently completed ones, to the agents their clients have now; see below |
 | GET / PUT / DELETE | `/priority-rules` | My priority rules; PUT `{rules}` replaces them in order, DELETE goes back to the defaults |
 | POST | `/priority-rules/draft` | `{instruction, current}`: rules the AI wrote from my words, for me to check; nothing is saved |
 | GET | `/{caseNumber}` | Case plus timeline; `repeatOf` (the earlier open case it looks like a repeat of, with reasons; only for its own agent) and `mergedInto` |
@@ -32,8 +32,9 @@ Working directory for component commands and source paths: `services/client-requ
 
 - **Request:** `{fromAgentId}`, the User Management id of the agent the clients came from. The Admin doesn't name where cases go.
 - **Where each case goes:** for each open case of that agent, the client's agent is read from Client Management with the Admin's own credentials. A case moves only when its client now has another agent; the rest stay. Clients the Admin can't see are left alone.
-- **Answer:** `200` with `{moved, stayed}`: the case numbers that moved, and how many open cases stayed. Calling it again moves nothing more.
-- **Timeline and audit:** each moved case gets an `EDITED` entry, "Moved with the client to their new agent", by the Admin, and an audit outbox row in the same transaction.
+- **Completed cases:** a case completed in the last 30 days stays with the agent who completed it, so their record and similar cases don't change. Its check-in goes to the client's new agent instead (`check_in_user_id`, added in V23), who sees it in `/by-client` with `handedOver: true`. Handed back, the check-in returns to the agent who completed it.
+- **Answer:** `200` with `{moved, stayed, checkIns}`: the case numbers that moved, how many open cases stayed, and the completed cases whose check-in was passed on. Calling it again moves nothing more.
+- **Timeline and audit:** each moved case gets an `EDITED` entry, "Moved with the client to their new agent", and each passed check-in one saying "Check-in passed to the client's new agent", by the Admin, each with an audit outbox row in the same transaction.
 - **Who:** Admins and Root Admins only (`403 handover-admins-only`); the staff guard lets them through for this one write.
 - **Errors:** `502 client-management-unavailable` when the clients' agents can't be read; nothing has moved, and the frontend offers **Move open cases** to try again.
 

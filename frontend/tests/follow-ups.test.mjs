@@ -152,6 +152,16 @@ test('a check-in is only for a client still with the Agent, and never for one wh
   );
 });
 
+test('a check-in handed over with the client asks the new Agent to introduce themselves, and leads to the client', () => {
+  const handed = { ...completed('CASE-2026-1007', 'b', '2026-10-30T03:00:00Z'), handedOver: true };
+  const [reason] = build({ clients: [ben], cases: { open: [], completed: [handed] } })[0].reasons;
+  assert.equal(reason.kind, 'CASE_FIXED');
+  assert.equal(reason.title, 'Introduce yourself after personal details change CASE-2026-1007');
+  assert.match(reason.why, /before they moved to you/);
+  // The case stays with the Agent who completed it, so the new Agent can't open it.
+  assert.equal(reason.reminder.href, '/app/clients/b');
+});
+
 test("a client's open cases ride along with their follow-up, and none show without a reason to follow up", () => {
   const amy = note('n1', 'a', 'Amy Tan', 'Call about the fixed deposit', TODAY);
   const cases = { open: [openCase('CASE-2026-1001', 'a'), openCase('CASE-2026-1002', 'z')], completed: [] };

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import com.scrooge.crm.clientrequest.domain.AuditOutboxRepository;
 import com.scrooge.crm.clientrequest.domain.CaseEventRepository;
 import com.scrooge.crm.clientrequest.domain.CaseService;
+import com.scrooge.crm.clientrequest.domain.CaseStatus;
 import com.scrooge.crm.clientrequest.domain.CreateCaseCommand;
 import com.scrooge.crm.clientrequest.domain.RequestCase;
 import com.scrooge.crm.clientrequest.domain.RequestCaseRepository;
@@ -110,6 +111,42 @@ class CaseHandoverIT {
             Integer.class, moved.id())).isEqualTo(1);
 
         assertThat(handovers(true).handOver(from, "admin-1").moved()).isEmpty();
+    }
+
+    @Test
+    void aRecentlyCompletedCaseStaysButItsCheckInGoesToTheClientsNewAgentAndBackAgain() {
+        String done = open("handover-agent-3", MOVED_CLIENT);
+        cases.changeStatus(done, "handover-agent-3", CaseStatus.IN_REVIEW, null);
+        cases.changeStatus(done, "handover-agent-3", CaseStatus.APPROVED, null);
+        cases.changeStatus(done, "handover-agent-3", CaseStatus.COMPLETED, null);
+        UUID from = userOf("handover-agent-3");
+        UUID to = userOf("handover-agent-4");
+        when(owners.owners(any())).thenReturn(Map.of(MOVED_CLIENT, to));
+
+        CaseHandoverService.Handover handover = handovers(true).handOver(from, "admin-1");
+
+        assertThat(handover.moved()).isEmpty();
+        assertThat(handover.checkIns()).containsExactly(done);
+        RequestCase fixed = repository.findByCaseNumber(done).orElseThrow();
+        assertThat(fixed.assignedUserId()).isEqualTo(from);
+        assertThat(fixed.checksInWith(to)).isTrue();
+        assertThat(cases.clientCases("handover-agent-3").completed()).isEmpty();
+        assertThat(cases.clientCases("handover-agent-4").completed()).singleElement().satisfies(c -> {
+            assertThat(c.requestCase().caseNumber()).isEqualTo(done);
+            assertThat(c.handedOver()).isTrue();
+        });
+        assertThat(jdbc.queryForObject("select count(*) from client_request.case_event where case_id = ? and note = ?",
+            Integer.class, fixed.id(), "Check-in passed to the client's new agent")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from client_request.audit_outbox where case_id = ? and actor_id = 'admin-1'",
+            Integer.class, fixed.id())).isEqualTo(1);
+        assertThat(handovers(true).handOver(from, "admin-1").checkIns()).isEmpty();
+
+        // Handed back, the agent who completed it checks in as on any of their own cases.
+        when(owners.owners(any())).thenReturn(Map.of(MOVED_CLIENT, from));
+        assertThat(handovers(true).handOver(to, "admin-1").checkIns()).containsExactly(done);
+        assertThat(cases.clientCases("handover-agent-4").completed()).isEmpty();
+        assertThat(cases.clientCases("handover-agent-3").completed()).singleElement()
+            .satisfies(c -> assertThat(c.handedOver()).isFalse());
     }
 
     @Test

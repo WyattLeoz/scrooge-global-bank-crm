@@ -171,14 +171,16 @@ class CaseControllerTest {
         RequestCase requestCase = detail(CaseStatus.NEW).view().requestCase();
         CaseView open = new CaseView(requestCase, false, EnumSet.noneOf(CaseStatus.class), false, null,
             com.scrooge.crm.clientrequest.domain.CaseDeadlines.State.OVERDUE);
-        when(service.clientCases("agent-1")).thenReturn(new CaseService.ClientCases(List.of(open), List.of()));
+        CaseService.ClientCases.Completed fixed = new CaseService.ClientCases.Completed(requestCase, java.time.Instant.now(), true);
+        when(service.clientCases("agent-1")).thenReturn(new CaseService.ClientCases(List.of(open), List.of(fixed)));
 
         assertThat(mvc.get().uri("/api/v1/cases/by-client").header("X-Agent-Id", "agent-1"))
             .hasStatusOk().bodyJson()
             .hasPathSatisfying("$.open[0].deadline", v -> v.assertThat().isEqualTo("OVERDUE"))
             .hasPathSatisfying("$.open[0].clientRef", v -> v.assertThat().isEqualTo(requestCase.clientRef()))
             .doesNotHavePath("$.open[0].details")
-            .hasPathSatisfying("$.completed", v -> v.assertThat().asArray().isEmpty());
+            .hasPathSatisfying("$.completed[0].handedOver", v -> v.assertThat().isEqualTo(true))
+            .doesNotHavePath("$.completed[0].details");
     }
 
     @Test

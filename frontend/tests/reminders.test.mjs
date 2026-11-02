@@ -93,3 +93,15 @@ test('drafts are fixed starting points in the client’s name and signed by the 
   const [milestone] = build({ clients: [client('n', 'Nadia', '1971-11-10')] });
   assert.match(draftFor(milestone, { firstName: 'Nadia' }, 'Maya Lim').body, /CPF Retirement Account/);
 });
+
+test('a check-in after a handover introduces the new agent instead of saying they sorted it out', () => {
+  const fixed = { caseNumber: 'CASE-2026-1007', clientRef: 'b', clientName: 'Ben Tan', category: 'TRANSACTION_DISPUTE' };
+  const completedAt = '2026-10-30T03:00:00Z';
+  const [own] = build({ completedCases: [{ ...fixed, completedAt }] });
+  const [handed] = build({ completedCases: [{ ...fixed, completedAt, handedOver: true }] });
+  assert.equal(draftFor(own, { firstName: 'Ben' }, 'Maya Lim').subject, 'Checking in');
+  const draft = draftFor(handed, { firstName: 'Ben' }, 'Maya Lim');
+  assert.equal(draft.subject, 'Your new relationship manager');
+  assert.match(draft.body, /^Hi Ben,\n\nI'm Maya Lim, and I'm now your relationship manager\./);
+  assert.equal(handed.key, own.key);
+});

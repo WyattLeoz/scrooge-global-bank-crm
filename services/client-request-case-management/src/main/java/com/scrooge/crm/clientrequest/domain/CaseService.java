@@ -273,6 +273,7 @@ public class CaseService {
     /**
      * The agent's own cases that matter when getting back to a client: the open ones, soonest due first, so no one pitches
      * a product to a client waiting on a fix, and the ones completed in the last {@link #RECENTLY_COMPLETED}, for a check-in.
+     * A check-in follows a client handed over after their case was completed; the new agent's is marked as handed over.
      * An administrator has no follow-ups and gets none.
      */
     @Transactional(readOnly = true)
@@ -285,8 +286,8 @@ public class CaseService {
         List<CaseView> open = cases.findByAssignedUserIdAndStatusNotInOrderByDueAtAsc(userId, CLOSED).stream()
             .map(c -> view(c, false, false, null))
             .toList();
-        List<ClientCases.Completed> completed = cases.findCompletedSince(userId, CaseStatus.COMPLETED, now.minus(RECENTLY_COMPLETED)).stream()
-            .map(row -> new ClientCases.Completed((RequestCase) row[0], (Instant) row[1]))
+        List<ClientCases.Completed> completed = cases.findCheckInsSince(userId, CaseStatus.COMPLETED, now.minus(RECENTLY_COMPLETED)).stream()
+            .map(row -> new ClientCases.Completed((RequestCase) row[0], (Instant) row[1], !((RequestCase) row[0]).assignedTo(userId)))
             .toList();
         return new ClientCases(open, completed);
     }
@@ -294,7 +295,8 @@ public class CaseService {
     /** @param open each with its deadline state; flags, checklist and priority are not worked out here */
     public record ClientCases(List<CaseView> open, List<Completed> completed) {
 
-        public record Completed(RequestCase requestCase, Instant completedAt) {
+        /** @param handedOver completed by the client's previous agent, before the client moved to this one */
+        public record Completed(RequestCase requestCase, Instant completedAt, boolean handedOver) {
         }
     }
 
