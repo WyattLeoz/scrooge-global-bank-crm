@@ -8,7 +8,7 @@ Run `python3 -m unittest discover -s simulator -p 'test_*.py'` from `services/cl
 
 ## Live mode (dev environment)
 
-With `DEMO_CORE_BANKING_MODE=live` the server keeps emitting new transactions instead of replaying `pages.json`, and may bind a private interface (`DEMO_CORE_BANKING_HOST`, `DEMO_CORE_BANKING_PORT`). Dev runs it as the `core-banking-simulator` ECS service when **enable_transaction_simulator** is on; see [shared dev operations](../../cloud/operations.md#environment-controls).
+With `DEMO_CORE_BANKING_MODE=live` the server keeps emitting new transactions instead of replaying `pages.json`, and may bind a private interface (`DEMO_CORE_BANKING_HOST`, `DEMO_CORE_BANKING_PORT`). Dev runs it as the `core-banking-simulator` ECS service when **enable_transaction_simulator** is on, and the `transaction-import` scheduled task imports from it every 5 minutes; see [shared dev operations](../../cloud/operations.md#environment-controls). The website tasks hold no bank credentials.
 
 - Only the accounts in the roster are used. The roster is `{"legalEntityId", "accounts": [{"clientId", "accountId"}]}`, read from the Secrets Manager secret `DEMO_ROSTER_SECRET_ID` (written by `scripts/db/seed_demo.py`) or from the file `DEMO_ROSTER_FILE`, and refreshed every minute.
 - The feed is deterministic and stateless: one slot every `DEMO_TICK_SECONDS` (default 30) yields 0 to 2 transactions, `bankTransactionId` is `SIM-<slot>-<n>`, so a restart or a repeated request returns the same records. The first request with no cursor starts from now and returns an empty page.

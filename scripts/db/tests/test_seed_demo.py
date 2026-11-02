@@ -214,3 +214,41 @@ class RosterTest(unittest.TestCase):
     def test_oauth_secret_is_skipped_without_a_secret(self):
         self.assertFalse(seed_demo.ensure_oauth_secret(None))
 
+    @staticmethod
+    def importer_role(attributes):
+        connection = MagicMock()
+        connection.execute.return_value.fetchone.return_value = attributes
+        return connection
+
+    def test_importer_login_is_made_once_then_set_again_from_its_secret(self):
+        client = MagicMock()
+        client.describe_secret.return_value = {"VersionIdsToStages": {}}
+        first = self.importer_role((False,))
+        with patch("boto3.client", return_value=client):
+            self.assertTrue(seed_demo.ensure_importer_login(first, "arn:importer"))
+            stored = json.loads(client.put_secret_value.call_args.kwargs["SecretString"])
+            self.assertEqual(stored["username"], "crm_client_importer")
+            self.assertIn(stored["password"], repr(first.execute.call_args_list[-1].args[0]))
+
+            client.describe_secret.return_value = {"VersionIdsToStages": {"v1": ["AWSCURRENT"]}}
+            client.get_secret_value.return_value = {"SecretString": json.dumps(stored)}
+            client.put_secret_value.reset_mock()
+            again = self.importer_role((False,))
+            self.assertFalse(seed_demo.ensure_importer_login(again, "arn:importer"))
+            client.put_secret_value.assert_not_called()
+            alter = repr(again.execute.call_args_list[-1].args[0])
+            self.assertIn("LOGIN", alter)
+            self.assertIn(stored["password"], alter)
+
+    def test_importer_login_refuses_a_missing_or_privileged_role(self):
+        client = MagicMock()
+        client.describe_secret.return_value = {"VersionIdsToStages": {}}
+        with patch("boto3.client", return_value=client):
+            for attributes in (None, (True,)):
+                with self.assertRaises(RuntimeError):
+                    seed_demo.ensure_importer_login(self.importer_role(attributes), "arn:importer")
+        client.put_secret_value.assert_not_called()
+
+    def test_importer_login_is_skipped_without_a_secret(self):
+        self.assertFalse(seed_demo.ensure_importer_login(MagicMock(), None))
+

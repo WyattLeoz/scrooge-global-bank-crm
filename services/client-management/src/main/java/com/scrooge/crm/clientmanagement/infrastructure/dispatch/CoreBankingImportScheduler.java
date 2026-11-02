@@ -9,10 +9,11 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * In-process core-banking import trigger. <strong>Disabled by default.</strong> Runtime scheduling
- * is owned by infrastructure (EventBridge Scheduler invoking the Client Management worker); enabling
- * this in-process timer would duplicate the trigger. It exists so a single-deployment environment
- * can run the same import entry point without infrastructure.
+ * In-process core-banking import trigger. <strong>Disabled by default.</strong> Deployed
+ * environments run the scheduled import task (EventBridge Scheduler starting
+ * {@code CoreBankingImportApplication}) instead. It exists so a single-deployment environment can run
+ * the same import entry point without infrastructure. Every task that enables it runs the timer, but
+ * the import lock lets one run at a time and the others skip.
  */
 @Component
 @EnableScheduling

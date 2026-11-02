@@ -265,12 +265,12 @@ run "lake_schedule_is_off_while_paused" {
 run "simulator_is_absent_by_default" {
   command = plan
   assert {
-    condition     = length(aws_ecs_service.simulator) == 0 && length(aws_secretsmanager_secret.runtime) == 6 && output.deployment.simulator_service == null && local.core_banking_url == var.core_banking_base_url && !contains(keys(local.service_environment["client-management"]), "CRM_IMPORT_TRIGGER_ENABLED")
-    error_message = "Without enable_transaction_simulator there is no simulator, no extra secret and no import timer."
+    condition     = length(aws_ecs_service.simulator) == 0 && length(aws_secretsmanager_secret.runtime) == 6 && output.deployment.simulator_service == null && local.core_banking_url == var.core_banking_base_url && length(aws_scheduler_schedule.transaction_import) == 0 && length(aws_ecs_task_definition.transaction_import) == 0
+    error_message = "Without enable_transaction_simulator there is no simulator, no extra secret and no import task."
   }
 }
 
-run "simulator_feeds_client_management_over_private_http" {
+run "simulator_feeds_the_scheduled_import_over_private_http" {
   command = plan
   variables {
     enable_transaction_simulator = true
@@ -284,12 +284,20 @@ run "simulator_feeds_client_management_over_private_http" {
     }
   }
   assert {
-    condition     = aws_ecs_service.simulator["enabled"].desired_count == 1 && length(aws_service_discovery_service.simulator) == 1 && local.service_environment["client-management"].CRM_CORE_BANKING_BASE_URL == "http://core-banking-simulator.crm.local:8080" && local.service_environment["client-management"].CRM_IMPORT_TRIGGER_ENABLED == "true"
-    error_message = "Client Management must import from the private simulator on a timer."
+    condition     = aws_ecs_service.simulator["enabled"].desired_count == 1 && length(aws_service_discovery_service.simulator) == 1 && aws_scheduler_schedule.transaction_import["enabled"].state == "ENABLED" && aws_scheduler_schedule.transaction_import["enabled"].schedule_expression == "rate(5 minutes)"
+    error_message = "The import task must run on its schedule against the private simulator."
   }
   assert {
-    condition     = contains(keys(local.extra_secrets["client-management"]), "CRM_CORE_BANKING_CLIENT_SECRET") && length(aws_secretsmanager_secret.runtime) == 8
-    error_message = "Client Management must receive the shared simulator credentials."
+    condition     = local.transaction_import_environment.CRM_CORE_BANKING_BASE_URL == "http://core-banking-simulator.crm.local:8080" && local.transaction_import_environment.CRM_CORE_BANKING_ALLOWED_PRIVATE_HTTP_BASE_URL == "http://core-banking-simulator.crm.local:8080" && contains(local.transaction_import_command, "com.scrooge.crm.importer.CoreBankingImportApplication") && aws_ecs_task_definition.transaction_import["enabled"].task_role_arn == null
+    error_message = "The import task must start the headless importer, reach the simulator and need no AWS access of its own."
+  }
+  assert {
+    condition     = toset(keys(local.transaction_import_secrets)) == toset(["SPRING_DATASOURCE_USERNAME", "SPRING_DATASOURCE_PASSWORD", "CRM_CORE_BANKING_CLIENT_ID", "CRM_CORE_BANKING_CLIENT_SECRET"]) && length(aws_secretsmanager_secret.runtime) == 9
+    error_message = "The import task must receive the simulator credentials and its own database login."
+  }
+  assert {
+    condition     = !contains(keys(local.extra_secrets["client-management"]), "CRM_CORE_BANKING_CLIENT_SECRET") && !contains(keys(local.service_environment["client-management"]), "CRM_IMPORT_TRIGGER_ENABLED")
+    error_message = "The website tasks must neither hold the bank credentials nor run the import timer."
   }
 }
 
@@ -300,8 +308,8 @@ run "simulator_is_off_while_paused" {
     paused                       = true
   }
   assert {
-    condition     = aws_ecs_service.simulator["enabled"].desired_count == 0
-    error_message = "A paused environment runs no simulator."
+    condition     = aws_ecs_service.simulator["enabled"].desired_count == 0 && aws_scheduler_schedule.transaction_import["enabled"].state == "DISABLED"
+    error_message = "A paused environment runs no simulator and no imports."
   }
 }
 

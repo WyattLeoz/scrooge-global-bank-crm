@@ -91,7 +91,7 @@ class SyntheticSimulatorImportIT {
         accounts.saveAndFlush(new Account(ACCOUNT_ID, CLIENT_ID, ENTITY, "Savings", "Active",
             LocalDate.of(2026, 9, 12), new BigDecimal("10.0000"), "SGD", "SG-01", Instant.now()));
 
-        var first = importer.importChanges();
+        var first = importer.importChanges().orElseThrow();
         assertThat(first.status()).isEqualTo(ImportRunStatus.PARTIALLY_SUCCESSFUL);
         assertThat(first.processed()).isEqualTo(4);
         assertThat(first.accepted()).isEqualTo(3);
@@ -104,7 +104,7 @@ class SyntheticSimulatorImportIT {
         assertThat(jdbc.queryForObject("SELECT redacted_payload FROM import_rejection WHERE source_record_key = 'DEMO-BTX-INVALID'",
             String.class)).isNull();
 
-        var replay = importer.importChanges();
+        var replay = importer.importChanges().orElseThrow();
         assertThat(replay.status()).isEqualTo(ImportRunStatus.PARTIALLY_SUCCESSFUL);
         assertThat(replay.accepted()).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM bank_transaction", Long.class)).isEqualTo(2L);

@@ -1,15 +1,15 @@
 # The synthetic core-banking transaction source (services/client-management/simulator), off unless
-# enable_transaction_simulator. It is the "external bank": Client Management reaches it over private
-# HTTP (crm.core-banking.allowed-private-http-base-url) and imports its new transactions on a timer.
-# It emits transactions only for the seeded demo accounts, whose IDs the seed task publishes to the
-# core-banking-roster secret. It has no public route and no database access.
+# enable_transaction_simulator. It is the "external bank": the scheduled import task
+# (transaction-import.tf) reaches it over private HTTP (crm.core-banking.allowed-private-http-base-url)
+# and imports its new transactions. It emits transactions only for the seeded demo accounts, whose IDs
+# the seed task publishes to the core-banking-roster secret. It has no public route and no database
+# access.
 
 locals {
-  simulator          = var.enable_transaction_simulator ? { enabled = true } : {}
-  simulator_url      = "http://core-banking-simulator.crm.local:8080"
-  core_banking_url   = var.enable_transaction_simulator ? local.simulator_url : var.core_banking_base_url
-  simulator_secrets  = var.enable_transaction_simulator ? [aws_secretsmanager_secret.runtime["core-banking-oauth"].arn, aws_secretsmanager_secret.runtime["core-banking-roster"].arn] : []
-  simulator_interval = "60000"
+  simulator         = var.enable_transaction_simulator ? { enabled = true } : {}
+  simulator_url     = "http://core-banking-simulator.crm.local:8080"
+  core_banking_url  = var.enable_transaction_simulator ? local.simulator_url : var.core_banking_base_url
+  simulator_secrets = var.enable_transaction_simulator ? [for name in ["core-banking-oauth", "core-banking-roster", "transaction-import-db"] : aws_secretsmanager_secret.runtime[name].arn] : []
 }
 
 data "aws_ecr_repository" "core_banking_simulator" {
@@ -116,8 +116,8 @@ resource "aws_ecs_service" "simulator" {
   depends_on = [aws_iam_role_policy.simulator]
 }
 
-# The seed task writes the roster and generates the OAuth secret. Without the simulator it keeps
-# its execution role only.
+# The seed task writes the roster, generates the OAuth secret and gives the import task its database
+# login. Without the simulator it keeps its execution role only.
 resource "aws_iam_role" "seed_demo" {
   for_each           = local.simulator
   name               = "${local.name}-seed-demo"
@@ -130,7 +130,7 @@ resource "aws_iam_role_policy" "seed_demo" {
   policy = jsonencode({
     Version = "2012-10-17", Statement = [
       {
-        Effect = "Allow", Action = ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"], Resource = local.simulator_secrets
+        Effect = "Allow", Action = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"], Resource = local.simulator_secrets
       },
       {
         Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = [aws_kms_key.main.arn]

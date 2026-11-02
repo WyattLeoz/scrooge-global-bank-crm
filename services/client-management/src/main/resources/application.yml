@@ -165,8 +165,8 @@ crm:
     interval-ms: ${CRM_IMPORT_RETENTION_INTERVAL_MS:3600000}
     retention: ${CRM_IMPORT_RETENTION:30d}
     batch-size: ${CRM_IMPORT_RETENTION_BATCH_SIZE:1000}
-  # In-process import trigger. Disabled by default: runtime scheduling is owned by infrastructure
-  # (EventBridge Scheduler), and enabling this in-process timer would duplicate the trigger.
+  # In-process import trigger. Disabled by default: deployed environments run the scheduled import
+  # task instead. Where it is on, the import lock lets one task's run go and the others skip.
   client.import:
     enabled: ${CRM_IMPORT_TRIGGER_ENABLED:false}
     interval-ms: ${CRM_IMPORT_TRIGGER_INTERVAL_MS:3600000}

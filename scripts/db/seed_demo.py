@@ -21,6 +21,7 @@ import psycopg
 
 NAMESPACE = uuid.UUID("5d3f0f8e-2c41-4f2a-9a57-6b1d1d3c0e11")
 SOURCE_SYSTEM = "DEMO"
+IMPORTER_ROLE = "crm_client_importer"
 SGT = timezone(timedelta(hours=8))
 HISTORY_DAYS = 180
 RELATIONSHIP_CLIENTS = 20
@@ -425,6 +426,34 @@ def ensure_oauth_secret(secret_id):
     return True
 
 
+def ensure_importer_login(connection, secret_id):
+    """Let the import task log in as V12's crm_client_importer with the password kept in its secret.
+
+    The password is made once; every run sets it on the role again, so a recreated database gets it
+    back. Returns True when a new password was made.
+    """
+    if not secret_id:
+        return False
+    import boto3
+    import secrets
+    from psycopg import sql
+    client = boto3.client("secretsmanager", region_name=os.environ.get("AWS_REGION"))
+    stages = client.describe_secret(SecretId=secret_id).get("VersionIdsToStages", {}).values()
+    created = not any("AWSCURRENT" in labels for labels in stages)
+    password = secrets.token_urlsafe(48) if created else json.loads(
+        client.get_secret_value(SecretId=secret_id)["SecretString"])["password"]
+    found = connection.execute("SELECT rolsuper OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = %s",
+                               (IMPORTER_ROLE,)).fetchone()
+    if found is None or found[0]:
+        raise RuntimeError("The importer role is missing or holds a privileged attribute")
+    role = sql.Identifier(IMPORTER_ROLE)
+    connection.execute(sql.SQL("GRANT CONNECT ON DATABASE client_management TO {}").format(role))
+    connection.execute(sql.SQL("ALTER ROLE {} WITH LOGIN PASSWORD {}").format(role, sql.Literal(password)))
+    if created:
+        client.put_secret_value(SecretId=secret_id, SecretString=json.dumps({"username": IMPORTER_ROLE, "password": password}))
+    return created
+
+
 def connect(database):
     return psycopg.connect(host=os.environ["DB_HOST"], port=os.environ.get("PGPORT", "5432"), dbname=database,
         user=os.environ["ADMIN_USERNAME"], password=os.environ["ADMIN_PASSWORD"],
@@ -456,6 +485,14 @@ def main():
             print(f"Simulator roster: {len(document['accounts'])} account(s) published.")
     except Exception as error:  # The demo data is already in place; the simulator just keeps its last roster.
         print(f"Warning: the simulator roster was not published ({error}).", flush=True)
+    if os.environ.get("IMPORTER_DB_SECRET_ID"):
+        try:
+            with connect("client_management") as connection:
+                if ensure_importer_login(connection, os.environ["IMPORTER_DB_SECRET_ID"]):
+                    print("Import task login created.")
+        except Exception as error:  # Its SQL carries a password, so print only the kind of error.
+            print(f"Warning: the import task's login was not set up ({type(error).__name__}); "
+                  "imports fail until the next deploy.", flush=True)
     with connect("client_request_case_management") as connection:
         cases = seed_cases(connection, found, now)
     waiting = sum(1 for _, subject in found if not subject)

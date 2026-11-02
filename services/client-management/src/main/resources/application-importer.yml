@@ -1,6 +1,6 @@
 # Importer profile — the headless one-off core-banking import context (CoreBankingImportApplication),
-# used by the local demo/transaction-scenarios bootstrap. The caller supplies the database URL, the
-# OAuth token URI and the credentials.
+# run by the scheduled import task and by the local demo/transaction-scenarios bootstrap. The caller
+# supplies the database URL and login, the OAuth token URI and the bank credentials.
 #
 # The importer process owns ONLY the core-banking import path. The continuously running Client
 # Management ECS service owns the web API, outbox delivery, and retention. Every scheduler and the
@@ -19,6 +19,8 @@ spring:
         registration:
           core-banking-changes:
             provider: core-banking
+            client-id: ${CRM_CORE_BANKING_CLIENT_ID:unconfigured}
+            client-secret: ${CRM_CORE_BANKING_CLIENT_SECRET:unconfigured}
             client-authentication-method: client_secret_basic
             authorization-grant-type: client_credentials
             scope: core-banking/transactions.read
@@ -27,6 +29,9 @@ spring:
             token-uri: ${CRM_CORE_BANKING_TOKEN_URI}
 
 crm:
+  core-banking:
+    # Plain HTTP only to this private URL (the dev simulator); unset, only HTTPS or loopback pass.
+    allowed-private-http-base-url: ${CRM_CORE_BANKING_ALLOWED_PRIVATE_HTTP_BASE_URL:}
   # A one-off run is triggered by its caller; the in-process timer must stay off.
   client:
     import:

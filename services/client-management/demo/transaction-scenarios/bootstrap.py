@@ -168,7 +168,8 @@ def main():
             'CRM_LEGAL_ENTITY_ID': account['legal_entity_id'],
             'CRM_CORE_BANKING_PAGE_SIZE': '20',
             'CRM_CORE_BANKING_MAX_PAGES_PER_RUN': '5',
-            'DUMMY_BOOTSTRAP_OAUTH_SECRET': secret,
+            'CRM_CORE_BANKING_CLIENT_ID': client_id,
+            'CRM_CORE_BANKING_CLIENT_SECRET': secret,
         })
         values['BOOTSTRAP_SECRET'] = secret
         with tempfile.TemporaryDirectory(prefix='crm-dummy-transactions-') as temporary:

@@ -40,6 +40,8 @@ Full Apply provisions databases/roles; ordinary CD does not. Deploy and Resume t
 
 Demo seeding skips existing data. Seed/lake-setup failures warn and retry on later deploy/resume; those features may remain unavailable meanwhile. Publishing a simulator roster restarts the simulator.
 
+With the simulator on, the seed task also gives the transaction import task its `crm_client_importer` login, stored in `runtime/transaction-import-db`. Until the first seed after the simulator is switched on, import runs fail to start; read their log group `/ecs/scrooge-crm-dev/transaction-import`.
+
 ## Failed deployments
 
 1. Find the failed stage in Actions. Check CloudWatch logs for one-off tasks and ECS deployment events for rollout failures.

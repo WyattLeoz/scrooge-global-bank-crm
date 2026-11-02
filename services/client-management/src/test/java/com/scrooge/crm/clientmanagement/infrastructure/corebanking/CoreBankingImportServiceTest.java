@@ -54,8 +54,14 @@ class CoreBankingImportServiceTest {
     private final ImportPageProcessor pageProcessor = mock(ImportPageProcessor.class);
     private final ImportRunLifecycleService lifecycle = mock(ImportRunLifecycleService.class);
 
+    // Another run holds the lock while this is true; each release of a held lock is counted.
+    private boolean lockTaken;
+    private int lockReleases;
+    private final ImportRunLock lock = (source, entity) -> lockTaken
+        ? Optional.empty() : Optional.of(() -> lockReleases++);
+
     private final CoreBankingImportService service = new CoreBankingImportService(
-        pageSource, checkpoints, pageProcessor, lifecycle, new LegalEntityContext(ENTITY),
+        pageSource, checkpoints, pageProcessor, lifecycle, lock, new LegalEntityContext(ENTITY),
         properties(), Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry());
 
     private final UUID runId = UUID.randomUUID();
@@ -72,7 +78,7 @@ class CoreBankingImportServiceTest {
         stubPage(null, "cursor-1", true, 1, 0);
         stubPage("cursor-1", null, false, 1, 0);
 
-        ImportRunSummary summary = service.importChanges();
+        ImportRunSummary summary = service.importChanges().orElseThrow();
 
         assertThat(summary.status()).isEqualTo(ImportRunStatus.SUCCEEDED);
         assertThat(summary.processed()).isEqualTo(2);
@@ -80,10 +86,32 @@ class CoreBankingImportServiceTest {
     }
 
     @Test
+    void aRunThatCannotTakeTheLockIsSkippedWithoutARecord() {
+        lockTaken = true;
+
+        assertThat(service.importChanges()).isEmpty();
+
+        verify(lifecycle, never()).start(anyString(), anyString(), any(), any());
+        verify(pageSource, never()).fetchPage(any());
+    }
+
+    @Test
+    void theLockIsReleasedWhenTheRunEndsWhetherItSucceededOrFailed() {
+        stubPage(null, null, false, 1, 0);
+        service.importChanges().orElseThrow();
+        assertThat(lockReleases).isEqualTo(1);
+
+        when(pageSource.fetchPage(null)).thenThrow(
+            new CoreBankingException(CoreBankingFailureCategory.UNAVAILABLE, "source down"));
+        assertThat(service.importChanges().orElseThrow().status()).isEqualTo(ImportRunStatus.FAILED);
+        assertThat(lockReleases).isEqualTo(2);
+    }
+
+    @Test
     void emptyCompletionIsASuccessWithNoRecords() {
         stubPage(null, null, false, 0, 0);
 
-        ImportRunSummary summary = service.importChanges();
+        ImportRunSummary summary = service.importChanges().orElseThrow();
 
         assertThat(summary.status()).isEqualTo(ImportRunStatus.SUCCEEDED);
         assertThat(summary.processed()).isZero();
@@ -96,7 +124,7 @@ class CoreBankingImportServiceTest {
         when(checkpoints.findBySourceSystemAndLegalEntityId(SOURCE, ENTITY)).thenReturn(Optional.of(checkpoint));
         stubPage("cursor-committed", null, false, 1, 0);
 
-        service.importChanges();
+        service.importChanges().orElseThrow();
 
         verify(pageSource).fetchPage("cursor-committed");
     }
@@ -105,7 +133,7 @@ class CoreBankingImportServiceTest {
     void mixedRejectionsMarkTheRunPartiallySuccessful() {
         stubPage(null, null, false, 1, 2);
 
-        ImportRunSummary summary = service.importChanges();
+        ImportRunSummary summary = service.importChanges().orElseThrow();
 
         assertThat(summary.status()).isEqualTo(ImportRunStatus.PARTIALLY_SUCCESSFUL);
     }
@@ -116,7 +144,7 @@ class CoreBankingImportServiceTest {
         when(pageSource.fetchPage("cursor-1")).thenThrow(
             new CoreBankingException(CoreBankingFailureCategory.UNAVAILABLE, "source down"));
 
-        ImportRunSummary summary = service.importChanges();
+        ImportRunSummary summary = service.importChanges().orElseThrow();
 
         assertThat(summary.status()).isEqualTo(ImportRunStatus.PARTIALLY_SUCCESSFUL);
         assertThat(summary.committedCursor()).isEqualTo("cursor-1");
@@ -127,7 +155,7 @@ class CoreBankingImportServiceTest {
         when(pageSource.fetchPage(null)).thenThrow(
             new CoreBankingException(CoreBankingFailureCategory.OAUTH_FAILURE, "no token"));
 
-        ImportRunSummary summary = service.importChanges();
+        ImportRunSummary summary = service.importChanges().orElseThrow();
 
         assertThat(summary.status()).isEqualTo(ImportRunStatus.FAILED);
         assertThat(summary.committedCursor()).isNull();
@@ -138,10 +166,10 @@ class CoreBankingImportServiceTest {
         // A source that always reports more pages would loop forever without a bound.
         stubPageChainEndless();
         CoreBankingImportService bounded = new CoreBankingImportService(
-            pageSource, checkpoints, pageProcessor, lifecycle, new LegalEntityContext(ENTITY),
+            pageSource, checkpoints, pageProcessor, lifecycle, lock, new LegalEntityContext(ENTITY),
             properties(2), Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry());
 
-        ImportRunSummary summary = bounded.importChanges();
+        ImportRunSummary summary = bounded.importChanges().orElseThrow();
 
         // Exactly two pages are consumed; the third would exceed the bound and is never requested.
         verify(pageSource, times(2)).fetchPage(any());
@@ -156,10 +184,10 @@ class CoreBankingImportServiceTest {
         stubPage(null, "cursor-1", true, 1, 0);
         stubPage("cursor-1", null, false, 1, 0);
         CoreBankingImportService bounded = new CoreBankingImportService(
-            pageSource, checkpoints, pageProcessor, lifecycle, new LegalEntityContext(ENTITY),
+            pageSource, checkpoints, pageProcessor, lifecycle, lock, new LegalEntityContext(ENTITY),
             properties(1), Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry());
 
-        ImportRunSummary first = bounded.importChanges();
+        ImportRunSummary first = bounded.importChanges().orElseThrow();
 
         assertThat(first.committedCursor()).isEqualTo("cursor-1");
         verify(pageSource, never()).fetchPage("cursor-1");
@@ -169,7 +197,7 @@ class CoreBankingImportServiceTest {
         checkpoint.advance("cursor-1", UUID.randomUUID(), NOW);
         when(checkpoints.findBySourceSystemAndLegalEntityId(SOURCE, ENTITY)).thenReturn(Optional.of(checkpoint));
 
-        ImportRunSummary second = bounded.importChanges();
+        ImportRunSummary second = bounded.importChanges().orElseThrow();
 
         verify(pageSource, times(1)).fetchPage("cursor-1");
         assertThat(second.status()).isEqualTo(ImportRunStatus.SUCCEEDED);
@@ -180,7 +208,7 @@ class CoreBankingImportServiceTest {
     @CsvSource({"12,0,SUCCEEDED", "2,6,PARTIALLY_SUCCESSFUL", "0,6,PARTIALLY_SUCCESSFUL"})
     void terminalAuditEvidenceContainsTimesAndAllProcessingCounts(int accepted, int rejected, ImportRunStatus status) {
         stubPage(null, null, false, accepted, rejected);
-        ImportRunSummary summary = service.importChanges();
+        ImportRunSummary summary = service.importChanges().orElseThrow();
         assertThat(summary.status()).isEqualTo(status);
         var evidence = org.mockito.ArgumentCaptor.forClass(ImportRunLifecycleService.CompletionEvidence.class);
         verify(lifecycle).complete(eq(runId), eq(status), eq(null), evidence.capture());
@@ -196,7 +224,7 @@ class CoreBankingImportServiceTest {
         names = {"UNAVAILABLE", "TIMEOUT", "MALFORMED_ENVELOPE", "UNSUPPORTED_MEDIA_TYPE"})
     void externalSourceFailuresProduceFailedRunAuditWithTheSafeReason(CoreBankingFailureCategory category) {
         when(pageSource.fetchPage(null)).thenThrow(new CoreBankingException(category, "synthetic failure"));
-        ImportRunSummary summary = service.importChanges();
+        ImportRunSummary summary = service.importChanges().orElseThrow();
         assertThat(summary.status()).isEqualTo(ImportRunStatus.FAILED);
         assertThat(summary.processed()).isZero();
         assertThat(summary.committedCursor()).isNull();
@@ -210,7 +238,7 @@ class CoreBankingImportServiceTest {
         when(pageProcessor.commitPage(any(), eq(null), eq(page), anyInt()))
             .thenThrow(new IllegalStateException("synthetic persistence failure"));
 
-        ImportRunSummary summary = service.importChanges();
+        ImportRunSummary summary = service.importChanges().orElseThrow();
 
         assertThat(summary.status()).isEqualTo(ImportRunStatus.FAILED);
         assertThat(summary.processed()).isZero();

@@ -38,6 +38,10 @@ import org.springframework.transaction.annotation.Transactional;
  * secrets, amounts, and payloads are never logged.
  *
  * <p>
+ * Only one run imports at a time: a run that cannot take the {@link ImportRunLock} returns without
+ * starting, so it records no run, no audit and no failure.
+ *
+ * <p>
  * This orchestrator lives in the infrastructure layer because it depends on trusted core-banking
  * configuration, which the domain layer must not reference.
  */
@@ -50,18 +54,21 @@ public class CoreBankingImportService {
     private final ImportCheckpointRepository checkpoints;
     private final ImportPageProcessor pageProcessor;
     private final ImportRunLifecycleService lifecycle;
+    private final ImportRunLock runLock;
     private final LegalEntityContext legalEntity;
     private final CoreBankingProperties properties;
     private final Clock clock;
     private final Counter succeededCounter;
     private final Counter partiallySuccessfulCounter;
     private final Counter failedCounter;
+    private final Counter skippedCounter;
 
     public CoreBankingImportService(
         SourceChangePort pageSource,
         ImportCheckpointRepository checkpoints,
         ImportPageProcessor pageProcessor,
         ImportRunLifecycleService lifecycle,
+        ImportRunLock runLock,
         LegalEntityContext legalEntity,
         CoreBankingProperties properties,
         Clock clock,
@@ -71,18 +78,35 @@ public class CoreBankingImportService {
         this.checkpoints = checkpoints;
         this.pageProcessor = pageProcessor;
         this.lifecycle = lifecycle;
+        this.runLock = runLock;
         this.legalEntity = legalEntity;
         this.properties = properties;
         this.clock = clock;
         this.succeededCounter = meterRegistry.counter("crm.import.run.succeeded");
         this.partiallySuccessfulCounter = meterRegistry.counter("crm.import.run.partially-successful");
         this.failedCounter = meterRegistry.counter("crm.import.run.failed");
+        this.skippedCounter = meterRegistry.counter("crm.import.run.skipped");
     }
 
-    /** Executes one import run to completion, returning its terminal summary. */
+    /**
+     * Executes one import run to completion, returning its terminal summary, or empty when another
+     * run holds the import lock and is already importing these changes.
+     */
     @Transactional(propagation = Propagation.NEVER)
-    public ImportRunSummary importChanges() {
+    public Optional<ImportRunSummary> importChanges() {
         String sourceSystem = properties.sourceSystem();
+        Optional<ImportRunLock.Held> lock = runLock.tryAcquire(sourceSystem, legalEntity.id());
+        if (lock.isEmpty()) {
+            skippedCounter.increment();
+            log.debug("Another import run holds the lock; this one is skipped");
+            return Optional.empty();
+        }
+        try (ImportRunLock.Held held = lock.get()) {
+            return Optional.of(run(sourceSystem));
+        }
+    }
+
+    private ImportRunSummary run(String sourceSystem) {
         String cursor = committedCursor(sourceSystem);
         Instant startedAt = clock.instant();
         UUID runId = lifecycle.start(sourceSystem, legalEntity.id(), cursor, startedAt);
@@ -93,10 +117,10 @@ public class CoreBankingImportService {
         String committedCursor = cursor;
         boolean committedAnyPage = false;
         int pageIndex = 0;
-        // A hard per-invocation page bound, so one Lambda/ECS run cannot exceed the configured budget
-        // while the source keeps reporting more pages. Progress is durably persisted through the
-        // checkpoint after every committed page, so the next hourly invocation resumes from
-        // committedCursor without repeating or skipping a change.
+        // A hard per-invocation page bound, so one run cannot exceed the configured budget while the
+        // source keeps reporting more pages. Progress is durably persisted through the checkpoint
+        // after every committed page, so the next invocation resumes from committedCursor without
+        // repeating or skipping a change.
         int maxPages = properties.maxPagesPerRun();
         boolean boundedBeforeExhaustion = false;
         Set<String> rejectionCategories = new LinkedHashSet<>();

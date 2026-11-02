@@ -215,7 +215,7 @@ locals {
       NOTIFICATION_DISPATCHER_ENABLED       = "true"
     })
 
-    client-management = merge({
+    client-management = {
       SPRING_PROFILES_ACTIVE               = "aws"
       CRM_CLIENT_AUDIT_EVENTBRIDGE_ENABLED = "true"
       DB_URL                               = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_management?sslmode=require"
@@ -242,10 +242,7 @@ locals {
       CRM_ONBOARDING_BUCKET             = aws_s3_bucket.documents.bucket
       CRM_ONBOARDING_READS_QUEUE_URL    = module.document_queue["document-reads"].queue.url
       CRM_ONBOARDING_READINGS_QUEUE_URL = module.document_queue["client-onboarding-readings"].queue.url
-      }, var.enable_transaction_simulator ? {
-      CRM_IMPORT_TRIGGER_ENABLED     = "true"
-      CRM_IMPORT_TRIGGER_INTERVAL_MS = local.simulator_interval
-    } : {})
+    }
 
     client-request-case-management = merge({
       SERVER_PORT = "8080"
@@ -312,13 +309,11 @@ locals {
       NOTIFICATION_SENDER_ADDRESS = data.aws_secretsmanager_secret.operator["sender-address"].arn
     }
 
-    client-management = merge({
+    # The bank credentials go only to the import task (transaction-import.tf).
+    client-management = {
       CRM_CRYPTO_SECRET_KEY             = aws_secretsmanager_secret.runtime["client-crypto"].arn
       CRM_USER_MANAGEMENT_CLIENT_SECRET = "${aws_secretsmanager_secret.runtime["client-machine"].arn}:client_secret::"
-      }, var.enable_transaction_simulator ? {
-      CRM_CORE_BANKING_CLIENT_ID     = "${aws_secretsmanager_secret.runtime["core-banking-oauth"].arn}:client_id::"
-      CRM_CORE_BANKING_CLIENT_SECRET = "${aws_secretsmanager_secret.runtime["core-banking-oauth"].arn}:client_secret::"
-    } : {})
+    }
 
     client-request-case-management = merge({
       CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY = aws_secretsmanager_secret.runtime["case-crypto"].arn
