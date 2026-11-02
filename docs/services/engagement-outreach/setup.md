@@ -105,7 +105,7 @@ All of these settings are required. Missing ones stop startup with an error that
 The machine client needs the scopes `user-management/authorization.check`,
 `user-management/audit-events.write` and `client-management/internal.access`. Client Management
 must accept the actions `RECORD_OUTREACH` and `READ_OUTREACH_HISTORY` from it. The
-`client-management/outreach-facts.read` scope is no longer used.
+`client-management/outreach-facts.read` scope that earlier releases used no longer exists.
 
 ## Tuning the rules
 

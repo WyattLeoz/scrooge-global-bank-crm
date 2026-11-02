@@ -76,9 +76,8 @@ resource "aws_cognito_resource_server" "client" {
   user_pool_id = aws_cognito_user_pool.main.id
   dynamic "scope" {
     # accounts.* guard Client Management's account and transaction routes (consolidated from the
-    # former Account service). outreach-facts.read guarded the retired outreach export; no app client
-    # lists it any more, and it goes in the release that drops the export's tables.
-    for_each = toset(["clients.read", "clients.write", "internal.access", "accounts.read", "accounts.write", "outreach-facts.read"])
+    # former Account service).
+    for_each = toset(["clients.read", "clients.write", "internal.access", "accounts.read", "accounts.write"])
     content {
       scope_name        = scope.value
       scope_description = scope.value
