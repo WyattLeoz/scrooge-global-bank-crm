@@ -5,12 +5,22 @@ mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }
   }
+  mock_resource "aws_cloudfront_distribution" {
+    override_during = plan
+    defaults = {
+      domain_name = "dev.example.cloudfront.net"
+    }
+  }
 }
 mock_provider "aws" {
   alias = "edge"
 }
 run "default_disposable_environment" {
   command = plan
+  assert {
+    condition     = local.service_environment["client-management"].CRM_ONBOARDING_PORTAL_URL == "https://${module.api_edge.domain_name}/onboard/verify"
+    error_message = "Onboarding email links must point to the deployed frontend verification page."
+  }
   assert {
     condition     = local.extra_secrets["client-management"].CRM_SES_FROM_ADDRESS == data.aws_secretsmanager_secret.operator["sender-address"].arn
     error_message = "Client Management must use the existing operator sender-address secret for SES."

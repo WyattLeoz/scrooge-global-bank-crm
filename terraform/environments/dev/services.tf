@@ -239,6 +239,7 @@ locals {
       CRM_EVENTBRIDGE_BUS_NAME          = aws_cloudwatch_event_bus.main.name
       CRM_ONBOARDING_PROVIDER           = "aws"
       CRM_ONBOARDING_REGION             = var.aws_region
+      CRM_ONBOARDING_PORTAL_URL         = "https://${module.api_edge.domain_name}/onboard/verify"
       CRM_ONBOARDING_BUCKET             = aws_s3_bucket.documents.bucket
       CRM_ONBOARDING_READS_QUEUE_URL    = module.document_queue["document-reads"].queue.url
       CRM_ONBOARDING_READINGS_QUEUE_URL = module.document_queue["client-onboarding-readings"].queue.url
