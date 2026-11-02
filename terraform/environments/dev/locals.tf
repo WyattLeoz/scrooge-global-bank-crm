@@ -32,7 +32,7 @@ locals {
   issuer         = "https://cognito-idp.${var.aws_region}.amazonaws.com/${module.cognito.user_pool_id}"
   token_endpoint = "https://${module.cognito.domain}.auth.${var.aws_region}.amazoncognito.com/oauth2/token"
   machine_scopes = {
-    outreach-service    = ["user-management/authorization.check", "user-management/audit-events.write", "client-management/internal.access", "client-management/outreach-facts.read"]
+    outreach-service    = ["user-management/authorization.check", "user-management/audit-events.write", "client-management/internal.access"]
     client-service      = ["user-management/authorization.check", "user-management/audit-events.write", "user-management/audit-events.read"]
     account-service     = ["user-management/authorization.check", "user-management/audit-events.write"]
     transaction-service = ["user-management/authorization.check", "client-management/internal.access"]

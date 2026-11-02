@@ -50,36 +50,26 @@ class SchemaMigrationIT {
         List<String> applied = jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class);
 
-        assertThat(applied).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+        assertThat(applied).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
     }
 
     @Test
-    void everyTableExists() {
+    void onlyContactHistoryCallbacksClosuresAndTheOutboxRemain() {
         List<String> tables = jdbc.queryForList("""
                 SELECT table_name FROM information_schema.tables
                 WHERE table_schema = 'public' AND table_name <> 'flyway_schema_history'
                 """, String.class);
 
-        assertThat(tables).containsExactlyInAnyOrder(
-                "client_profile_snapshot", "engagement_state", "engagement_transition", "client_closure",
-                "channel_suppression", "campaign", "campaign_membership", "contact_attempt",
-                "scheduled_callback", "scheduled_job_run", "domain_event", "event_delivery", "attempt_log_response", "shared_audit_envelope", "snapshot_sync_run", "snapshot_sync_client",
-                "snapshot_sync_page", "snapshot_publication", "snapshot_sync_anomaly", "development_seed_receipt", "outreach_workflow", "outreach_workflow_version", "outreach_workflow_run", "outreach_workflow_dispatch");
+        assertThat(tables).containsExactlyInAnyOrder("contact_attempt", "scheduled_callback", "client_closure",
+                "attempt_log_response", "domain_event", "event_delivery", "shared_audit_envelope");
     }
 
     @Test
-    void nothingReferencesTheClientCopy() {
-        assertThat(jdbc.queryForObject("""
-                SELECT COUNT(*) FROM pg_constraint
-                WHERE contype = 'f' AND confrelid = 'client_profile_snapshot'::regclass""", Integer.class)).isZero();
-    }
-
-    @Test
-    void historyRowsCarryAnOptionalLegalEntity() {
+    void historyRowsCarryTheirLegalEntity() {
         assertThat(jdbc.queryForList("""
                 SELECT table_name || ':' || is_nullable FROM information_schema.columns
                 WHERE table_schema = 'public' AND column_name = 'legal_entity_id'
                   AND table_name IN ('contact_attempt', 'scheduled_callback', 'client_closure')""", String.class))
-                .containsExactlyInAnyOrder("contact_attempt:YES", "scheduled_callback:YES", "client_closure:YES");
+                .containsExactlyInAnyOrder("contact_attempt:NO", "scheduled_callback:NO", "client_closure:NO");
     }
 }

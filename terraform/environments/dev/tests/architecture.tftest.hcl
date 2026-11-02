@@ -20,7 +20,7 @@ run "default_disposable_environment" {
     error_message = "Outreach must start integrated without demo data, runtime DDL or a client snapshot sync, and with capacity for its job locks."
   }
   assert {
-    condition     = toset(local.machine_scopes["outreach-service"]) == toset(["user-management/authorization.check", "user-management/audit-events.write", "client-management/internal.access", "client-management/outreach-facts.read"]) && alltrue([for scope in ["engagement-outreach/outreach.read", "engagement-outreach/outreach.write"] : contains(module.cognito.pre_token_scopes, scope)])
+    condition     = toset(local.machine_scopes["outreach-service"]) == toset(["user-management/authorization.check", "user-management/audit-events.write", "client-management/internal.access"]) && alltrue([for scope in ["engagement-outreach/outreach.read", "engagement-outreach/outreach.write"] : contains(module.cognito.pre_token_scopes, scope)])
     error_message = "Outreach must use dedicated machine scopes and staff read/write scopes."
   }
   assert {

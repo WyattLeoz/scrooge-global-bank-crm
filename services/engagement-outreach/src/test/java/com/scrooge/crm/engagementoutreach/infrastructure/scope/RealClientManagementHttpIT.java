@@ -197,7 +197,6 @@ class RealClientManagementHttpIT {
                 client)).isEqualTo(ENTITY);
         assertThat(TOKEN_SCOPES).contains("client-management/internal.access")
                 .doesNotContain("client-management/outreach-facts.read");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM client_profile_snapshot", Integer.class)).isZero();
     }
 
     // --- Outreach ----------------------------------------------------------------------------------

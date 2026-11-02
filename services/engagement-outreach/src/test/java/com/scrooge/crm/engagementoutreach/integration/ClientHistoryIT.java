@@ -117,15 +117,15 @@ class ClientHistoryIT {
     }
 
     @Test
-    void newestFirstInThisEntityIncludingThePreviousReleasesRows() throws Exception {
+    void newestFirstInThisEntity() throws Exception {
         UUID oldest = attempt("CONNECTED", 0);
-        UUID previousRelease = attempt(null, "SMS", "NO_ANSWER", 24, Duration.ZERO);
+        UUID middle = attempt("sg", "SMS", "NO_ANSWER", 24, Duration.ZERO);
         attempt("hk", "PHONE", "CONNECTED", 36, Duration.ZERO);
         UUID newest = attempt("sg", "EMAIL", "INTERESTED", 48, Duration.ofHours(3));
 
         JsonNode page = page("");
 
-        assertThat(ids(page)).containsExactly(newest.toString(), previousRelease.toString(), oldest.toString());
+        assertThat(ids(page)).containsExactly(newest.toString(), middle.toString(), oldest.toString());
         JsonNode first = page.get("items").get(0);
         assertThat(first.get("agentId").stringValue()).isEqualTo(MAYA);
         assertThat(first.get("notes").stringValue()).isEqualTo("Spoke about statements");

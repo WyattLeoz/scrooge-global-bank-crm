@@ -29,7 +29,7 @@ class AuroraSchemaIT {
     @Test void hibernateValidatesAgainstTheIsolatedSchema() {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM engagement_outreach.flyway_schema_history WHERE success", Integer.class))
                 .isGreaterThanOrEqualTo(4);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM engagement_outreach.snapshot_sync_run", Integer.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT to_regclass('public.snapshot_sync_run') IS NULL", Boolean.class)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM engagement_outreach.contact_attempt", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT to_regclass('public.contact_attempt') IS NULL", Boolean.class)).isTrue();
     }
 }

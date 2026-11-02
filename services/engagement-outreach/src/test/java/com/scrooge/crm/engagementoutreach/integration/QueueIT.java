@@ -94,7 +94,7 @@ class QueueIT {
 
     // --- rows --------------------------------------------------------------------------------------
 
-    /** An attempt; {@code entity} null is a row the previous release wrote. */
+    /** An attempt in {@code entity}. */
     private UUID attempt(String agentId, UUID clientId, String entity, String direction, String outcome,
             Instant occurredAt, Instant callbackAt) {
         UUID attemptId = UUID.randomUUID();
@@ -197,10 +197,10 @@ class QueueIT {
         String ben = UUID.randomUUID().toString();
         callback(ben, "sg", TODAY_16_SGT, "OPEN");
         callback(agent, "hk", TODAY_16_SGT, "OPEN");
-        UUID previousRelease = callback(agent, null, TODAY_16_SGT, "OPEN");
+        UUID later = callback(agent, "sg", TODAY_16_SGT, "OPEN");
         UUID mine = callback(TODAY_08_SGT);
 
-        assertThat(ids(items("/queue"))).containsExactly(mine.toString(), previousRelease.toString());
+        assertThat(ids(items("/queue"))).containsExactly(mine.toString(), later.toString());
     }
 
     @Test
@@ -227,7 +227,7 @@ class QueueIT {
     void theSummaryCountsCallbacksDueTodayAndClientsContactedThisWeek() throws Exception {
         callback(TUESDAY_15_SGT);
         callback(TODAY_16_SGT);
-        callback(agent, null, TODAY_2359_SGT, "OPEN");
+        callback(agent, "sg", TODAY_2359_SGT, "OPEN");
         callback(TOMORROW_09_SGT);
         callback(agent, "sg", TODAY_08_SGT, "DONE");
         callback(agent, "hk", TODAY_08_SGT, "OPEN");
@@ -235,7 +235,7 @@ class QueueIT {
         UUID twice = UUID.randomUUID();
         attempt(agent, twice, "sg", "OUTBOUND", "NO_ANSWER", Instant.parse("2026-11-01T16:00:00Z"), null); // Mon 00:00
         attempt(agent, twice, "sg", "OUTBOUND", "CONNECTED", Instant.parse("2026-11-03T03:00:00Z"), null);
-        attempt(agent, UUID.randomUUID(), null, "OUTBOUND", "CONNECTED", Instant.parse("2026-11-04T01:00:00Z"), null);
+        attempt(agent, UUID.randomUUID(), "sg", "OUTBOUND", "CONNECTED", Instant.parse("2026-11-04T01:00:00Z"), null);
         attempt(agent, UUID.randomUUID(), "sg", "OUTBOUND", "CONNECTED", Instant.parse("2026-11-01T15:59:00Z"), null); // Sun
         attempt(agent, UUID.randomUUID(), "sg", "INBOUND", "CONNECTED", Instant.parse("2026-11-03T03:00:00Z"), null);
         attempt(agent, UUID.randomUUID(), "hk", "OUTBOUND", "CONNECTED", Instant.parse("2026-11-03T03:00:00Z"), null);

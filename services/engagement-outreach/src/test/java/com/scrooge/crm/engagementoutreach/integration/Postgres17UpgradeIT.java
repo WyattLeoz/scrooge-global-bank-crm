@@ -1,19 +1,21 @@
 package com.scrooge.crm.engagementoutreach.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.scrooge.crm.engagementoutreach.support.Postgres17;
 import java.math.BigDecimal;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** Earlier data survives every later migration, and the previous release keeps working after V8. */
+/** Earlier data survives every later migration, and the previous release keeps working after V8 and V9. */
 @Testcontainers
 class Postgres17UpgradeIT {
     @Container static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(Postgres17.IMAGE);
@@ -33,10 +35,10 @@ class Postgres17UpgradeIT {
             INSERT INTO domain_event(event_id,event_type,client_id,actor_id,correlation_id,occurred_at,payload)
             VALUES (?, 'ATTEMPT_LOGGED', ?, 'agent', 'pg17-upgrade', now(), '{"synthetic":true}')
             """,event,client);
-        var latest = configuration.target("latest").load();
-        assertThat(latest.migrate().migrationsExecuted).isEqualTo(6);
+        var eight = configuration.target("8").load();
+        assertThat(eight.migrate().migrationsExecuted).isEqualTo(6);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM development_seed_receipt", Integer.class)).isZero();
-        latest.validate();
+        eight.validate();
         assertThat(jdbc.queryForObject("SELECT total_initial_deposit FROM client_profile_snapshot WHERE client_id=?",BigDecimal.class,client))
             .isEqualByComparingTo("10000.1234");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM domain_event WHERE event_id=?",Integer.class,event)).isEqualTo(1);
@@ -45,10 +47,16 @@ class Postgres17UpgradeIT {
         // V4 must permit source account names wider than V1's 20 characters and unrestricted exact numeric.
         jdbc.update("UPDATE client_profile_snapshot SET account_types=ARRAY[?],total_initial_deposit=? WHERE client_id=?",
             "Synthetic account type over 20 chars",new BigDecimal("12345678901234567890.12345678"),client);
-        assertThat(latest.migrate().migrationsExecuted).isZero();
-        latest.validate();
+        assertThat(eight.migrate().migrationsExecuted).isZero();
+        eight.validate();
         assertThat(jdbc.queryForObject("SELECT total_initial_deposit FROM client_profile_snapshot WHERE client_id=?",BigDecimal.class,client))
             .isEqualByComparingTo("12345678901234567890.12345678");
+        assertThat(jdbc.queryForObject("SELECT request_body FROM shared_audit_envelope WHERE event_id=?",String.class,event)).isEqualTo(envelope);
+        // V9 drops the copy and the seed receipts; events and their audit envelopes stay.
+        var latest = configuration.target("latest").load();
+        assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
+        latest.validate();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM domain_event WHERE event_id=?",Integer.class,event)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT request_body FROM shared_audit_envelope WHERE event_id=?",String.class,event)).isEqualTo(envelope);
     }
     @Test void versionEightBackfillsEntitiesDropsTheCopyReferencesAndKeepsThePreviousReleaseWorking() {
@@ -64,9 +72,9 @@ class Postgres17UpgradeIT {
         jdbc.update("INSERT INTO scheduled_callback(callback_id,client_id,agent_id,due_at,source_attempt_id,status) VALUES (?,?,'agent',now() + interval '1 day',?,'OPEN')",callback,client,attempt);
         jdbc.update("INSERT INTO client_closure(closure_id,client_id,reason,closed_by,closed_at) VALUES (?,?,'DECEASED','admin',now())",closure,client);
 
-        var latest=configuration.target("latest").load();
-        assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
-        latest.validate();
+        var eight=configuration.target("8").load();
+        assertThat(eight.migrate().migrationsExecuted).isEqualTo(1);
+        eight.validate();
         for (String table:new String[]{"contact_attempt","scheduled_callback","client_closure"}) {
             assertThat(jdbc.queryForObject("SELECT legal_entity_id FROM "+table+" WHERE client_id=?",String.class,client)).as(table).isEqualTo("v8-entity");
         }
@@ -90,6 +98,61 @@ class Postgres17UpgradeIT {
         attempt(jdbc,legacyAttempt,legacy,"CONNECTED",null);
         assertThat(jdbc.queryForObject("SELECT legal_entity_id FROM contact_attempt WHERE attempt_id=?",String.class,legacyAttempt)).isNull();
         assertThat(jdbc.queryForObject("SELECT client_id FROM engagement_state WHERE client_id=? FOR UPDATE",UUID.class,legacy)).isEqualTo(legacy);
+
+        assertThat(eight.migrate().migrationsExecuted).isZero();
+        eight.validate();
+    }
+    @Test void versionNineBackfillsEntitiesRemovesTheSeedAndRetiredTablesAndKeepsThePreviousReleaseWorking() {
+        String url=POSTGRES.getJdbcUrl()+(POSTGRES.getJdbcUrl().contains("?")?"&":"?")+"currentSchema=v9_upgrade";
+        var source=new DriverManagerDataSource(url,POSTGRES.getUsername(),POSTGRES.getPassword());
+        var configuration=Flyway.configure().dataSource(source).schemas("v9_upgrade").defaultSchema("v9_upgrade").locations("classpath:db/migration");
+        configuration.target("8").load().migrate();
+        var jdbc=new JdbcTemplate(source);
+        // Written by the release before V8 during its rollout: no legal entity, for a client in its copy.
+        UUID legacy=UUID.randomUUID(), legacyAttempt=UUID.randomUUID();
+        snapshot(jdbc,legacy);
+        attempt(jdbc,legacyAttempt,legacy,"CALLBACK_REQUESTED","now() + interval '1 day'");
+        jdbc.update("INSERT INTO scheduled_callback(callback_id,client_id,agent_id,due_at,source_attempt_id,status) VALUES (?,?,'agent',now() + interval '1 day',?,'OPEN')",UUID.randomUUID(),legacy,legacyAttempt);
+        jdbc.update("INSERT INTO client_closure(closure_id,client_id,reason,closed_by,closed_at) VALUES (?,?,'DO_NOT_CONTACT','agent',now())",UUID.randomUUID(),legacy);
+        // The retired dev seed's history and the callback it booked, which an Agent's call later resolved.
+        UUID seeded=UUID.randomUUID(), seedAttempt=UUID.randomUUID(), agentAttempt=UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO contact_attempt(attempt_id,client_id,agent_id,legal_entity_id,direction,channel,purpose,outcome,callback_at,notes,
+                occurred_at,recorded_at,recorded_by,idempotency_key,source)
+            VALUES (?,?,'agent','v8-entity','OUTBOUND','PHONE','RELATIONSHIP','CALLBACK_REQUESTED',now(),'[DEV] Synthetic outreach history',
+                now() - interval '3 days',now(),'system',?,'DEMO_SEED')
+            """,seedAttempt,seeded,"dev-seed-"+seedAttempt);
+        jdbc.update("""
+            INSERT INTO contact_attempt(attempt_id,client_id,agent_id,legal_entity_id,direction,channel,purpose,outcome,
+                occurred_at,recorded_at,recorded_by,idempotency_key,source)
+            VALUES (?,?,'agent','v8-entity','OUTBOUND','PHONE','RELATIONSHIP','CONNECTED',now(),now(),'agent',?,'AGENT')
+            """,agentAttempt,seeded,"agent-"+agentAttempt);
+        jdbc.update("INSERT INTO attempt_log_response(attempt_id,response,created_at) VALUES (?,'{}',now())",agentAttempt);
+        jdbc.update("INSERT INTO scheduled_callback(callback_id,client_id,agent_id,legal_entity_id,due_at,source_attempt_id,status,resolved_by_attempt_id,resolved_at) VALUES (?,?,'agent','v8-entity',now(),?,'DONE',?,now())",UUID.randomUUID(),seeded,seedAttempt,agentAttempt);
+
+        var latest=configuration.target("latest").load();
+        assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
+        latest.validate();
+        for (String table:new String[]{"contact_attempt","scheduled_callback","client_closure"}) {
+            assertThat(jdbc.queryForObject("SELECT legal_entity_id FROM "+table+" WHERE client_id=?",String.class,legacy)).as(table).isEqualTo("v8-entity");
+        }
+        assertThat(jdbc.queryForList("SELECT attempt_id FROM contact_attempt WHERE client_id=?",UUID.class,seeded)).containsExactly(agentAttempt);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM scheduled_callback WHERE client_id=?",Integer.class,seeded)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM attempt_log_response WHERE attempt_id=?",Integer.class,agentAttempt)).isEqualTo(1);
+        for (String table:new String[]{"client_profile_snapshot","campaign","engagement_state","outreach_workflow","snapshot_sync_run","development_seed_receipt","scheduled_job_run"}) {
+            assertThat(jdbc.queryForObject("SELECT to_regclass(?) IS NULL",Boolean.class,"v9_upgrade."+table)).as(table).isTrue();
+        }
+
+        // The previous release writes as it does today: with a legal entity and no campaign columns.
+        UUID current=UUID.randomUUID(), currentAttempt=UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO contact_attempt(attempt_id,client_id,agent_id,legal_entity_id,direction,channel,purpose,outcome,callback_at,
+                occurred_at,recorded_at,recorded_by,idempotency_key,source)
+            VALUES (?,?,'agent','v8-entity','OUTBOUND','PHONE','RELATIONSHIP','CALLBACK_REQUESTED',now() + interval '1 day',now(),now(),'agent',?,'AGENT')
+            """,currentAttempt,current,"new-"+currentAttempt);
+        jdbc.update("INSERT INTO scheduled_callback(callback_id,client_id,agent_id,legal_entity_id,due_at,source_attempt_id,status) VALUES (?,?,'agent','v8-entity',now() + interval '1 day',?,'OPEN')",UUID.randomUUID(),current,currentAttempt);
+        jdbc.update("INSERT INTO client_closure(closure_id,client_id,legal_entity_id,reason,closed_by,closed_at) VALUES (?,?,'v8-entity','DO_NOT_CONTACT','agent',now())",UUID.randomUUID(),current);
+        assertThatThrownBy(() -> attempt(jdbc,UUID.randomUUID(),current,"CONNECTED",null)).isInstanceOf(DataIntegrityViolationException.class);
 
         assertThat(latest.migrate().migrationsExecuted).isZero();
         latest.validate();

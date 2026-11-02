@@ -57,12 +57,17 @@ service too, together with the copy, the nightly evaluation job, the admin and s
 the client profile, timeline and closure routes, callback cancellation and the development seed
 command. [ADR 0006](adr/0006-per-request-client-access.md) records the decision.
 
-Their tables remain for now, because the previous release still uses them during a rollout.
-Migration V8 only adds the legal entity to attempts, callbacks and closures, fills it in from the
-copy, and removes every foreign key to the copy. Rows the previous release writes after V8 have no
-legal entity and count as the configured one until a later release backfills the column, makes it
-required and drops the unused tables. Earlier attempts keep `purpose` `CAMPAIGN` and the rule codes
-they were recorded with.
+Migration V8 added the legal entity to attempts, callbacks and closures and removed every foreign
+key to the copy, while the release before it still ran. V9 then:
+
+- fills in the legal entity on any row that release wrote during the rollout, and makes it required;
+- deletes the retired development seed's history ("[DEV] Synthetic outreach history") and the
+  callbacks it booked;
+- drops the copy, campaign, engagement, workflow, sync, seed-receipt and job tables, and the
+  campaign and priority columns on attempts and callbacks.
+
+Only attempts, callbacks, closures, the outbox and stored answers remain. Earlier attempts keep
+`purpose` `CAMPAIGN` and the rule codes they were recorded with.
 
 ## Guides
 

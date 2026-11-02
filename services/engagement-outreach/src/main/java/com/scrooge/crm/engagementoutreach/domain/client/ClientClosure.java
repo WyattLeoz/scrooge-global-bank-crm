@@ -22,7 +22,6 @@ public class ClientClosure {
 
     private UUID clientId;
 
-    /** Null only on rows the previous release wrote; read as the configured legal entity. */
     private String legalEntityId;
 
     @Enumerated(EnumType.STRING)

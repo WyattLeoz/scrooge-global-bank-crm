@@ -113,4 +113,4 @@ Engagement & Outreach asks here whether an Agent may record a contact attempt fo
 - **Shape:** the request is `{clientId, requestingActorId, legalEntityId, action}`; the response is `{allowed, clientId, legalEntityId, action, reason, checkedAt}`, with no client details.
 - **Audit:** a decision writes no audit record and logs no client details.
 
-Client Management no longer exports client facts to Outreach: the `/internal/v1/outreach-client-snapshots` routes are gone, and nothing uses the `client-management/outreach-facts.read` scope. The export's two tables stay until a later release drops them, and an hourly job still deletes each export's client facts once it expires, 24 hours after capture.
+Client Management no longer exports client facts to Outreach: the `/internal/v1/outreach-client-snapshots` routes are gone, and nothing uses the `client-management/outreach-facts.read` scope. Migration V28 deletes every export's client facts; the receipts, which hold none, and both tables stay until a later release drops them, together with the unused scope.

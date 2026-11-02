@@ -175,8 +175,8 @@ class LogAttemptIT {
         assertThat(attempt.has("campaignId")).isFalse();
         assertThat(response.get("summary").stringValue()).isEqualTo("Recorded a phone call: connected.");
         assertThat(response.get("effects").get("warnings").size()).isZero();
-        assertThat(jdbc.queryForMap("SELECT agent_id, recorded_by, legal_entity_id FROM contact_attempt "
-                + "WHERE client_id = ? AND campaign_id IS NULL", client))
+        assertThat(jdbc.queryForMap("SELECT agent_id, recorded_by, legal_entity_id FROM contact_attempt WHERE client_id = ?",
+                client))
                 .isEqualTo(Map.of("agent_id", agent, "recorded_by", agent, "legal_entity_id", "sg"));
         assertThat(events()).containsExactly("ATTEMPT_LOGGED");
 
@@ -361,10 +361,10 @@ class LogAttemptIT {
     }
 
     @Test
-    void aClosureFromThePreviousReleaseStillBlocks() {
+    void aClosureSomeoneElseRecordedStillBlocks() {
         jdbc.update("""
-                INSERT INTO client_closure (closure_id, client_id, reason, closed_by, closed_at)
-                VALUES (?, ?, 'DECEASED', 'someone', ?)""", UUID.randomUUID(), client,
+                INSERT INTO client_closure (closure_id, client_id, legal_entity_id, reason, closed_by, closed_at)
+                VALUES (?, ?, 'sg', 'DECEASED', 'someone', ?)""", UUID.randomUUID(), client,
                 java.sql.Timestamp.from(NOW.minus(Duration.ofDays(40))));
 
         assertThat(log(call("CONNECTED"))).hasStatus(422);

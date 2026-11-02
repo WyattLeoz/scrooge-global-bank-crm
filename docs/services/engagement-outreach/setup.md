@@ -133,8 +133,7 @@ copy, and drops the foreign keys to the copy. It drops no table or column, so th
 keeps running during a rollout. While both releases run:
 
 - Rows the previous release writes have no legal entity; this release reads them as the configured
-  one. A later release backfills them, makes the column required and drops the snapshot, campaign,
-  engagement and workflow tables.
+  one. V9, in the next release, fills them in from the copy before dropping it.
 - The previous release serialises writes for a client by locking its `engagement_state` row; this
   release uses a per-client advisory lock. Two replicas of different releases do not exclude each
   other, so the daily limit could let two simultaneous contacts for one client through until the
@@ -146,6 +145,22 @@ keeps running during a rollout. While both releases run:
 - Pending outbox events of removed types still deliver to the shared audit pipeline.
 
 Rolling back the container does not undo V8; the previous release works with it.
+
+## Upgrading to V9
+
+V9 is the contracting step. It needs the release with V8 to be running everywhere first, because
+it drops the tables the release before V8 read and wrote. It:
+
+- fills in `legal_entity_id` from the copy on rows written during the V8 rollout, then makes the
+  column required on attempts, callbacks and closures;
+- deletes attempts recorded by the retired development seed (`source` `DEMO_SEED`), their stored
+  answers and the callbacks they booked or resolved. Only shared dev ran that seed; elsewhere it
+  matches nothing;
+- drops the campaign and priority columns from attempts and callbacks, and the snapshot, sync,
+  campaign, engagement, workflow, seed-receipt and job tables.
+
+The release with V8 works on the V9 schema, so rolling the container back one release is safe.
+Rolling back two releases is not: the release before V8 needs the dropped tables.
 
 ## Troubleshoot deployed Outreach
 

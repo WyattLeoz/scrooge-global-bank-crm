@@ -25,8 +25,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * A client's attempts in one legal entity, on ix_attempt_client. A row the previous release wrote
- * has no legal entity and counts as the configured one.
+ * A client's attempts in one legal entity, on ix_attempt_client.
  */
 @Repository
 class JdbcClientHistoryAdapter implements ClientHistoryPort {
@@ -34,7 +33,7 @@ class JdbcClientHistoryAdapter implements ClientHistoryPort {
     private static final String ATTEMPTS = """
             FROM contact_attempt
             WHERE client_id = :clientId
-              AND COALESCE(legal_entity_id, :entity) = :entity
+              AND legal_entity_id = :entity
               AND (CAST(:outcome AS varchar) IS NULL OR outcome = :outcome)
               AND (CAST(:channel AS varchar) IS NULL OR channel = :channel)
               AND (CAST(:from AS timestamptz) IS NULL OR occurred_at >= :from)

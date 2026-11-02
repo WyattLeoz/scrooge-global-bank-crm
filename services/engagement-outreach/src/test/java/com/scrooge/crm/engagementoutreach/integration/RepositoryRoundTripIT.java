@@ -47,9 +47,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Every entity survives a save and a reload from a cleared persistence context, with no client
- * row behind it; the queries keep to one legal entity, counting the previous release's rows
- * (no legal entity) as the configured one; and the schema's check constraints reject rows the
- * domain must never write. Each test rolls back.
+ * row behind it; the queries keep to one legal entity; and the schema's check constraints reject
+ * rows the domain must never write. Each test rolls back.
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -166,11 +165,11 @@ class RepositoryRoundTripIT {
         private final UUID client = UUID.randomUUID();
 
         @Test
-        void attemptQueriesCountThisEntityAndThePreviousReleasesRowsOnly() {
+        void attemptQueriesCountThisEntityOnly() {
             Instant oldRow = NOW.minus(Duration.ofDays(3));
             attempts.saveAndFlush(attempt(client, SG, Direction.OUTBOUND, Outcome.NOT_INTERESTED,
                     NOW.minus(Duration.ofDays(1))));
-            legacyAttempt(client, oldRow, "NOT_INTERESTED");
+            attempts.saveAndFlush(attempt(client, SG, Direction.OUTBOUND, Outcome.NOT_INTERESTED, oldRow));
             attempts.saveAndFlush(attempt(client, "hk", Direction.OUTBOUND, Outcome.NOT_INTERESTED, NOW));
             attempts.saveAndFlush(attempt(client, SG, Direction.INBOUND, Outcome.CONNECTED, NOW));
 
@@ -189,8 +188,9 @@ class RepositoryRoundTripIT {
         @Test
         void callbackQueriesKeepToTheEntity() {
             jdbc.update("""
-                    INSERT INTO scheduled_callback (callback_id, client_id, agent_id, due_at, source_attempt_id, status)
-                    VALUES (?, ?, ?, ?, ?, 'OPEN')""", UUID.randomUUID(), client, MAYA,
+                    INSERT INTO scheduled_callback (callback_id, client_id, legal_entity_id, agent_id, due_at,
+                        source_attempt_id, status)
+                    VALUES (?, ?, ?, ?, ?, ?, 'OPEN')""", UUID.randomUUID(), client, SG, MAYA,
                     Timestamp.from(NOW.plus(Duration.ofHours(1))), savedCallbackAttempt(client));
             UUID sg = UUID.randomUUID();
             callbacks.saveAndFlush(new ScheduledCallback(UUID.randomUUID(), sg, SG, MAYA, NOW.plus(Duration.ofHours(2)),
@@ -215,8 +215,8 @@ class RepositoryRoundTripIT {
         @Test
         void closureQueriesKeepToTheEntity() {
             jdbc.update("""
-                    INSERT INTO client_closure (closure_id, client_id, reason, closed_by, closed_at)
-                    VALUES (?, ?, 'DECEASED', ?, ?)""", UUID.randomUUID(), client, MAYA, Timestamp.from(NOW));
+                    INSERT INTO client_closure (closure_id, client_id, legal_entity_id, reason, closed_by, closed_at)
+                    VALUES (?, ?, ?, 'DECEASED', ?, ?)""", UUID.randomUUID(), client, SG, MAYA, Timestamp.from(NOW));
             UUID hk = UUID.randomUUID();
             closures.saveAndFlush(new ClientClosure(UUID.randomUUID(), hk, "hk", ClosureReason.DO_NOT_CONTACT, MAYA, NOW,
                     null));
@@ -225,15 +225,6 @@ class RepositoryRoundTripIT {
                     .isEqualTo(ClosureReason.DECEASED);
             assertThat(closures.findOpen(hk, SG)).isEmpty();
             assertThat(closures.findOpen(hk, "hk")).isPresent();
-        }
-
-        private void legacyAttempt(UUID clientId, Instant occurredAt, String outcome) {
-            jdbc.update("""
-                    INSERT INTO contact_attempt (attempt_id, client_id, agent_id, direction, channel, purpose, outcome,
-                        occurred_at, recorded_at, recorded_by, idempotency_key, source)
-                    VALUES (?, ?, ?, 'OUTBOUND', 'PHONE', 'RELATIONSHIP', ?, ?, ?, ?, ?, 'AGENT')""",
-                    UUID.randomUUID(), clientId, MAYA, outcome, Timestamp.from(occurredAt), Timestamp.from(occurredAt),
-                    MAYA, UUID.randomUUID().toString());
         }
     }
 
@@ -256,13 +247,6 @@ class RepositoryRoundTripIT {
         void inboundContactCannotBeNoAnswer() {
             assertRejected(() -> attempts.saveAndFlush(attempt(UUID.randomUUID(), Direction.INBOUND, Channel.PHONE,
                     Purpose.SERVICE, Outcome.NO_ANSWER, null)), "ck_attempt_inbound");
-        }
-
-        @Test
-        void aCampaignContactCannotBeWrittenAnyMore() {
-            // campaign_id is never set now, so the old rule refuses every new CAMPAIGN row.
-            assertRejected(() -> attempts.saveAndFlush(attempt(UUID.randomUUID(), Direction.OUTBOUND, Channel.PHONE,
-                    Purpose.CAMPAIGN, Outcome.CONNECTED, null)), "ck_attempt_campaign");
         }
 
         @Test
