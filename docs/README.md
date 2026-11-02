@@ -6,6 +6,7 @@
 - [Frontend setup](frontend/setup.md): local modes, cloud build and test commands.
 - [Cloud setup](cloud/setup.md): prepare AWS/GitHub and start the shared environment.
 - [Cloud operations](cloud/operations.md): deploy, pause, resume, troubleshoot and tear down.
+- [End-to-end test](cloud/end-to-end-test.md): a manual pass through every feature on dev, as a checklist.
 
 ## Components
 
