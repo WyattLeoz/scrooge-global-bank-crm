@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.domain.client;
 
+import com.scrooge.crm.clientmanagement.domain.client.NricProtectionPort.ProtectedNric;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -14,6 +15,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "client")
@@ -65,6 +68,22 @@ public class Client {
 
     @Column(name = "postal_code", nullable = false, length = 10)
     private String postalCode;
+
+    // NRIC/FIN, never in plaintext: ciphertext bound to this row, an index hash and the last 4 for the
+    // mask. All four are null on clients created before NRIC was recorded (V33 keeps them together).
+    @Column(name = "nric_ciphertext")
+    private byte[] nricCiphertext;
+
+    @Column(name = "nric_key_id", length = 64)
+    private String nricKeyId;
+
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "nric_hmac", length = 64)
+    private String nricHmac;
+
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "nric_last4", length = 4)
+    private String nricLast4;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "lifecycle", nullable = false, length = 16)
@@ -244,6 +263,52 @@ public class Client {
         return recordVersion;
     }
 
+    /** The index hash of the client's NRIC/FIN, or null when none is recorded. */
+    public String nricHmac() {
+        return nricHmac;
+    }
+
+    /** The last three digits and check letter of the NRIC/FIN, or null when none is recorded. */
+    public String nricLast4() {
+        return nricLast4;
+    }
+
+    /** {@code *****567A}, or null when no NRIC/FIN is recorded. */
+    public String nricMasked() {
+        return Nric.mask(nricLast4);
+    }
+
+    public boolean hasNric() {
+        return nricHmac != null;
+    }
+
+    /** True when {@code nric} would change what is recorded (by index hash, so never by plaintext). */
+    public boolean nricDiffers(ProtectedNric nric) {
+        return nric != null && !nric.hmac().equals(nricHmac);
+    }
+
+    /**
+     * Records the NRIC/FIN. Callers protect it with this client's legal entity and client ID, which the
+     * ciphertext's AAD binds it to.
+     */
+    public void recordNric(ProtectedNric nric) {
+        if (nric == null) {
+            throw new IllegalArgumentException("NRIC/FIN is required");
+        }
+        this.nricCiphertext = nric.ciphertext().ciphertext();
+        this.nricKeyId = nric.ciphertext().keyId();
+        this.nricHmac = nric.hmac();
+        this.nricLast4 = nric.last4();
+    }
+
+    /** The audited NRIC/FIN change, masked on both sides; empty when the value is the same. */
+    public List<FieldChange> detectNricChange(ProtectedNric newNric) {
+        if (!nricDiffers(newNric)) {
+            return List.of();
+        }
+        return List.of(new FieldChange("nric", nricMasked(), newNric.masked()));
+    }
+
     public ClientProfile profile() {
         return new ClientProfile(
             new PersonName(firstName),
@@ -337,6 +402,7 @@ public class Client {
             {"state", state},
             {"country", country},
             {"postalCode", postalCode},
+            {"nric", nricMasked()},
             {"verificationStatus", verificationStatus == null ? null : verificationStatus.name()},
         };
         List<FieldChange> changes = new ArrayList<>(fields.length);
@@ -390,6 +456,11 @@ public class Client {
     }
 
     public void applyProfileUpdate(ClientProfile newProfile, Instant updatedAt) {
+        applyProfileUpdate(newProfile, null, updatedAt);
+    }
+
+    /** Applies an edit; a non-null {@code newNric} replaces the recorded NRIC/FIN. */
+    public void applyProfileUpdate(ClientProfile newProfile, ProtectedNric newNric, Instant updatedAt) {
         if (lifecycle == ClientLifecycle.DELETED) {
             throw new IllegalStateException("Cannot update a deleted client");
         }
@@ -410,6 +481,9 @@ public class Client {
         this.state = newProfile.postalAddress().state();
         this.country = newProfile.postalAddress().country();
         this.postalCode = newProfile.postalAddress().postalCode();
+        if (newNric != null) {
+            recordNric(newNric);
+        }
         // Approval applies to the exact profile that was reviewed, not a later edit.
         this.verificationStatus = VerificationStatus.UNVERIFIED;
         this.lifecycle = ClientLifecycle.INACTIVE;

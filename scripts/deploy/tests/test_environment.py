@@ -452,3 +452,119 @@ class NotetakerTests(unittest.TestCase):
         self.assertNotIn("scrooge-crm/notetaker-transcription", [call.kwargs["repositoryName"] for call in ecr.describe_images.call_args_list])
         environment.require_images(ecr, "a" * 40, [], include_notetaker=True)
         self.assertIn("scrooge-crm/notetaker-transcription", [call.kwargs["repositoryName"] for call in ecr.describe_images.call_args_list])
+
+
+class AlbTlsRolloutTests(unittest.TestCase):
+    """The ALB moves from HTTP:8080 to HTTPS:8443 without a moment where a rule points at a group with
+    no healthy targets: services first run tasks that listen on 8443, then register with the HTTPS
+    groups, then the rules move."""
+
+    @staticmethod
+    def ecs(services, definitions=None):
+        ecs = MagicMock()
+        ecs.describe_services.return_value = {"services": services}
+        ecs.describe_task_definition.side_effect = lambda taskDefinition: {"taskDefinition": {"containerDefinitions": [
+            {"portMappings": [{"containerPort": port} for port in (definitions or {})[taskDefinition]]}]}}
+        return ecs
+
+    @staticmethod
+    def service(name, task, ports=(8080,)):
+        return {"serviceName": name, "status": "ACTIVE", "taskDefinition": task,
+                "loadBalancers": [{"containerPort": port} for port in ports]}
+
+    def test_a_new_environment_goes_straight_to_https(self):
+        ecs = MagicMock()
+        ecs.describe_services.side_effect = environment.ClientError(
+            {"Error": {"Code": "ClusterNotFoundException", "Message": "missing"}}, "DescribeServices")
+        self.assertEqual(environment.alb_mode(ecs), "https")
+        self.assertEqual(environment.alb_mode(self.ecs([{"serviceName": "user-management", "status": "INACTIVE"}])), "https")
+
+    def test_other_ecs_errors_are_not_mistaken_for_a_new_environment(self):
+        ecs = MagicMock()
+        ecs.describe_services.side_effect = environment.ClientError(
+            {"Error": {"Code": "AccessDeniedException", "Message": "no"}}, "DescribeServices")
+        with self.assertRaises(environment.ClientError):
+            environment.alb_mode(ecs)
+
+    def test_services_registered_with_the_https_groups_stay_on_https(self):
+        ecs = self.ecs([self.service("user-management", "user:3", (8080, 8443)),
+                        self.service("client-management", "client:3", (8080, 8443))])
+        self.assertEqual(environment.alb_mode(ecs), "https")
+        ecs.describe_task_definition.assert_not_called()
+
+    def test_tasks_that_listen_on_8443_can_attach(self):
+        ecs = self.ecs([self.service("user-management", "user:3"), self.service("client-management", "client:3")],
+                       {"user:3": (8080, 8443), "client:3": (8080, 8443)})
+        self.assertEqual(environment.alb_mode(ecs), "attach")
+
+    def test_any_task_without_8443_keeps_http(self):
+        # The first deploy of this change, or a rollback image that predates it.
+        ecs = self.ecs([self.service("user-management", "user:3"), self.service("client-management", "client:2")],
+                       {"user:3": (8080, 8443), "client:2": (8080,)})
+        self.assertEqual(environment.alb_mode(ecs), "http")
+
+    def test_attach_then_switch_after_the_new_tasks_run(self):
+        events = []
+        variables = {"alb_target_protocol": "http", "start_services": True}
+        with patch.object(environment, "apply", side_effect=lambda v: events.append(("apply", v["alb_target_protocol"]))), \
+                patch.object(environment, "wait_services", side_effect=lambda *args: events.append(("healthy",))), \
+                patch.object(environment, "check_lake_agent", side_effect=lambda *args: events.append(("lake",))), \
+                patch("builtins.print"):
+            environment.finish_alb_rollout(MagicMock(), {}, variables)
+        self.assertEqual(events, [("apply", "attach"), ("healthy",), ("lake",), ("apply", "https")])
+        self.assertEqual(variables["alb_target_protocol"], "https")
+
+    def test_nothing_more_once_on_https(self):
+        with patch.object(environment, "apply") as apply:
+            environment.finish_alb_rollout(MagicMock(), {}, {"alb_target_protocol": "https"})
+        apply.assert_not_called()
+
+    def deploy(self, mode):
+        events = []
+        deployment = dict(cluster="dev", subnets=["subnet-a"], security_group="sg-app", services=["user-management"],
+                          seed_demo_task="seed", runtime_keys_task="keys", previous_release_parameter="/dev/previous-release",
+                          migration_tasks={"user-management": "migrate-user"}, service_tasks={"user-management": "user:3"},
+                          service_minimum_counts={"user-management": 2}, website="https://example.test")
+        release = {"images": {"engagement-outreach": "old"}, "tools": "old", "frontend": "old"}
+        with ExitStack() as stack:
+            session = stack.enter_context(patch.object(environment.boto3, "Session"))
+            client = session.return_value.client.return_value
+            client.describe_services.return_value = {"services": [{"taskDefinition": "user:2"}]}
+            client.update_service.side_effect = lambda **kwargs: events.append(("rollout",))
+            stack.enter_context(patch.object(environment, "alb_mode", return_value=mode))
+            stack.enter_context(patch.object(environment, "read_parameter", side_effect=["running", json.dumps(release)]))
+            stack.enter_context(patch.object(environment, "terraform", return_value=json.dumps(deployment)))
+            stack.enter_context(patch.object(environment, "require_images"))
+            stack.enter_context(patch.object(environment, "apply", side_effect=lambda v: events.append(("apply", v["alb_target_protocol"]))))
+            stack.enter_context(patch.object(environment, "run_task", side_effect=lambda ecs, config, task: events.append(("task", task))))
+            stack.enter_context(patch.object(environment, "wait_services", side_effect=lambda *args: events.append(("healthy",))))
+            stack.enter_context(patch.object(environment, "publish_frontend", side_effect=lambda *args: events.append(("frontend",))))
+            stack.enter_context(patch("builtins.print"))
+            stack.enter_context(patch("sys.argv", ["environment.py", "deploy", "--revision", "a" * 40]))
+            self.assertEqual(environment.main(), 0)
+        return events
+
+    def test_first_deploy_runs_three_applies_around_the_rollout(self):
+        events = self.deploy("http")
+        applies = [event for event in events if event[0] == "apply"]
+        self.assertEqual(applies, [("apply", "http"), ("apply", "attach"), ("apply", "https")])
+        self.assertLess(events.index(("rollout",)), events.index(("apply", "attach")))
+        self.assertLess(events.index(("apply", "attach")), events.index(("healthy",), events.index(("apply", "attach"))))
+        self.assertLess(events.index(("apply", "https")), events.index(("frontend",)))
+
+    def test_later_deploys_apply_once(self):
+        events = self.deploy("https")
+        self.assertEqual([event for event in events if event[0] == "apply"], [("apply", "https")])
+
+    def test_missing_runtime_keys_are_made_before_migrations_and_the_seed(self):
+        events = self.deploy("https")
+        tasks = [event[1] for event in events if event[0] == "task"]
+        self.assertEqual(tasks, ["keys", "migrate-user", "seed"])
+
+    def test_runtime_keys_task_is_required(self):
+        with patch.object(environment, "run_task", side_effect=RuntimeError("failed")):
+            with self.assertRaises(RuntimeError):
+                environment.ensure_runtime_keys(MagicMock(), {"runtime_keys_task": "keys"})
+        with patch.object(environment, "run_task") as task:
+            environment.ensure_runtime_keys(MagicMock(), {})
+        task.assert_not_called()

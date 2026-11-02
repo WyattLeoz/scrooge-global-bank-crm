@@ -19,6 +19,45 @@ When an audit event is missing, follow the event ID through the producer outbox,
 
 The dev Terraform root enables direct publishing for all services. Deploy the infrastructure before the service images. For local development, direct publishing is off by default: User Management keeps its existing DynamoDB adapter, Client Management and Outreach use the HTTP integration, and the Case service retains its audit outbox until a publisher is enabled. Run Lambda checks from `lambdas/audit-ingestion` with `python -m unittest discover -s tests -v`.
 
+## Failed sign-ins
+
+`LOGIN_FAILED` (outcome `FAILED`) records a failed password or TOTP attempt on an existing CRM account. Its only source is Cognito's own user-activity log, which needs the user pool on the Plus feature plan with threat protection in audit-only mode:
+
+```text
+Cognito user-activity log -> CloudWatch log group -> subscription filter (SignIn, Fail)
+  -> sign-in-events Lambda -> SQS sign-in-events -> User Management SignInEventPoller -> audit outbox
+```
+
+The [sign-in-events Lambda](../../../lambdas/sign-in-events/README.md) keeps only `eventId`, `userName`, `creationDate`, `eventResponse`, `challenges` and `riskDecision`. IP address, device and location stay in the log group and never reach the audit. User Management polls the queue when `CRM_SIGNIN_EVENTS_QUEUE_URL` is set (it needs `sqs:ReceiveMessage`, `DeleteMessage`, `ChangeMessageVisibility` and `GetQueueAttributes` on the queue, and `kms:Decrypt` on its key) and is off when it is blank. The poller looks `userName` up as a CRM user ID and records the event against that user as both actor and subject, dated at Cognito's `creationDate`, with idempotency key `login-failed:<eventId>`. The reason code is `PASSWORD_INCORRECT` (Password challenge failed), `MFA_CODE_INCORRECT` (MFA challenge failed), `BLOCKED_BY_RISK` (risk decision Block) or otherwise `SIGN_IN_FAILED`. A message naming no CRM user is deleted without a record. A message that cannot be read is left for SQS to move to the dead-letter queue.
+
+What is and isn't guaranteed:
+
+- Failed password or TOTP attempts on existing staff accounts are recorded from Cognito's own evaluation, usually within minutes. A browser cannot create or forge one: nothing the frontend sends becomes a failed-sign-in record.
+- The record is not guaranteed complete. AWS delivers the user-activity log on a best-effort basis.
+- An attempt with an unknown email has no user to record it against, so it produces no audit record. CloudTrail still has the `InitiateAuth` call, without a username.
+- Cognito's own throttling of repeated failures is not recorded separately.
+- A redelivered message, or a backlog processed after a rollback, converges on the first record.
+
+## Session ends
+
+`SESSION_ENDED` (outcome `SUCCEEDED`) records once per session that the session is over, after the server knows it: its 30-minute inactivity or 8-hour absolute deadline has passed. `SessionEndRecorder` sweeps every 60 seconds on every task, claiming up to 100 sessions at a time with `FOR UPDATE SKIP LOCKED`, and sets `crm_session.end_recorded_at` in the same transaction as the audit record (key `session-ended:<sessionId>`). It never changes a session's status or `termination_reason`. The reason code and time are:
+
+- `PAGE_CLOSED`, dated when the page reported it went away, if that mark is still set;
+- `ABSOLUTE_TIMEOUT`, dated at authentication plus 8 hours, if that deadline came first;
+- otherwise `INACTIVITY_TIMEOUT`, dated at the last activity plus 30 minutes.
+
+The mark comes from `POST /api/v1/me/session/page-hidden`, which the frontend sends as a keepalive request on `pagehide` (not when the page goes into the back/forward cache). It sets `page_hidden_at` only on a currently valid session and is not activity. Any later request on that session, from any service, clears the mark, so a reload is not a close. Sessions ended by logout or by an account-wide termination are skipped, because those operations have their own audit events. Set `CRM_SESSION_END_RECORDING_ENABLED=false` to stop the sweep on a task.
+
+What is and isn't guaranteed:
+
+- Every session that runs out gets exactly one end record, within about 31 minutes of its last activity, even with no page report (a crash or a killed mobile tab). If the environment was paused, the record comes later but is still dated at the true deadline.
+- The page report only refines the cause and the time. A reload or a restored tab that makes any request before the deadline cancels it.
+- A tab duplicated from another shares its session. If the original closes and the copy then sits idle with no requests until expiry, the record says `PAGE_CLOSED` although the copy was open.
+- "Session ended" is not a logout: closing the page does not end the session early, and its tokens stay valid until a deadline.
+- A session that a logout or account-wide termination ended gets no `SESSION_ENDED`, even if it had already expired before that termination ran.
+- Sessions already over when migration V14 ran were marked as recorded without an event, so the first sweep does not flood the audit with old ends.
+- During a rolling deployment, requests served by a previous-release task do not clear the mark, so a session active only on such tasks could be recorded as `PAGE_CLOSED`.
+
 ## References
 
 - [User Management API contract](../../../services/user-management/openapi/user-management-v1.yaml)

@@ -19,6 +19,8 @@ import java.util.UUID;
  *
  * @param sessionSubject the Cognito subject the session was established for
  * @param authenticatedAt the original {@code auth_time} the session was established with
+ * @param pageHiddenAt when the page said it was going away, if no request has come since; read
+ *        here so the ordinary check only writes when there is a mark to clear
  */
 public record AuthorizationSnapshot(
         UUID sessionId,
@@ -29,7 +31,23 @@ public record AuthorizationSnapshot(
         UUID userId,
         Role role,
         AccountStatus accountStatus,
-        UUID credentialTransitionId) {
+        UUID credentialTransitionId,
+        Instant pageHiddenAt) {
+
+    /** A snapshot of a session with no page-hidden mark. */
+    public AuthorizationSnapshot(
+            UUID sessionId,
+            String sessionSubject,
+            Instant authenticatedAt,
+            Instant lastActivityAt,
+            SessionStatus sessionStatus,
+            UUID userId,
+            Role role,
+            AccountStatus accountStatus,
+            UUID credentialTransitionId) {
+        this(sessionId, sessionSubject, authenticatedAt, lastActivityAt, sessionStatus, userId, role,
+                accountStatus, credentialTransitionId, null);
+    }
 
     /**
      * Whether this session was established for the token presenting it. Both the subject and

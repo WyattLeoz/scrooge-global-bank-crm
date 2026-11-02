@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { GitCompareArrows } from 'lucide-react';
 import { clientManagement } from '@/api/clientManagement';
-import type { Client, ClientProfile } from '@/api/types';
+import type { Client, ClientProfile, ClientProfileInput } from '@/api/types';
 import { TopBar } from '@/components/layout/TopBarSlot';
 import { Button } from '@/components/ui/Button';
 import { Card, PageHeader } from '@/components/ui/Card';
@@ -11,6 +11,7 @@ import { SelectField, TextField } from '@/components/ui/Field';
 import { ErrorPanel, Notice, PageSkeleton } from '@/components/ui/misc';
 import { useToast } from '@/components/ui/Toast';
 import { fieldErrorMap, isCode } from '@/lib/errors';
+import { normalizeNric, nricProblem } from '@/lib/nric';
 import { GENDERS } from './shared';
 
 const EMPTY: ClientProfile = {
@@ -100,9 +101,12 @@ function ClientForm({ client }: { client?: Client }) {
   const [version, setVersion] = useState(client?.recordVersion ?? 0);
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
   const [latest, setLatest] = useState<Client | null>(null);
+  // The full NRIC/FIN is never returned, so an edit cannot prefill it: it is typed afresh, and only to change it.
+  const [nric, setNric] = useState('');
+  const [changingNric, setChangingNric] = useState(!client);
 
   const save = useMutation({
-    mutationFn: (profile: ClientProfile) =>
+    mutationFn: (profile: ClientProfileInput) =>
       client ? clientManagement.update(client.clientId, profile, version) : clientManagement.create(profile),
     onSuccess: (saved) => {
       queryClient.setQueryData(['clients', saved.clientId], saved);
@@ -130,12 +134,24 @@ function ClientForm({ client }: { client?: Client }) {
     if (localErrors[key]) setLocalErrors(({ [key]: _, ...rest }) => rest);
   };
 
+  const onNricChange = (e: { target: { value: string } }) => {
+    setNric(e.target.value);
+    if (localErrors.nric) setLocalErrors(({ nric: _, ...rest }) => rest);
+  };
+
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     const found = validate(values);
+    const problem = changingNric ? nricProblem(nric) : null;
+    if (problem) found.nric = problem;
     setLocalErrors(found);
     if (Object.keys(found).length) return;
-    save.mutate({ ...values, email: values.email.trim(), phoneNumber: values.phoneNumber.replace(/\s+/g, '') });
+    save.mutate({
+      ...values,
+      email: values.email.trim(),
+      phoneNumber: values.phoneNumber.replace(/\s+/g, ''),
+      ...(changingNric ? { nric: normalizeNric(nric) } : {}),
+    });
   }
 
   const name = client ? `${client.firstName} ${client.lastName}` : 'New client';
@@ -238,6 +254,54 @@ function ClientForm({ client }: { client?: Client }) {
               placeholder="Select…"
               options={GENDERS}
             />
+            {changingNric ? (
+              <div className="sm:col-span-2">
+                <TextField
+                  label="NRIC/FIN"
+                  autoComplete="off"
+                  inputMode="text"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  value={nric}
+                  onChange={onNricChange}
+                  onBlur={() => {
+                    const problem = nric ? nricProblem(nric) : null;
+                    if (problem) setLocalErrors((current) => ({ ...current, nric: problem }));
+                  }}
+                  error={errors.nric}
+                  hint={
+                    client
+                      ? 'Enter the new number in full. Unique within the legal entity; only the last four characters are shown afterwards.'
+                      : 'S, T, F, G or M, seven digits and a check letter. Unique within the legal entity; only the last four characters are shown afterwards.'
+                  }
+                  maxLength={20}
+                  mono
+                />
+                {client && (
+                  <Button
+                    size="sm"
+                    className="mt-2"
+                    onClick={() => {
+                      setChangingNric(false);
+                      setNric('');
+                      setLocalErrors(({ nric: _, ...rest }) => rest);
+                    }}
+                  >
+                    Keep {client.nricMasked ? 'the current number' : 'it unrecorded'}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="sm:col-span-2">
+                <p className="mb-1.5 text-xs font-medium text-ink-secondary">NRIC/FIN</p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-mono text-sm">{client?.nricMasked ?? 'Not recorded'}</span>
+                  <Button size="sm" onClick={() => setChangingNric(true)}>
+                    {client?.nricMasked ? 'Change NRIC/FIN' : 'Record NRIC/FIN'}
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         </Card>
 

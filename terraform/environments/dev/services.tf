@@ -72,6 +72,12 @@ locals {
       },
 
       {
+        # Failed sign-ins to audit; the queue uses the main key, which every service task may use.
+        Effect   = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"],
+        Resource = [module.sign_in_queue.queue.arn]
+      },
+
+      {
         Effect   = "Allow"
         Action   = ["events:PutEvents"]
         Resource = [aws_cloudwatch_event_bus.main.arn]
@@ -219,6 +225,8 @@ locals {
       IDENTITY_DISPATCHER_ENABLED           = "true"
       AUDIT_DISPATCHER_ENABLED              = "true"
       NOTIFICATION_DISPATCHER_ENABLED       = "true"
+      # Failed sign-ins from Cognito's sign-in log (sign-in-events.tf), audited as LOGIN_FAILED.
+      CRM_SIGNIN_EVENTS_QUEUE_URL = module.sign_in_queue.queue.url
     })
 
     client-management = {
@@ -316,8 +324,10 @@ locals {
 
     # The bank credentials go only to the import task (transaction-import.tf).
     client-management = {
-      CRM_SES_FROM_ADDRESS              = data.aws_secretsmanager_secret.operator["sender-address"].arn
-      CRM_CRYPTO_SECRET_KEY             = aws_secretsmanager_secret.runtime["client-crypto"].arn
+      CRM_SES_FROM_ADDRESS  = data.aws_secretsmanager_secret.operator["sender-address"].arn
+      CRM_CRYPTO_SECRET_KEY = aws_secretsmanager_secret.runtime["client-crypto"].arn
+      # The NRIC/FIN index (HMAC) key, apart from the encryption key so the two rotate independently.
+      CRM_NRIC_INDEX_KEY                = aws_secretsmanager_secret.runtime["client-nric-index"].arn
       CRM_USER_MANAGEMENT_CLIENT_SECRET = "${aws_secretsmanager_secret.runtime["client-machine"].arn}:client_secret::"
     }
 

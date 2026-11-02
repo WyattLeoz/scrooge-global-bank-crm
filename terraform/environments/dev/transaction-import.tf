@@ -1,6 +1,6 @@
-# The transaction import (CoreBankingImportApplication in the Client Management image), with the
-# synthetic bank as its source: every 5 minutes a task imports the bank's new transaction files
-# (bank-files.tf) into Client Management's database, one import run per file, then exits. It runs apart
+# The transaction import (CoreBankingImportApplication in the Client Management image), always on: every
+# 5 minutes a task imports the new transaction files (the demo seed's history files, and the synthetic
+# bank's when enable_transaction_simulator is on; bank-files.tf) into Client Management's database, one import run per file, then exits. It runs apart
 # from the website tasks, so they hold neither access to the bank's files nor import load. It logs in as
 # crm_client_importer, whose V12 grants cover only the import tables; the seed task gives that role its
 # password. One run imports at a time: a run that finds another holding the import lock exits without
@@ -19,10 +19,10 @@ locals {
     CRM_BANK_FILES_BUCKET                      = local.bank_files_bucket
     AWS_REGION                                 = var.aws_region
   }
-  transaction_import_secrets = var.enable_transaction_simulator ? {
+  transaction_import_secrets = {
     SPRING_DATASOURCE_USERNAME = "${aws_secretsmanager_secret.runtime["transaction-import-db"].arn}:username::"
     SPRING_DATASOURCE_PASSWORD = "${aws_secretsmanager_secret.runtime["transaction-import-db"].arn}:password::"
-  } : {}
+  }
   # What a run may do to the bank's files, by key prefix. It claims a file by copying it from inbound/
   # to processing/<runId>/ and deleting the original, then copies it to processed/ or failed/ (with a
   # .result.json), or back to inbound/ to be tried again. Listing is limited to the two prefixes a run

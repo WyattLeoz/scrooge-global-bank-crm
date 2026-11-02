@@ -220,7 +220,8 @@ class RealClientManagementHttpIT {
         JsonNode created = source("POST", "/api/v1/clients", """
                 {"firstName":"Fixture","lastName":"Synthetic","dateOfBirth":"1980-01-01","gender":"Female",
                  "email":"outreach-fixture@example.test","phoneNumber":"+6581000001","address":"Synthetic test address",
-                 "city":"Singapore","state":"Singapore","country":"Singapore","postalCode":"018983"}""", 201);
+                 "city":"Singapore","state":"Singapore","country":"Singapore","postalCode":"018983",
+                 "nric":"S1234567D"}""", 201);
         UUID id = UUID.fromString(created.path("clientId").asString());
         source("POST", "/api/v1/clients/" + id + "/verification-reviews", """
                 {"profileVersion":0,"reviewMethod":"IN_PERSON","evidenceReference":"OUTREACH-SYNTHETIC-MANUAL-REVIEW",

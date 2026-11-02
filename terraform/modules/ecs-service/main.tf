@@ -1,13 +1,20 @@
 locals {
+  tls_port = 8443
+  # Always the HTTP group; the HTTPS group too once the running tasks listen on 8443. ECS keeps both
+  # registered, and the listener's weights decide which one gets traffic.
+  load_balancers = concat([{ target_group_arn = var.target_group_arn, container_port = 8080 }],
+  var.target_protocol == "http" ? [] : [{ target_group_arn = var.tls_target_group_arn, container_port = local.tls_port }])
   # The configured definition. Consumers such as the root bootstrap task copy this,
   # not the resource attribute: AWS adds defaults (hostPort, mountPoints...) to the
   # stored value, which changes mid-apply whenever the image changes.
   container_definitions = jsonencode([{
-    name         = var.service_name
-    image        = var.image
-    essential    = true
-    portMappings = [{ containerPort = 8080, protocol = "tcp" }]
-    environment  = [for name, value in var.environment : { name = name, value = value }]
+    name      = var.service_name
+    image     = var.image
+    essential = true
+    # 8080: plain HTTP for Cloud Map callers (and the ALB until the HTTPS groups take over). 8443: HTTPS
+    # for the ALB only, with a certificate the container makes at start when CRM_ALB_TLS_PORT is set.
+    portMappings = [{ containerPort = 8080, protocol = "tcp" }, { containerPort = local.tls_port, protocol = "tcp" }]
+    environment  = [for name, value in merge(var.environment, { CRM_ALB_TLS_PORT = tostring(local.tls_port) }) : { name = name, value = value }]
     secrets      = var.secrets
     logConfiguration = {
       logDriver = "awslogs"
@@ -70,10 +77,13 @@ resource "aws_ecs_service" "main" {
     security_groups  = var.security_group_ids
   }
 
-  load_balancer {
-    target_group_arn = var.target_group_arn
-    container_name   = var.service_name
-    container_port   = 8080
+  dynamic "load_balancer" {
+    for_each = local.load_balancers
+    content {
+      target_group_arn = load_balancer.value.target_group_arn
+      container_name   = var.service_name
+      container_port   = load_balancer.value.container_port
+    }
   }
 
   service_registries {

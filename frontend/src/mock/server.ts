@@ -13,11 +13,11 @@ import type {
   PublicOnboardingInfoResponse,
   SourceService,
 } from '@/api/types';
-import { isNricFormat, maskNric, nricMismatch } from '@/lib/nric';
+import { maskNric, normalizeNric, nricProblem } from '@/lib/nric';
 import { profileRecord, readRecord, updateRecord } from './auditRecords';
 import { mockMemoryReading, mockNotetakerTranscript } from './clientMemory';
 import { sgDate } from '@/lib/clientCalendar';
-import { createSeed, LEGAL_ENTITY, type MockAccount, type MockDb, seedImportRuns } from './seed';
+import { createSeed, LEGAL_ENTITY, type MockAccount, type MockDb, nricFingerprint, seedImportRuns } from './seed';
 
 // In-browser stand-in for the three services. It applies the documented role,
 // ownership, versioning, idempotency and conflict rules so every UI state can be
@@ -232,7 +232,14 @@ function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
 }
 
-function validateClient(body: Partial<ClientProfile>): ClientProfile {
+/**
+ * Validates the profile and, when sent, the NRIC/FIN (required on create). Returns the normalised NRIC/FIN
+ * separately: like Client Management, the mock keeps only its mask and a fingerprint, never the number.
+ */
+function validateClient(
+  body: Partial<ClientProfile> & { nric?: string | null },
+  nricRequired: boolean,
+): { profile: ClientProfile; nric: string | null } {
   const errors: Array<{ field: string; message: string }> = [];
   const text = (field: keyof ClientProfile, min: number, max: number) => {
     const value = String(body[field] ?? '').trim();
@@ -268,8 +275,28 @@ function validateClient(body: Partial<ClientProfile>): ClientProfile {
   if (profile.state !== 'Singapore') errors.push({ field: 'state', message: 'State must be Singapore for this deployment.' });
   if (profile.country !== 'Singapore') errors.push({ field: 'country', message: 'Country must be Singapore for this deployment.' });
   if (!/^\d{6}$/.test(profile.postalCode)) errors.push({ field: 'postalCode', message: 'Singapore postal codes are six digits.' });
+  const sentNric = body.nric != null && (nricRequired || String(body.nric).trim() !== '');
+  if (nricRequired && !String(body.nric ?? '').trim()) errors.push({ field: 'nric', message: 'nric is required' });
+  else if (sentNric && nricProblem(String(body.nric))) errors.push({ field: 'nric', message: 'nric must be a valid NRIC or FIN' });
   if (errors.length) throw new Problem(400, 'validation-error', 'Validation failed', 'Some fields need attention.', errors);
-  return profile;
+  return { profile, nric: sentNric ? normalizeNric(String(body.nric)) : null };
+}
+
+/** Deleted clients keep their entry, as Client Management's unique index keeps soft-deleted rows. */
+function ensureUniqueNric(nric: string, clientId: string) {
+  db.nricIndex ??= {};
+  const key = nricFingerprint(nric, LEGAL_ENTITY);
+  const holder = db.nricIndex[key];
+  if (holder && holder !== clientId)
+    throw new Problem(409, 'resource-conflict', 'Conflict', 'a client with this NRIC/FIN already exists in this legal entity');
+  return key;
+}
+
+function recordNric(client: Client, nric: string, key: string) {
+  db.nricIndex ??= {};
+  for (const [k, holder] of Object.entries(db.nricIndex)) if (holder === client.clientId) delete db.nricIndex[k];
+  db.nricIndex[key] = client.clientId;
+  client.nricMasked = maskNric(nric);
 }
 
 function ensureUniqueContact(profile: ClientProfile, exceptId?: string) {
@@ -794,21 +821,23 @@ route('POST', '/api/v1/clients', (req) => {
   const actor = authenticate(req);
   requireAgent(actor);
   if (activeHandover(actor.id)) throw new Problem(409, 'PROMOTION_CONFLICT', 'Assignments are blocked during promotion');
-  const profile = validateClient(req.body as Partial<ClientProfile>);
+  const { profile, nric } = validateClient(req.body as Partial<ClientProfile>, true);
   ensureUniqueContact(profile);
+  const clientId = crypto.randomUUID();
+  const nricKey = ensureUniqueNric(nric as string, clientId);
   const client: Client = {
     ...profile,
-    clientId: crypto.randomUUID(),
+    clientId,
     legalEntityId: LEGAL_ENTITY,
     owningAgentId: actor.id,
     lifecycle: 'INACTIVE',
     verificationStatus: 'UNVERIFIED',
-    verificationFailureReason: null,
     nricMasked: null,
     recordVersion: 1,
     createdAt: now(),
     updatedAt: now(),
   };
+  recordNric(client, nric as string, nricKey);
   db.clients.push(client);
   audit(
     'CLIENT_MANAGEMENT',
@@ -867,11 +896,17 @@ route('PUT', '/api/v1/clients/:id', (req, [id]) => {
   const client = accessibleClient(actor, id);
   const body = req.body as Partial<ClientProfile> & { recordVersion?: number };
   checkVersion(client, body.recordVersion);
-  const profile = validateClient(body);
+  const { profile, nric } = validateClient(body, false);
   ensureUniqueContact(profile, id);
-  const changes = (Object.keys(profile) as Array<keyof ClientProfile>)
+  const changes: Array<{ attribute: string; before: string; after: string }> = (Object.keys(profile) as Array<keyof ClientProfile>)
     .filter((k) => client[k] !== profile[k])
     .map((k) => ({ attribute: k, before: client[k], after: profile[k] }));
+  const nricKey = nric ? ensureUniqueNric(nric, id) : null;
+  // A different number is a change even when its last four characters, and so its mask, are the same.
+  if (nric && nricKey && db.nricIndex?.[nricKey] !== id) {
+    changes.push({ attribute: 'nric', before: client.nricMasked ?? '', after: maskNric(nric) });
+    recordNric(client, nric, nricKey);
+  }
   if (changes.length > 0) {
     Object.assign(client, profile, { recordVersion: client.recordVersion + 1, updatedAt: now() });
     audit(
@@ -887,43 +922,19 @@ route('PUT', '/api/v1/clients/:id', (req, [id]) => {
   return ok(client);
 });
 
-route('POST', '/api/v1/clients/:id/verify', (req, [id]) => {
+// The Agent's manual review; the mock records an approval, as the dialog only ever submits PASSED.
+route('POST', '/api/v1/clients/:id/verification-reviews', (req, [id]) => {
   const actor = authenticate(req);
   requireAgent(actor);
   const client = accessibleClient(actor, id);
-  const { nric = '', profileVersion } = (req.body ?? {}) as { nric?: string; profileVersion?: number };
-  let effectiveNric = nric;
-  if (
-    !effectiveNric &&
-    (client.verificationStatus === 'MANUAL_REVIEW_REQUIRED' ||
-      (db.clientDocuments?.[id]?.length ?? 0) > 0 ||
-      client.verificationStatus === 'PROCESSING')
-  ) {
-    const year = Number(client.dateOfBirth.slice(0, 4));
-    const isT = year >= 2000;
-    const prefix = isT ? 'T' : 'S';
-    const yy = String(year % 100).padStart(2, '0');
-    const digits = `${yy}12345`;
-    const weights = [2, 7, 6, 5, 4, 3, 2];
-    const offset = isT ? 4 : 0;
-    const sum = digits.split('').reduce((acc, d, i) => acc + weights[i] * Number(d), offset);
-    const checkLetters = 'JZIHGFEDCBA';
-    effectiveNric = `${prefix}${digits}${checkLetters[sum % 11]}`;
-  }
-  if (!isNricFormat(effectiveNric))
-    throw new Problem(400, 'validation-error', 'Request validation failed', undefined, [
-      { field: 'nric', message: 'nric must be S or T, seven digits and a check letter' },
-    ]);
+  const { profileVersion } = (req.body ?? {}) as { profileVersion?: number };
   checkVersion(client, profileVersion);
   if (client.verificationStatus === 'APPROVED')
     throw new Problem(409, 'resource-conflict', 'Already verified', 'This client is already approved.');
-  const reason = nricMismatch(effectiveNric, client.dateOfBirth);
-  const before = { status: client.verificationStatus, lifecycle: client.lifecycle, nric: client.nricMasked ?? '' };
+  const before = { status: client.verificationStatus, lifecycle: client.lifecycle };
   Object.assign(client, {
-    verificationStatus: reason ? 'REJECTED' : 'APPROVED',
-    verificationFailureReason: reason,
-    nricMasked: maskNric(effectiveNric),
-    lifecycle: reason ? 'INACTIVE' : 'ACTIVE',
+    verificationStatus: 'APPROVED',
+    lifecycle: 'ACTIVE',
     recordVersion: client.recordVersion + 1,
     updatedAt: now(),
   });
@@ -931,23 +942,22 @@ route('POST', '/api/v1/clients/:id/verify', (req, [id]) => {
     'CLIENT_MANAGEMENT',
     actor,
     'CLIENT_VERIFIED',
-    reason ? 'FAILED' : 'SUCCEEDED',
-    { clientId: id, reasonCode: reason ?? undefined },
+    'SUCCEEDED',
+    { clientId: id },
     req.headers['X-Correlation-ID'],
     updateRecord(
       [
         { attribute: 'Verification Status', before: before.status, after: client.verificationStatus },
         { attribute: 'Lifecycle', before: before.lifecycle, after: client.lifecycle },
-        { attribute: 'NRIC', before: before.nric, after: client.nricMasked ?? '' },
       ],
       id,
       actor.id,
       now(),
-      reason,
+      null,
       'VERIFY',
     ),
   );
-  return ok(client);
+  return ok({ clientId: id, result: 'PASSED', profileVersion: client.recordVersion }, 201);
 });
 
 route('POST', '/api/v1/clients/:id/verification-link', (req, [id]) => {
@@ -1403,7 +1413,12 @@ route('GET', '/api/v1/clients/:id/documents', (req, [id]) => {
           status: 'PROCESSED',
           presignedUrl: 'https://example.com/mock-documents/nric_identity_document.pdf',
           checkResults: [
-            { rule: 'NRIC_CHECKSUM', label: 'NRIC Checksum', outcome: 'PASS', evidence: 'Valid Singapore NRIC checksum algorithm.' },
+            {
+              rule: 'nric',
+              label: 'NRIC/FIN Match',
+              outcome: 'PASS',
+              evidence: `${client.nricMasked ?? '*****'} matches the client's record`,
+            },
             {
               rule: 'NAME_MATCH',
               label: 'Name Match',
@@ -1512,7 +1527,7 @@ route('POST', '/api/v1/public/onboarding/:token/documents', (_req, [token]) => {
       status: 'PROCESSED',
       presignedUrl: 'https://example.com/mock-documents/nric_identity_document.pdf',
       checkResults: [
-        { rule: 'NRIC_CHECKSUM', label: 'NRIC Checksum', outcome: 'PASS', evidence: 'Valid Singapore NRIC checksum algorithm.' },
+        { rule: 'nric', label: 'NRIC/FIN Match', outcome: 'PASS', evidence: `${client.nricMasked ?? '*****'} matches the client's record` },
         {
           rule: 'NAME_MATCH',
           label: 'Name Match',

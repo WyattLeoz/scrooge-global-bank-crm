@@ -35,7 +35,8 @@ def artifact_specs():
     specs = []
     for service in SERVICES:
         context = f"services/{service}"
-        inputs = ["requirements.txt", "lake_exporter"] if service == "lake-exporter" else ["pom.xml", "src"]
+        # docker/: the Java images' start-up scripts, such as alb-tls.sh, which makes the HTTPS certificate.
+        inputs = ["requirements.txt", "lake_exporter"] if service == "lake-exporter" else ["pom.xml", "src", "docker"]
         paths = [f"{context}/{name}" for name in ["Dockerfile", ".dockerignore", "Dockerfile.dockerignore", *inputs]]
         specs.append(dict(name=service, repository=service, dockerfile=f"{context}/Dockerfile",
                           context=context, service="", suffix="", optional=service in OPTIONAL,
@@ -51,7 +52,8 @@ def artifact_specs():
         dict(name="database-tools", repository="database-tools", dockerfile="scripts/db/Dockerfile",
              context=".", service="", suffix="", optional=False,
              paths=["scripts/db/Dockerfile", "scripts/db/requirements.txt", "scripts/db/provision.py",
-                    "scripts/db/seed_demo.py", "scripts/db/notetaker_key.py", "scripts/db/Dockerfile.dockerignore",
+                    "scripts/db/runtime_keys.py", "scripts/db/seed_demo.py", "scripts/db/notetaker_key.py",
+                    "scripts/db/Dockerfile.dockerignore",
                     ".dockerignore"]),
         dict(name="core-banking-simulator", repository="core-banking-simulator",
              dockerfile="services/client-management/simulator/Dockerfile",

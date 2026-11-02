@@ -157,6 +157,11 @@ jobs:
       - name: Build service image
         working-directory: services/${{ matrix.service }}
         run: docker build --tag "${{ matrix.service }}:ci-${{ github.sha }}" .
+      - name: Check the image makes its load balancer TLS certificate
+        if: hashFiles(format('services/{0}/docker/alb-tls.sh', matrix.service)) != ''
+        run: >-
+          docker run --rm -e CRM_ALB_TLS_PORT=8443 --entrypoint /usr/local/bin/alb-tls.sh
+          "${{ matrix.service }}:ci-${{ github.sha }}" sh -c 'test -s "$CRM_ALB_TLS_KEYSTORE"'
       - name: Run lake exporter unit tests in its image
         if: matrix.service == 'lake-exporter'
         working-directory: services/${{ matrix.service }}
@@ -260,6 +265,9 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: Test the audit ingestion Lambda
         working-directory: lambdas/audit-ingestion
+        run: python3 -m unittest discover -s tests -v
+      - name: Test the sign-in events Lambda
+        working-directory: lambdas/sign-in-events
         run: python3 -m unittest discover -s tests -v
 
   secrets:

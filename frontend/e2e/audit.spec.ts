@@ -21,8 +21,8 @@ test('an administrator sees the decrypted entry for a client audit event', async
   await page.getByRole('row').filter({ hasText: 'CLIENT_VERIFIED' }).first().getByRole('link').first().click();
 
   await expect(page.getByRole('heading', { name: 'Client audit log entry' })).toBeVisible();
-  await expect(page.getByText('Verification Status|Lifecycle|NRIC')).toBeVisible();
-  await expect(page.getByText('UNVERIFIED|INACTIVE|', { exact: true })).toBeVisible();
+  await expect(page.getByText('Verification Status|Lifecycle', { exact: true })).toBeVisible();
+  await expect(page.getByText('UNVERIFIED|INACTIVE', { exact: true })).toBeVisible();
   await expect(page.getByRole('rowheader', { name: 'Verification Status' })).toBeVisible();
 });
 

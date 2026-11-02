@@ -164,6 +164,18 @@
       <groupId>software.amazon.awssdk</groupId>
       <artifactId>sesv2</artifactId>
     </dependency>
+    <!-- Failed sign-ins from Cognito's user-activity log, via the sign-in-events queue. Every
+         SQS type stays inside infrastructure/signin. -->
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>sqs</artifactId>
+      <exclusions>
+        <exclusion>
+          <groupId>software.amazon.awssdk</groupId>
+          <artifactId>netty-nio-client</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
 
     <dependency>
       <groupId>org.springframework.boot</groupId>

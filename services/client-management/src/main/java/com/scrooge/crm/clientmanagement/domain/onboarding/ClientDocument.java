@@ -53,6 +53,19 @@ public class ClientDocument {
     @Column(name = "uploaded_at", nullable = false)
     private Instant uploadedAt;
 
+    // The NRIC/FIN the reader found on an identity document: its index hash and last 4, never the number.
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "identity_number_hmac", length = 64)
+    private String identityNumberHmac;
+
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "identity_number_last4", length = 4)
+    private String identityNumberLast4;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "identity_number_status", length = 20)
+    private IdentityNumberStatus identityNumberStatus;
+
     protected ClientDocument() {
     }
 
@@ -248,6 +261,32 @@ public class ClientDocument {
 
     public void updateCheckResultsJson(String checkResultsJson) {
         setCheckResultsJson(checkResultsJson);
+    }
+
+    /**
+     * Records what the reader found: a READ number arrives already hashed, as its index hash and last 4;
+     * the other statuses carry neither.
+     */
+    public void recordIdentityNumber(IdentityNumberStatus status, String hmac, String last4) {
+        if (status == IdentityNumberStatus.READ && (hmac == null || last4 == null)) {
+            throw new IllegalArgumentException("a read identity number needs its hash and last 4");
+        }
+        boolean read = status == IdentityNumberStatus.READ;
+        this.identityNumberStatus = status;
+        this.identityNumberHmac = read ? hmac : null;
+        this.identityNumberLast4 = read ? last4 : null;
+    }
+
+    public IdentityNumberStatus identityNumberStatus() {
+        return identityNumberStatus;
+    }
+
+    public String identityNumberHmac() {
+        return identityNumberHmac;
+    }
+
+    public String identityNumberLast4() {
+        return identityNumberLast4;
     }
 
     public Instant getUploadedAt() {

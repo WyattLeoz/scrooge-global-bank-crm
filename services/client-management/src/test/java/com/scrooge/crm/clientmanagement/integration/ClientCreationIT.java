@@ -98,7 +98,8 @@ class ClientCreationIT {
               "city": "Singapore",
               "state": "Singapore",
               "country": "Singapore",
-              "postalCode": "018983"
+              "postalCode": "018983",
+              "nric": "S0001001D"
             }
             """;
 
@@ -167,7 +168,8 @@ class ClientCreationIT {
               "city": "Singapore",
               "state": "Singapore",
               "country": "Singapore",
-              "postalCode": "018983"
+              "postalCode": "018983",
+              "nric": "S0001002B"
             }
             """;
 
@@ -191,7 +193,8 @@ class ClientCreationIT {
               "city": "Singapore",
               "state": "Singapore",
               "country": "Singapore",
-              "postalCode": "018983"
+              "postalCode": "018983",
+              "nric": "S0001003J"
             }
             """;
 
@@ -220,7 +223,8 @@ class ClientCreationIT {
               "city": "Singapore",
               "state": "Singapore",
               "country": "Singapore",
-              "postalCode": "018983"
+              "postalCode": "018983",
+              "nric": "S0001004I"
             }
             """;
 
@@ -244,7 +248,8 @@ class ClientCreationIT {
               "city": "Singapore",
               "state": "Singapore",
               "country": "Singapore",
-              "postalCode": "018983"
+              "postalCode": "018983",
+              "nric": "S0001005G"
             }
             """;
 
@@ -298,7 +303,8 @@ class ClientCreationIT {
               "city": "Singapore",
               "state": "Singapore",
               "country": "Singapore",
-              "postalCode": "018983"
+              "postalCode": "018983",
+              "nric": "S0001006E"
             }
             """;
 
@@ -327,7 +333,8 @@ class ClientCreationIT {
               "city": "Singapore",
               "state": "Singapore",
               "country": "Singapore",
-              "postalCode": "018983"
+              "postalCode": "018983",
+              "nric": "S0001007C"
             }
             """;
 
@@ -355,7 +362,8 @@ class ClientCreationIT {
               "city": "Singapore",
               "state": "Singapore",
               "country": "Singapore",
-              "postalCode": "018983"
+              "postalCode": "018983",
+              "nric": "S0001008A"
             }
             """;
 
@@ -382,7 +390,8 @@ class ClientCreationIT {
               "city": "Singapore",
               "state": "Singapore",
               "country": "Singapore",
-              "postalCode": "018983"
+              "postalCode": "018983",
+              "nric": "S0001009Z"
             }
             """;
 
@@ -419,7 +428,8 @@ class ClientCreationIT {
               "city": "Singapore",
               "state": "Singapore",
               "country": "Singapore",
-              "postalCode": "018983"
+              "postalCode": "018983",
+              "nric": "S0001010C"
             }
             """;
 

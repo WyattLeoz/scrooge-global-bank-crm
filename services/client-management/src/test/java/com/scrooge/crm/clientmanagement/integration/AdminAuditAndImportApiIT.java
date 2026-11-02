@@ -86,7 +86,7 @@ class AdminAuditAndImportApiIT {
     }
 
     @Test
-    void anAdminSeesWhatACreateAndADeleteChangedAndTheLookIsAudited() {
+    void anAdminSeesWhatACreateAndADeleteChangedAndTheLookIsAudited() throws Exception {
         String email = "audit-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";
         String phone = "+658" + String.format("%07d", (int) (Math.random() * 10_000_000));
         var created = mvc.post().uri("/api/v1/clients")
@@ -115,7 +115,9 @@ class AdminAuditAndImportApiIT {
             .startsWith("First Name|Last Name|Date of Birth|Gender|Email Address|Phone Number");
         assertThat(create).bodyJson().extractingPath("$.afterValue").asString()
             .isEqualTo("Jane|Tan|1990-01-15|FEMALE|" + email + "|" + phone
-                + "|10 Marina Boulevard, Tower 2|Singapore|Singapore|Singapore|018983|UNVERIFIED");
+                + "|10 Marina Boulevard, Tower 2|Singapore|Singapore|Singapore|018983|*****567D|UNVERIFIED");
+        assertThat(create).bodyJson().extractingPath("$.attributeName").asString().contains("|NRIC/FIN|");
+        assertThat(create.getResponse().getContentAsString()).doesNotContain("1234567D");
         assertThat(create).bodyJson().extractingPath("$.beforeValue").asString().matches("\\|+");
         assertThat(create).bodyJson().extractingPath("$.agentId").asString().isEqualTo(AGENT_ID.toString());
 
@@ -124,6 +126,7 @@ class AdminAuditAndImportApiIT {
             .exchange();
         assertThat(delete).hasStatusOk();
         assertThat(delete).bodyJson().extractingPath("$.beforeValue").asString().startsWith("Jane|Tan|");
+        assertThat(delete).bodyJson().extractingPath("$.beforeValue").asString().contains("|*****567D|");
         assertThat(delete).bodyJson().extractingPath("$.afterValue").asString().matches("\\|+");
 
         Integer reads = jdbc.queryForObject(
@@ -276,7 +279,8 @@ class AdminAuditAndImportApiIT {
               "city": "Singapore",
               "state": "Singapore",
               "country": "Singapore",
-              "postalCode": "018983"
+              "postalCode": "018983",
+              "nric": "S1234567D"
             }
             """.formatted(email, phone);
     }

@@ -321,13 +321,39 @@ resource "aws_lb_target_group" "lake_agent" {
   }
 }
 
+# HTTPS to the agent on 8443, with the certificate it makes at start (TLS_PORT). Weighted like the CRM
+# services' rules (internal-alb), so both groups stay associated and alb_target_protocol picks one.
+resource "aws_lb_target_group" "lake_agent_tls" {
+  for_each             = local.lake
+  name_prefix          = "laket-"
+  port                 = 8443
+  protocol             = "HTTPS"
+  target_type          = "ip"
+  vpc_id               = module.network.vpc_id
+  deregistration_delay = 30
+  health_check {
+    protocol = "HTTPS"
+    path     = "/api/v1/lake/health"
+    matcher  = "200"
+  }
+}
+
 resource "aws_lb_listener_rule" "lake_agent" {
   for_each     = local.lake
   listener_arn = module.internal_alb.listener_arn
   priority     = 45
   action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.lake_agent["enabled"].arn
+    type = "forward"
+    forward {
+      target_group {
+        arn    = aws_lb_target_group.lake_agent["enabled"].arn
+        weight = module.internal_alb.target_weights.http
+      }
+      target_group {
+        arn    = aws_lb_target_group.lake_agent_tls["enabled"].arn
+        weight = module.internal_alb.target_weights.https
+      }
+    }
   }
   condition {
     path_pattern {
@@ -385,9 +411,10 @@ resource "aws_ecs_task_definition" "lake_agent" {
     image        = "${data.aws_ecr_repository.lake["enabled"].repository_url}:${lookup(var.service_image_tags, "lake-exporter", "unpublished")}"
     essential    = true
     command      = ["serve"]
-    portMappings = [{ containerPort = 8080, protocol = "tcp" }]
+    portMappings = [{ containerPort = 8080, protocol = "tcp" }, { containerPort = 8443, protocol = "tcp" }]
     environment = [
       { name = "PORT", value = "8080" },
+      { name = "TLS_PORT", value = "8443" },
       { name = "AWS_REGION", value = var.aws_region },
       { name = "LAKE_TABLE_BUCKET_ARN", value = aws_s3tables_table_bucket.lake["enabled"].arn },
       { name = "LAKE_STATE_TABLE", value = aws_dynamodb_table.lake_agent["enabled"].name },
@@ -421,10 +448,15 @@ resource "aws_ecs_service" "lake_agent" {
     subnets          = module.network.application_subnet_ids
     security_groups  = [aws_security_group.application.id]
   }
-  load_balancer {
-    target_group_arn = aws_lb_target_group.lake_agent["enabled"].arn
-    container_name   = "lake-agent"
-    container_port   = 8080
+  # Terraform owns this task definition, so its 8443 mapping and the HTTPS group arrive in one update.
+  dynamic "load_balancer" {
+    for_each = concat([{ arn = aws_lb_target_group.lake_agent["enabled"].arn, port = 8080 }],
+    var.alb_target_protocol == "http" ? [] : [{ arn = aws_lb_target_group.lake_agent_tls["enabled"].arn, port = 8443 }])
+    content {
+      target_group_arn = load_balancer.value.arn
+      container_name   = "lake-agent"
+      container_port   = load_balancer.value.port
+    }
   }
   depends_on = [aws_lb_listener_rule.lake_agent, aws_iam_role_policy.lake_agent]
 }

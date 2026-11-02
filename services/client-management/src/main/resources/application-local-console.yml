@@ -51,6 +51,9 @@ crm:
     key-id: ${CRM_CRYPTO_KEY_ID:local-console-key}
     # Base64 of a fixed 32-byte demo key ("0123456789abcdef0123456789abcdef"); local only.
     secret-key: ${CRM_CRYPTO_SECRET_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+  nric:
+    # Base64 of a fixed 32-byte demo key ("local-console-nric-index-key-32b"); local only.
+    index-key: ${CRM_NRIC_INDEX_KEY:bG9jYWwtY29uc29sZS1ucmljLWluZGV4LWtleS0zMmI=}
   # Required by CognitoProperties even though no real JWT is decoded in this profile: a syntactically
   # valid Cognito issuer keeps the shared configuration usable and the decoder construction inert.
   cognito:

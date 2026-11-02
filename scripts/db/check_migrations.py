@@ -110,27 +110,41 @@ def check(service):
 
 
 def check_demo_seed(database, store):
-    """The dev demo seed runs as the administrator, as in dev, and must satisfy every table rule."""
+    """The dev demo seed runs as the administrator, as in dev, and must satisfy every table rule, the NRIC
+    checks and unique index among them. Its transactions go by file, so it writes none itself."""
     from datetime import datetime, timezone
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     agents = ['3f2b8c1e-7a44-4c1d-9e0f-1a2b3c4d5e6f', '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d']
+    keys = seed_demo.NricKeys(os.urandom(32), os.urandom(32), 'ci-v1')
     now = datetime.now(timezone.utc)
     expected = sum(len(seed_demo.agent_dataset(agent, index, now)[0]) for index, agent in enumerate(agents))
+    tables = ('client', 'bank_account', 'bank_transaction', 'client_note')
     with seed_demo.connect(database) as connection:
-        added, _ = seed_demo.seed(connection, agents, 'sg', now)
+        added, _, nrics = seed_demo.seed(connection, agents, 'sg', now, keys)
         assert added == expected, f'Demo seed added {added} clients, not {expected} for both Agents'
-        counts = [connection.execute(f'SELECT count(*) FROM client_management.{table}').fetchone()[0]
-                  for table in ('client', 'bank_account', 'bank_transaction')]
-        added, _ = seed_demo.seed(connection, agents, 'sg', now)
-        assert added == 0, 'Repeat demo seed seeded again'
+        assert nrics == expected, f'Demo seed stored {nrics} NRICs, not {expected}'
+        counts = [connection.execute(f'SELECT count(*) FROM client_management.{table}').fetchone()[0] for table in tables]
+        assert counts[2] == 0, 'The demo seed must leave transactions to the bank-file import'
+        added, _, nrics = seed_demo.seed(connection, agents, 'sg', now, keys)
+        assert (added, nrics) == (0, 0), 'Repeat demo seed seeded again'
         assert counts == [connection.execute(f'SELECT count(*) FROM client_management.{table}').fetchone()[0]
-                          for table in ('client', 'bank_account', 'bank_transaction')], 'Repeat demo seed added rows'
+                          for table in tables], 'Repeat demo seed added rows'
+        rows = connection.execute('SELECT client_id, nric_ciphertext, nric_key_id, nric_hmac, nric_last4 '
+                                  'FROM client_management.client').fetchall()
+        assert len({row[3] for row in rows}) == len(rows) == expected, 'Demo NRICs must be present and unique'
+        client_id, ciphertext, key_id, _, last4 = rows[0]
+        plain = AESGCM(keys.encryption).decrypt(bytes(ciphertext[:12]), bytes(ciphertext[12:]), seed_demo.nric_aad('sg', client_id))
+        assert key_id == 'ci-v1' and seed_demo.valid_nric(plain.decode()) and plain.decode().endswith(last4), 'Demo NRIC ciphertext'
+        files = seed_demo.history_files(connection, agents, 'sg', now)
+        histories = sum(len(seed_demo.agent_dataset(agent, index, now)[2]) for index, agent in enumerate(agents))
+        assert len(files) == 2 and sum(item['records'] for item in files) == histories, 'Each Agent gets one history file'
     with psycopg.connect(host=os.environ['DB_HOST'], port=os.environ.get('PGPORT', '5432'), dbname=database,
                          user=store.values['app']['username'], password=store.values['app']['password'],
                          sslmode='disable', autocommit=True) as connection:
-        visible = connection.execute('SELECT count(*) FROM client_management.bank_transaction WHERE source_system = %s',
-                                     (seed_demo.SOURCE_SYSTEM,)).fetchone()[0]
-        assert visible > 100, 'The application login cannot read the demo transactions'
-    print(f'Passed demo seed: {counts[0]} clients, {counts[1]} accounts, {counts[2]} transactions', flush=True)
+        visible = connection.execute('SELECT count(*) FROM client_management.client WHERE nric_last4 IS NOT NULL').fetchone()[0]
+        assert visible == expected, 'The application login cannot read the demo clients'
+    print(f'Passed demo seed: {counts[0]} clients, {counts[1]} accounts, {counts[3]} notes, {expected} NRICs; '
+          f'{histories} transactions in {len(files)} history files', flush=True)
 
 
 

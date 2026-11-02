@@ -68,6 +68,9 @@ crm:
   crypto:
     key-id: ${CRM_CRYPTO_KEY_ID}
     secret-key: ${CRM_CRYPTO_SECRET_KEY}
+  nric:
+    # Base64 of 32 bytes, the client-nric-index secret: the HMAC key for NRIC/FIN uniqueness and matching.
+    index-key: ${CRM_NRIC_INDEX_KEY}
   region:
     country: ${CRM_REGION_COUNTRY:Singapore}
     state: ${CRM_REGION_STATE:Singapore}

@@ -523,7 +523,8 @@ class ClientControllerTest {
               "city": "Singapore",
               "state": "Singapore",
               "country": "Singapore",
-              "postalCode": "018983"
+              "postalCode": "018983",
+              "nric": "S1234567D"
             }
             """;
     }

@@ -55,5 +55,8 @@ public interface ClientRepository extends JpaRepository<Client, UUID>, JpaSpecif
     boolean existsByLegalEntityIdAndEmailNormalized(String legalEntityId, String emailNormalized);
 
     boolean existsByLegalEntityIdAndPhoneCanonical(String legalEntityId, String phoneCanonical);
+
+    /** Includes soft-deleted clients, like email and phone: a deleted client's NRIC/FIN is not reused. */
+    boolean existsByLegalEntityIdAndNricHmac(String legalEntityId, String nricHmac);
 }
 

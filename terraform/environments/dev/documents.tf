@@ -109,6 +109,8 @@ module "document_queue" {
   for_each           = toset(["document-reads", "document-readings", "client-onboarding-readings"])
   name               = "${local.name}-${each.key}"
   manage_main_policy = each.key != "document-reads"
+  # Onboarding readings carry the NRIC/FIN read from an identity card, so they use the main key.
+  kms_key_arn = each.key == "client-onboarding-readings" ? aws_kms_key.main.arn : null
 }
 
 data "aws_iam_policy_document" "document_reads" {
@@ -191,7 +193,8 @@ resource "aws_iam_role_policy" "document_reader" {
       { Effect = "Allow", Action = ["s3:GetObject"], Resource = ["${aws_s3_bucket.documents.arn}/*"] },
       # Without it S3 answers 403, not 404, for a file that is no longer stored, so it could not be told apart.
       { Effect = "Allow", Action = ["s3:ListBucket"], Resource = [aws_s3_bucket.documents.arn] },
-      { Effect = "Allow", Action = ["kms:Decrypt"], Resource = [aws_kms_key.main.arn] },
+      # Decrypt: documents and the onboarding readings queue. GenerateDataKey: sending to that queue.
+      { Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = [aws_kms_key.main.arn] },
       {
         Effect   = "Allow", Action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"],
         Resource = [module.document_queue["document-reads"].queue.arn]

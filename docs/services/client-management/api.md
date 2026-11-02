@@ -23,6 +23,13 @@ Existing Client and Account routes stay under `/api/v1`: `POST|GET /api/v1/clien
 `GET /api/v1/accounts/{accountId}`, `DELETE /api/v1/accounts/{accountId}`, and
 `GET /api/v1/clients/{clientId}/accounts`.
 
+### NRIC/FIN on clients
+
+- `POST /api/v1/clients` requires `nric`. Spaces and case don't matter. A missing value gets `400` with field error "nric is required"; a bad format or check letter gets "nric must be a valid NRIC or FIN".
+- `PUT /api/v1/clients/{clientId}` takes an optional `nric`. Absent or null keeps the recorded one, so an older frontend's edit can't wipe it. A different valid number replaces it and resets verification, like any profile change.
+- A number already held by a client in the legal entity, deleted clients included, gets `409` "a client with this NRIC/FIN already exists in this legal entity".
+- Client responses and lists carry `nricMasked`: `*****567D`, or `null` when none is recorded. No response, error or audit record carries the full number. See [NRIC/FIN handling](README.md#nricfin-handling).
+
 ### Client notes
 
 ```http

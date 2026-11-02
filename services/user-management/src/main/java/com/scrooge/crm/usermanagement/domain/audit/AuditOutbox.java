@@ -81,6 +81,10 @@ public class AuditOutbox {
     @Column(name = "correlation_id", nullable = false, updatable = false, length = 128)
     private String correlationId;
 
+    /** Null for the events that carry no reason code. */
+    @Column(name = "reason_code", updatable = false, length = 80)
+    private String reasonCode;
+
     // Breaks the rule that domain imports only Spring Data, Jakarta Persistence,
     // Jakarta Validation and Spring's @Service/@Transactional. Reason: the column is
     // jsonb and Jakarta Persistence has no portable JSON type code, so without this
@@ -163,6 +167,7 @@ public class AuditOutbox {
         outbox.outcome = event.outcome();
         outbox.occurredAt = event.occurredAt();
         outbox.correlationId = event.correlationId().value();
+        outbox.reasonCode = event.reasonCode();
         outbox.payload = event.payload().json();
         outbox.status = AuditOutboxStatus.PENDING;
         outbox.attemptCount = 0;
@@ -182,7 +187,7 @@ public class AuditOutbox {
      */
     public AuditEvent asEvent() {
         return new AuditEvent(eventId, action, outcome, actorUserId, targetUserId, occurredAt,
-                new CorrelationId(correlationId), AuditPayload.stored(payload), contentDigest);
+                new CorrelationId(correlationId), AuditPayload.stored(payload), contentDigest, reasonCode);
     }
 
     /**
@@ -346,6 +351,10 @@ public class AuditOutbox {
 
     public String correlationId() {
         return correlationId;
+    }
+
+    public String reasonCode() {
+        return reasonCode;
     }
 
     public AuditOutboxStatus status() {

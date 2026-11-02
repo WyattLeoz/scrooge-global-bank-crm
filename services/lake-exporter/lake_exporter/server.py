@@ -34,12 +34,16 @@ shared in-memory tables, which are reloaded when a new export lands.
 """
 import hashlib
 import json
+import os
 import secrets
+import socket
+import ssl
+import tempfile
 import threading
 import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -679,9 +683,70 @@ def handler(app):
     return Handler
 
 
+def tls_context():
+    """A TLS 1.2+ server context with a new EC P-256 key and self-signed certificate, made at each start.
+
+    The internal load balancer does not check target certificates, so this only has to exist. The PEM is
+    written to a private temporary directory (0700, file 0600) just long enough to load, then deleted.
+    """
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "lake-agent.alb-target")])
+    now = datetime.now(timezone.utc)
+    certificate = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+                   .serial_number(x509.random_serial_number())
+                   .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(days=825))
+                   .sign(key, hashes.SHA256()))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2  # the load balancer's target policy offers nothing newer
+    with tempfile.TemporaryDirectory(prefix="alb-tls-") as directory:
+        path = os.path.join(directory, "alb.pem")
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as pem:
+            pem.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                        serialization.NoEncryption()))
+            pem.write(certificate.public_bytes(serialization.Encoding.PEM))
+        context.load_cert_chain(path)
+    return context
+
+
+class TLSServer(ThreadingHTTPServer):
+    """HTTPS for the internal load balancer. Each connection's handshake runs in its own request thread,
+    not in the accepting loop, so a slow or stalled client cannot hold up everyone else's connections."""
+
+    handshake_timeout = 10
+
+    def __init__(self, address, handler_class, context):
+        self.context = context
+        super().__init__(address, handler_class)
+
+    def finish_request(self, request, client_address):
+        request.settimeout(self.handshake_timeout)
+        try:
+            connection = self.context.wrap_socket(request, server_side=True)
+        except (ssl.SSLError, OSError):  # not TLS, a scanner, or gone: drop it quietly
+            return
+        try:
+            connection.settimeout(None)  # as on the plain port once the handshake is done
+            self.RequestHandlerClass(connection, client_address, self)
+        finally:
+            try:
+                connection.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+            connection.close()
+
+
 def serve(env, converse=None):
     app = App(env, converse)
     port = int(env.get("PORT", "8090"))
     server = ThreadingHTTPServer(("0.0.0.0", port), handler(app))
+    if env.get("TLS_PORT"):
+        secure = TLSServer(("0.0.0.0", int(env["TLS_PORT"])), handler(app), tls_context())
+        threading.Thread(target=secure.serve_forever, name="lake-agent-tls", daemon=True).start()
+        print(f"Lake agent HTTPS for the load balancer on :{secure.server_address[1]}", flush=True)
     print(f"Lake agent on :{port}, data as of {app.lake.version}", flush=True)
     server.serve_forever()

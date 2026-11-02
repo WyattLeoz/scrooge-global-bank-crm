@@ -64,7 +64,8 @@ public final class OnboardingChecks {
         OnboardingDocumentExtraction doc,
         String clientFullName,
         LocalDate clientDob,
-        LocalDate today
+        LocalDate today,
+        NricEvidence nric
     ) {
         List<Check> checks = new ArrayList<>();
 
@@ -118,6 +119,9 @@ public final class OnboardingChecks {
         } else {
             checks.add(new Check("expiry", "Document Expiry", Outcome.UNKNOWN, "Document has no expiry date"));
         }
+
+        // Rule: nric. Anything short of a matching number is held for a person to review.
+        checks.add((nric == null ? NricEvidence.none() : nric).check());
 
         checks.add(warningsCheck(doc));
         return List.copyOf(checks);
@@ -209,9 +213,10 @@ public final class OnboardingChecks {
         LocalDate clientDob,
         String clientAddress,
         String clientPostalCode,
-        LocalDate today
+        LocalDate today,
+        NricEvidence nric
     ) {
-        List<Check> idChecks = checkIdentityDocument(idDoc, clientFullName, clientDob, today);
+        List<Check> idChecks = checkIdentityDocument(idDoc, clientFullName, clientDob, today, nric);
         List<Check> addressChecks = checkAddressDocument(addressDoc, clientFullName, clientAddress, clientPostalCode, today);
 
         boolean idPass = idDoc != null && idChecks.stream().allMatch(c -> c.outcome() == Outcome.PASS);

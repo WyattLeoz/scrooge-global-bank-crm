@@ -56,10 +56,23 @@ The Spring Boot application keeps API, domain and infrastructure code together a
 CRM users cannot create, modify, or delete transactions; the external source is
 authoritative for transaction content.
 
+## NRIC/FIN handling
+
+Every new client has a Singapore NRIC or FIN. It identifies the client and matches their identity card; it is never used to authenticate anyone.
+
+- **Validation** ([`Nric`](../../../services/client-management/src/main/java/com/scrooge/crm/clientmanagement/domain/client/Nric.java)): spaces are removed and letters upper-cased. The value must be S, T, F, G or M, seven digits and the right check letter (the de-facto algorithm, as SAP note 2572734 documents it). The leading digits are not checked against the birth year, which they follow only for citizens registered at birth from 1968.
+- **Storage:** the full number is kept only encrypted, with AES-256-GCM under the client payload key (`CRM_CRYPTO_SECRET_KEY`). The ciphertext is bound to its row by the associated data `client-nric:v1:<legalEntityId>:<clientId>`, so a copy decrypts nowhere else. Beside it are an HMAC-SHA256 of `<legalEntityId>:<number>` under a separate key, `CRM_NRIC_INDEX_KEY`, and the last four characters. Without that key the roughly 5×10⁷ possible numbers could be hashed in seconds, so it lives only in Secrets Manager and the task's environment.
+- **Uniqueness:** one client per number in a legal entity, soft-deleted clients included, as for email and phone. A second one gets `409` "a client with this NRIC/FIN already exists in this legal entity". The unique index from V34 catches races.
+- **What leaves the service:** requests send `nric`, which is required on create and optional on update (absent means unchanged). Responses carry only `nricMasked` (`*****567D`, or null when none is recorded). Errors never repeat the value, `Nric.toString()` is the mask, and audit records hold the mask under "NRIC/FIN". A change is audited even when the last four characters stay the same. The lake exporter's column grants leave the NRIC columns out.
+- **What masking achieves:** it limits what a screen shows, and that's all. The mask and a date of birth narrow the number to a handful of candidates, and an Agent who opens the uploaded card sees it in full.
+- **Clients created before V33** have no number and show "Not recorded". The owning Agent adds it on the next edit; until then the document check below is "can't tell".
+- **Legal basis:** PDPC's *Advisory Guidelines on the PDPA for NRIC and other National Identification Numbers* allow collecting an NRIC number where the law requires it. MAS Notice 626 requires a bank to identify its customers, including their identification number, and to keep those records after the relationship ends. PDPC and CSA have also told organisations to stop using full or partial NRIC numbers to authenticate people by 31 December 2026. This service uses the number only to identify and match.
+
 ## Onboarding document checks
 
 A new client's identity document and proof of address are read by the [document reader](../document-reader/api.md), and fixed rules in [`OnboardingChecks`](../../../services/client-management/src/main/java/com/scrooge/crm/clientmanagement/domain/onboarding/OnboardingChecks.java) check them against the profile. The client is approved automatically only when every check passes.
 
+- The identity document gets an **NRIC/FIN Match** check. The reader returns the number it read from an identity card. Client Management hashes it at once with the client's legal entity and keeps only that hash, the last four characters and the reader's status on the document. If the hash equals the client's, the check passes, with masked evidence such as "*****567D matches the client's record". A different number fails it. The check is "can't tell" when the client has no number recorded, when no number was read (a passport, the back of a card, or an unreadable image), or when the number read has the wrong check letter. "Can't tell" holds the client for manual review.
 - Each document also gets a **Reader Warnings** check. It passes when the reader flagged nothing. When it flagged something (text addressed to the checker, one side of an ID card, impossible or future dates), it is "can't tell", with the reason. The client is then held for an agent to review, whatever the other checks found.
 - The checks say what a document shows, not that it is genuine.
 

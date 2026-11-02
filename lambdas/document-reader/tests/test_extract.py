@@ -163,3 +163,47 @@ class Warnings(unittest.TestCase):
         self.assertEqual(self.reading(dateOfBirth="1990-05-04", issueDate="2020-01-01", expiryDate="2030-01-01")["warnings"], [])
         self.assertEqual(extract.date_warnings({"dateOfBirth": None, "issueDate": "2026-11-02", "expiryDate": None,
                                                 "periodFrom": None, "periodTo": None}, today=date(2026, 11, 1)), {"FUTURE_DATE"})
+
+
+ID_CARD = {"kind": "ID_CARD", "names": ["Tan Wei Ming"], "dateOfBirth": "1990-05-21", "identityNumber": "s 1234567 d",
+           "notes": ["Card no. S1234567D"], "foundAt": {"identityNumber": "front, top right", "names": "front"}}
+
+
+class OnboardingReadTest(unittest.TestCase):
+
+    def test_case_desk_reading_never_asks_for_or_keeps_an_identity_number(self):
+        model = Scripted(json.dumps(ID_CARD))
+        reading = extract.read(model, b"x", "image/png")
+        self.assertIn("Never write an identity card or passport number.", model.asked[0][0])
+        self.assertNotIn("identityNumber", model.asked[0][0])
+        self.assertNotIn("identityNumber", reading)
+        self.assertNotIn("1234567", json.dumps(reading))
+
+    def test_an_identity_card_number_is_checked_and_kept_out_of_the_reading(self):
+        model = Scripted(json.dumps(ID_CARD))
+        reading, identity = extract.read_onboarding(model, b"x", "image/png")
+        self.assertIn('"identityNumber"', model.asked[0][0])
+        self.assertIn("never write a passport number", model.asked[0][0])
+        self.assertEqual(identity, ("READ", "S1234567D"))
+        self.assertNotIn("identityNumber", reading)
+        self.assertNotIn("1234567", json.dumps(reading), "the reading stays masked")
+        self.assertEqual(reading["notes"], ["Card no. S****567D"])
+        self.assertEqual(reading["names"], ["Tan Wei Ming"])
+
+    def test_a_misread_check_letter_is_reported_without_the_number(self):
+        model = Scripted(json.dumps({**ID_CARD, "identityNumber": "S1234567A"}))
+        self.assertEqual(extract.read_onboarding(model, b"x", "image/png")[1], ("INVALID_CHECKSUM", None))
+
+    def test_no_number_on_the_card_is_not_found(self):
+        for value in (None, "", "unreadable", 1234567):
+            with self.subTest(value):
+                model = Scripted(json.dumps({**ID_CARD, "identityNumber": value}))
+                self.assertEqual(extract.read_onboarding(model, b"x", "image/png")[1], ("NOT_FOUND", None))
+
+    def test_a_passport_number_is_never_kept_even_when_the_model_writes_one(self):
+        passport = {**ID_CARD, "kind": "PASSPORT", "identityNumber": "S1234567D"}
+        reading, identity = extract.read_onboarding(Scripted(json.dumps(passport)), b"x", "image/png")
+        self.assertEqual(identity, ("NOT_FOUND", None))
+        self.assertNotIn("1234567", json.dumps(reading))
+        bill = {**BILL, "identityNumber": "S1234567D"}
+        self.assertEqual(extract.read_onboarding(Scripted(json.dumps(bill)), b"x", "image/png")[1], ("NOT_FOUND", None))

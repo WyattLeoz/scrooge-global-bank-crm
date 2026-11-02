@@ -4,6 +4,11 @@ Each SQS message names one file in the documents bucket: an S3 "object created" 
 service asks for a file to be read again. The file is read with Bedrock and the result is sent to the readings
 queue, keyed by the file's S3 key. Files hold client data, so only failure types are logged, never content.
 
+Client onboarding files (keys under onboarding/ or clients/) are read for their NRIC/FIN as well: the result carries
+identityNumber (the normalised number, or null) and identityNumberStatus (READ, NOT_FOUND or INVALID_CHECKSUM) at its
+top level, outside extraction, which stays masked. Client Management hashes the number on receipt. Case Desk files
+never get these fields, and the number is never logged.
+
 A Bedrock outage, throttling, timeout or lost connection leaves the message on the queue to be tried again (and,
 after a few tries, in its dead-letter queue). Anything else gets a result saying the file was not read, so the asker
 is never left waiting; that includes a file that is no longer stored.
@@ -27,6 +32,8 @@ TRANSIENT = {"ThrottlingException", "ServiceUnavailableException", "ModelNotRead
 TRANSIENT_ERRORS = {"ReadTimeoutError", "ConnectTimeoutError", "EndpointConnectionError", "ConnectionClosedError"}
 GONE = {"NoSuchKey", "404"}
 GONE_DETAIL = "The file is no longer stored. Read it again to copy it in from the email."
+# Keys of client onboarding documents, the only ones read for an NRIC/FIN.
+ONBOARDING_PREFIXES = ("onboarding/", "clients/")
 # One model call waits at most this long, and is tried twice; two calls (an answer asked for again) stay within the
 # Lambda's timeout in Terraform.
 READ_TIMEOUT_SECONDS = 60
@@ -66,7 +73,7 @@ def process(event, s3, model, sqs, readings_queue_url, model_id):
             for bucket, key in files(record["body"]):
                 result = read_file(s3, model, bucket, key, model_id)
                 dest = target_queue
-                if (key.startswith("onboarding/") or key.startswith("clients/")) and os.environ.get("ONBOARDING_READINGS_QUEUE_URL"):
+                if key.startswith(ONBOARDING_PREFIXES) and os.environ.get("ONBOARDING_READINGS_QUEUE_URL"):
                     dest = os.environ["ONBOARDING_READINGS_QUEUE_URL"]
                 sqs.send_message(QueueUrl=dest, MessageBody=json.dumps(result))
         except (ValueError, KeyError) as error:
@@ -98,6 +105,20 @@ def files(body):
 def read_file(s3, model, bucket, key, model_id):
     result = {"bucket": bucket, "key": key, "model": model_id,
               "readAt": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    if not key.startswith(ONBOARDING_PREFIXES):
+        return read_into(result, s3, model, bucket, key, model_id, extract.read)
+    # Not READ unless a valid number was read; a file that could not be read at all has none to compare.
+    result.update(identityNumber=None, identityNumberStatus="NOT_FOUND")
+
+    def onboarding(model, content, mime_type):
+        reading, (status, number) = extract.read_onboarding(model, content, mime_type)
+        result.update(identityNumber=number, identityNumberStatus=status)
+        return reading
+
+    return read_into(result, s3, model, bucket, key, model_id, onboarding)
+
+
+def read_into(result, s3, model, bucket, key, model_id, reader):
     try:
         head = s3.head_object(Bucket=bucket, Key=key)
     except Exception as error:  # noqa: BLE001
@@ -116,7 +137,8 @@ def read_file(s3, model, bucket, key, model_id):
         log.warning("file contents do not match its type %s", mime_type)
         return {**result, "status": "UNSUPPORTED", "detail": why_not}
     try:
-        return {**result, "status": "READ", "extraction": extract.read(model, content, mime_type)}
+        extraction = reader(model, content, mime_type)
+        return {**result, "status": "READ", "extraction": extraction}
     except extract.Unusable:
         log.warning("document reading by %s was unusable twice", model_id)
         return {**result, "status": "FAILED", "detail": "The document could not be read. Try again, or check it by eye."}

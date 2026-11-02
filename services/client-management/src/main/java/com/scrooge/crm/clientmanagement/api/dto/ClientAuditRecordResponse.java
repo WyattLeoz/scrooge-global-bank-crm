@@ -51,6 +51,7 @@ public record ClientAuditRecordResponse(
         Map.entry("state", "State"),
         Map.entry("country", "Country"),
         Map.entry("postalCode", "Postal Code"),
+        Map.entry("nric", "NRIC/FIN"),
         Map.entry("verificationStatus", "Verification Status"),
         Map.entry("result", "Review Result"),
         Map.entry("reasonCode", "Reason Code")

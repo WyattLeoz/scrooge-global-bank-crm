@@ -1,8 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { API_MODE, ApiError, newId, onSessionInvalid, setAccessToken } from '@/api/http';
+import { API_MODE, ApiError, getRuntimeConfig, newId, onSessionInvalid, setAccessToken } from '@/api/http';
+import { joinUrl } from '@/api/url';
 import type { CrmUser } from '@/api/types';
 import { userManagement } from '@/api/userManagement';
+import { PAGE_HIDDEN_PATH, watchPageHide } from './pageHide';
 import { identityProvider, type SignInOutcome, type Tokens } from './provider';
 
 const TOKEN_KEY = 'precision-ledger-tokens';
@@ -76,6 +78,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [clearLocal, storeTokens]);
 
   useEffect(() => onSessionInvalid(() => clearLocal('expired')), [clearLocal]);
+
+  useEffect(() => {
+    if (state.status !== 'signedIn' || API_MODE === 'mock' || typeof window === 'undefined') return;
+    return watchPageHide(window, () => tokensRef.current?.accessToken ?? null, joinUrl(getRuntimeConfig().apiBaseUrl, PAGE_HIDDEN_PATH));
+  }, [state.status]);
 
   // Token refresh keeps the access token valid but never counts as user activity;
   // the server alone decides when the CRM session ends.

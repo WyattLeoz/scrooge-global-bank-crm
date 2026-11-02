@@ -157,5 +157,56 @@ class ProcessTest(unittest.TestCase):
         self.assertEqual(sent, [])
 
 
+
+ID_CARD = json.dumps({"kind": "ID_CARD", "names": ["Tan Wei Ming"], "identityNumber": "S1234567D",
+                      "notes": ["S1234567D"]})
+
+
+class IdentityNumberTest(unittest.TestCase):
+
+    def run_batch(self, key, model, content=(PNG, "image/png")):
+        sqs = FakeSqs()
+        with self.assertLogs(level="DEBUG") as logs:
+            handler.log.debug("captured")  # assertLogs needs at least one record
+            response = handler.process(batch(json.dumps({"bucket": "docs", "key": key})), FakeS3({key: content}), model, sqs,
+                                       "readings-url", "test-model")
+        self.assertEqual(response, {"batchItemFailures": []})
+        self.assertNotIn("1234567", "\n".join(logs.output), "the number is never logged")
+        return sqs.sent[0][1]
+
+    def test_onboarding_and_client_files_carry_the_number_beside_a_masked_extraction(self):
+        for key in ("onboarding/client1/doc-1", "clients/client1/doc-2"):
+            with self.subTest(key):
+                sent = self.run_batch(key, lambda system, content: ID_CARD)
+                self.assertEqual(sent["status"], "READ")
+                self.assertEqual(sent["identityNumber"], "S1234567D")
+                self.assertEqual(sent["identityNumberStatus"], "READ")
+                self.assertNotIn("1234567", json.dumps(sent["extraction"]))
+                self.assertNotIn("identityNumber", sent["extraction"])
+
+    def test_a_misread_number_is_reported_by_status_alone(self):
+        misread = json.dumps({**json.loads(ID_CARD), "identityNumber": "S1234567A"})
+        sent = self.run_batch("onboarding/client1/doc-1", lambda system, content: misread)
+        self.assertEqual((sent["identityNumber"], sent["identityNumberStatus"]), (None, "INVALID_CHECKSUM"))
+
+    def test_an_onboarding_file_that_could_not_be_read_has_no_number(self):
+        sent = self.run_batch("onboarding/client1/doc-1", lambda system, content: "no json")
+        self.assertEqual(sent["status"], "FAILED")
+        self.assertEqual((sent["identityNumber"], sent["identityNumberStatus"]), (None, "NOT_FOUND"))
+
+    def test_case_desk_files_never_get_identity_fields(self):
+        prompts = []
+
+        def model(system, content):
+            prompts.append(system)
+            return ID_CARD
+
+        sent = self.run_batch("cases/c1/a1", model)
+        self.assertNotIn("identityNumber", sent)
+        self.assertNotIn("identityNumberStatus", sent)
+        self.assertNotIn("1234567", json.dumps(sent))
+        self.assertNotIn("identityNumber", prompts[0])
+
+
 if __name__ == "__main__":
     unittest.main()

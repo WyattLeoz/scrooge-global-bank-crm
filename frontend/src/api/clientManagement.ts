@@ -1,4 +1,4 @@
-import { API_MODE, request } from './http';
+import { request } from './http';
 import type {
   AddClientNoteRequest,
   ClientNoteListResponse,
@@ -14,7 +14,7 @@ import type {
   ClientAuditRecord,
   ClientLifecycle,
   ClientPage,
-  ClientProfile,
+  ClientProfileInput,
   ClientDocumentResponse,
   CreateVerificationLinkResponse,
   ImportRejectionPage,
@@ -50,21 +50,14 @@ export const clientManagement = {
     request<{ transferredCount: number }>('/api/v1/client-reassignments', { method: 'POST', body, idempotencyKey, userInitiated: true }),
   list: (query: ClientQuery) => request<ClientPage>('/api/v1/clients', { query: { ...query } }),
   get: (clientId: string) => request<Client>(`/api/v1/clients/${clientId}`),
-  create: (body: ClientProfile) => request<Client>('/api/v1/clients', { method: 'POST', body, userInitiated: true }),
-  update: (clientId: string, body: ClientProfile, recordVersion: number) =>
+  create: (body: ClientProfileInput) => request<Client>('/api/v1/clients', { method: 'POST', body, userInitiated: true }),
+  update: (clientId: string, body: ClientProfileInput, recordVersion: number) =>
     request<Client>(`/api/v1/clients/${clientId}`, {
       method: 'PUT',
       body: { ...body, recordVersion },
       userInitiated: true,
     }),
-  verify: async (clientId: string, nric: string, profileVersion: number) => {
-    if (API_MODE === 'mock') {
-      return request<Client>(`/api/v1/clients/${clientId}/verify`, {
-        method: 'POST',
-        body: { nric, profileVersion },
-        userInitiated: true,
-      });
-    }
+  verify: async (clientId: string, profileVersion: number) => {
     const idempotencyKey = crypto.randomUUID();
     await request<unknown>(`/api/v1/clients/${clientId}/verification-reviews`, {
       method: 'POST',

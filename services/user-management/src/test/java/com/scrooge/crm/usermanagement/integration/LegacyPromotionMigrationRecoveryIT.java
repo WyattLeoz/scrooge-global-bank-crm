@@ -28,7 +28,9 @@ class LegacyPromotionMigrationRecoveryIT {
         try (var files = Files.list(migrations)) {
             for (Path migration : files.toList()) {
                 String name = migration.getFileName().toString();
-                if (name.equals("V11__allow_multiple_root_admins.sql")) {
+                // The pre-main branch history ended at its V12 (main's V13); later migrations were
+                // never part of it.
+                if (name.equals("V11__allow_multiple_root_admins.sql") || version(name) > 13) {
                     continue;
                 }
                 name = name.replace("V12__add_promotion", "V11__add_promotion")
@@ -71,6 +73,13 @@ class LegacyPromotionMigrationRecoveryIT {
 
     private Flyway configured(String location) {
         return Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                .locations(location).defaultSchema("user_management").schemas("user_management").load();
+                .locations(location).defaultSchema("user_management").schemas("user_management")
+                // The recovery concerns history up to main's V13 (the legacy copy ends at its V12);
+                // later migrations are upgrades that SchemaMigrationIT covers.
+                .target(location.startsWith("classpath:") ? "13" : "latest").load();
+    }
+
+    private static int version(String migration) {
+        return Integer.parseInt(migration.substring(1, migration.indexOf("__")));
     }
 }

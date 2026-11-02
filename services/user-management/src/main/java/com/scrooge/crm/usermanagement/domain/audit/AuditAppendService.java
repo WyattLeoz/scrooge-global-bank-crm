@@ -148,7 +148,7 @@ public class AuditAppendService {
 
         Instant now = clock.instant();
         return appendInCurrentTransaction(
-                idempotencyKey, action, outcome, actorUserId, targetUserId, now, now, correlationId, payload);
+                idempotencyKey, action, outcome, actorUserId, targetUserId, now, now, correlationId, null, payload);
     }
 
     /**
@@ -178,7 +178,36 @@ public class AuditAppendService {
             AuditPayload payload) {
 
         return appendInCurrentTransaction(idempotencyKey, action, outcome, actorUserId, targetUserId,
-                occurredAt, clock.instant(), correlationId, payload);
+                occurredAt, clock.instant(), correlationId, null, payload);
+    }
+
+    /**
+     * As {@link #appendOccurredAt(AuditIdempotencyKey, AuditAction, AuditOutcome, UUID, UUID, Instant,
+     * CorrelationId, AuditPayload)}, for an event that says why with a reason code.
+     *
+     * <p>Exists for {@link AuditAction#LOGIN_FAILED}, dated at Cognito's evaluation of the attempt,
+     * and {@link AuditAction#SESSION_ENDED}, dated at the session's true end rather than at the
+     * sweep that noticed it.
+     *
+     * @param reasonCode an uppercase code such as {@code PASSWORD_INCORRECT}; part of the content a
+     *        replay must match
+     * @throws AuditAppendConflictException if the key already holds different content
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public AuditOutbox appendOccurredAt(
+            AuditIdempotencyKey idempotencyKey,
+            AuditAction action,
+            AuditOutcome outcome,
+            UUID actorUserId,
+            UUID targetUserId,
+            Instant occurredAt,
+            CorrelationId correlationId,
+            String reasonCode,
+            AuditPayload payload) {
+
+        Objects.requireNonNull(reasonCode, "reasonCode must not be null");
+        return appendInCurrentTransaction(idempotencyKey, action, outcome, actorUserId, targetUserId,
+                occurredAt, clock.instant(), correlationId, reasonCode, payload);
     }
 
     /**
@@ -206,7 +235,7 @@ public class AuditAppendService {
         }
         Instant now = clock.instant();
         return appendInCurrentTransaction(
-                idempotencyKey, action, outcome, actorUserId, targetUserId, now, now, correlationId, payload);
+                idempotencyKey, action, outcome, actorUserId, targetUserId, now, now, correlationId, null, payload);
     }
 
     /**
@@ -223,6 +252,7 @@ public class AuditAppendService {
             Instant occurredAt,
             Instant createdAt,
             CorrelationId correlationId,
+            String reasonCode,
             AuditPayload payload) {
 
         Objects.requireNonNull(idempotencyKey, "idempotencyKey must not be null");
@@ -238,7 +268,7 @@ public class AuditAppendService {
         Optional<AuditOutbox> existing = outbox.findByIdempotencyKey(idempotencyKey.value());
         if (existing.isPresent()) {
             AuditOutbox recorded = existing.get();
-            requireMatchingContent(recorded, action, outcome, actorUserId, targetUserId, payload);
+            requireMatchingContent(recorded, action, outcome, actorUserId, targetUserId, reasonCode, payload);
             // Deliberately no fresh event ID and no fresh digest. The retry must converge on
             // the stored event ID, because that is what the final audit store keys on.
             return recorded;
@@ -253,7 +283,8 @@ public class AuditAppendService {
         Instant created = createdAt.truncatedTo(ChronoUnit.MICROS);
 
         AuditEvent event = AuditEvent.of(
-                UUID.randomUUID(), action, outcome, actorUserId, targetUserId, occurred, correlationId, payload);
+                UUID.randomUUID(), action, outcome, actorUserId, targetUserId, occurred, correlationId, reasonCode,
+                payload);
 
         // An ordinary append passes one clock reading as both times, so they cannot disagree.
         // AuditOutbox.pending makes nextAttemptAt the occurrence time, so the row is
@@ -281,6 +312,7 @@ public class AuditAppendService {
             AuditOutcome outcome,
             UUID actorUserId,
             UUID targetUserId,
+            String reasonCode,
             AuditPayload payload) {
 
         AuditEvent asIfFirstAttempt = AuditEvent.of(
@@ -291,6 +323,7 @@ public class AuditAppendService {
                 targetUserId,
                 existing.occurredAt(),
                 new CorrelationId(existing.correlationId()),
+                reasonCode,
                 payload);
 
         if (!asIfFirstAttempt.contentDigest().equals(existing.contentDigest())) {

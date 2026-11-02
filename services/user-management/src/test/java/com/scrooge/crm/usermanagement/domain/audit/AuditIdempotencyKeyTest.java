@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class AuditIdempotencyKeyTest {
@@ -115,7 +116,30 @@ class AuditIdempotencyKeyTest {
     }
 
     @Test
-    void theOnlyWaysToObtainAKeyAreTheTwoNaturalKeyFactories() {
+    void aFailedSignInIsKeyedByCognitosEventIdReadably() {
+        assertThat(AuditIdempotencyKey.forSignInEvent("a1b2c3d4-5678-90ab-cdef-EXAMPLE11111").value())
+                .isEqualTo("login-failed:a1b2c3d4-5678-90ab-cdef-EXAMPLE11111");
+        assertThat(AuditIdempotencyKey.forSignInEvent("e-1")).isEqualTo(AuditIdempotencyKey.forSignInEvent("e-1"));
+    }
+
+    @Test
+    void aSignInEventIdThatIsMissingOddOrTooLongIsRejected() {
+        assertThatIllegalArgumentException().isThrownBy(() -> AuditIdempotencyKey.forSignInEvent(null));
+        assertThatIllegalArgumentException().isThrownBy(() -> AuditIdempotencyKey.forSignInEvent(""));
+        assertThatIllegalArgumentException().isThrownBy(() -> AuditIdempotencyKey.forSignInEvent("a b"));
+        assertThatIllegalArgumentException().isThrownBy(() -> AuditIdempotencyKey.forSignInEvent("e".repeat(120)));
+    }
+
+    @Test
+    void aSessionEndIsKeyedBySessionId() {
+        UUID sessionId = UUID.fromString("6f1c1f9e-0d7f-4c55-8a51-0f2b8f1f3c11");
+        assertThat(AuditIdempotencyKey.forSessionEnd(sessionId).value())
+                .isEqualTo("session-ended:6f1c1f9e-0d7f-4c55-8a51-0f2b8f1f3c11");
+        assertThatNullPointerException().isThrownBy(() -> AuditIdempotencyKey.forSessionEnd(null));
+    }
+
+    @Test
+    void theOnlyWaysToObtainAKeyAreTheNaturalKeyFactories() {
         // A key derived from a freshly generated value would satisfy the unique
         // constraint while providing no idempotency at all, so no such factory exists.
         // Asserting on the public static surface makes reintroducing one — the easy
@@ -126,7 +150,7 @@ class AuditIdempotencyKeyTest {
                 .filteredOn(method -> Modifier.isStatic(method.getModifiers())
                         && Modifier.isPublic(method.getModifiers()))
                 .extracting(Method::getName)
-                .containsExactlyInAnyOrder("forRequest", "forSession");
+                .containsExactlyInAnyOrder("forRequest", "forSession", "forSignInEvent", "forSessionEnd");
     }
 
     private static SessionIdentity session(String subject, String originJti) {

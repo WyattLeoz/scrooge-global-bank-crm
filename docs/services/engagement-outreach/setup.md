@@ -81,6 +81,7 @@ start without them.
 | `CRM_OUTREACH_DEMO_SEED` | true | Load the demo seed at startup (demo mode only) |
 | `CRM_OUTREACH_SHUTDOWN_TIMEOUT` | 20s | Graceful shutdown: how long in-flight requests get to finish |
 | `SERVER_PORT` | 8080 | 8086 for local runs |
+| `CRM_ALB_TLS_PORT` | unset | The load balancer's HTTPS port (8443 on dev); the image makes a self-signed certificate at start. Leave unset locally |
 | `CRM_OUTREACH_USER_MANAGEMENT_BASE_URL` … `CRM_OUTREACH_AUDIT_KEY` | **required in integrated mode** | See [integrated mode](#integrated-mode-configuration) |
 
 The event dispatcher's settings (`crm.outreach.events.*`: dispatch on, batch 50, 10 attempts, 60 s

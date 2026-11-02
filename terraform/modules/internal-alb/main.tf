@@ -24,6 +24,16 @@ resource "aws_vpc_security_group_egress_rule" "ingress" {
   to_port                      = 8080
 }
 
+# The ALB reaches each service over HTTPS on 8443, with a certificate the task makes when it starts. The
+# 8080 rule stays until the HTTP target groups are retired in a later change.
+resource "aws_vpc_security_group_egress_rule" "ingress_tls" {
+  security_group_id            = aws_security_group.ingress.id
+  referenced_security_group_id = var.application_security_group_id
+  ip_protocol                  = "tcp"
+  from_port                    = 8443
+  to_port                      = 8443
+}
+
 resource "aws_lb" "main" {
   name               = var.name
   internal           = true
@@ -63,13 +73,48 @@ resource "aws_lb_target_group" "service" {
 
 }
 
+# HTTPS to the task. The ALB does not validate target certificates, so the task's self-signed one is
+# enough; with no HTTPS listener the ALB offers TLS 1.2 to targets.
+resource "aws_lb_target_group" "service_tls" {
+  for_each             = var.services
+  name_prefix          = "crmt-"
+  port                 = 8443
+  protocol             = "HTTPS"
+  target_type          = "ip"
+  vpc_id               = var.vpc_id
+  deregistration_delay = 30
+  health_check {
+    protocol = "HTTPS"
+    path     = "/actuator/health/readiness"
+    matcher  = "200"
+  }
+
+}
+
+locals {
+  # Every rule forwards to both groups by weight, so both stay associated with the load balancer, which
+  # ECS requires of every target group a service registers with. Only the active one gets traffic.
+  tls_weight  = var.target_protocol == "https" ? 1 : 0
+  http_weight = 1 - local.tls_weight
+  active      = var.target_protocol == "https" ? aws_lb_target_group.service_tls : aws_lb_target_group.service
+}
+
 resource "aws_lb_listener_rule" "service" {
   for_each     = var.services
   listener_arn = aws_lb_listener.main.arn
   priority     = var.routes[each.key].priority
   action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.service[each.key].arn
+    type = "forward"
+    forward {
+      target_group {
+        arn    = aws_lb_target_group.service[each.key].arn
+        weight = local.http_weight
+      }
+      target_group {
+        arn    = aws_lb_target_group.service_tls[each.key].arn
+        weight = local.tls_weight
+      }
+    }
   }
 
   condition {
@@ -89,8 +134,17 @@ resource "aws_lb_listener_rule" "additional" {
   listener_arn = aws_lb_listener.main.arn
   priority     = each.value.priority
   action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.service[each.value.service].arn
+    type = "forward"
+    forward {
+      target_group {
+        arn    = aws_lb_target_group.service[each.value.service].arn
+        weight = local.http_weight
+      }
+      target_group {
+        arn    = aws_lb_target_group.service_tls[each.value.service].arn
+        weight = local.tls_weight
+      }
+    }
   }
   condition {
     path_pattern {
@@ -103,8 +157,17 @@ resource "aws_lb_listener_rule" "current_user" {
   listener_arn = aws_lb_listener.main.arn
   priority     = 21
   action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.service["user-management"].arn
+    type = "forward"
+    forward {
+      target_group {
+        arn    = aws_lb_target_group.service["user-management"].arn
+        weight = local.http_weight
+      }
+      target_group {
+        arn    = aws_lb_target_group.service_tls["user-management"].arn
+        weight = local.tls_weight
+      }
+    }
   }
   condition {
     path_pattern {

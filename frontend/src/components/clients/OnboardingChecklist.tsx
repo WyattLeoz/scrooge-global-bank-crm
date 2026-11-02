@@ -53,21 +53,12 @@ export function OnboardingChecklist({
               title: 'Identity verification',
               description: approved
                 ? 'Client identity has been approved.'
-                : client.verificationStatus === 'REJECTED'
-                  ? 'Resolve the recorded identity mismatch before continuing.'
-                  : 'Review identity evidence and record your verification decision.',
+                : 'Review identity evidence and record your verification decision.',
               done: approved,
-              action: (
-                <div className="flex flex-wrap gap-2">
-                  <ButtonLink size="sm" to={`/app/cases/verification?client=${client.clientId}`}>
-                    Analyse NRIC
-                  </ButtonLink>
-                  {!approved && (
-                    <Button size="sm" onClick={onVerify}>
-                      Verify client
-                    </Button>
-                  )}
-                </div>
+              action: !approved && (
+                <Button size="sm" onClick={onVerify}>
+                  Verify client
+                </Button>
               ),
             },
             {
@@ -98,7 +89,7 @@ export function OnboardingChecklist({
               <div>
                 <h3 className="text-sm font-semibold">{step.title}</h3>
                 <p className="mt-1 text-xs leading-5 text-ink-secondary">{step.description}</p>
-                <div className="mt-3">{step.action}</div>
+                {step.action && <div className="mt-3">{step.action}</div>}
               </div>
             </div>
           ))}

@@ -128,7 +128,7 @@ public record CanonicalAuditEvent(
         String actor = event.actorUserId() == null ? "SYSTEM" : event.actorUserId().toString();
         return create(event.eventId(), event.eventId().toString(), AuditSourceService.USER_MANAGEMENT,
                 legalEntityId, event.correlationId().value(), actor, event.targetUserId(), null, null, null,
-                event.action().name(), event.outcome(), null, event.occurredAt(),
+                event.action().name(), event.outcome(), event.reasonCode(), event.occurredAt(),
                 new CanonicalAuditPayload.Sanitized(event.payload().json()));
     }
 

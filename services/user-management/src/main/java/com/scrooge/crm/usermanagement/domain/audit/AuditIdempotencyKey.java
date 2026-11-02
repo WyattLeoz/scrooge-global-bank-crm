@@ -12,7 +12,7 @@ import java.util.UUID;
  * <p>{@code uq_audit_outbox_idempotency_key} enforces uniqueness on this value, so a
  * replayed operation cannot append a second record for the same action.
  *
- * <p><b>Both factories derive the key from a natural key</b> - something that
+ * <p><b>Every factory derives the key from a natural key</b> - something that
  * identifies the operation itself. There is deliberately no factory that invents one.
  * A key derived from a freshly generated value would provide uniqueness while
  * providing no idempotency at all: it would satisfy the unique constraint and defeat
@@ -20,12 +20,14 @@ import java.util.UUID;
  * guarantee. Requiring the caller to name the natural key makes "what makes this the
  * same operation?" a question that must be answered rather than skipped.
  *
- * <p>The two natural keys this service has are:
+ * <p>The natural keys this service has are:
  * <ul>
  *   <li>the caller's required {@code Idempotency-Key} header, for request-driven
  *       mutations - see {@link #forRequest};</li>
  *   <li>the {@link SessionIdentity}, for the one-time session transitions - see
- *       {@link #forSession}.</li>
+ *       {@link #forSession};</li>
+ *   <li>Cognito's event ID, for a failed sign-in - see {@link #forSignInEvent};</li>
+ *   <li>the session ID, for the one end record a session gets - see {@link #forSessionEnd}.</li>
  * </ul>
  *
  * <p>Delivery retries need neither: they redeliver a persisted event ID and never
@@ -91,6 +93,39 @@ public record AuditIdempotencyKey(String value) {
         Objects.requireNonNull(action, "action must not be null");
         Objects.requireNonNull(identity, "identity must not be null");
         return derive(action, lengthPrefixed(identity.subject(), identity.originJti()));
+    }
+
+    /** Prefix of {@link #forSignInEvent}; the key is this followed by Cognito's event ID. */
+    public static final String SIGN_IN_EVENT_PREFIX = "login-failed:";
+
+    /** Prefix of {@link #forSessionEnd}; the key is this followed by the session's ID. */
+    public static final String SESSION_END_PREFIX = "session-ended:";
+
+    /**
+     * A key for one failed sign-in, derived from the event ID Cognito gave it.
+     *
+     * <p>Readable rather than digested, so an operator can find the Cognito log record from the
+     * audit row. A message delivered twice, or replayed after a rollback, converges on one record.
+     *
+     * @throws IllegalArgumentException if the event ID is blank, contains anything but letters,
+     *         digits and hyphens, or would not fit the column
+     */
+    public static AuditIdempotencyKey forSignInEvent(String cognitoEventId) {
+        if (cognitoEventId == null || !cognitoEventId.matches("[A-Za-z0-9-]+")) {
+            throw new IllegalArgumentException("cognitoEventId must be letters, digits and hyphens");
+        }
+        return new AuditIdempotencyKey(SIGN_IN_EVENT_PREFIX + cognitoEventId);
+    }
+
+    /**
+     * A key for the one end record a session gets, derived from the session's own ID.
+     *
+     * <p>The session ID rather than {@link #forSession}'s token identity, because a row from before
+     * V2 may have no {@code origin_jti}, and every session must still end exactly once.
+     */
+    public static AuditIdempotencyKey forSessionEnd(UUID sessionId) {
+        Objects.requireNonNull(sessionId, "sessionId must not be null");
+        return new AuditIdempotencyKey(SESSION_END_PREFIX + sessionId);
     }
 
     /**

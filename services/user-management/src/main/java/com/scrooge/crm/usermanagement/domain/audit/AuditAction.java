@@ -15,9 +15,11 @@ package com.scrooge.crm.usermanagement.domain.audit;
  * for no safety this enum and {@code VARCHAR(80)} do not already provide.
  *
  * <p>Nothing here names a credential operation performed by the identity provider
- * outside a CRM transaction. Failed authentication attempts are deliberately
- * absent: without Cognito Plus event export there is no trustworthy source for
- * them, and an untrusted browser report must never become an audit record.
+ * outside a CRM transaction, with one exception: {@link #LOGIN_FAILED}, whose only
+ * source is Cognito's own user-activity log (Plus feature plan, threat protection in
+ * audit-only mode), forwarded by the sign-in-events Lambda. An untrusted browser
+ * report must never become an audit record, so nothing the frontend says can create
+ * one.
  */
 public enum AuditAction {
 
@@ -48,6 +50,19 @@ public enum AuditAction {
     // owning event as AuditField.TERMINATED_SESSION_COUNT instead.
     LOGIN_SUCCEEDED,
     LOGOUT_SUCCEEDED,
+
+    // A failed password or TOTP attempt on an existing CRM account, as Cognito itself
+    // evaluated it. Outcome FAILED; reasonCode PASSWORD_INCORRECT, MFA_CODE_INCORRECT,
+    // BLOCKED_BY_RISK or SIGN_IN_FAILED; dated at Cognito's creationDate. Delivery is
+    // best effort and attempts against an unknown email have no user to record.
+    LOGIN_FAILED,
+
+    // A session's end once the server knows it is over: its inactivity or absolute
+    // deadline has passed. Recorded once per session by SessionEndRecorder, with
+    // reasonCode PAGE_CLOSED, INACTIVITY_TIMEOUT or ABSOLUTE_TIMEOUT. Not recorded for
+    // a session that was terminated (logout or an account-wide end), which has its
+    // own event.
+    SESSION_ENDED,
 
     // Password changes and resets. Passwords and reset codes stay in Cognito and
     // never reach an audit payload.

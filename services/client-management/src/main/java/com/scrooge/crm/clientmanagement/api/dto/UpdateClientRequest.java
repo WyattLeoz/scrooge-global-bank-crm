@@ -68,8 +68,18 @@ public record UpdateClientRequest(
     @Schema(description = "Postal code", example = "018983")
     @NotBlank(message = "postalCode is required")
     @Size(min = 4, max = 10, message = "postalCode must contain between 4 and 10 characters")
-    String postalCode
+    String postalCode,
+
+    @Schema(description = "A new Singapore NRIC or FIN with a valid check letter; absent or null leaves the "
+        + "recorded one unchanged. Never returned: responses carry nricMasked only.", example = "S1234567D")
+    @Size(max = 20, message = "nric must be a valid NRIC or FIN")
+    String nric
 ) {
+
+    @Override
+    public String toString() {
+        return "UpdateClientRequest[<redacted>]";
+    }
 
     public Long resolvedVersion() {
         if (recordVersion != null) {
@@ -95,7 +105,8 @@ public record UpdateClientRequest(
             city,
             state,
             country,
-            postalCode
+            postalCode,
+            nric
         );
     }
 }

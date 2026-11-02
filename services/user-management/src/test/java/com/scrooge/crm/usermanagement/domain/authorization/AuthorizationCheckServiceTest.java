@@ -99,6 +99,49 @@ class AuthorizationCheckServiceTest {
         }
 
         @Test
+        void aCheckWithoutAPageHiddenMarkClearsNothing() {
+            existing(valid());
+
+            check(SessionActivity.none());
+
+            verify(sessions, never()).clearPageHidden(any());
+        }
+
+        @Test
+        void anyRequestOnALiveSessionClearsItsPageHiddenMarkEvenWithoutActivity() {
+            AuthorizationSnapshot hidden = new AuthorizationSnapshot(SESSION_ID, IDENTITY.subject(), AUTH_TIME,
+                    NOW.minusSeconds(10), SessionStatus.ACTIVE, USER_ID, Role.AGENT, AccountStatus.ACTIVE, null,
+                    NOW.minusSeconds(5));
+            existing(hidden);
+
+            assertThat(check(SessionActivity.none()).granted()).isTrue();
+
+            verify(sessions).clearPageHidden(SESSION_ID);
+            verifyNoActivityRecorded();
+        }
+
+        @Test
+        void anExpiredSessionKeepsItsPageHiddenMarkForTheRecorder() {
+            existing(new AuthorizationSnapshot(SESSION_ID, IDENTITY.subject(), AUTH_TIME,
+                    NOW.minus(Duration.ofMinutes(31)), SessionStatus.ACTIVE, USER_ID, Role.AGENT, AccountStatus.ACTIVE,
+                    null, NOW.minus(Duration.ofMinutes(32))));
+
+            assertThat(check(QUALIFYING).denialReason()).isEqualTo(DenialReason.SESSION_EXPIRED_INACTIVITY);
+
+            verify(sessions, never()).clearPageHidden(any());
+        }
+
+        @Test
+        void anotherTokensRequestDoesNotClearTheMark() {
+            existing(new AuthorizationSnapshot(SESSION_ID, "someone-else", AUTH_TIME, NOW.minusSeconds(10),
+                    SessionStatus.ACTIVE, USER_ID, Role.AGENT, AccountStatus.ACTIVE, null, NOW.minusSeconds(5)));
+
+            assertThat(check(SessionActivity.none()).granted()).isFalse();
+
+            verify(sessions, never()).clearPageHidden(any());
+        }
+
+        @Test
         void aQualifyingCheckAdvancesTheDeadlineThroughTheConditionalUpdate() {
             existing(valid());
             when(sessions.recordQualifyingActivity(SESSION_ID, NOW,

@@ -18,6 +18,8 @@ import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycle;
 import com.scrooge.crm.clientmanagement.domain.client.ClientProfile;
 import com.scrooge.crm.clientmanagement.domain.client.ClientRepository;
 import com.scrooge.crm.clientmanagement.domain.client.EmailAddress;
+import com.scrooge.crm.clientmanagement.domain.client.FakeNricProtection;
+import com.scrooge.crm.clientmanagement.domain.client.Nric;
 import com.scrooge.crm.clientmanagement.domain.client.Gender;
 import com.scrooge.crm.clientmanagement.domain.client.PersonName;
 import com.scrooge.crm.clientmanagement.domain.client.PhoneNumber;
@@ -52,6 +54,7 @@ class ClientOnboardingServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-10-27T10:00:00Z");
     private static final String LEGAL_ENTITY_ID = "SG-LEGAL-1";
+    private static final String CLIENT_NRIC = "S1234567D";
     private static final UUID AGENT_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final String S3_BUCKET = "scrooge-onboarding-docs";
 
@@ -79,6 +82,7 @@ class ClientOnboardingServiceTest {
     @Mock
     private PayloadEncryptionPort encryption;
 
+    private final FakeNricProtection nricProtection = new FakeNricProtection();
     private Clock clock;
     private ZoneId zone;
     private ClientOnboardingService service;
@@ -104,7 +108,8 @@ class ClientOnboardingServiceTest {
             encryption,
             clock,
             zone,
-            S3_BUCKET
+            S3_BUCKET,
+            nricProtection
         );
     }
 
@@ -118,7 +123,17 @@ class ClientOnboardingServiceTest {
             new PhoneNumber("+6591234567"),
             new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
         );
-        return Client.create(new ClientId(clientId), LEGAL_ENTITY_ID, AGENT_ID.toString(), profile, NOW);
+        Client client = Client.create(new ClientId(clientId), LEGAL_ENTITY_ID, AGENT_ID.toString(), profile, NOW);
+        client.recordNric(nricProtection.protect(Nric.of(CLIENT_NRIC), LEGAL_ENTITY_ID, clientId));
+        return client;
+    }
+
+    private static OnboardingQueueMessage reading(String key, String extraction) {
+        return reading(key, extraction, null, null);
+    }
+
+    private static OnboardingQueueMessage reading(String key, String extraction, String number, String numberStatus) {
+        return new OnboardingQueueMessage("receipt", key, "READ", extraction, number, numberStatus);
     }
 
     private Actor createAgentActor() {
@@ -383,7 +398,7 @@ class ClientOnboardingServiceTest {
         when(documents.findByStoredS3Key(idKey)).thenReturn(Optional.of(idDoc));
         when(documents.findByClientIdOrderByUploadedAtDesc(clientId)).thenReturn(List.of(idDoc, addrDoc));
 
-        service.applyReading(idKey, "READ", "{\"kind\":\"PASSPORT\",\"names\":[\"ALICE TAN\"]}");
+        service.applyReading(reading(idKey, "{\"kind\":\"PASSPORT\",\"names\":[\"ALICE TAN\"]}"));
 
         assertThat(idDoc.status()).isEqualTo("READ");
         verify(audits, never()).append(any());
@@ -402,7 +417,7 @@ class ClientOnboardingServiceTest {
 
         String idExtraction = """
             {
-              "kind": "PASSPORT",
+              "kind": "ID_CARD",
               "names": ["ALICE TAN"],
               "dateOfBirth": "1990-05-15",
               "expiryDate": "2030-01-01"
@@ -419,8 +434,9 @@ class ClientOnboardingServiceTest {
             """;
 
         ClientDocument idDoc = new ClientDocument(
-            UUID.randomUUID(), clientId, "ID_DOCUMENT", "passport.pdf", "application/pdf", 1000, idKey, "READ", idExtraction, null, NOW
+            UUID.randomUUID(), clientId, "ID_DOCUMENT", "nric.pdf", "application/pdf", 1000, idKey, "READ", idExtraction, null, NOW
         );
+        idDoc.recordIdentityNumber(IdentityNumberStatus.READ, nricProtection.hashOf(CLIENT_NRIC, LEGAL_ENTITY_ID), "567D");
         ClientDocument addrDoc = new ClientDocument(
             UUID.randomUUID(), clientId, "PROOF_OF_ADDRESS", "bill.jpg", "image/jpeg", 2000, addrKey, "PENDING", null, null, NOW
         );
@@ -429,7 +445,7 @@ class ClientOnboardingServiceTest {
         when(documents.findByClientIdOrderByUploadedAtDesc(clientId)).thenReturn(List.of(addrDoc, idDoc));
         when(clients.findByClientId(clientId)).thenReturn(Optional.of(client));
 
-        service.applyReading(addrKey, "READ", addrExtraction);
+        service.applyReading(reading(addrKey, addrExtraction));
 
         assertThat(addrDoc.status()).isEqualTo("READ");
         assertThat(addrDoc.checkResultsJson()).contains("autoApproved");
@@ -486,7 +502,7 @@ class ClientOnboardingServiceTest {
         when(documents.findByClientIdOrderByUploadedAtDesc(clientId)).thenReturn(List.of(addrDoc, idDoc));
         when(clients.findByClientId(clientId)).thenReturn(Optional.of(client));
 
-        service.applyReading(addrKey, "READ", addrExtraction);
+        service.applyReading(reading(addrKey, addrExtraction));
 
         assertThat(addrDoc.status()).isEqualTo("READ");
         assertThat(client.verificationStatus()).isEqualTo(VerificationStatus.MANUAL_REVIEW_REQUIRED);
@@ -517,5 +533,120 @@ class ClientOnboardingServiceTest {
         List<ClientDocument> result = service.getClientDocuments(clientId, actor);
         assertThat(result).hasSize(1);
         assertThat(result.getFirst().documentType()).isEqualTo("ID_DOCUMENT");
+    }
+
+    @Test
+    @DisplayName("an identity document's NRIC/FIN is kept as a hash and last 4, and a match auto-approves")
+    void identityNumberIsHashedAndMatched() {
+        UUID clientId = UUID.randomUUID();
+        Client client = createSampleClient(clientId);
+        client.markProcessing(NOW);
+        ClientDocument idDoc = idCardPending(clientId);
+        ClientDocument addrDoc = addressRead(clientId);
+        when(documents.findByStoredS3Key(idDoc.storedS3Key())).thenReturn(Optional.of(idDoc));
+        when(documents.findByClientIdOrderByUploadedAtDesc(clientId)).thenReturn(List.of(addrDoc, idDoc));
+        when(clients.findByClientId(clientId)).thenReturn(Optional.of(client));
+
+        service.applyReading(reading(idDoc.storedS3Key(), ID_CARD_READING, " s1234567d ", "READ"));
+
+        assertThat(idDoc.identityNumberStatus()).isEqualTo(IdentityNumberStatus.READ);
+        assertThat(idDoc.identityNumberHmac()).isEqualTo(client.nricHmac());
+        assertThat(idDoc.identityNumberLast4()).isEqualTo("567D");
+        assertThat(idDoc.extractionJson()).doesNotContain("1234567");
+        assertThat(idDoc.checkResultsJson()).contains("*****567D matches the client's record").doesNotContain("1234567");
+        assertThat(client.verificationStatus()).isEqualTo(VerificationStatus.APPROVED);
+    }
+
+    @Test
+    @DisplayName("a different NRIC/FIN on the identity document fails its check and goes to manual review")
+    void differentIdentityNumberFails() {
+        UUID clientId = UUID.randomUUID();
+        Client client = createSampleClient(clientId);
+        client.markProcessing(NOW);
+        ClientDocument idDoc = idCardPending(clientId);
+        ClientDocument addrDoc = addressRead(clientId);
+        when(documents.findByStoredS3Key(idDoc.storedS3Key())).thenReturn(Optional.of(idDoc));
+        when(documents.findByClientIdOrderByUploadedAtDesc(clientId)).thenReturn(List.of(addrDoc, idDoc));
+        when(clients.findByClientId(clientId)).thenReturn(Optional.of(client));
+
+        service.applyReading(reading(idDoc.storedS3Key(), ID_CARD_READING, "T1234567J", "READ"));
+
+        assertThat(idDoc.identityNumberLast4()).isEqualTo("567J");
+        assertThat(idDoc.checkResultsJson())
+            .contains("The document shows *****567J, the client's record *****567D")
+            .doesNotContain("T1234567J");
+        assertThat(client.verificationStatus()).isEqualTo(VerificationStatus.MANUAL_REVIEW_REQUIRED);
+    }
+
+    @Test
+    @DisplayName("no number, a wrong check letter, or a client with no NRIC/FIN is UNKNOWN and goes to manual review")
+    void missingOrInvalidIdentityNumberIsUnknown() {
+        record Case(String number, String status, boolean clientHasNric, IdentityNumberStatus stored) { }
+        for (Case c : List.of(
+            new Case(null, "NOT_FOUND", true, IdentityNumberStatus.NOT_FOUND),
+            new Case(null, null, true, IdentityNumberStatus.NOT_FOUND),
+            new Case(null, "INVALID_CHECKSUM", true, IdentityNumberStatus.INVALID_CHECKSUM),
+            new Case("S1234567A", "READ", true, IdentityNumberStatus.INVALID_CHECKSUM),
+            new Case(CLIENT_NRIC, "READ", false, IdentityNumberStatus.READ))) {
+            UUID clientId = UUID.randomUUID();
+            Client client = c.clientHasNric() ? createSampleClient(clientId) : clientWithoutNric(clientId);
+            client.markProcessing(NOW);
+            ClientDocument idDoc = idCardPending(clientId);
+            ClientDocument addrDoc = addressRead(clientId);
+            when(documents.findByStoredS3Key(idDoc.storedS3Key())).thenReturn(Optional.of(idDoc));
+            when(documents.findByClientIdOrderByUploadedAtDesc(clientId)).thenReturn(List.of(addrDoc, idDoc));
+            when(clients.findByClientId(clientId)).thenReturn(Optional.of(client));
+
+            service.applyReading(reading(idDoc.storedS3Key(), ID_CARD_READING, c.number(), c.status()));
+
+            assertThat(idDoc.identityNumberStatus()).isEqualTo(c.stored());
+            assertThat(idDoc.checkResultsJson())
+                .contains("\"rule\":\"nric\",\"label\":\"NRIC/FIN Match\",\"outcome\":\"UNKNOWN\"");
+            assertThat(client.verificationStatus()).isEqualTo(VerificationStatus.MANUAL_REVIEW_REQUIRED);
+        }
+    }
+
+    @Test
+    @DisplayName("a proof-of-address document never keeps an identity number")
+    void addressDocumentKeepsNoIdentityNumber() {
+        UUID clientId = UUID.randomUUID();
+        ClientDocument addrDoc = new ClientDocument(UUID.randomUUID(), clientId, "PROOF_OF_ADDRESS", "bill.pdf",
+            "application/pdf", 2000, "onboarding/" + clientId + "/addr", "PENDING", NOW);
+        when(documents.findByStoredS3Key(addrDoc.storedS3Key())).thenReturn(Optional.of(addrDoc));
+        when(documents.findByClientIdOrderByUploadedAtDesc(clientId)).thenReturn(List.of(addrDoc));
+
+        service.applyReading(reading(addrDoc.storedS3Key(), ADDRESS_READING, CLIENT_NRIC, "READ"));
+
+        assertThat(addrDoc.identityNumberStatus()).isNull();
+        assertThat(addrDoc.identityNumberHmac()).isNull();
+    }
+
+    private static final String ID_CARD_READING = """
+        {"kind": "ID_CARD", "names": ["ALICE TAN"], "dateOfBirth": "1990-05-15"}""";
+    private static final String ADDRESS_READING = """
+        {"kind": "UTILITY_BILL", "names": ["ALICE TAN"], "address": "10 Marina Boulevard, Singapore 018983",
+         "issueDate": "2026-09-01"}""";
+
+    private Client clientWithoutNric(UUID clientId) {
+        ClientProfile profile = new ClientProfile(
+            new PersonName("Alice"),
+            new PersonName("Tan"),
+            LocalDate.of(1990, 5, 15),
+            Gender.FEMALE,
+            new EmailAddress("alice.tan@example.com"),
+            new PhoneNumber("+6591234567"),
+            new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
+        );
+        return Client.create(new ClientId(clientId), LEGAL_ENTITY_ID, AGENT_ID.toString(), profile, NOW);
+    }
+
+    private static ClientDocument idCardPending(UUID clientId) {
+        return new ClientDocument(UUID.randomUUID(), clientId, "ID_DOCUMENT", "nric.png", "image/png", 1000,
+            "onboarding/" + clientId + "/id", "PENDING", NOW);
+    }
+
+    private static ClientDocument addressRead(UUID clientId) {
+        return new ClientDocument(UUID.randomUUID(), clientId, "PROOF_OF_ADDRESS", "bill.pdf", "application/pdf", 2000,
+            "onboarding/" + clientId + "/addr", "READ", ADDRESS_READING, null, NOW);
     }
 }

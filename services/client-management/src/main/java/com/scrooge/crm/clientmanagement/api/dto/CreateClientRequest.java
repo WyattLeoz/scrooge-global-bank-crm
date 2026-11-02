@@ -58,8 +58,19 @@ public record CreateClientRequest(
     @Schema(description = "Postal code", example = "018983")
     @NotBlank(message = "postalCode is required")
     @Size(min = 4, max = 10, message = "postalCode must contain between 4 and 10 characters")
-    String postalCode
+    String postalCode,
+
+    @Schema(description = "Singapore NRIC or FIN with a valid check letter; spaces and case are normalised. "
+        + "Stored encrypted and never returned: responses carry nricMasked only.", example = "S1234567D")
+    @NotBlank(message = "nric is required")
+    @Size(max = 20, message = "nric must be a valid NRIC or FIN")
+    String nric
 ) {
+
+    @Override
+    public String toString() {
+        return "CreateClientRequest[<redacted>]";
+    }
 
     public CreateClientCommand toCommand() {
         return new CreateClientCommand(
@@ -73,7 +84,8 @@ public record CreateClientRequest(
             city,
             state,
             country,
-            postalCode
+            postalCode,
+            nric
         );
     }
 }

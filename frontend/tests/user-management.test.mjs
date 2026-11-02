@@ -32,6 +32,7 @@ const CANONICAL_PUBLIC = [
   'updateMyName',
   'completeOnboarding',
   'logoutCurrentSession',
+  'markSessionPageHidden',
   'requestEmailChange',
   'verifyEmailChange',
   'changeMyPassword',
@@ -45,8 +46,8 @@ const CANONICAL_PUBLIC = [
 ];
 
 test('manifest accounts for every public User Management operation', () => {
-  assert.equal(USER_MANAGEMENT_OPERATION_COUNT, 32);
-  assert.equal(USER_MANAGEMENT_OPERATIONS.length, 32);
+  assert.equal(USER_MANAGEMENT_OPERATION_COUNT, 33);
+  assert.equal(USER_MANAGEMENT_OPERATIONS.length, 33);
   assert.deepEqual([...USER_MANAGEMENT_OPERATIONS.map((o) => o.operationId)].sort(), [...CANONICAL_PUBLIC].sort());
 });
 

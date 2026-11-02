@@ -32,3 +32,19 @@ output "pre_token_scopes" {
   description = "Scopes the pre token generation trigger adds to staff access tokens."
   value       = var.human_scopes
 }
+
+
+output "user_activity_log_group" {
+  description = "Log group that receives the pool's user-activity (sign-in) events."
+  value       = { name = aws_cloudwatch_log_group.user_activity.name, arn = aws_cloudwatch_log_group.user_activity.arn }
+}
+
+output "threat_protection" {
+  description = "Feature plan and threat protection mode, for tests and operators."
+  value       = { tier = aws_cognito_user_pool.main.user_pool_tier, mode = one(aws_cognito_user_pool.main.user_pool_add_ons).advanced_security_mode }
+}
+
+output "log_delivery" {
+  description = "Event source and level of each log delivery configuration."
+  value       = [for item in aws_cognito_log_delivery_configuration.user_activity.log_configurations : { event_source = item.event_source, log_level = item.log_level, log_group_arn = one(item.cloud_watch_logs_configuration).log_group_arn }]
+}

@@ -7,6 +7,7 @@ import com.scrooge.crm.clientmanagement.domain.audit.AuditEvent;
 import com.scrooge.crm.clientmanagement.domain.audit.AuditOutboxPort;
 import com.scrooge.crm.clientmanagement.domain.audit.AuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.audit.AuditStoreException;
+import com.scrooge.crm.clientmanagement.domain.client.NricProtectionPort.ProtectedNric;
 import com.scrooge.crm.clientmanagement.domain.notification.EmailEvent;
 import com.scrooge.crm.clientmanagement.domain.notification.EmailEventType;
 import com.scrooge.crm.clientmanagement.domain.notification.EmailFingerprint;
@@ -36,6 +37,8 @@ import tools.jackson.databind.ObjectMapper;
 public class ClientService {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    // Never echoes the value, which the caller already has.
+    static final String NRIC_CONFLICT = "a client with this NRIC/FIN already exists in this legal entity";
 
     private final AssignmentGuardPort assignmentGuards;
     private final ClientRepository clients;
@@ -50,6 +53,7 @@ public class ClientService {
     private final AuditAccessPort auditAccess;
     private final Clock clock;
     private final ZoneId calendarZone;
+    private final NricProtectionPort nricProtection;
 
     public ClientService(
         ClientRepository clients,
@@ -64,7 +68,8 @@ public class ClientService {
         AuditAccessPort auditAccess,
         Clock clock,
         ZoneId calendarZone,
-        AssignmentGuardPort assignmentGuards
+        AssignmentGuardPort assignmentGuards,
+        NricProtectionPort nricProtection
     ) {
         this.clients = clients;
         this.assignmentGuards = assignmentGuards;
@@ -79,6 +84,7 @@ public class ClientService {
         this.auditAccess = auditAccess;
         this.clock = clock;
         this.calendarZone = calendarZone;
+        this.nricProtection = nricProtection;
     }
 
     @Transactional
@@ -104,6 +110,7 @@ public class ClientService {
             command.postalCode()
         );
         PostalAddress validatedAddress = regionPolicy.validate(rawAddress);
+        Nric nric = Nric.of(command.nric());
 
         ClientProfile profile = new ClientProfile(
             firstName,
@@ -121,10 +128,15 @@ public class ClientService {
         if (clients.existsByLegalEntityIdAndPhoneCanonical(actor.legalEntityId(), phone.value())) {
             throw DomainException.conflict("client with this phone number already exists in legal entity");
         }
+        ClientId clientId = ClientId.generate();
+        ProtectedNric protectedNric = nricProtection.protect(nric, actor.legalEntityId(), clientId.value());
+        if (clients.existsByLegalEntityIdAndNricHmac(actor.legalEntityId(), protectedNric.hmac())) {
+            throw DomainException.conflict(NRIC_CONFLICT);
+        }
 
         Instant now = clock.instant();
-        ClientId clientId = ClientId.generate();
         Client client = Client.create(clientId, actor.legalEntityId(), actor.userId().toString(), profile, now);
+        client.recordNric(protectedNric);
         client = clients.saveAndFlush(client);
 
         String auditPayload = changePayload(clientId.value(), client.profileFields(false));
@@ -274,6 +286,9 @@ public class ClientService {
             command.postalCode()
         );
         PostalAddress validatedAddress = regionPolicy.validate(rawAddress);
+        ProtectedNric newNric = command.nric() == null
+            ? null
+            : nricProtection.protect(Nric.of(command.nric()), client.legalEntityId(), client.clientId().value());
 
         ClientProfile newProfile = new ClientProfile(
             firstName,
@@ -285,7 +300,8 @@ public class ClientService {
             validatedAddress
         );
 
-        List<FieldChange> changes = client.detectChanges(newProfile);
+        List<FieldChange> changes = new ArrayList<>(client.detectChanges(newProfile));
+        changes.addAll(client.detectNricChange(newNric));
         if (changes.isEmpty()) {
             return client;
         }
@@ -298,10 +314,14 @@ public class ClientService {
             && clients.existsByLegalEntityIdAndPhoneCanonical(actor.legalEntityId(), phone.value())) {
             throw DomainException.conflict("client with this phone number already exists in legal entity");
         }
+        if (client.nricDiffers(newNric)
+            && clients.existsByLegalEntityIdAndNricHmac(actor.legalEntityId(), newNric.hmac())) {
+            throw DomainException.conflict(NRIC_CONFLICT);
+        }
 
         Instant now = clock.instant();
         String oldEmailNormalized = client.emailNormalized();
-        client.applyProfileUpdate(newProfile, now);
+        client.applyProfileUpdate(newProfile, client.nricDiffers(newNric) ? newNric : null, now);
         client = clients.saveAndFlush(client);
 
         String auditPayload = changePayload(client.clientId().value(), changes);

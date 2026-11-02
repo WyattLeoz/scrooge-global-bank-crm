@@ -1,8 +1,9 @@
-# The synthetic bank's transaction files, off unless enable_transaction_simulator. The bank (the
-# simulator image's files.py) drops a CSV file for each 15-minute window into this bucket's inbound/
-# prefix, and the scheduled import task (transaction-import.tf) imports each file as its own run. It
-# emits transactions only for the seeded demo accounts, whose IDs the seed task publishes to the
-# core-banking-roster secret.
+# The bank's transaction files. The bucket and the scheduled import task (transaction-import.tf) always
+# exist: the demo seed drops each Agent's history here as inbound/demo-history_<agent>_<date>.csv, and
+# the import task imports each file as its own run. Only the synthetic bank is behind
+# enable_transaction_simulator: it (the simulator image's files.py) drops a CSV file for each 15-minute
+# window into inbound/, with transactions only for the seeded demo accounts, whose IDs the seed task
+# publishes to the core-banking-roster secret.
 #
 # Prefixes: inbound/ (dropped by the bank), processing/<runId>/ (claimed by a run), processed/<yyyy>/<MM>/<dd>/
 # and failed/<yyyy>/<MM>/<dd>/ (finished, with a <name>.result.json next to a failed or skipped file), and
@@ -10,13 +11,17 @@
 # inbound/ and processing/ never expire. S3 traffic goes through the network's S3 gateway endpoint.
 
 locals {
-  bank_files                = var.enable_transaction_simulator ? { enabled = true } : {}
+  # Always one; keyed "enabled" so the addresses are the ones these resources had while the switch
+  # created them.
+  bank_files                = { enabled = true }
+  bank_file_producer        = var.enable_transaction_simulator ? { enabled = true } : {}
   bank_files_bucket         = "${local.name}-${data.aws_caller_identity.current.account_id}-bank-files"
   bank_files_arn            = "arn:aws:s3:::${local.bank_files_bucket}"
   bank_files_retention_days = 30 # The same as import runs.
   # The producer looks back about 2¼ hours for windows it has not sent yet.
   bank_files_marker_days = 2
-  simulator_secrets      = var.enable_transaction_simulator ? [for name in ["core-banking-roster", "transaction-import-db"] : aws_secretsmanager_secret.runtime[name].arn] : []
+  # The seed writes the import task's login, and with the synthetic bank also the roster.
+  seed_secrets = [for name in concat(var.enable_transaction_simulator ? ["core-banking-roster"] : [], ["transaction-import-db"]) : aws_secretsmanager_secret.runtime[name].arn]
 }
 
 resource "aws_s3_bucket" "bank_files" {
@@ -139,26 +144,26 @@ resource "aws_s3_bucket_policy" "bank_files" {
 # so it may only drop objects: it cannot list, read, move or delete them.
 
 data "aws_ecr_repository" "core_banking_simulator" {
-  for_each = local.bank_files
+  for_each = local.bank_file_producer
   name     = "${var.project_name}/core-banking-simulator"
 }
 
 # Kept from the HTTP simulator, which ran the same image; the producer logs under the files/ prefix.
 resource "aws_cloudwatch_log_group" "simulator" {
-  for_each          = local.bank_files
+  for_each          = local.bank_file_producer
   name              = "/ecs/${local.name}/core-banking-simulator"
   retention_in_days = 30
   kms_key_id        = aws_kms_key.main.arn
 }
 
 resource "aws_iam_role" "bank_file_producer" {
-  for_each           = local.bank_files
+  for_each           = local.bank_file_producer
   name               = "${local.name}-bank-file-producer"
   assume_role_policy = data.aws_iam_policy_document.tasks.json
 }
 
 resource "aws_iam_role_policy" "bank_file_producer" {
-  for_each = local.bank_files
+  for_each = local.bank_file_producer
   role     = aws_iam_role.bank_file_producer["enabled"].id
   policy = jsonencode({
     Version = "2012-10-17", Statement = [
@@ -171,7 +176,7 @@ resource "aws_iam_role_policy" "bank_file_producer" {
 }
 
 resource "aws_ecs_task_definition" "bank_file_producer" {
-  for_each                 = local.bank_files
+  for_each                 = local.bank_file_producer
   family                   = "${local.name}-bank-file-producer"
   cpu                      = 256
   memory                   = 512
@@ -198,7 +203,7 @@ resource "aws_ecs_task_definition" "bank_file_producer" {
 }
 
 resource "aws_iam_role" "bank_file_producer_schedule" {
-  for_each = local.bank_files
+  for_each = local.bank_file_producer
   name     = "${local.name}-bank-file-producer-schedule"
   assume_role_policy = jsonencode({
     Version = "2012-10-17", Statement = [{
@@ -209,7 +214,7 @@ resource "aws_iam_role" "bank_file_producer_schedule" {
 }
 
 resource "aws_iam_role_policy" "bank_file_producer_schedule" {
-  for_each = local.bank_files
+  for_each = local.bank_file_producer
   role     = aws_iam_role.bank_file_producer_schedule["enabled"].id
   policy = jsonencode({
     Version = "2012-10-17", Statement = [
@@ -228,7 +233,7 @@ resource "aws_iam_role_policy" "bank_file_producer_schedule" {
 # One run a minute after each 15-minute window closes (UTC), so a window's file lands a few minutes
 # after it ends. Off while dev is paused (no NAT for the roster secret, ECR or logs) or still starting.
 resource "aws_scheduler_schedule" "bank_file_producer" {
-  for_each            = local.bank_files
+  for_each            = local.bank_file_producer
   name                = "${local.name}-bank-file-producer"
   schedule_expression = "cron(1/15 * * * ? *)"
   state               = var.start_services && !var.paused ? "ENABLED" : "DISABLED"
@@ -256,8 +261,9 @@ resource "aws_scheduler_schedule" "bank_file_producer" {
   }
 }
 
-# The seed task writes the roster and gives the import task its database login. Without the bank
-# files it keeps its execution role only.
+# The seed task gives the import task its database login, drops each Agent's demo history file into
+# inbound/ and, with the synthetic bank, writes the roster. It may only add demo-history_ files and
+# list where an earlier one may still wait (inbound/ and processing/<runId>/), never read or delete.
 resource "aws_iam_role" "seed_demo" {
   for_each           = local.bank_files
   name               = "${local.name}-seed-demo"
@@ -270,10 +276,17 @@ resource "aws_iam_role_policy" "seed_demo" {
   policy = jsonencode({
     Version = "2012-10-17", Statement = [
       {
-        Effect = "Allow", Action = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"], Resource = local.simulator_secrets
+        Effect = "Allow", Action = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"], Resource = local.seed_secrets
       },
       {
         Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = [aws_kms_key.main.arn]
+      },
+      {
+        Effect = "Allow", Action = ["s3:PutObject"], Resource = ["${local.bank_files_arn}/inbound/demo-history_*"]
+      },
+      {
+        Effect    = "Allow", Action = ["s3:ListBucket"], Resource = [local.bank_files_arn]
+        Condition = { StringLike = { "s3:prefix" = ["inbound/demo-history_*", "processing/*"] } }
       }
     ]
   })

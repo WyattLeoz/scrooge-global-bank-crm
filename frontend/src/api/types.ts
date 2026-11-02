@@ -72,7 +72,6 @@ export interface AuditEventPage {
 
 export type ClientLifecycle = 'INACTIVE' | 'ACTIVE' | 'DELETED';
 export type VerificationStatus = 'UNVERIFIED' | 'PENDING_SUBMISSION' | 'PROCESSING' | 'MANUAL_REVIEW_REQUIRED' | 'APPROVED' | 'REJECTED';
-export type VerificationFailureReason = 'NRIC_CHECKSUM_INVALID' | 'NRIC_BIRTH_YEAR_MISMATCH';
 
 export interface PublicOnboardingInfoResponse {
   clientId: string;
@@ -127,13 +126,21 @@ export interface ClientProfile {
   postalCode: string;
 }
 
+/**
+ * What the create and edit forms send. `nric` is required on create and sent on an edit only when it
+ * changes; the API never returns it, so it is not part of {@link ClientProfile}.
+ */
+export interface ClientProfileInput extends ClientProfile {
+  nric?: string;
+}
+
 export interface Client extends ClientProfile {
   clientId: string;
   legalEntityId: string;
   owningAgentId: string;
   lifecycle: ClientLifecycle;
   verificationStatus: VerificationStatus;
-  verificationFailureReason: VerificationFailureReason | null;
+  /** `*****567A`, or null when no NRIC/FIN is recorded. The full value is never returned. */
   nricMasked: string | null;
   recordVersion: number;
   createdAt: string;

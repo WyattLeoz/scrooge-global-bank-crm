@@ -38,28 +38,32 @@ Migrations run as one-off ECS tasks with separate service-owned credentials, bef
 
 Full Apply provisions databases/roles; ordinary CD does not. Deploy and Resume therefore refuse a saved release from before Engagement & Outreach until a full Apply has provisioned its database. A failed migration blocks rollout: inspect its CloudWatch task log before retrying. Importer passwords are retained across startup.
 
-Demo seeding skips existing data. Seed/lake-setup failures warn and retry on later deploy/resume; those features may remain unavailable meanwhile. The seed publishes the roster of demo accounts to `runtime/core-banking-roster`; the bank file producer reads it on each run, so nothing is restarted.
+Every Deploy and Resume first runs the **runtime-keys** task (log group `/ecs/scrooge-crm-dev/database-tools`, stream prefix `runtime-keys/`). It makes any random runtime key that has no value yet, such as `runtime/client-nric-index`, the key Client Management uses to find a client by NRIC, and never changes a key that already has one. Start makes the same keys during provisioning. A failed runtime-keys task stops the deployment before migrations, because services that read a missing key cannot start.
 
-With the simulator on, the seed task also gives the transaction import task its `crm_client_importer` login, stored in `runtime/transaction-import-db`. Until the first seed after the simulator is switched on, import runs fail to start; read their log group `/ecs/scrooge-crm-dev/transaction-import`.
+Demo seeding skips existing data. Seed/lake-setup failures warn and retry on later deploy/resume; those features may remain unavailable meanwhile. The seed gives each demo client a synthetic NRIC, encrypted with `runtime/client-crypto` and indexed with `runtime/client-nric-index` as Client Management does. With the simulator on, it also publishes the roster of demo accounts to `runtime/core-banking-roster`; the bank file producer reads it on each run, so nothing is restarted.
+
+The seed task also gives the transaction import task its `crm_client_importer` login, stored in `runtime/transaction-import-db`. Until the first seed, import runs fail to start; read their log group `/ecs/scrooge-crm-dev/transaction-import`.
 
 ## Bank transaction files
 
-With `enable_transaction_simulator`, the synthetic bank drops transaction files into the bucket `scrooge-crm-dev-<account>-bank-files` ([bank-files.tf](../../terraform/environments/dev/bank-files.tf)), and Client Management imports each file as its own import run. Both run as scheduled ECS tasks, disabled while dev is paused or still starting:
+Transactions reach Client Management as files in the bucket `scrooge-crm-dev-<account>-bank-files` ([bank-files.tf](../../terraform/environments/dev/bank-files.tf)), and it imports each file as its own import run. The bucket and the import are always part of dev. `enable_transaction_simulator` only adds the synthetic bank, which drops a new file for the demo accounts every 15 minutes. Both run as scheduled ECS tasks, disabled while dev is paused or still starting:
 
 | Task | Schedule | Log group (stream prefix) |
 | --- | --- | --- |
-| Bank file producer (`files.py --once` on the simulator image) | a minute after each 15-minute window closes (UTC) | `/ecs/scrooge-crm-dev/core-banking-simulator` (`files/`) |
+| Bank file producer (`files.py --once` on the simulator image), with the simulator only | a minute after each 15-minute window closes (UTC) | `/ecs/scrooge-crm-dev/core-banking-simulator` (`files/`) |
 | Transaction import | every 5 minutes | `/ecs/scrooge-crm-dev/transaction-import` (`import/`) |
+
+The demo seed delivers its six months of history the same way. For each Agent with demo clients that have no imported history yet, it puts one file, `inbound/demo-history_<agent>_<yyyy-MM-dd>.csv`, with the Agent's last 12 hex digits and the UTC date. The next import run, within 5 minutes, moves it through `processing/` to `processed/`, and it appears on the **Import runs** page. The seed does not upload again while a history file waits in `inbound/` or `processing/`. A seed run without `BANK_FILES_BUCKET` is a configuration error and fails.
 
 | Prefix | Holds | Kept |
 | --- | --- | --- |
-| `inbound/` | Files waiting to be imported, such as `transactions_2026-11-02T0900.csv` | Until imported |
+| `inbound/` | Files waiting to be imported, such as `transactions_2026-11-02T0900.csv` or the seed's `demo-history_1a2b3c4d5e6f_2026-11-02.csv` | Until imported |
 | `processing/<runId>/` | The file a run has claimed. A file left here after a crash goes back to `inbound/` on the next run. | Until the run ends |
 | `processed/<yyyy>/<MM>/<dd>/` | Imported files, and skipped duplicates with their `<name>.result.json` | 30 days |
 | `failed/<yyyy>/<MM>/<dd>/` | Files that failed, each with a `<name>.result.json` giving the run ID, status, reason and counts | 30 days |
 | `produced/` | The producer's markers of windows it has sent, so it never sends one twice | 2 days |
 
-The bucket is private, encrypted with the dev KMS key and HTTPS-only. The producer may only write to `inbound/` and `produced/`; the importer lists and reads `inbound/` and `processing/` and moves files between the prefixes. Traffic to S3 goes through the VPC's S3 gateway endpoint; reading the roster secret, pulling images and logging go through the NAT gateway.
+The bucket is private, encrypted with the dev KMS key and HTTPS-only. The producer may only write to `inbound/` and `produced/`; the seed may only write `inbound/demo-history_*` and list that prefix and `processing/`; the importer lists and reads `inbound/` and `processing/` and moves files between the prefixes. Traffic to S3 goes through the VPC's S3 gateway endpoint; reading the roster secret, pulling images and logging go through the NAT gateway.
 
 To import a file by hand, for example one of the scenario files in `services/client-management/demo/transaction-scenarios/`, copy it into `inbound/` and the next run picks it up, within 5 minutes. Name it `transactions_<yyyy-MM-dd'T'HHmm>.csv` with a time the bank has not used, such as a past date; any other name is recorded as an unsupported format, and a name already imported with different content fails as reused:
 
@@ -70,6 +74,26 @@ aws s3 ls "s3://$bucket/" --recursive | grep 2026-01-01T0000
 ```
 
 Admins see the result on the **Import runs** page. Your role needs `s3:PutObject` on the bucket and use of the dev KMS key.
+
+## Failed sign-ins
+
+The Cognito user pool is on the Plus tier with threat protection in audit-only mode: it records each sign-in's outcome but never blocks one. Cognito delivers those events to the log group `/aws/vendedlogs/cognito/scrooge-crm-dev/user-activity` (30 days, dev KMS key). A subscription filter passes failed sign-ins (`eventType` `SignIn`, `eventResponse` `Fail`) to the Lambda `scrooge-crm-dev-sign-in-events` ([sign-in-events.tf](../../terraform/environments/dev/sign-in-events.tf)), which puts each on the queue `scrooge-crm-dev-sign-in-events`. User Management reads that queue and writes the audit record. Messages that fail five times go to `scrooge-crm-dev-sign-in-events-dlq`.
+
+If failed sign-ins are missing from the audit log, check in order: the user-activity log group has the event; the Lambda's log `/aws/lambda/scrooge-crm-dev-sign-in-events` has no errors; the queue and its DLQ are empty. The alarms `scrooge-crm-dev-sign-in-events-errors` and `scrooge-crm-dev-sign-in-events-dead-letter` fire on the last two.
+
+## Load balancer to service HTTPS
+
+The internal ALB reaches each service over HTTPS on port 8443, using a self-signed certificate the task makes when it starts. Only the ALB's security group may reach 8443. CloudFront still reaches the ALB over HTTP inside AWS. Each service has two target groups: the HTTP one on 8080 (`crm-*`, or `lake-*` for the lake agent) and the HTTPS one on 8443 (`crmt-*`, or `laket-*`). The listener rules forward to both by weight, and only one has weight.
+
+The runner chooses the Terraform input `alb_target_protocol` from what is running, so it never sends traffic to a task that does not yet listen on 8443:
+
+| Mode | When | Traffic |
+| --- | --- | --- |
+| `http` | Running tasks do not map 8443 | HTTP target groups only; services not attached to the HTTPS ones |
+| `attach` | Tasks map 8443 but are not yet attached | Services attached to both; traffic still HTTP |
+| `https` | Every service is attached on 8443, or dev has no ECS services yet | HTTPS target groups |
+
+The first deploy after this change applies in `http` mode, rolls out the new tasks, applies `attach`, waits for the services and applies `https`. Later deploys apply once. To check, run `aws elbv2 describe-target-health --target-group-arn <arn>` on a `crmt-*` group and expect `healthy` targets. A later release removes the HTTP target groups and the ALB's rules to 8080.
 
 ## Failed deployments
 

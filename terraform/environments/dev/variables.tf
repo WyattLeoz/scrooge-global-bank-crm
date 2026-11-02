@@ -36,7 +36,7 @@ variable "enable_lake" {
 }
 
 variable "enable_transaction_simulator" {
-  description = "Have the synthetic bank (services/client-management/simulator) drop a transaction file for the seeded demo clients into the bank-files bucket every 15 minutes, and have Client Management import new files every 5 minutes. Needs the core-banking-simulator repository from the foundation."
+  description = "Run the synthetic bank (services/client-management/simulator), which drops a transaction file for the seeded demo clients into the bank-files bucket every 15 minutes. The bucket and the 5-minute import exist either way. Needs the core-banking-simulator repository from the foundation."
   type        = bool
   default     = false
 }
@@ -109,6 +109,16 @@ variable "simulator_image_tag" {
   validation {
     condition     = var.simulator_image_tag == null || can(regex("^[a-f0-9]{40}$", var.simulator_image_tag))
     error_message = "Simulator revision must be a full immutable Git SHA tag."
+  }
+}
+
+variable "alb_target_protocol" {
+  description = "Where the internal ALB sends traffic: http, attach (still HTTP while services also register with the HTTPS:8443 groups) or https. The delivery runner works it out from ECS before each apply; https suits a new environment."
+  type        = string
+  default     = "https"
+  validation {
+    condition     = contains(["http", "attach", "https"], var.alb_target_protocol)
+    error_message = "alb_target_protocol must be http, attach or https."
   }
 }
 

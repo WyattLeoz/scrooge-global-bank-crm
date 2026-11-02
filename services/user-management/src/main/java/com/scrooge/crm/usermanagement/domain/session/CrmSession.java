@@ -65,6 +65,18 @@ public class CrmSession {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    /**
+     * When the page last said it was going away, if no request on this session has come since.
+     * Written and cleared only by conditional statements in {@link CrmSessionRepository}, never by
+     * writing this entity back, so a stale copy loaded earlier in a transaction cannot undo a mark.
+     */
+    @Column(name = "page_hidden_at", insertable = false, updatable = false)
+    private Instant pageHiddenAt;
+
+    /** When {@code SESSION_ENDED} was recorded for this session; written only by the recorder. */
+    @Column(name = "end_recorded_at", insertable = false, updatable = false)
+    private Instant endRecordedAt;
+
     /** For JPA only. */
     protected CrmSession() {
     }
@@ -158,5 +170,13 @@ public class CrmSession {
 
     public Instant createdAt() {
         return createdAt;
+    }
+
+    public Instant pageHiddenAt() {
+        return pageHiddenAt;
+    }
+
+    public Instant endRecordedAt() {
+        return endRecordedAt;
     }
 }

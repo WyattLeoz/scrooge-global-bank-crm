@@ -32,7 +32,7 @@ public class OnboardingReadingsPoller {
             List<OnboardingQueueMessage> messages = queuePort.pollReadings();
             for (OnboardingQueueMessage message : messages) {
                 try {
-                    onboardingService.applyReading(message.s3Key(), message.status(), message.extractionJson());
+                    onboardingService.applyReading(message);
                     queuePort.acknowledge(message.receiptHandle());
                 } catch (Exception ex) {
                     log.error("Failed to apply reading for s3Key={}: {}", message.s3Key(), ex.getMessage(), ex);

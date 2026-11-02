@@ -8,6 +8,6 @@ ENV PGSSLROOTCERT=/etc/ssl/certs/rds-ap-southeast-1-bundle.pem
 WORKDIR /opt/database
 COPY scripts/db/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY scripts/db/provision.py scripts/db/seed_demo.py scripts/db/notetaker_key.py ./
+COPY scripts/db/provision.py scripts/db/runtime_keys.py scripts/db/seed_demo.py scripts/db/notetaker_key.py ./
 USER 65534:65534
 ENTRYPOINT ["python", "provision.py"]

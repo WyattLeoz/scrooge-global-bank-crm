@@ -140,6 +140,53 @@ class AuditEventTest {
         }
     }
 
+    @Nested
+    class ReasonCode {
+
+        private AuditEvent withReason(String reasonCode) {
+            return AuditEvent.of(EVENT_ID, AuditAction.LOGIN_FAILED, AuditOutcome.FAILED,
+                    ACTOR_ID, TARGET_ID, OCCURRED_AT, CORRELATION_ID, reasonCode, AuditPayload.empty());
+        }
+
+        @Test
+        void anEventWithoutAReasonCodeKeepsTheDigestItHadBeforeReasonCodesExisted() throws Exception {
+            String separator = String.valueOf((char) 0x1f);
+            String canonical = String.join(separator, "LOGIN_FAILED", "FAILED", ACTOR_ID.toString(),
+                    TARGET_ID.toString(), OCCURRED_AT.toString(), CORRELATION_ID.value(), AuditPayload.empty().json());
+            String expected = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+
+            assertThat(withReason(null).contentDigest()).isEqualTo(expected);
+            assertThat(withReason(null).reasonCode()).isNull();
+        }
+
+        @Test
+        void aReasonCodeIsPartOfTheContent() {
+            assertThat(withReason("PASSWORD_INCORRECT").contentDigest())
+                    .isNotEqualTo(withReason(null).contentDigest())
+                    .isNotEqualTo(withReason("MFA_CODE_INCORRECT").contentDigest());
+            assertThat(withReason("PASSWORD_INCORRECT").reasonCode()).isEqualTo("PASSWORD_INCORRECT");
+        }
+
+        @Test
+        void aReasonCodeMustBeAnUppercaseCode() {
+            assertThatIllegalArgumentException().isThrownBy(() -> withReason("wrong password"));
+            assertThatIllegalArgumentException().isThrownBy(() -> withReason("X"));
+        }
+
+        @Test
+        void theStoredRowCarriesTheReasonCodeBackToDelivery() {
+            AuditEvent event = withReason("PAGE_CLOSED");
+            AuditOutbox row = AuditOutbox.pending(event, AuditIdempotencyKey.forSessionEnd(UUID.randomUUID()),
+                    OCCURRED_AT);
+
+            assertThat(row.reasonCode()).isEqualTo("PAGE_CLOSED");
+            assertThat(row.asEvent().reasonCode()).isEqualTo("PAGE_CLOSED");
+            assertThat(row.asEvent().contentDigest()).isEqualTo(event.contentDigest());
+            assertThat(CanonicalAuditEvent.fromUser(row.asEvent(), "SG").reasonCode()).isEqualTo("PAGE_CLOSED");
+        }
+    }
+
     @Test
     void toStringExcludesThePayload() {
         AuditPayload payload = AuditPayload.of(

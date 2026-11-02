@@ -58,7 +58,8 @@ class ArchitectureTest {
                         "..infrastructure.eventbridge..",
                         "..infrastructure.ses..",
                         "..infrastructure.s3..",
-                        "..infrastructure.secretsmanager..")
+                        "..infrastructure.secretsmanager..",
+                        "..infrastructure.signin..")
                 .should().dependOnClassesThat().resideInAPackage("software.amazon.awssdk..")
                 .because("AWS SDK types must not cross infrastructure provider boundaries")
                 .check(CLASSES);
@@ -72,6 +73,7 @@ class ArchitectureTest {
         assertAwsServiceStaysIn("sesv2", "..infrastructure.ses..");
         assertAwsServiceStaysIn("s3", "..infrastructure.s3..");
         assertAwsServiceStaysIn("secretsmanager", "..infrastructure.secretsmanager..");
+        assertAwsServiceStaysIn("sqs", "..infrastructure.signin..");
     }
 
     private static void assertAwsServiceStaysIn(String service, String adapterPackage) {

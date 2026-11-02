@@ -66,6 +66,7 @@ module "cognito" {
   # Client Management requires these on every staff request.
   human_scopes = ["client-management/clients.read", "client-management/clients.write", "client-management/accounts.read", "client-management/accounts.write", "engagement-outreach/outreach.read", "engagement-outreach/outreach.write"]
   website_url  = "https://${module.api_edge.domain_name}"
+  kms_key_arn  = aws_kms_key.main.arn
 }
 
 module "queue" {
@@ -87,6 +88,7 @@ module "internal_alb" {
   services                      = toset(keys(local.active))
   routes                        = local.routes
   additional_routes             = local.additional_routes
+  target_protocol               = var.alb_target_protocol
 }
 
 module "api_edge" {
@@ -112,15 +114,17 @@ module "service" {
       Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = [aws_kms_key.main.arn]
     }])
   })
-  execution_role_arn = aws_iam_role.execution.arn
-  namespace_id       = aws_service_discovery_private_dns_namespace.main.id
-  cluster            = { id = aws_ecs_cluster.main.id, name = aws_ecs_cluster.main.name }
-  subnet_ids         = module.network.application_subnet_ids
-  security_group_ids = [aws_security_group.application.id]
-  target_group_arn   = module.internal_alb.target_groups[each.key].arn
-  start_services     = var.start_services
-  image              = "${data.aws_ecr_repository.service[each.key].repository_url}:${lookup(var.service_image_tags, each.key, "unpublished")}"
-  environment        = merge(local.common_environment, local.service_environment[each.key])
+  execution_role_arn   = aws_iam_role.execution.arn
+  namespace_id         = aws_service_discovery_private_dns_namespace.main.id
+  cluster              = { id = aws_ecs_cluster.main.id, name = aws_ecs_cluster.main.name }
+  subnet_ids           = module.network.application_subnet_ids
+  security_group_ids   = [aws_security_group.application.id]
+  target_group_arn     = module.internal_alb.http_target_groups[each.key].arn
+  tls_target_group_arn = module.internal_alb.tls_target_groups[each.key].arn
+  target_protocol      = var.alb_target_protocol
+  start_services       = var.start_services
+  image                = "${data.aws_ecr_repository.service[each.key].repository_url}:${lookup(var.service_image_tags, each.key, "unpublished")}"
+  environment          = merge(local.common_environment, local.service_environment[each.key])
   secrets = concat([for field, name in local.database_environment[each.key] : {
     name = name, valueFrom = "${aws_secretsmanager_secret.database["${each.key}/app"].arn}:${field}::"
   }], [for name, arn in local.extra_secrets[each.key] : { name = name, valueFrom = arn }])

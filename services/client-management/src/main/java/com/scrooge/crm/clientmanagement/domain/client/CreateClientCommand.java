@@ -13,6 +13,12 @@ public record CreateClientCommand(
     String city,
     String state,
     String country,
-    String postalCode
+    String postalCode,
+    String nric
 ) {
+
+    @Override
+    public String toString() {
+        return "CreateClientCommand[nric=<redacted>]";
+    }
 }

@@ -3913,6 +3913,13 @@
             "example" : "018983",
             "maxLength" : 10,
             "minLength" : 4
+          },
+          "nric" : {
+            "type" : "string",
+            "description" : "A new Singapore NRIC or FIN with a valid check letter; absent or null leaves the recorded one unchanged. Never returned: responses carry nricMasked only.",
+            "example" : "S1234567D",
+            "maxLength" : 20,
+            "minLength" : 0
           }
         },
         "required" : [ "address", "city", "country", "dateOfBirth", "email", "firstName", "gender", "lastName", "phoneNumber", "postalCode", "state" ]
@@ -3992,6 +3999,11 @@
             "type" : "string",
             "description" : "Postal code",
             "example" : "018983"
+          },
+          "nricMasked" : {
+            "type" : [ "string", "null" ],
+            "description" : "The client's NRIC/FIN masked to its last three digits and check letter; null when none is recorded. The full value is never returned.",
+            "example" : "*****567D"
           },
           "lifecycle" : {
             "type" : "string",
@@ -4450,9 +4462,16 @@
             "example" : "018983",
             "maxLength" : 10,
             "minLength" : 4
+          },
+          "nric" : {
+            "type" : "string",
+            "description" : "Singapore NRIC or FIN with a valid check letter; spaces and case are normalised. Stored encrypted and never returned: responses carry nricMasked only.",
+            "example" : "S1234567D",
+            "maxLength" : 20,
+            "minLength" : 0
           }
         },
-        "required" : [ "address", "city", "country", "dateOfBirth", "email", "firstName", "gender", "lastName", "phoneNumber", "postalCode", "state" ]
+        "required" : [ "address", "city", "country", "dateOfBirth", "email", "firstName", "gender", "lastName", "nric", "phoneNumber", "postalCode", "state" ]
       },
       "SubmitVerificationReviewRequest" : {
         "type" : "object",

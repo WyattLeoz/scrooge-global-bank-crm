@@ -124,4 +124,18 @@ class AesGcmPayloadEncryptionAdapterTest {
         assertThatThrownBy(() -> adapter.decryptBytes(new EncryptedPayload(KEY_ID, new byte[0])))
             .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void additionalAuthenticatedDataMustMatchToDecrypt() {
+        byte[] aad = "client-nric:v1:SG:one".getBytes(StandardCharsets.UTF_8);
+        EncryptedPayload sealed = adapter.encrypt("S1234567D".getBytes(StandardCharsets.UTF_8), aad);
+
+        assertThat(adapter.decryptBytes(sealed, aad)).isEqualTo("S1234567D".getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> adapter.decryptBytes(sealed, "client-nric:v1:SG:two".getBytes(StandardCharsets.UTF_8)))
+            .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> adapter.decryptBytes(sealed)).isInstanceOf(IllegalStateException.class);
+        EncryptedPayload plain = adapter.encrypt("S1234567D".getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> adapter.decryptBytes(plain, aad)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> adapter.encrypt(new byte[] {1}, new byte[0])).isInstanceOf(IllegalArgumentException.class);
+    }
 }

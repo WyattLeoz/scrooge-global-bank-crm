@@ -22,6 +22,8 @@ spring:
     default-schema: user_management
     schemas: user_management
     locations: classpath:db/migration/user-management
+    postgresql:
+      transactional-lock: false
   jackson:
     deserialization:
       fail-on-unknown-properties: true
@@ -41,6 +43,12 @@ crm:
   session:
     inactivity-timeout: 30m
     absolute-timeout: 8h
+  # No sweep in tests; integration tests drive one recording pass by hand.
+  session-end-recording:
+    enabled: false
+  signin-events:
+    queue-url: ""
+    region: us-east-1
   audit:
     # Inert. No AWS endpoint is ever contacted from these values: tests that need a
     # real audit store start a local emulator and override table-name, region and

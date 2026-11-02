@@ -80,6 +80,25 @@ def provision_importer(config, secret_store, secret_arn=""):
         secret_store.put_secret_value(SecretId=secret_arn, SecretString=json.dumps({"username": role, "password": password}))
 
 
+# Random 256-bit keys, stored base64-encoded, which is how the services decode them (Client Management's
+# CRM_CRYPTO_SECRET_KEY and CRM_NRIC_INDEX_KEY alike). Terraform's local.generated_runtime_keys lists the
+# same names, so the runtime-keys task may write them.
+RANDOM_KEYS = ("client-crypto", "client-nric-index", "case-crypto", "verification", "outreach-audit")
+
+
+def ensure_random_keys(secret_store, runtime):
+    """Make each random key that has no value yet; never change one that has. Returns the names made."""
+    made = []
+    for name in RANDOM_KEYS:
+        if name not in runtime:
+            continue
+        metadata = secret_store.describe_secret(SecretId=runtime[name])
+        if not any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
+            secret_store.put_secret_value(SecretId=runtime[name], SecretString=base64.b64encode(secrets.token_bytes(32)).decode())
+            made.append(name)
+    return made
+
+
 def provision_runtime(secret_store, cognito, runtime, machine_clients, pool_id):
     """Keep existing credentials/keys stable on repeated setup; never return their values."""
     for name, client_id in machine_clients.items():
@@ -88,10 +107,7 @@ def provision_runtime(secret_store, cognito, runtime, machine_clients, pool_id):
             continue
         client = cognito.describe_user_pool_client(UserPoolId=pool_id, ClientId=client_id)["UserPoolClient"]
         secret_store.put_secret_value(SecretId=runtime[name], SecretString=json.dumps({"client_secret": client["ClientSecret"]}))
-    for name in ("client-crypto", "case-crypto", "verification", "outreach-audit"):
-        metadata = secret_store.describe_secret(SecretId=runtime[name])
-        if not any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
-            secret_store.put_secret_value(SecretId=runtime[name], SecretString=base64.b64encode(secrets.token_bytes(32)).decode())
+    ensure_random_keys(secret_store, runtime)
     # The notetaker's tokens, present only while it is on. Hex, since Vexa passes them through its
     # process manager, which reads % in a value as a format.
     for name in ("notetaker-transcription", "vexa-admin"):

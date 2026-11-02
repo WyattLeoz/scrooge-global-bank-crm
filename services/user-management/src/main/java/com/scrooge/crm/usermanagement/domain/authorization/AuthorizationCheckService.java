@@ -158,6 +158,13 @@ public class AuthorizationCheckService {
             return AuthorizationDecision.deniedBySession(validity);
         }
 
+        // Any request on a live session, activity or not, proves its page did not go away: a
+        // reload's first request cancels the mark its pagehide left. Only when there is a mark, so
+        // the ordinary check stays one read. An expired session keeps its mark for the recorder.
+        if (snapshot.pageHiddenAt() != null) {
+            sessions.clearPageHidden(snapshot.sessionId());
+        }
+
         if (!snapshot.accountStatus().permitsProtectedAccess()) {
             return AuthorizationDecision.denied(DenialReason.ACCOUNT_NOT_ACTIVE);
         }

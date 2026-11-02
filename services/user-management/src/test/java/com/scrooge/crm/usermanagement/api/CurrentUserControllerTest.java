@@ -3,6 +3,7 @@ package com.scrooge.crm.usermanagement.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -13,6 +14,7 @@ import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.user.CrmUser;
 import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.session.LogoutService;
+import com.scrooge.crm.usermanagement.domain.session.PageHiddenService;
 import com.scrooge.crm.usermanagement.domain.user.UserDirectoryService;
 import com.scrooge.crm.usermanagement.domain.user.UserInvitationService;
 import com.scrooge.crm.usermanagement.domain.user.UserLifecycleService;
@@ -46,7 +48,8 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 @Import(SecurityConfig.class)
 @MockitoBean(types = {AuthorizationCheckService.class, JwtDecoder.class, UserDirectoryService.class, UserProfileService.class,
         UserInvitationService.class, UserLifecycleService.class, LogoutService.class, PasswordChangeService.class,
-        AdminPasswordResetService.class, MfaRecoveryService.class, MfaRecoveryCompletionService.class, PromotionService.class})
+        AdminPasswordResetService.class, MfaRecoveryService.class, MfaRecoveryCompletionService.class, PromotionService.class,
+        PageHiddenService.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class CurrentUserControllerTest {
 
@@ -60,11 +63,12 @@ class CurrentUserControllerTest {
     private final LogoutService logout;
     private final MfaRecoveryCompletionService mfaRecoveries;
     private final PasswordChangeService passwords;
+    private final PageHiddenService pageHidden;
     private Actor agent;
 
     CurrentUserControllerTest(MockMvcTester mvc, JwtDecoder jwtDecoder, AuthorizationCheckService checks,
             UserDirectoryService directory, UserProfileService profiles, LogoutService logout,
-            MfaRecoveryCompletionService mfaRecoveries, PasswordChangeService passwords) {
+            MfaRecoveryCompletionService mfaRecoveries, PasswordChangeService passwords, PageHiddenService pageHidden) {
         this.mvc = mvc;
         this.jwtDecoder = jwtDecoder;
         this.checks = checks;
@@ -73,6 +77,7 @@ class CurrentUserControllerTest {
         this.logout = logout;
         this.mfaRecoveries = mfaRecoveries;
         this.passwords = passwords;
+        this.pageHidden = pageHidden;
     }
 
     @BeforeEach
@@ -156,6 +161,32 @@ class CurrentUserControllerTest {
                 .hasStatus(204);
 
         verify(logout).logout(eq(HumanCaller.SESSION), any(CorrelationId.class));
+    }
+
+    @Test
+    void pageHiddenUsesTheTokenSessionIdentityBypassesTheEntryCheckAndReturnsNoContent() {
+        clearInvocations(checks);
+
+        assertThat(mvc.post().uri("/api/v1/me/session/page-hidden").header(HttpHeaders.AUTHORIZATION, HumanCaller.BEARER))
+                .hasStatus(204);
+
+        verify(pageHidden).markPageHidden(HumanCaller.SESSION);
+        // Not the entry check: it would establish or extend the session and clear the very mark.
+        verifyNoInteractions(checks);
+    }
+
+    @Test
+    void pageHiddenIsNoContentEvenWhenNoValidSessionWasMarked() {
+        when(pageHidden.markPageHidden(HumanCaller.SESSION)).thenReturn(false);
+
+        assertThat(mvc.post().uri("/api/v1/me/session/page-hidden").header(HttpHeaders.AUTHORIZATION, HumanCaller.BEARER))
+                .hasStatus(204);
+    }
+
+    @Test
+    void pageHiddenNeedsABearerToken() {
+        assertThat(mvc.post().uri("/api/v1/me/session/page-hidden")).hasStatus(401);
+        verifyNoInteractions(pageHidden);
     }
 
     @Test

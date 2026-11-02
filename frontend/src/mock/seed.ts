@@ -11,6 +11,7 @@ import type {
   ImportRunFailure,
   ImportRunFile,
 } from '@/api/types';
+import { maskNric, nricCheckLetter } from '@/lib/nric';
 import { profileRecord, updateRecord } from './auditRecords';
 
 export interface MockAccount extends Account {
@@ -33,6 +34,11 @@ export interface MockDb {
   idempotency: Record<string, { fingerprint: string; status: number; body: unknown }>;
   promotions: Record<string, { userId: string; status: string }>;
   emailChanges: Record<string, { userId: string; email: string; code: string; expiresAt: string; status: string }>;
+  /**
+   * The mock's stand-in for Client Management's NRIC/FIN index: a fingerprint of each client's number,
+   * deleted clients included, keyed to the client. Never returned; responses carry only `nricMasked`.
+   */
+  nricIndex?: Record<string, string>;
   clientDocuments?: Record<string, ClientDocumentResponse[]>;
   clientNotes?: Record<string, ClientNoteResponse[]>;
   /** Done or snoozed reminders, keyed by "clientId|key". */
@@ -183,6 +189,30 @@ const namedClients: Array<[string, string, string, 'ACTIVE' | 'INACTIVE', string
   ['William', 'Foo', 'Male', 'ACTIVE', '8 Queenstown Road'],
 ];
 
+/**
+ * A one-way fingerprint of a normalised NRIC/FIN for the mock's uniqueness index (cyrb53), standing in
+ * for Client Management's keyed HMAC so the mock never keeps a full number either.
+ */
+export function nricFingerprint(nric: string, legalEntityId: string): string {
+  const text = `${legalEntityId}:${nric}`;
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
+/** A fictional, well-formed NRIC for the i-th seeded client: S, seven distinct digits, the right check letter. */
+export function seedNric(i: number): string {
+  const body = `S${String(1000000 + i * 104729).slice(-7)}`;
+  return `${body}${nricCheckLetter(body)}`;
+}
+
 const clients: Client[] = namedClients.map(([firstName, lastName, gender, lifecycle, address], i) => {
   const owner = i % 6 === 5 ? ids.wei : ids.maya;
   const slug = `${firstName}.${lastName}`.toLowerCase().replace(/\s+/g, '');
@@ -207,17 +237,14 @@ const clients: Client[] = namedClients.map(([firstName, lastName, gender, lifecy
     verificationStatus:
       lifecycle === 'ACTIVE'
         ? 'APPROVED'
-        : firstName === 'Priya'
-          ? 'REJECTED'
-          : firstName === 'Rahul'
-            ? 'PENDING_SUBMISSION'
-            : firstName === 'Benjamin'
-              ? 'PROCESSING'
-              : firstName === 'Chloe'
-                ? 'MANUAL_REVIEW_REQUIRED'
-                : 'UNVERIFIED',
-    verificationFailureReason: firstName === 'Priya' ? 'NRIC_BIRTH_YEAR_MISMATCH' : null,
-    nricMasked: lifecycle === 'ACTIVE' || firstName === 'Priya' ? `S****${String(100 + i * 37).slice(-3)}${'ABCDEFGHIJ'[i % 10]}` : null,
+        : firstName === 'Rahul'
+          ? 'PENDING_SUBMISSION'
+          : firstName === 'Benjamin'
+            ? 'PROCESSING'
+            : firstName === 'Chloe'
+              ? 'MANUAL_REVIEW_REQUIRED'
+              : 'UNVERIFIED',
+    nricMasked: maskNric(seedNric(i)),
     recordVersion: lifecycle === 'ACTIVE' ? 3 : 1,
     createdAt: iso(4 + i * 3, 10, i),
     updatedAt: iso(i, 15, i),
@@ -424,7 +451,6 @@ function seedAuditRecords(events: AuditEvent[]): Record<string, ClientAuditRecor
         [
           { attribute: 'Verification Status', before: 'UNVERIFIED', after: 'APPROVED' },
           { attribute: 'Lifecycle', before: 'INACTIVE', after: 'ACTIVE' },
-          { attribute: 'NRIC', before: '', after: client.nricMasked ?? '' },
         ],
         client.clientId,
         e.actorId,
@@ -567,6 +593,7 @@ export function createSeed(): MockDb {
   return {
     users: structuredClone(users),
     clients: structuredClone(clients),
+    nricIndex: Object.fromEntries(clients.map((c, i) => [nricFingerprint(seedNric(i), c.legalEntityId), c.clientId])),
     accounts: structuredClone(accounts).map((account) => ({
       ...account,
       hasTransactionReferences: transactions.some((transaction) => transaction.accountId === account.accountId),

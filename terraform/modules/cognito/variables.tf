@@ -26,3 +26,9 @@ variable "website_url" {
   description = "Where staff sign in; included in invitation emails."
   type        = string
 }
+
+
+variable "kms_key_arn" {
+  description = "Customer-managed KMS key for the user-activity log group; its key policy must allow CloudWatch Logs."
+  type        = string
+}

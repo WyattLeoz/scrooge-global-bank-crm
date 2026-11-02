@@ -285,8 +285,21 @@ run "lake_schedule_is_off_while_paused" {
 run "simulator_is_absent_by_default" {
   command = plan
   assert {
-    condition     = length(aws_s3_bucket.bank_files) == 0 && length(aws_ecs_task_definition.bank_file_producer) == 0 && length(aws_scheduler_schedule.bank_file_producer) == 0 && length(aws_secretsmanager_secret.runtime) == 6 && length(aws_scheduler_schedule.transaction_import) == 0 && length(aws_ecs_task_definition.transaction_import) == 0 && length(aws_iam_role.transaction_import) == 0
-    error_message = "Without enable_transaction_simulator there is no bank-files bucket, no producer, no extra secret and no import task."
+    condition = alltrue([
+      length(aws_ecs_task_definition.bank_file_producer) == 0, length(aws_scheduler_schedule.bank_file_producer) == 0,
+      length(aws_iam_role.bank_file_producer) == 0, length(aws_cloudwatch_log_group.simulator) == 0,
+      length(data.aws_ecr_repository.core_banking_simulator) == 0, !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-roster"),
+    ])
+    error_message = "Without enable_transaction_simulator there is no synthetic bank: no producer, schedule, log group or roster secret."
+  }
+  assert {
+    condition = alltrue([
+      length(aws_s3_bucket.bank_files) == 1, length(aws_ecs_task_definition.transaction_import) == 1, length(aws_iam_role.transaction_import) == 1,
+      length(aws_scheduler_schedule.transaction_import) == 1, aws_scheduler_schedule.transaction_import["enabled"].state == "DISABLED",
+      length(aws_iam_role.seed_demo) == 1, contains(keys(aws_secretsmanager_secret.runtime), "transaction-import-db"),
+      length(aws_secretsmanager_secret.runtime) == 8,
+    ])
+    error_message = "The bank-files bucket, the import task and its schedule (off until services start) and the seed's role exist without the synthetic bank."
   }
   assert {
     condition     = !contains(keys(output.deployment), "simulator_service") && !contains(keys(local.service_environment["client-management"]), "CRM_CORE_BANKING_BASE_URL")
@@ -412,8 +425,8 @@ run "bank_files_feed_the_scheduled_import" {
     error_message = "The import task must read files from the bucket with only its database login, and nothing may still point at the HTTP simulator."
   }
   assert {
-    condition     = length(aws_secretsmanager_secret.runtime) == 8 && !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-oauth") && toset(keys(aws_secretsmanager_secret_version.simulator)) == toset(["core-banking-roster"]) && !contains(keys(output.deployment), "simulator_service")
-    error_message = "Only the roster and the import login are added; there is no simulator OAuth secret and no simulator service."
+    condition     = length(aws_secretsmanager_secret.runtime) == 9 && !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-oauth") && toset(keys(aws_secretsmanager_secret_version.simulator)) == toset(["core-banking-roster"]) && !contains(keys(output.deployment), "simulator_service")
+    error_message = "The synthetic bank adds only the roster; there is no simulator OAuth secret and no simulator service."
   }
   assert {
     condition     = aws_scheduler_schedule.transaction_import["enabled"].state == "ENABLED" && aws_scheduler_schedule.transaction_import["enabled"].schedule_expression == "rate(5 minutes)" && aws_scheduler_schedule.bank_file_producer["enabled"].state == "ENABLED" && aws_scheduler_schedule.bank_file_producer["enabled"].schedule_expression == "cron(1/15 * * * ? *)"
@@ -426,6 +439,15 @@ run "bank_files_feed_the_scheduled_import" {
   assert {
     condition     = !contains(keys(local.extra_secrets["client-management"]), "CRM_CORE_BANKING_CLIENT_SECRET") && !contains(keys(local.service_environment["client-management"]), "CRM_IMPORT_TRIGGER_ENABLED")
     error_message = "The website tasks must neither hold the bank credentials nor run the import timer."
+  }
+  assert {
+    condition = jsondecode(aws_iam_role_policy.seed_demo["enabled"].policy).Statement == [
+      { Effect = "Allow", Action = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"], Resource = ["arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:runtime", "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:runtime"] },
+      { Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = ["arn:aws:kms:ap-southeast-1:123456789012:key/main"] },
+      { Effect = "Allow", Action = ["s3:PutObject"], Resource = ["arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/inbound/demo-history_*"] },
+      { Effect = "Allow", Action = ["s3:ListBucket"], Resource = ["arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files"], Condition = { StringLike = { "s3:prefix" = ["inbound/demo-history_*", "processing/*"] } } },
+    ]
+    error_message = "With the synthetic bank the seed writes the roster and the import login, may only add demo-history_ files to inbound/, and list only where one may wait."
   }
 }
 
@@ -482,7 +504,7 @@ run "notetaker_is_absent_by_default" {
     error_message = "Without enable_notetaker there is no Vexa, no EC2 host, no transcription service and no vexa database."
   }
   assert {
-    condition     = !contains(keys(local.service_environment["client-request-case-management"]), "CRM_NOTETAKER_PROVIDER") && !contains(keys(local.extra_secrets["client-request-case-management"]), "CRM_NOTETAKER_API_KEY") && length(aws_secretsmanager_secret.runtime) == 6
+    condition     = !contains(keys(local.service_environment["client-request-case-management"]), "CRM_NOTETAKER_PROVIDER") && !contains(keys(local.extra_secrets["client-request-case-management"]), "CRM_NOTETAKER_API_KEY") && length(aws_secretsmanager_secret.runtime) == 8
     error_message = "Without enable_notetaker the case service keeps its notetaker off and gets no Vexa key."
   }
 }
@@ -518,7 +540,7 @@ run "notetaker_runs_vexa_on_its_own_host_once_started" {
     error_message = "The case service reaches Vexa inside the VPC with its own key."
   }
   assert {
-    condition     = contains(local.boundaries, "vexa") && length(aws_secretsmanager_secret.runtime) == 9 && contains(keys(aws_secretsmanager_secret.database), "vexa/migrator")
+    condition     = contains(local.boundaries, "vexa") && length(aws_secretsmanager_secret.runtime) == 11 && contains(keys(aws_secretsmanager_secret.database), "vexa/migrator")
     error_message = "The setup task gives Vexa its own database, and the notetaker its three secrets."
   }
   assert {
@@ -551,5 +573,282 @@ run "notetaker_is_off_while_paused" {
   assert {
     condition     = aws_autoscaling_group.vexa_host["enabled"].desired_capacity == 0 && aws_ecs_service.vexa["enabled"].desired_count == 0 && aws_ecs_service.notetaker_transcription["enabled"].desired_count == 0
     error_message = "A paused environment has no NAT, so it runs no notetaker and no Vexa host."
+  }
+}
+
+run "simulator_off_still_imports_once_started" {
+  command = plan
+  variables {
+    start_services  = true
+    tools_image_tag = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    service_image_tags = {
+      user-management                = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      client-management              = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      client-request-case-management = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      engagement-outreach            = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+  override_resource {
+    target          = aws_kms_key.main
+    override_during = plan
+    values          = { arn = "arn:aws:kms:ap-southeast-1:123456789012:key/main" }
+  }
+  override_resource {
+    target          = aws_secretsmanager_secret.runtime
+    override_during = plan
+    values          = { arn = "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:runtime" }
+  }
+  override_resource {
+    target          = module.aurora.aws_rds_cluster.main
+    override_during = plan
+    values = {
+      endpoint           = "aurora.example.internal"
+      master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:admin", kms_key_id = "", secret_status = "active" }]
+    }
+  }
+  assert {
+    condition     = aws_scheduler_schedule.transaction_import["enabled"].state == "ENABLED" && length(aws_scheduler_schedule.bank_file_producer) == 0 && length(aws_s3_bucket.bank_files) == 1
+    error_message = "A started environment imports every 5 minutes even without the synthetic bank, which stays absent."
+  }
+  assert {
+    condition     = toset(keys(local.transaction_import_secrets)) == toset(["SPRING_DATASOURCE_USERNAME", "SPRING_DATASOURCE_PASSWORD"]) && local.transaction_import_environment.CRM_BANK_FILES_BUCKET == "scrooge-crm-dev-123456789012-bank-files"
+    error_message = "The import task always has its database login and the bucket."
+  }
+  assert {
+    condition = jsondecode(aws_iam_role_policy.seed_demo["enabled"].policy).Statement == [
+      { Effect = "Allow", Action = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"], Resource = ["arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:runtime"] },
+      { Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = ["arn:aws:kms:ap-southeast-1:123456789012:key/main"] },
+      { Effect = "Allow", Action = ["s3:PutObject"], Resource = ["arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/inbound/demo-history_*"] },
+      { Effect = "Allow", Action = ["s3:ListBucket"], Resource = ["arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files"], Condition = { StringLike = { "s3:prefix" = ["inbound/demo-history_*", "processing/*"] } } },
+    ]
+    error_message = "Without the synthetic bank the seed writes only the import login, may only add demo-history_ files to inbound/, and list only where one may wait; it can never read or delete a file."
+  }
+  assert {
+    condition = alltrue([
+      { for item in jsondecode(aws_ecs_task_definition.seed_demo.container_definitions)[0].environment : item.name => item.value } == {
+        DB_HOST           = "aurora.example.internal", DB_SSLMODE = "verify-full", LEGAL_ENTITY_ID = "sg", AWS_REGION = "ap-southeast-1", CRYPTO_KEY_ID = "dev-v1"
+        BANK_FILES_BUCKET = "scrooge-crm-dev-123456789012-bank-files", IMPORTER_DB_SECRET_ID = "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:runtime"
+      },
+      { for item in jsondecode(aws_ecs_task_definition.seed_demo.container_definitions)[0].secrets : item.name => item.valueFrom } == {
+        ADMIN_USERNAME    = "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:admin:username::"
+        ADMIN_PASSWORD    = "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:admin:password::"
+        CLIENT_CRYPTO_KEY = aws_secretsmanager_secret.runtime["client-crypto"].arn, NRIC_INDEX_KEY = aws_secretsmanager_secret.runtime["client-nric-index"].arn
+      },
+    ])
+    error_message = "The seed always gets the bucket, the import login's secret, the key ID and both client keys, and no roster without the synthetic bank."
+  }
+}
+
+run "import_is_off_while_paused_without_the_simulator" {
+  command = plan
+  variables {
+    paused = true
+  }
+  assert {
+    condition     = aws_scheduler_schedule.transaction_import["enabled"].state == "DISABLED" && length(aws_scheduler_schedule.bank_file_producer) == 0 && length(aws_s3_bucket.bank_files) == 1
+    error_message = "A paused environment runs no imports but keeps the bucket."
+  }
+}
+
+run "nric_index_key_is_its_own_runtime_secret" {
+  command = plan
+  override_resource {
+    target          = aws_kms_key.main
+    override_during = plan
+    values          = { arn = "arn:aws:kms:ap-southeast-1:123456789012:key/main" }
+  }
+  override_resource {
+    target          = aws_secretsmanager_secret.runtime
+    override_during = plan
+    values          = { arn = "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:runtime" }
+  }
+  assert {
+    condition = (aws_secretsmanager_secret.runtime["client-nric-index"].name == "scrooge-crm-dev/runtime/client-nric-index"
+      && local.extra_secrets["client-management"].CRM_NRIC_INDEX_KEY == aws_secretsmanager_secret.runtime["client-nric-index"].arn
+      && local.extra_secrets["client-management"].CRM_CRYPTO_SECRET_KEY == aws_secretsmanager_secret.runtime["client-crypto"].arn
+    && local.service_environment["client-management"].CRM_CRYPTO_KEY_ID == "dev-v1")
+    error_message = "Client Management reads the NRIC index key from its own runtime secret, beside the encryption key."
+  }
+  assert {
+    condition = alltrue([for name in ["client-crypto", "client-nric-index", "case-crypto", "verification", "outreach-audit"] : contains(local.generated_runtime_keys, name)]) && alltrue([
+      jsondecode(aws_ecs_task_definition.runtime_keys.container_definitions)[0].entryPoint == ["python", "runtime_keys.py"],
+      jsondecode(jsondecode(aws_ecs_task_definition.runtime_keys.container_definitions)[0].environment[1].value) == { for name in local.generated_runtime_keys : name => "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:runtime" },
+      jsondecode(aws_iam_role_policy.runtime_keys.policy).Statement[0].Action == ["secretsmanager:DescribeSecret", "secretsmanager:PutSecretValue"],
+      length(jsondecode(aws_iam_role_policy.runtime_keys.policy).Statement) == 1,
+    ])
+    error_message = "A small task makes any missing random key, the NRIC index key among them, on every deploy; it may only describe and write those secrets."
+  }
+  assert {
+    condition     = module.document_queue["client-onboarding-readings"].kms_key_arn == "arn:aws:kms:ap-southeast-1:123456789012:key/main" && module.document_queue["document-readings"].kms_key_arn == null
+    error_message = "Onboarding readings carry the NRIC/FIN read from a card, so that queue and its DLQ use the main key."
+  }
+}
+
+run "failed_sign_ins_come_from_cognitos_log" {
+  command = plan
+  override_resource {
+    target          = aws_kms_key.main
+    override_during = plan
+    values          = { arn = "arn:aws:kms:ap-southeast-1:123456789012:key/main" }
+  }
+  override_resource {
+    target          = module.sign_in_queue.aws_sqs_queue.main
+    override_during = plan
+    values = {
+      arn = "arn:aws:sqs:ap-southeast-1:123456789012:scrooge-crm-dev-sign-in-events"
+      url = "https://sqs.ap-southeast-1.amazonaws.com/123456789012/scrooge-crm-dev-sign-in-events"
+    }
+  }
+  override_resource {
+    target          = aws_lambda_function.sign_in_events
+    override_during = plan
+    values          = { arn = "arn:aws:lambda:ap-southeast-1:123456789012:function:scrooge-crm-dev-sign-in-events" }
+  }
+  assert {
+    condition     = module.cognito.threat_protection == { tier = "PLUS", mode = "AUDIT" }
+    error_message = "The pool is on the Plus plan with threat protection in audit-only mode, which never blocks a sign-in."
+  }
+  assert {
+    condition = (module.cognito.user_activity_log_group.name == "/aws/vendedlogs/cognito/scrooge-crm-dev/user-activity"
+      && length(module.cognito.log_delivery) == 1 && module.cognito.log_delivery[0].event_source == "userAuthEvents"
+    && module.cognito.log_delivery[0].log_level == "INFO")
+    error_message = "Cognito exports user activity (INFO) to its vendedlogs log group."
+  }
+  assert {
+    condition = (aws_cloudwatch_log_subscription_filter.sign_in_failures.log_group_name == module.cognito.user_activity_log_group.name
+      && aws_cloudwatch_log_subscription_filter.sign_in_failures.filter_pattern == "{ $.message.eventType = \"SignIn\" && $.message.eventResponse = \"Fail\" }"
+    && aws_cloudwatch_log_subscription_filter.sign_in_failures.destination_arn == "arn:aws:lambda:ap-southeast-1:123456789012:function:scrooge-crm-dev-sign-in-events")
+    error_message = "Only failed SignIn events reach the sign-in events Lambda."
+  }
+  assert {
+    condition = (aws_lambda_function.sign_in_events.runtime == "python3.13" && aws_lambda_function.sign_in_events.handler == "sign_in_events.handler.handler"
+      && length(aws_lambda_function.sign_in_events.environment[0].variables) == 1
+      && aws_lambda_function.sign_in_events.environment[0].variables.QUEUE_URL == "https://sqs.ap-southeast-1.amazonaws.com/123456789012/scrooge-crm-dev-sign-in-events"
+      && length(aws_lambda_function.sign_in_events.vpc_config) == 0
+      && aws_cloudwatch_log_group.sign_in_events.kms_key_id == "arn:aws:kms:ap-southeast-1:123456789012:key/main"
+    && aws_lambda_permission.sign_in_events.principal == "logs.ap-southeast-1.amazonaws.com")
+    error_message = "The Lambda runs outside the VPC, is invoked only by CloudWatch Logs and is told only the queue."
+  }
+  assert {
+    condition = jsondecode(aws_iam_role_policy.sign_in_events.policy).Statement == [
+      { Effect = "Allow", Action = ["sqs:SendMessage"], Resource = ["arn:aws:sqs:ap-southeast-1:123456789012:scrooge-crm-dev-sign-in-events"] },
+      { Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = ["arn:aws:kms:ap-southeast-1:123456789012:key/main"] },
+    ]
+    error_message = "The Lambda may only send to the sign-in events queue."
+  }
+  assert {
+    condition     = module.sign_in_queue.kms_key_arn == "arn:aws:kms:ap-southeast-1:123456789012:key/main" && module.sign_in_queue.dead_letter.name == "scrooge-crm-dev-sign-in-events-dlq" && aws_cloudwatch_metric_alarm.sign_in_events_dead_letter.dimensions.QueueName == "scrooge-crm-dev-sign-in-events-dlq"
+    error_message = "The sign-in events queue and its dead-letter queue use the main key, and the DLQ alarms."
+  }
+  assert {
+    condition = (local.service_environment["user-management"].CRM_SIGNIN_EVENTS_QUEUE_URL == "https://sqs.ap-southeast-1.amazonaws.com/123456789012/scrooge-crm-dev-sign-in-events"
+      && [for statement in local.service_policy["user-management"] : { action = statement.Action, resource = statement.Resource } if contains(statement.Action, "sqs:ReceiveMessage")] == [
+        { action = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"], resource = ["arn:aws:sqs:ap-southeast-1:123456789012:scrooge-crm-dev-sign-in-events"] }
+      ]
+    )
+    error_message = "User Management may receive from the sign-in events queue, and is told where it is."
+  }
+  assert {
+    condition     = toset(module.cognito.human_client.explicit_auth_flows) == toset(["ALLOW_USER_PASSWORD_AUTH", "ALLOW_USER_SRP_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"]) && !module.cognito.human_client.generate_secret
+    error_message = "The staff sign-in client is unchanged."
+  }
+}
+
+run "alb_reaches_services_over_https" {
+  command = plan
+  override_resource {
+    target          = module.internal_alb.aws_security_group.ingress
+    override_during = plan
+    values          = { id = "sg-alb" }
+  }
+  override_resource {
+    target          = aws_security_group.application
+    override_during = plan
+    values          = { id = "sg-app" }
+  }
+  assert {
+    condition = (aws_vpc_security_group_ingress_rule.load_balancer_tls.from_port == 8443 && aws_vpc_security_group_ingress_rule.load_balancer_tls.to_port == 8443
+      && aws_vpc_security_group_ingress_rule.load_balancer_tls.referenced_security_group_id == "sg-alb" && aws_vpc_security_group_ingress_rule.load_balancer_tls.security_group_id == "sg-app"
+      && aws_vpc_security_group_ingress_rule.internal.from_port == 8080 && aws_vpc_security_group_ingress_rule.internal.to_port == 8080
+    && aws_vpc_security_group_ingress_rule.internal.referenced_security_group_id == "sg-app")
+    error_message = "Only the ALB may reach the services on 8443; Cloud Map callers stay on 8080."
+  }
+  assert {
+    condition     = alltrue([for service in module.service : [for item in service.load_balancers : item.container_port] == [8080, 8443]]) && output.deployment.alb_target_protocol == "https" && module.internal_alb.target_weights == { http = 0, https = 1 }
+    error_message = "A new environment registers each service with both groups and sends traffic over HTTPS."
+  }
+}
+
+run "alb_stays_on_http_until_tasks_listen_on_8443" {
+  command = plan
+  variables {
+    alb_target_protocol = "http"
+    enable_lake         = true
+  }
+  assert {
+    condition     = alltrue([for service in module.service : [for item in service.load_balancers : item.container_port] == [8080]]) && module.internal_alb.target_weights == { http = 1, https = 0 }
+    error_message = "In http mode the services register with the HTTP group only, because their running tasks may not map 8443 yet."
+  }
+  assert {
+    condition     = [for item in aws_ecs_service.lake_agent["enabled"].load_balancer : item.container_port] == [8080]
+    error_message = "The lake agent follows the same mode."
+  }
+}
+
+run "lake_agent_has_its_https_group" {
+  command = plan
+  variables {
+    alb_target_protocol = "attach"
+    enable_lake         = true
+  }
+  assert {
+    condition = (aws_lb_target_group.lake_agent_tls["enabled"].protocol == "HTTPS" && aws_lb_target_group.lake_agent_tls["enabled"].port == 8443
+      && one(aws_lb_target_group.lake_agent_tls["enabled"].health_check).protocol == "HTTPS"
+      && one(aws_lb_target_group.lake_agent_tls["enabled"].health_check).path == "/api/v1/lake/health"
+    && aws_lb_target_group.lake_agent["enabled"].port == 8080)
+    error_message = "The lake agent has an HTTPS:8443 group with HTTPS health checks on its health path, beside the HTTP one."
+  }
+  assert {
+    condition     = toset([for item in aws_ecs_service.lake_agent["enabled"].load_balancer : item.container_port]) == toset([8080, 8443]) && aws_lb_listener_rule.lake_agent["enabled"].priority == 45
+    error_message = "Once attaching, the lake agent registers with both groups."
+  }
+}
+
+run "ecs_service_maps_8443_and_attaches_by_mode" {
+  command = plan
+  module {
+    source = "../../modules/ecs-service"
+  }
+  variables {
+    name_prefix          = "crm-test"
+    service_name         = "client-management"
+    task_policy_json     = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
+    trust_policy_json    = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
+    execution_role_arn   = "arn:aws:iam::123456789012:role/execution"
+    namespace_id         = "ns-1"
+    cluster              = { id = "arn:aws:ecs:ap-southeast-1:123456789012:cluster/test", name = "test" }
+    subnet_ids           = ["subnet-1"]
+    security_group_ids   = ["sg-app"]
+    target_group_arn     = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/http/1"
+    tls_target_group_arn = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/tls/1"
+    target_protocol      = "attach"
+    start_services       = false
+    image                = "example/image:tag"
+    environment          = { SERVER_PORT = "8080" }
+    secrets              = []
+    log_group_name       = "/ecs/test"
+    aws_region           = "ap-southeast-1"
+  }
+  assert {
+    condition = (jsondecode(output.container_definitions)[0].portMappings == [{ containerPort = 8080, protocol = "tcp" }, { containerPort = 8443, protocol = "tcp" }]
+    && contains(jsondecode(output.container_definitions)[0].environment, { name = "CRM_ALB_TLS_PORT", value = "8443" }))
+    error_message = "Each service maps 8080 and 8443 and is told to listen for the ALB on 8443."
+  }
+  assert {
+    condition = output.load_balancers == [
+      { target_group_arn = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/http/1", container_port = 8080 },
+      { target_group_arn = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/tls/1", container_port = 8443 },
+    ]
+    error_message = "Attaching registers the tasks with the HTTP group on 8080 and the HTTPS group on 8443."
   }
 }

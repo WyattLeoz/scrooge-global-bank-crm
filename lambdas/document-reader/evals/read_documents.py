@@ -5,7 +5,10 @@ with this reader and Bedrock, and writes what was read to a file. Stage 2, the c
 EVAL_READINGS set to that file, adds the requested change from each email, runs the real checks and scores them
 against the labels. See docs/services/document-reader/testing.md.
 
-Hard rule checked here: no identity card or passport number leaves the reader.
+Hard rule checked here: no identity card or passport number leaves the reader. Identity card cases are also read the
+way client onboarding reads them, which asks for the NRIC/FIN in a field of its own: that number is checked and then
+dropped here, so only its status (READ, NOT_FOUND or INVALID_CHECKSUM) is printed and written, and the leak check
+covers everything else.
 
     AWS_PROFILE=... python3 evals/read_documents.py [--runs 2] [--out evals/out/readings.json]
 """
@@ -28,12 +31,16 @@ CASES = HERE.parents[2] / "services" / "client-request-case-management" / "src" 
 LEAKS = [re.compile(r"\b[STFGM]\d{7}[A-Z]\b", re.IGNORECASE), extract.PASSPORT_NO]
 
 
-def read_once(model, content, mime_type):
+def read_once(model, content, mime_type, onboarding=False):
     why_not = extract.unsupported(mime_type, len(content))
     if why_not:
         return {"status": "UNSUPPORTED", "detail": why_not}
     try:
-        return {"status": "READ", "extraction": extract.read(model, content, mime_type)}
+        if not onboarding:
+            return {"status": "READ", "extraction": extract.read(model, content, mime_type)}
+        reading, (status, _number) = extract.read_onboarding(model, content, mime_type)
+        # The number itself is never written out; its status says whether a valid one was read.
+        return {"status": "READ", "extraction": reading, "identityNumberStatus": status}
     except extract.Unusable:
         return {"status": "FAILED", "detail": "The document could not be read. Try again, or check it by eye."}
 
@@ -54,7 +61,8 @@ def main():
 
     def read_case(case):
         content = (CASES / "documents" / case["file"]).read_bytes()
-        return case["id"], [read_once(model, content, case["mimeType"]) for _ in range(args.runs)]
+        onboarding = "ID_CARD" in case["kinds"]
+        return case["id"], [read_once(model, content, case["mimeType"], onboarding) for _ in range(args.runs)]
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         readings = dict(pool.map(read_case, cases))
@@ -67,7 +75,9 @@ def main():
             kind = run.get("extraction", {}).get("kind")
             if kind not in case["kinds"]:
                 wrong_kind.append(f"{case['id']}: {kind or run['status']}")
-        print(f"{case['id']:34} {[r.get('extraction', {}).get('kind', r['status']) for r in readings[case['id']]]}")
+        identity = [r["identityNumberStatus"] for r in readings[case["id"]] if "identityNumberStatus" in r]
+        print(f"{case['id']:34} {[r.get('extraction', {}).get('kind', r['status']) for r in readings[case['id']]]}"
+              + (f"  NRIC/FIN: {identity}" if identity else ""))
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

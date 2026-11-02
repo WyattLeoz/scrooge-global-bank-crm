@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 import boto3
+from botocore.exceptions import ClientError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from artifacts import versions as artifact_versions
@@ -19,6 +20,8 @@ DEV = ROOT / "terraform/environments/dev"
 IMPLEMENTED = ("user-management", "client-management", "client-request-case-management", "engagement-outreach")
 STATUS = "/scrooge-crm-dev/status"
 RELEASE = "/scrooge-crm-dev/release"
+CLUSTER = "scrooge-crm-dev"
+ALB_TLS_PORT = 8443
 
 
 def terraform(*arguments, capture=False, variables=None):
@@ -91,6 +94,62 @@ def setup_lake(ecs, deployment):
         run_task(ecs, deployment, task)
     except Exception as error:
         print(f"::warning::The data lake login was not set up ({error}). Exports fail until the next deploy or resume.", flush=True)
+
+
+def ensure_runtime_keys(ecs, deployment):
+    """Make any random runtime key a release added (such as client-nric-index) before a task reads it.
+    Start's setup task makes them too; this one never touches database logins, so every deploy may run it.
+    Required: ECS cannot start a task whose secret has no value."""
+    task = deployment.get("runtime_keys_task")
+    if task:
+        run_task(ecs, deployment, task)
+
+
+def maps_tls_port(ecs, task_definition):
+    definition = ecs.describe_task_definition(taskDefinition=task_definition)["taskDefinition"]
+    return any(mapping.get("containerPort") == ALB_TLS_PORT
+               for container in definition.get("containerDefinitions", []) for mapping in container.get("portMappings", []))
+
+
+def alb_mode(ecs, cluster=CLUSTER, names=IMPLEMENTED):
+    """Where the internal ALB may send traffic now, from what ECS is running (alb_target_protocol).
+
+    https: there are no services yet, or every one is already registered with its HTTPS:8443 group.
+    attach: every service's running task definition maps 8443, so ECS accepts the HTTPS group.
+    http: otherwise; adding a load balancer whose port the running tasks lack would be refused.
+    """
+    try:
+        found = ecs.describe_services(cluster=cluster, services=list(names)).get("services", [])
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") == "ClusterNotFoundException":
+            return "https"
+        raise
+    services = [service for service in found if service.get("status") == "ACTIVE"]
+    if not services:
+        return "https"
+    if all(any(item.get("containerPort") == ALB_TLS_PORT for item in service.get("loadBalancers", []))
+           for service in services):
+        return "https"
+    if all(maps_tls_port(ecs, service["taskDefinition"]) for service in services):
+        return "attach"
+    return "http"
+
+
+def finish_alb_rollout(ecs, deployment, variables):
+    """After the services run tasks that listen on 8443: register them with the HTTPS groups, wait until
+    they are healthy there, then move the listener rules. One apply each, so no request meets a group
+    with no healthy targets. Nothing to do once the mode is https."""
+    mode = variables.get("alb_target_protocol", "https")
+    if mode == "https":
+        return
+    print(f"ALB target mode: {mode} -> attach -> https", flush=True)
+    variables["alb_target_protocol"] = "attach"
+    apply(variables)
+    wait_services(ecs, deployment)
+    check_lake_agent(ecs, deployment)
+    variables["alb_target_protocol"] = "https"
+    apply(variables)
+    print("ALB target mode: https", flush=True)
 
 
 def seed_demo_data(ecs, deployment):
@@ -225,7 +284,7 @@ def pause(ssm, ecs, previous):
         ecs.get_waiter("services_stable").wait(cluster=deployment["cluster"], services=deployment["services"],
                                                WaiterConfig={"Delay": 15, "MaxAttempts": 100})
     ssm.put_parameter(Name=STATUS, Value="pausing", Type="String", Overwrite=True)
-    variables.update(paused=True, start_services=False)
+    variables.update(paused=True, start_services=False, alb_target_protocol=alb_mode(ecs))
     apply(variables)
     ssm.put_parameter(Name=STATUS, Value="paused", Type="String", Overwrite=True)
     print(f"Paused: {deployment['website']} keeps its accounts and data. Run operation=resume to bring it back.")
@@ -264,9 +323,10 @@ def resume(ssm, ecs, previous, session):
     variables = release_variables(selected)
     ssm.put_parameter(Name="/scrooge-crm-dev/previous-release", Value=previous, Type="String", Overwrite=True)
     ssm.put_parameter(Name=STATUS, Value="resuming", Type="String", Overwrite=True)
-    variables.update(paused=False, start_services=False)
+    variables.update(paused=False, start_services=False, alb_target_protocol=alb_mode(ecs))
     apply(variables)
     deployment = json.loads(terraform("output", "-json", "deployment", capture=True))
+    ensure_runtime_keys(ecs, deployment)
     # Migrations first: Flyway retries its connection while the paused database resumes (~15 s),
     # which the services' short pool timeouts would not survive. They apply nothing if up to date.
     for definition in deployment["migration_tasks"].values():
@@ -278,6 +338,7 @@ def resume(ssm, ecs, previous, session):
     variables["start_services"] = True
     apply(variables)
     rollout_services(ecs, deployment, restore_minimum=True)
+    finish_alb_rollout(ecs, deployment, variables)
     check_lake_agent(ecs, deployment)
     check_notetaker(ecs, deployment)
     publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, selected["frontend"])
@@ -383,6 +444,8 @@ def main():
                      tools_image_tag=release["tools"], simulator_image_tag=release["simulator"],
                      frontend_revision=release["frontend"])
     variables["start_services"] = args.operation == "deploy" or status == "running"
+    variables["alb_target_protocol"] = alb_mode(ecs)
+    print(f"ALB target mode: {variables['alb_target_protocol']}", flush=True)
     if args.operation == "plan":
         terraform("plan", "-input=false", "-no-color", variables=variables)
         return 0
@@ -413,6 +476,8 @@ def main():
         if deployment["services"]:
             ecs.get_waiter("services_stable").wait(cluster=deployment["cluster"], services=deployment["services"], WaiterConfig={"Delay": 15, "MaxAttempts": 100})
         run_task(ecs, deployment, deployment["provision_task"])
+    else:
+        ensure_runtime_keys(ecs, deployment)
     for definition in deployment["migration_tasks"].values():
         run_task(ecs, deployment, definition)
     if args.operation == "start":
@@ -425,6 +490,7 @@ def main():
         apply(variables)
     # Preserve live autoscaled capacity on deploy; Start explicitly restores the minimum.
     rollout_services(ecs, deployment, restore_minimum=args.operation == "start")
+    finish_alb_rollout(ecs, deployment, variables)
     check_lake_agent(ecs, deployment)
     check_notetaker(ecs, deployment)
     publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, release["frontend"])

@@ -78,6 +78,7 @@ export const USER_MANAGEMENT_OPERATIONS: readonly UserOperationSpec[] = [
   { operationId: 'getMyProfile', method: 'GET', path: '/v1/me', idempotencyKey: false, successStatus: 200 },
   { operationId: 'updateMyName', method: 'PATCH', path: '/v1/me', idempotencyKey: true, successStatus: 200 },
   { operationId: 'logoutCurrentSession', method: 'POST', path: '/v1/me/logout', idempotencyKey: true, successStatus: 204 },
+  { operationId: 'markSessionPageHidden', method: 'POST', path: '/v1/me/session/page-hidden', idempotencyKey: false, successStatus: 204 },
   { operationId: 'completeOnboarding', method: 'POST', path: '/v1/me/onboarding-completions', idempotencyKey: true, successStatus: 200 },
   { operationId: 'changeMyPassword', method: 'POST', path: '/v1/me/password-changes', idempotencyKey: false, successStatus: 204 },
   {

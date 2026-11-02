@@ -15,6 +15,10 @@ class OnboardingChecksTest {
     private static final LocalDate CLIENT_DOB = LocalDate.of(1990, 5, 21);
     private static final String CLIENT_ADDRESS = "Blk 123 Clementi Ave 3 #05-12";
     private static final String CLIENT_POSTAL = "120123";
+    private static final String CLIENT_HMAC = "a".repeat(64);
+    private static final String OTHER_HMAC = "b".repeat(64);
+    private static final NricEvidence MATCHING_NRIC =
+        new NricEvidence(CLIENT_HMAC, "567D", IdentityNumberStatus.READ, CLIENT_HMAC, "567D");
 
     @Test
     @DisplayName("Matching ID card passes all identity checks")
@@ -30,9 +34,9 @@ class OnboardingChecksTest {
             Map.of("names", "front")
         );
 
-        List<OnboardingChecks.Check> checks = OnboardingChecks.checkIdentityDocument(doc, CLIENT_NAME, CLIENT_DOB, TODAY);
+        List<OnboardingChecks.Check> checks = OnboardingChecks.checkIdentityDocument(doc, CLIENT_NAME, CLIENT_DOB, TODAY, MATCHING_NRIC);
 
-        assertThat(checks).hasSize(5);
+        assertThat(checks).hasSize(6);
         assertThat(checks).allMatch(c -> c.outcome() == OnboardingChecks.Outcome.PASS);
 
         OnboardingChecks.Check expiryCheck = checks.stream()
@@ -56,7 +60,7 @@ class OnboardingChecksTest {
             Map.of()
         );
 
-        List<OnboardingChecks.Check> checks = OnboardingChecks.checkIdentityDocument(doc, CLIENT_NAME, CLIENT_DOB, TODAY);
+        List<OnboardingChecks.Check> checks = OnboardingChecks.checkIdentityDocument(doc, CLIENT_NAME, CLIENT_DOB, TODAY, MATCHING_NRIC);
 
         OnboardingChecks.Check dobCheck = checks.stream()
             .filter(c -> "dob".equals(c.rule()))
@@ -80,7 +84,7 @@ class OnboardingChecksTest {
             Map.of()
         );
 
-        List<OnboardingChecks.Check> checks = OnboardingChecks.checkIdentityDocument(doc, CLIENT_NAME, CLIENT_DOB, TODAY);
+        List<OnboardingChecks.Check> checks = OnboardingChecks.checkIdentityDocument(doc, CLIENT_NAME, CLIENT_DOB, TODAY, MATCHING_NRIC);
 
         OnboardingChecks.Check nameCheck = checks.stream()
             .filter(c -> "name".equals(c.rule()))
@@ -105,7 +109,7 @@ class OnboardingChecksTest {
             Map.of()
         );
 
-        List<OnboardingChecks.Check> checks = OnboardingChecks.checkIdentityDocument(doc, CLIENT_NAME, CLIENT_DOB, TODAY);
+        List<OnboardingChecks.Check> checks = OnboardingChecks.checkIdentityDocument(doc, CLIENT_NAME, CLIENT_DOB, TODAY, MATCHING_NRIC);
 
         OnboardingChecks.Check expiryCheck = checks.stream()
             .filter(c -> "expiry".equals(c.rule()))
@@ -130,7 +134,7 @@ class OnboardingChecksTest {
             Map.of()
         );
 
-        List<OnboardingChecks.Check> checks = OnboardingChecks.checkIdentityDocument(doc, CLIENT_NAME, CLIENT_DOB, TODAY);
+        List<OnboardingChecks.Check> checks = OnboardingChecks.checkIdentityDocument(doc, CLIENT_NAME, CLIENT_DOB, TODAY, MATCHING_NRIC);
         assertThat(checks).allMatch(c -> c.outcome() == OnboardingChecks.Outcome.PASS);
     }
 
@@ -253,7 +257,8 @@ class OnboardingChecksTest {
             CLIENT_DOB,
             CLIENT_ADDRESS,
             CLIENT_POSTAL,
-            TODAY
+            TODAY,
+            MATCHING_NRIC
         );
 
         assertThat(evaluation.autoApproved()).isTrue();
@@ -295,7 +300,8 @@ class OnboardingChecksTest {
             CLIENT_DOB,
             CLIENT_ADDRESS,
             CLIENT_POSTAL,
-            TODAY
+            TODAY,
+            MATCHING_NRIC
         );
 
         assertThat(evaluation.autoApproved()).isFalse();
@@ -324,7 +330,8 @@ class OnboardingChecksTest {
             CLIENT_DOB,
             CLIENT_ADDRESS,
             CLIENT_POSTAL,
-            TODAY
+            TODAY,
+            MATCHING_NRIC
         );
 
         assertThat(evaluation.autoApproved()).isFalse();
@@ -395,7 +402,7 @@ class OnboardingChecksTest {
             TODAY.minusWeeks(2), null, null, Map.of());
 
         OnboardingChecks.VerificationEvaluation evaluation = OnboardingChecks.evaluate(
-            idDoc, addressDoc, CLIENT_NAME, CLIENT_DOB, CLIENT_ADDRESS, CLIENT_POSTAL, TODAY);
+            idDoc, addressDoc, CLIENT_NAME, CLIENT_DOB, CLIENT_ADDRESS, CLIENT_POSTAL, TODAY, MATCHING_NRIC);
 
         assertThat(evaluation.autoApproved()).isFalse();
         assertThat(evaluation.summary()).contains("id.warnings=UNKNOWN");
@@ -446,5 +453,74 @@ class OnboardingChecksTest {
         assertThat(doc.periodTo()).isNull();
         assertThat(doc.foundAt()).containsEntry("names", "front, top")
             .containsEntry("dateOfBirth", "front, middle");
+    }
+    @Test
+    @DisplayName("NRIC/FIN rule: matching hashes pass, showing only masked values")
+    void nricMatchPasses() {
+        OnboardingChecks.Check check = nricCheck(MATCHING_NRIC);
+        assertThat(check.outcome()).isEqualTo(OnboardingChecks.Outcome.PASS);
+        assertThat(check.label()).isEqualTo("NRIC/FIN Match");
+        assertThat(check.evidence()).isEqualTo("*****567D matches the client's record");
+    }
+
+    @Test
+    @DisplayName("NRIC/FIN rule: different hashes fail, naming both masked values")
+    void nricMismatchFails() {
+        OnboardingChecks.Check check = nricCheck(
+            new NricEvidence(CLIENT_HMAC, "567D", IdentityNumberStatus.READ, OTHER_HMAC, "890B"));
+        assertThat(check.outcome()).isEqualTo(OnboardingChecks.Outcome.FAIL);
+        assertThat(check.evidence()).isEqualTo("The document shows *****890B, the client's record *****567D");
+    }
+
+    @Test
+    @DisplayName("NRIC/FIN rule: no NRIC on the record, none read, or a wrong check letter is UNKNOWN")
+    void nricUnknownOutcomes() {
+        assertThat(nricCheck(new NricEvidence(null, null, IdentityNumberStatus.READ, CLIENT_HMAC, "567D")))
+            .satisfies(c -> {
+                assertThat(c.outcome()).isEqualTo(OnboardingChecks.Outcome.UNKNOWN);
+                assertThat(c.evidence()).isEqualTo("No NRIC/FIN on the client's record");
+            });
+        assertThat(nricCheck(new NricEvidence(CLIENT_HMAC, "567D", IdentityNumberStatus.NOT_FOUND, null, null)))
+            .satisfies(c -> {
+                assertThat(c.outcome()).isEqualTo(OnboardingChecks.Outcome.UNKNOWN);
+                assertThat(c.evidence()).startsWith("No NRIC/FIN was read from the identity document");
+            });
+        assertThat(nricCheck(new NricEvidence(CLIENT_HMAC, "567D", null, null, null)).outcome())
+            .isEqualTo(OnboardingChecks.Outcome.UNKNOWN);
+        assertThat(nricCheck(new NricEvidence(CLIENT_HMAC, "567D", IdentityNumberStatus.INVALID_CHECKSUM, null, null)))
+            .satisfies(c -> {
+                assertThat(c.outcome()).isEqualTo(OnboardingChecks.Outcome.UNKNOWN);
+                assertThat(c.evidence()).isEqualTo(
+                    "A number was read but its check letter is wrong: misread, or not a genuine card");
+            });
+    }
+
+    @Test
+    @DisplayName("an identity document whose NRIC/FIN is not a PASS goes to manual review")
+    void autoApprovalNeedsTheNricToPass() {
+        OnboardingDocumentExtraction idDoc = new OnboardingDocumentExtraction(
+            "ID_CARD", List.of("Tan Wei Ming"), CLIENT_DOB, null, null, null, null, Map.of());
+        OnboardingDocumentExtraction addressDoc = new OnboardingDocumentExtraction(
+            "BANK_STATEMENT", List.of("Tan Wei Ming"), null, "123 Clementi Ave 3 #05-12 Singapore 120123",
+            TODAY.minusWeeks(2), null, null, Map.of());
+
+        for (NricEvidence nric : List.of(
+            NricEvidence.none(),
+            new NricEvidence(CLIENT_HMAC, "567D", IdentityNumberStatus.NOT_FOUND, null, null),
+            new NricEvidence(CLIENT_HMAC, "567D", IdentityNumberStatus.READ, OTHER_HMAC, "890B"))) {
+            OnboardingChecks.VerificationEvaluation evaluation = OnboardingChecks.evaluate(
+                idDoc, addressDoc, CLIENT_NAME, CLIENT_DOB, CLIENT_ADDRESS, CLIENT_POSTAL, TODAY, nric);
+            assertThat(evaluation.autoApproved()).isFalse();
+            assertThat(evaluation.summary()).contains("id.nric=");
+        }
+    }
+
+    private static OnboardingChecks.Check nricCheck(NricEvidence nric) {
+        OnboardingDocumentExtraction doc = new OnboardingDocumentExtraction(
+            "ID_CARD", List.of("Tan Wei Ming"), CLIENT_DOB, null, null, null, null, Map.of());
+        return OnboardingChecks.checkIdentityDocument(doc, CLIENT_NAME, CLIENT_DOB, TODAY, nric).stream()
+            .filter(c -> "nric".equals(c.rule()))
+            .findFirst()
+            .orElseThrow();
     }
 }

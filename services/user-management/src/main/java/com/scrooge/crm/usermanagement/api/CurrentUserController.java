@@ -6,6 +6,7 @@ import com.scrooge.crm.usermanagement.api.dto.UserResponse;
 import com.scrooge.crm.usermanagement.domain.authorization.Actor;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.session.LogoutService;
+import com.scrooge.crm.usermanagement.domain.session.PageHiddenService;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import com.scrooge.crm.usermanagement.domain.user.UserDirectoryService;
 import com.scrooge.crm.usermanagement.domain.user.UserProfileService;
@@ -41,14 +42,17 @@ public class CurrentUserController {
     private final LogoutService logout;
     private final PasswordChangeService passwords;
     private final MfaRecoveryCompletionService mfaRecoveries;
+    private final PageHiddenService pageHidden;
 
     public CurrentUserController(UserDirectoryService directory, UserProfileService profiles, LogoutService logout,
-            PasswordChangeService passwords, MfaRecoveryCompletionService mfaRecoveries) {
+            PasswordChangeService passwords, MfaRecoveryCompletionService mfaRecoveries,
+            PageHiddenService pageHidden) {
         this.directory = directory;
         this.profiles = profiles;
         this.logout = logout;
         this.passwords = passwords;
         this.mfaRecoveries = mfaRecoveries;
+        this.pageHidden = pageHidden;
     }
 
     @GetMapping
@@ -71,6 +75,18 @@ public class CurrentUserController {
             @RequestHeader(UserController.IDEMPOTENCY_KEY)
                     @NotBlank @Size(max = UserController.MAX_IDEMPOTENCY_KEY_LENGTH) String idempotencyKey) {
         logout.logout(identity, CorrelationId.fresh());
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * The page holding this session went away. Always 204, whether or not a valid session was
+     * marked: the browser sends this as the page unloads and cannot act on any answer. Not an
+     * activity, and needs no {@code Idempotency-Key}, because repeating it changes nothing a
+     * reader could tell apart.
+     */
+    @PostMapping(path = "/session/page-hidden")
+    public ResponseEntity<Void> pageHidden(@AuthenticationPrincipal SessionIdentity identity) {
+        pageHidden.markPageHidden(identity);
         return ResponseEntity.noContent().build();
     }
 

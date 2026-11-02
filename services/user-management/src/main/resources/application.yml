@@ -42,6 +42,10 @@ spring:
     schemas: user_management
     # Migrations must roll forward. A container rollback does not reverse one.
     clean-disabled: true
+    # A session-level lock, so CREATE INDEX CONCURRENTLY (V15) doesn't wait forever on Flyway's own
+    # transaction. The migration image sets the same.
+    postgresql:
+      transactional-lock: false
 
   jackson:
     deserialization:
@@ -171,6 +175,17 @@ crm:
     # users are never provisioned and deleted users stay enabled at the
     # provider. The PENDING gauge must catch that.
     dispatcher-enabled: ${IDENTITY_DISPATCHER_ENABLED:false}
+
+  # Failed sign-ins from Cognito's user-activity log, forwarded by the sign-in-events Lambda.
+  # Off unless the queue URL is set.
+  signin-events:
+    queue-url: ${CRM_SIGNIN_EVENTS_QUEUE_URL:}
+    region: ${AWS_REGION}
+    poll-interval: 30s
+
+  # Records each session's end once a deadline has passed, every minute, on every task.
+  session-end-recording:
+    enabled: ${CRM_SESSION_END_RECORDING_ENABLED:true}
 
   client-management:
     base-url: ${CLIENT_MANAGEMENT_BASE_URL:http://localhost:8080}

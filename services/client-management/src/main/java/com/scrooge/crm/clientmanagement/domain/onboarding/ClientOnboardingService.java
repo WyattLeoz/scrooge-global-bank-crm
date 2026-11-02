@@ -7,6 +7,8 @@ import com.scrooge.crm.clientmanagement.domain.audit.AuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.client.Client;
 import com.scrooge.crm.clientmanagement.domain.client.ClientLifecycle;
 import com.scrooge.crm.clientmanagement.domain.client.ClientRepository;
+import com.scrooge.crm.clientmanagement.domain.client.Nric;
+import com.scrooge.crm.clientmanagement.domain.client.NricProtectionPort;
 import com.scrooge.crm.clientmanagement.domain.notification.EmailEvent;
 import com.scrooge.crm.clientmanagement.domain.notification.EmailEventType;
 import com.scrooge.crm.clientmanagement.domain.notification.EmailFingerprint;
@@ -51,6 +53,7 @@ public class ClientOnboardingService {
     private final ZoneId calendarZone;
     private final String bucketName;
     private final OnboardingNotificationPort directNotifications;
+    private final NricProtectionPort nricProtection;
 
     @Autowired
     public ClientOnboardingService(
@@ -65,7 +68,8 @@ public class ClientOnboardingService {
         Clock clock,
         ZoneId calendarZone,
         @Value("${crm.onboarding.bucket:${CRM_DOCUMENTS_BUCKET:scrooge-onboarding-docs}}") String bucketName,
-        @Autowired(required = false) OnboardingNotificationPort directNotifications
+        @Autowired(required = false) OnboardingNotificationPort directNotifications,
+        NricProtectionPort nricProtection
     ) {
         this.clients = clients;
         this.tokens = tokens;
@@ -79,6 +83,7 @@ public class ClientOnboardingService {
         this.calendarZone = calendarZone;
         this.bucketName = bucketName;
         this.directNotifications = directNotifications;
+        this.nricProtection = nricProtection;
     }
 
     public ClientOnboardingService(
@@ -92,9 +97,11 @@ public class ClientOnboardingService {
         PayloadEncryptionPort encryption,
         Clock clock,
         ZoneId calendarZone,
-        String bucketName
+        String bucketName,
+        NricProtectionPort nricProtection
     ) {
-        this(clients, tokens, documents, storage, queue, notifications, audits, encryption, clock, calendarZone, bucketName, null);
+        this(clients, tokens, documents, storage, queue, notifications, audits, encryption, clock, calendarZone, bucketName, null,
+            nricProtection);
     }
 
     public ClientOnboardingService(
@@ -106,9 +113,11 @@ public class ClientOnboardingService {
         NotificationOutboxPort notifications,
         AuditOutboxPort audits,
         PayloadEncryptionPort encryption,
-        Clock clock
+        Clock clock,
+        NricProtectionPort nricProtection
     ) {
-        this(clients, tokens, documents, storage, queue, notifications, audits, encryption, clock, ZoneId.of("Asia/Singapore"), "scrooge-onboarding-docs", null);
+        this(clients, tokens, documents, storage, queue, notifications, audits, encryption, clock, ZoneId.of("Asia/Singapore"),
+            "scrooge-onboarding-docs", null, nricProtection);
     }
 
     @Transactional
@@ -281,8 +290,13 @@ public class ClientOnboardingService {
         clients.saveAndFlush(client);
     }
 
+    /**
+     * Applies one reading. The NRIC/FIN the reader found on an identity document is hashed here, with
+     * the client's legal entity, and only its hash and last 4 are kept; the number itself goes no further.
+     */
     @Transactional
-    public void applyReading(String s3Key, String status, String extractionJson) {
+    public void applyReading(OnboardingQueueMessage reading) {
+        String s3Key = reading.s3Key();
         if (s3Key == null || s3Key.isBlank()) {
             return;
         }
@@ -291,9 +305,13 @@ public class ClientOnboardingService {
             return;
         }
         ClientDocument doc = optDoc.get();
-        doc.updateStatus(status != null ? status : "FAILED");
-        if (extractionJson != null) {
-            doc.updateExtractionJson(extractionJson);
+        doc.updateStatus(reading.status() != null ? reading.status() : "FAILED");
+        if (reading.extractionJson() != null) {
+            doc.updateExtractionJson(reading.extractionJson());
+        }
+        if ("ID_DOCUMENT".equalsIgnoreCase(doc.documentType())) {
+            clients.findByClientId(doc.clientId()).ifPresent(owner ->
+                recordIdentityNumber(doc, owner.legalEntityId(), reading.identityNumber(), reading.identityNumberStatus()));
         }
         documents.saveAndFlush(doc);
 
@@ -330,6 +348,13 @@ public class ClientOnboardingService {
             : null;
 
         String clientFullName = client.firstName() + " " + client.lastName();
+        NricEvidence nric = new NricEvidence(
+            client.nricHmac(),
+            client.nricLast4(),
+            idDoc.identityNumberStatus(),
+            idDoc.identityNumberHmac(),
+            idDoc.identityNumberLast4()
+        );
         OnboardingChecks.VerificationEvaluation evaluation = OnboardingChecks.evaluate(
             idExtraction,
             addrExtraction,
@@ -337,7 +362,8 @@ public class ClientOnboardingService {
             client.dateOfBirth(),
             client.address(),
             client.postalCode(),
-            today
+            today,
+            nric
         );
 
         try {
@@ -372,6 +398,22 @@ public class ClientOnboardingService {
             client.markManualReviewRequired(now);
             clients.saveAndFlush(client);
             appendAuditEvent(client, "system:auto-verifier", AuditOutcome.FAILED, evaluation.summary(), now);
+        }
+    }
+
+    /**
+     * Keeps what the reader found as a hash and last 4. A number that arrives as READ but is not a valid
+     * NRIC/FIN counts as a wrong check letter; a missing or unknown status (an older reader) as none found.
+     */
+    private void recordIdentityNumber(ClientDocument doc, String legalEntityId, String number, String readerStatus) {
+        IdentityNumberStatus status = IdentityNumberStatus.fromReader(readerStatus);
+        if (status != IdentityNumberStatus.READ) {
+            doc.recordIdentityNumber(status, null, null);
+        } else if (!Nric.isValid(number)) {
+            doc.recordIdentityNumber(IdentityNumberStatus.INVALID_CHECKSUM, null, null);
+        } else {
+            Nric read = Nric.of(number);
+            doc.recordIdentityNumber(IdentityNumberStatus.READ, nricProtection.indexHash(read, legalEntityId), read.last4());
         }
     }
 

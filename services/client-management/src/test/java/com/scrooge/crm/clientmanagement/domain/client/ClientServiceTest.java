@@ -77,6 +77,7 @@ class ClientServiceTest {
     private final ActiveAccountQuery activeAccountQuery = mock(ActiveAccountQuery.class);
     private final AuditAccessPort auditAccess = mock(AuditAccessPort.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    private final FakeNricProtection nricProtection = new FakeNricProtection();
 
     private final ClientService service = new ClientService(
         clients,
@@ -91,7 +92,8 @@ class ClientServiceTest {
         auditAccess,
         clock,
         SG_ZONE,
-        mock(com.scrooge.crm.clientmanagement.domain.promotion.AssignmentGuardPort.class)
+        mock(com.scrooge.crm.clientmanagement.domain.promotion.AssignmentGuardPort.class),
+        nricProtection
     );
     @BeforeEach
     void setupMocks() {
@@ -172,7 +174,8 @@ class ClientServiceTest {
     void underageClientThrowsValidationException() {
         CreateClientCommand command = new CreateClientCommand(
             "Jane", "Tan", LocalDate.of(2015, 1, 1), "Female",
-            "jane@example.com", "+6581234567", "10 Marina Blvd", "Singapore", "Singapore", "Singapore", "018983"
+            "jane@example.com", "+6581234567", "10 Marina Blvd", "Singapore", "Singapore", "Singapore", "018983",
+            "S1234567D"
         );
 
         assertThatThrownBy(() -> service.createClient(command, actor(), "req-corr-4"))
@@ -184,7 +187,8 @@ class ClientServiceTest {
     void nonSingaporeRegionThrowsValidationException() {
         CreateClientCommand command = new CreateClientCommand(
             "Jane", "Tan", LocalDate.of(1990, 1, 1), "Female",
-            "jane@example.com", "+6581234567", "10 Marina Blvd", "Singapore", "Selangor", "Malaysia", "018983"
+            "jane@example.com", "+6581234567", "10 Marina Blvd", "Singapore", "Selangor", "Malaysia", "018983",
+            "S1234567D"
         );
 
         assertThatThrownBy(() -> service.createClient(command, actor(), "req-corr-5"))
@@ -332,7 +336,8 @@ class ClientServiceTest {
             "Singapore",
             "Singapore",
             "Singapore",
-            "018983"
+            "018983",
+            null
         );
 
         Client updated = service.updateClient(command, actor(), "req-update-1");
@@ -395,7 +400,8 @@ class ClientServiceTest {
             "Singapore",
             "Singapore",
             "Singapore",
-            "018983"
+            "018983",
+            null
         );
 
         Client updated = service.updateClient(command, actor(), "req-update-email");
@@ -448,7 +454,8 @@ class ClientServiceTest {
             "Singapore",
             "Singapore",
             "Singapore",
-            "018983"
+            "018983",
+            null
         );
 
         Client result = service.updateClient(command, actor(), "req-update-noop");
@@ -498,7 +505,8 @@ class ClientServiceTest {
             "Singapore",
             "Singapore",
             "Singapore",
-            "018983"
+            "018983",
+            null
         );
 
         assertThatThrownBy(() -> service.updateClient(command, actor(), "req-update-stale"))
@@ -548,7 +556,8 @@ class ClientServiceTest {
             "Singapore",
             "Singapore",
             "Singapore",
-            "018983"
+            "018983",
+            null
         );
 
         assertThatThrownBy(() -> service.updateClient(command, actor(), "req-update-conflict"))
@@ -597,7 +606,8 @@ class ClientServiceTest {
             "Singapore",
             "Singapore",
             "Singapore",
-            "018983"
+            "018983",
+            null
         );
 
         Client updated = service.updateClient(command, actor(), "req-update-approved");
@@ -909,7 +919,8 @@ class ClientServiceTest {
             "Singapore",
             "Singapore",
             "Singapore",
-            "018983"
+            "018983",
+            "S1234567D"
         );
     }
 
@@ -923,5 +934,136 @@ class ClientServiceTest {
             AGENT_USER_ID,
             LEGAL_ENTITY_ID
         );
+    }
+
+    @Test
+    void createRequiresAValidNricAndNeverEchoesIt() {
+        assertThatThrownBy(() -> service.createClient(withNric(null), actor(), "req-nric-1"))
+            .isInstanceOf(ClientValidationException.class)
+            .hasFieldOrPropertyWithValue("field", "nric")
+            .hasMessage("nric is required");
+        assertThatThrownBy(() -> service.createClient(withNric("S1234567A"), actor(), "req-nric-2"))
+            .isInstanceOf(ClientValidationException.class)
+            .hasFieldOrPropertyWithValue("field", "nric")
+            .hasMessage("nric must be a valid NRIC or FIN");
+        verify(clients, never()).saveAndFlush(any(Client.class));
+    }
+
+    @Test
+    void createStoresTheNricProtectedAndAuditsOnlyItsMask() {
+        Client created = service.createClient(withNric(" s1234567d "), actor(), "req-nric-3");
+
+        assertThat(created.nricHmac()).isEqualTo(nricProtection.hashOf("S1234567D", LEGAL_ENTITY_ID));
+        assertThat(created.nricMasked()).isEqualTo("*****567D");
+        ArgumentCaptor<AuditEvent> auditCaptor = ArgumentCaptor.forClass(AuditEvent.class);
+        verify(audits).append(auditCaptor.capture());
+        String payload = new String(auditCaptor.getValue().changeData().ciphertext(), java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(payload).contains("{\"attribute\":\"nric\",\"before\":null,\"after\":\"*****567D\"}")
+            .doesNotContain("1234567D").doesNotContain("1234567J");
+    }
+
+    @Test
+    void aDuplicateNricInTheLegalEntityIsAConflictThatDoesNotEchoIt() {
+        when(clients.existsByLegalEntityIdAndNricHmac(LEGAL_ENTITY_ID, nricProtection.hashOf("S1234567D", LEGAL_ENTITY_ID)))
+            .thenReturn(true);
+
+        assertThatThrownBy(() -> service.createClient(validCommand(), actor(), "req-nric-4"))
+            .isInstanceOf(DomainException.class).hasFieldOrPropertyWithValue("kind", DomainException.Kind.CONFLICT)
+            .hasMessage("a client with this NRIC/FIN already exists in this legal entity");
+        verify(clients, never()).saveAndFlush(any(Client.class));
+    }
+
+    @Test
+    void anUpdateWithoutNricKeepsTheRecordedOne() {
+        UUID clientId = UUID.randomUUID();
+        Client client = clientWithNric(clientId, "S1234567D");
+        String hmac = client.nricHmac();
+        stubOwned(clientId, client);
+
+        Client updated = service.updateClient(update(clientId, "21 Marina Boulevard", null), actor(), "req-nric-5");
+
+        assertThat(updated.nricHmac()).isEqualTo(hmac);
+        assertThat(updated.nricMasked()).isEqualTo("*****567D");
+    }
+
+    @Test
+    void aNewNricReplacesTheOldResetsVerificationAndAuditsBothMasked() {
+        UUID clientId = UUID.randomUUID();
+        Client client = clientWithNric(clientId, "S1234567D");
+        client.verify("reviewer", NOW);
+        stubOwned(clientId, client);
+
+        Client updated = service.updateClient(update(clientId, "10 Marina Boulevard", "T1234567J"), actor(), "req-nric-6");
+
+        assertThat(updated.nricHmac()).isEqualTo(nricProtection.hashOf("T1234567J", LEGAL_ENTITY_ID));
+        assertThat(updated.nricMasked()).isEqualTo("*****567J");
+        assertThat(updated.verificationStatus()).isEqualTo(VerificationStatus.UNVERIFIED);
+        ArgumentCaptor<AuditEvent> auditCaptor = ArgumentCaptor.forClass(AuditEvent.class);
+        verify(audits).append(auditCaptor.capture());
+        String payload = new String(auditCaptor.getValue().changeData().ciphertext(), java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(payload).contains("{\"attribute\":\"nric\",\"before\":\"*****567D\",\"after\":\"*****567J\"}")
+            .doesNotContain("1234567D").doesNotContain("1234567J");
+    }
+
+    @Test
+    void theSameNricAgainIsNoChange() {
+        UUID clientId = UUID.randomUUID();
+        Client client = clientWithNric(clientId, "S1234567D");
+        stubOwned(clientId, client);
+
+        service.updateClient(update(clientId, "10 Marina Boulevard", "S 1234567 d"), actor(), "req-nric-7");
+
+        verify(clients, never()).saveAndFlush(any(Client.class));
+        verify(audits, never()).append(any());
+    }
+
+    @Test
+    void anotherNumberWithTheSameLastFourIsStillAnAuditedChange() {
+        UUID clientId = UUID.randomUUID();
+        Client client = clientWithNric(clientId, "S1234567D");
+        stubOwned(clientId, client);
+
+        Client updated = service.updateClient(update(clientId, "10 Marina Boulevard", "S0024567D"), actor(), "req-nric-9");
+
+        assertThat(updated.nricHmac()).isEqualTo(nricProtection.hashOf("S0024567D", LEGAL_ENTITY_ID));
+        ArgumentCaptor<AuditEvent> auditCaptor = ArgumentCaptor.forClass(AuditEvent.class);
+        verify(audits).append(auditCaptor.capture());
+        String payload = new String(auditCaptor.getValue().changeData().ciphertext(), java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(payload).contains("{\"attribute\":\"nric\",\"before\":\"*****567D\",\"after\":\"*****567D\"}");
+    }
+
+    @Test
+    void anUpdateToAnotherClientsNricIsAConflict() {
+        UUID clientId = UUID.randomUUID();
+        stubOwned(clientId, clientWithNric(clientId, "S1234567D"));
+        when(clients.existsByLegalEntityIdAndNricHmac(LEGAL_ENTITY_ID, nricProtection.hashOf("T1234567J", LEGAL_ENTITY_ID)))
+            .thenReturn(true);
+
+        assertThatThrownBy(() -> service.updateClient(update(clientId, "10 Marina Boulevard", "T1234567J"), actor(), "req-nric-8"))
+            .isInstanceOf(DomainException.class)
+            .hasMessage("a client with this NRIC/FIN already exists in this legal entity");
+    }
+
+    private CreateClientCommand withNric(String nric) {
+        CreateClientCommand valid = validCommand();
+        return new CreateClientCommand(valid.firstName(), valid.lastName(), valid.dateOfBirth(), valid.gender(),
+            valid.email(), valid.phoneNumber(), valid.address(), valid.city(), valid.state(), valid.country(),
+            valid.postalCode(), nric);
+    }
+
+    private Client clientWithNric(UUID clientId, String nric) {
+        Client client = validClient(clientId);
+        client.recordNric(nricProtection.protect(Nric.of(nric), LEGAL_ENTITY_ID, clientId));
+        return client;
+    }
+
+    private void stubOwned(UUID clientId, Client client) {
+        when(clients.findByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
+            LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), clientId, ClientLifecycle.DELETED)).thenReturn(Optional.of(client));
+    }
+
+    private UpdateClientCommand update(UUID clientId, String address, String nric) {
+        return new UpdateClientCommand(clientId, 0L, "Jane", "Tan", LocalDate.of(1990, 1, 15), "Female",
+            "jane.tan@example.com", "+6581234567", address, "Singapore", "Singapore", "Singapore", "018983", nric);
     }
 }

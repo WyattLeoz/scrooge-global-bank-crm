@@ -50,6 +50,10 @@ public record ClientResponse(
     @Schema(description = "Postal code", example = "018983")
     String postalCode,
 
+    @Schema(description = "The client's NRIC/FIN masked to its last three digits and check letter; null when none "
+        + "is recorded. The full value is never returned.", example = "*****567D", nullable = true)
+    String nricMasked,
+
     @Schema(description = "Lifecycle state (INACTIVE, ACTIVE, DELETED)", example = "INACTIVE")
     String lifecycle,
 
@@ -85,6 +89,7 @@ public record ClientResponse(
             client.state(),
             client.country(),
             client.postalCode(),
+            client.nricMasked(),
             client.lifecycle().name(),
             client.verificationStatus().name(),
             client.recordVersion(),

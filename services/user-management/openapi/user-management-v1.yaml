@@ -235,6 +235,20 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/me/session/page-hidden:
+    post:
+      operationId: markSessionPageHidden
+      summary: Say that the page holding this session went away
+      description: >-
+        Sent by the browser on pagehide (not when the page enters the back/forward cache) as a keepalive request.
+        Marks the token's session with the time, only if the session is currently valid; ends nothing and is not
+        activity, so the inactivity deadline does not move. Any later request on the session clears the mark, so a
+        reload is not a close. When a deadline later passes, the session's SESSION_ENDED audit record carries
+        PAGE_CLOSED dated at the mark instead of a timeout. Bypasses the entry authorization check, so it never
+        establishes or extends a session. Returns 204 whether or not a session was marked.
+      responses:
+        '204': { description: 'Accepted. A valid session is marked; anything else is left unchanged.' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /api/v1/users/{userId}/email-change-requests:
     post:
       operationId: requestEmailChange

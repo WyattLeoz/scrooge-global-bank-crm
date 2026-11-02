@@ -12,7 +12,7 @@ CRM_CLIENT_MANAGEMENT_BASE_URL=http://host.docker.internal:8080 docker compose u
 
 The example targets Client Management on host port 8080; adjust it to match your running service. Compose otherwise defaults to host port 8082. On Linux, ensure `host.docker.internal` resolves to the host or use your configured host address.
 
-Stop with `docker compose down`; preserve the database volume unless a destructive reset is intentionally approved. The API is on port 8085, Postgres on 5433. Swagger UI is at `/swagger-ui.html`.
+Stop with `docker compose down`; preserve the database volume unless a destructive reset is intentionally approved. The API is on port 8085, Postgres on 5433. Swagger UI is at `/swagger-ui.html`. The load balancer's HTTPS port (`CRM_ALB_TLS_PORT`, 8443 on dev, with a self-signed certificate the image makes at start) stays off locally.
 
 Without Docker for the API itself (needs Java 25 and the database above running):
 

@@ -39,6 +39,13 @@ class SchemaMigrationIT {
 
     static DataSource dataSource;
 
+    /**
+     * A session lock, as the service and the migration image use: V15 builds an index concurrently,
+     * which would wait forever on the transaction Flyway's default lock keeps open.
+     */
+    private static final java.util.Map<String, String> SESSION_LOCK =
+            java.util.Map.of("flyway.postgresql.transactional.lock", "false");
+
     @BeforeAll
     static void migrate() {
         PGSimpleDataSource ds = new PGSimpleDataSource();
@@ -49,7 +56,7 @@ class SchemaMigrationIT {
         dataSource = ds;
 
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration/user-management")
-                .defaultSchema(SCHEMA).schemas(SCHEMA).load().migrate();
+                .defaultSchema(SCHEMA).schemas(SCHEMA).configuration(SESSION_LOCK).load().migrate();
     }
 
     @Test
@@ -58,17 +65,17 @@ class SchemaMigrationIT {
         Flyway main = Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .locations("classpath:db/migration/user-management")
-                .defaultSchema(upgradeSchema).schemas(upgradeSchema).target("11").load();
+                .defaultSchema(upgradeSchema).schemas(upgradeSchema).configuration(SESSION_LOCK).target("11").load();
         main.migrate();
         assertThat(main.info().current().getDescription()).isEqualTo("allow multiple root admins");
 
         Flyway upgraded = Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .locations("classpath:db/migration/user-management")
-                .defaultSchema(upgradeSchema).schemas(upgradeSchema).load();
-        assertThat(upgraded.migrate().migrationsExecuted).isEqualTo(2);
+                .defaultSchema(upgradeSchema).schemas(upgradeSchema).configuration(SESSION_LOCK).load();
+        assertThat(upgraded.migrate().migrationsExecuted).isEqualTo(4);
         upgraded.validate();
-        assertThat(upgraded.info().current().getDescription()).isEqualTo("reserve promotion client transfers");
+        assertThat(upgraded.info().current().getDescription()).isEqualTo("session end recording index");
         assertThat(upgraded.migrate().migrationsExecuted).isZero();
     }
 
@@ -91,6 +98,14 @@ class SchemaMigrationIT {
         assertThat(columnExists("crm_session", "cognito_sub")).isTrue();
         assertThat(columnExists("crm_user", "onboarding_completed_at")).isTrue();
         assertThat(columnExists("crm_user", "credential_transition_id")).isTrue();
+    }
+
+    @Test
+    void v14AddsSessionEndColumnsAndTheAuditReasonCodeAndV15ItsPartialIndex() throws SQLException {
+        assertThat(columnExists("crm_session", "page_hidden_at")).isTrue();
+        assertThat(columnExists("crm_session", "end_recorded_at")).isTrue();
+        assertThat(columnExists("audit_outbox", "reason_code")).isTrue();
+        assertThat(indexExists("ix_crm_session_end_unrecorded")).isTrue();
     }
 
     @Test

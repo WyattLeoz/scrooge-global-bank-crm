@@ -77,7 +77,7 @@ for (const userId of [MOCK_USER_IDS.alex, MOCK_USER_IDS.root]) {
       ['POST', '/api/v1/clients'],
       ['PUT', `/api/v1/clients/${client.clientId}`],
       ['DELETE', `/api/v1/clients/${client.clientId}`],
-      ['POST', `/api/v1/clients/${client.clientId}/verify`],
+      ['POST', `/api/v1/clients/${client.clientId}/verification-reviews`],
       ['POST', '/api/v1/accounts'],
       ['DELETE', `/api/v1/accounts/${tx.accountId}`],
     ]) {

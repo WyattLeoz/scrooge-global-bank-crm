@@ -5,22 +5,39 @@ five with problems planted for dispute cases, and twenty everyday relationships 
 banking, birthdays and bank anniversaries spread through the year, pinned facts, and notes with
 remind-me dates for Client Memory. Rows have fixed ids and are only added when missing, so a run tops
 up Agents seeded before and repeats add nothing; demo notes nobody has changed are re-dated each run so
-Client Memory always has something overdue, due today and due this week. Transactions use
-source_system DEMO, and client emails use the reserved example.com domain, so demo rows are easy to tell
-from real ones. ECS injects the admin credentials, as for provision.py.
+Client Memory always has something overdue, due today and due this week. Client emails use the reserved
+example.com domain, so demo rows are easy to tell from real ones.
+
+Each demo client gets a synthetic, checksum-valid NRIC/FIN, stored exactly as Client Management stores
+one: AES-256-GCM ciphertext under the client-crypto key with the row's AAD, an HMAC under the separate
+index key, and the last four characters. The full value is never printed.
+
+The six months of transactions arrive as a bank file, not as rows written here: one CSV v1 file per
+Agent, inbound/demo-history_<agent>_<UTC date>.csv in the bank-files bucket, which the scheduled import
+task imports with its import run, rejections and audit, as it would a real bank's. Their IDs are
+DEMO-<agent>-<slot>-<n>, so they never collide with the synthetic bank's SIM-... ones.
+
+ECS injects the admin credentials, as for provision.py, and both client keys.
 """
+import base64
+import hashlib
+import hmac
 import json
 import os
 import random
 import sys
 import uuid
+from collections import namedtuple
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 
 import psycopg
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 NAMESPACE = uuid.UUID("5d3f0f8e-2c41-4f2a-9a57-6b1d1d3c0e11")
-SOURCE_SYSTEM = "DEMO"
+# The ID prefix of demo transactions. Older dev databases also hold rows written directly with
+# source_system DEMO; new history arrives through the import, as CORE-BANK.
+DEMO_ID_PREFIX = "DEMO-"
 IMPORTER_ROLE = "crm_client_importer"
 SGT = timezone(timedelta(hours=8))
 HISTORY_DAYS = 180
@@ -86,6 +103,12 @@ def demo_id(*parts):
     return uuid.uuid5(NAMESPACE, ":".join(str(part) for part in parts))
 
 
+def agent_suffix(agent_id):
+    """Eight hex characters naming an Agent's demo rows and history file: a hash of the whole id, so
+    Agents whose ids share a prefix still differ."""
+    return demo_id("suffix", str(agent_id).lower()).hex[:8]
+
+
 def money(value):
     return Decimal(value).quantize(Decimal("0.01"))
 
@@ -125,8 +148,7 @@ def joined(agent_index, slot, rng, now):
 def agent_dataset(agent_id, agent_index, now):
     """Rows for one Agent's demo clients. Pure: the same Agent and time give the same rows."""
     agent = str(agent_id).lower()
-    # A hash of the whole id, so Agents whose ids share a prefix still get distinct emails.
-    suffix = demo_id("suffix", agent).hex[:8]
+    suffix = agent_suffix(agent)
     clients, accounts, transactions = [], [], []
     for slot, scenario in enumerate(SLOTS):
         rng = random.Random(f"{agent}:{slot}")
@@ -163,7 +185,7 @@ def agent_dataset(agent_id, agent_index, now):
         for number, row in enumerate(sorted(rows, key=lambda row: row["occurred_at"])):
             transactions.append(dict(
                 row, transaction_id=demo_id("transaction", agent, slot, number), client_id=client_id,
-                bank_transaction_id=f"DEMO-{suffix}-{slot}-{number:04d}",
+                bank_transaction_id=f"{DEMO_ID_PREFIX}{suffix}-{slot}-{number:04d}",
                 source_updated_at=None if row["status"] == "PENDING" else row["occurred_at"],
                 imported_at=now))
     return clients, accounts, transactions
@@ -263,15 +285,131 @@ def planted(scenario, rng, checking, now):
     return []
 
 
+# NRIC/FIN check letters (Client Management's Nric.java): weights 2,7,6,5,4,3,2 over the seven digits, plus
+# 4 for T and G and 3 for M, mod 11, indexes the prefix's table.
+NRIC_WEIGHTS = (2, 7, 6, 5, 4, 3, 2)
+NRIC_OFFSETS = {"T": 4, "G": 4, "M": 3}
+NRIC_LETTERS = {"S": "JZIHGFEDCBA", "T": "JZIHGFEDCBA", "F": "XWUTRQPNMLK", "G": "XWUTRQPNMLK", "M": "XWUTRQPNJLK"}
+
+NricKeys = namedtuple("NricKeys", "encryption index key_id")
+
+
+def nric_check_letter(prefix, digits):
+    total = sum(weight * int(digit) for weight, digit in zip(NRIC_WEIGHTS, digits)) + NRIC_OFFSETS.get(prefix, 0)
+    return NRIC_LETTERS[prefix][total % 11]
+
+
+def normalise_nric(raw):
+    return "".join(raw.split()).upper()
+
+
+def valid_nric(value):
+    return (len(value) == 9 and value[0] in NRIC_LETTERS and value[1:8].isdigit() and value[8].isalpha()
+            and nric_check_letter(value[0], value[1:8]) == value[8])
+
+
+def demo_nric(client_id, born, attempt=0):
+    """A synthetic citizen NRIC for a demo client: S if born before 2000, T from 2000; from 1968 the first
+    two digits are the birth year, as for citizens registered at birth; the rest come from a hash of the
+    client's id (and attempt, to step past a clash). No range is reserved for tests, so one may equal a
+    real person's number; the names are fake and the data is dev-only."""
+    number = int.from_bytes(hashlib.sha256(f"nric:{client_id}:{attempt}".encode()).digest()[:8], "big")
+    prefix = "T" if born.year >= 2000 else "S"
+    if born.year >= 1968:
+        digits = f"{born.year % 100:02d}{number % 100_000:05d}"
+    else:
+        digits = f"{number % 2}{number // 2 % 10}{number // 20 % 100_000:05d}"
+    return prefix + digits + nric_check_letter(prefix, digits)
+
+
+def assign_nric(client, taken):
+    """The client's demo NRIC, stepping past any value taken() reports as used."""
+    for attempt in range(1000):
+        value = demo_nric(client["client_id"], client["date_of_birth"], attempt)
+        if not taken(value):
+            return value
+    raise RuntimeError("No free demo NRIC")
+
+
+def agent_nrics(clients):
+    """One Agent's demo NRICs by client, distinct within the Agent. Pure."""
+    used, found = set(), {}
+    for client in clients:
+        found[client["client_id"]] = assign_nric(client, used.__contains__)
+        used.add(found[client["client_id"]])
+    return found
+
+
+def nric_aad(legal_entity, client_id):
+    return f"client-nric:v1:{legal_entity}:{client_id}".encode("utf-8")
+
+
+def nric_hmac(nric, legal_entity, index_key):
+    """Lowercase hex HMAC-SHA256 over <legalEntityId>:<nric>, as NricProtector.indexHash."""
+    return hmac.new(index_key, f"{legal_entity}:{nric}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def protect_nric(nric, legal_entity, client_id, keys, iv=None):
+    """The client columns Client Management writes for an NRIC/FIN: iv(12)||ciphertext||tag(16) under the
+    client-crypto key with the row's AAD, its key ID, the index HMAC and the last four characters."""
+    iv = iv if iv is not None else os.urandom(12)
+    ciphertext = AESGCM(keys.encryption).encrypt(iv, nric.encode("utf-8"), nric_aad(legal_entity, client_id))
+    return dict(nric_ciphertext=iv + ciphertext, nric_key_id=keys.key_id,
+                nric_hmac=nric_hmac(nric, legal_entity, keys.index), nric_last4=nric[-4:])
+
+
+def decode_key(value, name):
+    key = base64.b64decode(value or "", validate=True)
+    if len(key) != 32:
+        raise RuntimeError(f"{name} must be base64 of 32 bytes")
+    return key
+
+
+def keys_from_environment(environment=None):
+    """Both client keys, as ECS injects them from the client-crypto and client-nric-index secrets."""
+    environment = os.environ if environment is None else environment
+    missing = [name for name in ("CLIENT_CRYPTO_KEY", "NRIC_INDEX_KEY", "CRYPTO_KEY_ID") if not environment.get(name)]
+    if missing:
+        raise RuntimeError(f"Set {', '.join(missing)}; demo clients need NRICs stored as Client Management stores them")
+    return NricKeys(decode_key(environment["CLIENT_CRYPTO_KEY"], "CLIENT_CRYPTO_KEY"),
+                    decode_key(environment["NRIC_INDEX_KEY"], "NRIC_INDEX_KEY"), environment["CRYPTO_KEY_ID"])
+
+
+def backfill_nrics(connection, clients, legal_entity, keys, used):
+    """Give each of these demo clients that has no NRIC yet its demo one; returns how many were written.
+    A client whose NRIC an Agent has already entered keeps it. used holds the HMACs this run assigned;
+    a value already in the legal entity (an earlier run or a real client) is stepped past."""
+    missing = {found for (found,) in connection.execute(
+        "SELECT client_id FROM client_management.client WHERE legal_entity_id = %s AND client_id = ANY(%s) "
+        "AND nric_hmac IS NULL", (legal_entity, [client["client_id"] for client in clients])).fetchall()}
+
+    def taken(value):
+        digest = nric_hmac(value, legal_entity, keys.index)
+        return digest in used or connection.execute(
+            "SELECT 1 FROM client_management.client WHERE legal_entity_id = %s AND nric_hmac = %s",
+            (legal_entity, digest)).fetchone() is not None
+
+    written = 0
+    for client in clients:
+        if client["client_id"] not in missing:
+            continue
+        columns = protect_nric(assign_nric(client, taken), legal_entity, client["client_id"], keys)
+        if connection.execute(
+                "UPDATE client_management.client SET nric_ciphertext = %(nric_ciphertext)s, nric_key_id = %(nric_key_id)s, "
+                "nric_hmac = %(nric_hmac)s, nric_last4 = %(nric_last4)s "
+                "WHERE legal_entity_id = %(legal_entity_id)s AND client_id = %(client_id)s AND nric_hmac IS NULL",
+                dict(columns, legal_entity_id=legal_entity, client_id=client["client_id"])).rowcount:
+            used.add(columns["nric_hmac"])
+            written += 1
+    return written
+
+
 CLIENT_COLUMNS = ["record_id", "client_id", "legal_entity_id", "owning_agent_id", "first_name", "last_name",
                   "date_of_birth", "gender", "email_normalized", "phone_canonical", "address", "city", "state",
                   "country", "postal_code", "lifecycle", "verification_status", "verified_by", "verified_at",
                   "verified_profile_version", "created_at", "updated_at"]
 ACCOUNT_COLUMNS = ["account_id", "client_id", "legal_entity_id", "account_type", "account_status", "opening_date",
                    "initial_deposit", "currency", "branch_id", "created_at"]
-TRANSACTION_COLUMNS = ["transaction_id", "source_system", "bank_transaction_id", "client_id", "account_id",
-                       "legal_entity_id", "type", "amount", "currency", "occurred_at", "status",
-                       "source_updated_at", "imported_at"]
 
 
 NOTE_COLUMNS = ["note_id", "legal_entity_id", "client_id", "author_id", "body", "kind", "pinned", "remind_on",
@@ -292,13 +430,15 @@ UPSERT_NOTE = (f"INSERT INTO client_management.client_note ({', '.join(NOTE_COLU
                "AND client_note.updated_at = client_note.created_at AND client_note.record_version = 0")
 
 
-def seed(connection, agent_ids, legal_entity, now):
-    """Add whatever demo rows each Agent is missing; returns (clients added, notes written)."""
-    added = notes_written = 0
+def seed(connection, agent_ids, legal_entity, now, keys):
+    """Add whatever demo clients, accounts and notes each Agent is missing, and the NRIC of any demo client
+    without one; returns (clients added, notes written, NRICs written). Transactions arrive by file."""
+    added = notes_written = nrics_written = 0
+    used = set()
     # The tables' triggers name other tables without a schema, as the service's own sessions do.
     connection.execute("SET search_path TO client_management")
     for index, agent_id in enumerate(agent_ids):
-        clients, accounts, transactions = agent_dataset(agent_id, index, now)
+        clients, accounts, _ = agent_dataset(agent_id, index, now)
         with connection.transaction():
             created = set()
             for client in clients:
@@ -309,9 +449,8 @@ def seed(connection, agent_ids, legal_entity, now):
             with connection.cursor() as cursor:
                 cursor.executemany(insert("bank_account", ACCOUNT_COLUMNS), [
                     dict(account, legal_entity_id=legal_entity, currency="SGD") for account in accounts if account["client_id"] in created])
-                cursor.executemany(insert("bank_transaction", TRANSACTION_COLUMNS), [
-                    dict(transaction, legal_entity_id=legal_entity, source_system=SOURCE_SYSTEM, currency="SGD")
-                    for transaction in transactions if transaction["client_id"] in created])
+            # Demo clients from before NRICs existed get theirs now, as do the ones just added.
+            nrics_written += backfill_nrics(connection, clients, legal_entity, keys, used)
             # Notes go on this Agent's demo clients that exist, whether added now or on an earlier run.
             owned = {found for (found,) in connection.execute(
                 "SELECT client_id FROM client_management.client WHERE legal_entity_id = %s AND owning_agent_id = %s "
@@ -324,7 +463,110 @@ def seed(connection, agent_ids, legal_entity, now):
         notes_written += len(notes)
         if created:
             print(f"Added {len(created)} demo client(s) for Agent {agent_id}", flush=True)
-    return added, notes_written
+    return added, notes_written, nrics_written
+
+
+# The bank file format v1 (BankFileParser.java, and the synthetic bank's files.py): this header, one
+# line per transaction, then TRAILER,<count>; UTF-8, LF, no quoting.
+HISTORY_HEADER = ("bank_transaction_id,client_id,account_id,legal_entity_id,type,amount,currency,occurred_at,"
+                  "status,source_updated_at")
+HISTORY_PREFIX = "demo-history_"
+UNQUOTABLE = (",", '"', "\r", "\n")
+
+
+def history_name(suffix, now):
+    """demo-history_<agent>_<UTC yyyy-MM-dd>.csv: it sorts before the bank's transactions_ files, so an
+    Agent's history imports before any live window in the same listing, and never matches their names."""
+    return f"{HISTORY_PREFIX}{suffix}_{now.astimezone(timezone.utc):%Y-%m-%d}.csv"
+
+
+def instant(value):
+    return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def render_history(transactions, legal_entity):
+    """One Agent's history as a CSV v1 file. A PENDING row has no update time of its own, so it gets its
+    occurrence time, which the file requires."""
+    lines = [HISTORY_HEADER]
+    for row in transactions:
+        occurred = instant(row["occurred_at"])
+        values = [row["bank_transaction_id"], str(row["client_id"]), str(row["account_id"]), legal_entity, row["type"],
+                  f"{row['amount']:.2f}", "SGD", occurred, row["status"],
+                  instant(row["source_updated_at"]) if row["source_updated_at"] else occurred]
+        # v1 has no quoting, so a value that would need it is a bug here, not something to escape.
+        if any(mark in value for value in values for mark in UNQUOTABLE):
+            raise ValueError(f"Unquotable value in {row['bank_transaction_id']}")
+        lines.append(",".join(values))
+    lines.append(f"TRAILER,{len(lines) - 1}")
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def clients_without_history(connection, legal_entity, client_ids):
+    """Of these demo clients, the ones that exist and have no demo transaction yet, whether added now or
+    on a run whose file never arrived."""
+    return {found for (found,) in connection.execute(
+        "SELECT c.client_id FROM client_management.client c WHERE c.legal_entity_id = %s AND c.client_id = ANY(%s) "
+        "AND c.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM client_management.bank_transaction t "
+        "WHERE t.client_id = c.client_id AND t.bank_transaction_id LIKE %s)",
+        (legal_entity, list(client_ids), DEMO_ID_PREFIX + "%")).fetchall()}
+
+
+def history_files(connection, agent_ids, legal_entity, now):
+    """For each Agent with demo clients that still lack their history, that history as one file."""
+    files = []
+    for index, agent_id in enumerate(agent_ids):
+        clients, _, transactions = agent_dataset(agent_id, index, now)
+        waiting = clients_without_history(connection, legal_entity, [client["client_id"] for client in clients])
+        rows = [row for row in transactions if row["client_id"] in waiting]
+        if rows:
+            suffix = agent_suffix(agent_id)
+            files.append(dict(agent=str(agent_id), suffix=suffix, name=history_name(suffix, now),
+                              body=render_history(rows, legal_entity), records=len(rows),
+                              clients=len({row["client_id"] for row in rows})))
+    return files
+
+
+def history_pending(s3, bucket, suffix):
+    """The key of a history file for this Agent that the import has not finished with yet, if any: still in
+    inbound/, or claimed under processing/<runId>/. Then a deploy soon after the last sends no second file."""
+    found = s3.list_objects_v2(Bucket=bucket, Prefix=f"inbound/{HISTORY_PREFIX}{suffix}_", MaxKeys=1).get("Contents", [])
+    if found:
+        return found[0]["Key"]
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix="processing/"):
+        for item in page.get("Contents", []):
+            if item["Key"].rsplit("/", 1)[-1].startswith(f"{HISTORY_PREFIX}{suffix}_"):
+                return item["Key"]
+    return None
+
+
+def precondition_failed(error):
+    response = getattr(error, "response", None) or {}
+    return (response.get("Error", {}).get("Code") == "PreconditionFailed"
+            or response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 412)
+
+
+def upload_history(s3, bucket, files, log=print):
+    """Drop each file into inbound/, only if absent, with its SHA-256 checksum; returns how many were sent.
+    A file sent twice is harmless anyway: the import replays or updates records, never duplicates them."""
+    sent = 0
+    for item in files:
+        pending = history_pending(s3, bucket, item["suffix"])
+        if pending:
+            log(f"Demo history for Agent {item['agent']}: {pending} is still waiting to be imported; nothing sent")
+            continue
+        key = f"inbound/{item['name']}"
+        try:
+            s3.put_object(Bucket=bucket, Key=key, Body=item["body"], ContentType="text/csv",
+                          ChecksumAlgorithm="SHA256", IfNoneMatch="*")
+        except Exception as error:
+            if precondition_failed(error):
+                log(f"Demo history for Agent {item['agent']}: {key} already exists; left as it is")
+                continue
+            raise
+        sent += 1
+        log(f"Demo history for Agent {item['agent']}: wrote s3://{bucket}/{key} "
+            f"({item['records']} transactions for {item['clients']} client(s)); the import picks it up within 5 minutes")
+    return sent
 
 
 # The checklist the case service gives each category, in order (RequirementCode.forCategory); a test
@@ -390,13 +632,18 @@ def seed_cases(connection, agents_with_subjects, now):
     return created
 
 
-def roster(connection, legal_entity):
-    """Active demo accounts with a seeded history, for the synthetic bank to write new transactions for."""
+def demo_account_ids(agent_ids, now):
+    return [account["account_id"] for index, agent_id in enumerate(agent_ids)
+            for account in agent_dataset(agent_id, index, now)[1]]
+
+
+def roster(connection, legal_entity, account_ids):
+    """The active demo accounts, for the synthetic bank to write new transactions for. Found by their demo
+    IDs, not by transaction source, so it does not wait for the history import."""
     rows = connection.execute(
-        "SELECT DISTINCT a.client_id, a.account_id FROM client_management.bank_account a "
-        "JOIN client_management.bank_transaction t ON t.account_id = a.account_id AND t.client_id = a.client_id "
-        "WHERE a.legal_entity_id = %s AND a.deleted_at IS NULL AND a.account_status = 'Active' "
-        "AND t.source_system = %s ORDER BY a.account_id", (legal_entity, SOURCE_SYSTEM)).fetchall()
+        "SELECT client_id, account_id FROM client_management.bank_account "
+        "WHERE legal_entity_id = %s AND account_id = ANY(%s) AND account_status = 'Active' AND deleted_at IS NULL "
+        "ORDER BY account_id", (legal_entity, list(account_ids))).fetchall()
     return {"legalEntityId": legal_entity,
             "accounts": [{"clientId": str(client), "accountId": str(account)} for client, account in rows]}
 
@@ -454,33 +701,63 @@ def agents():
 
 
 def main():
+    bucket = os.environ.get("BANK_FILES_BUCKET")
+    if not bucket:
+        # The history goes through the bank-files import; there is no other way in.
+        print("BANK_FILES_BUCKET is not set: the demo history file has nowhere to go. Set it to the "
+              "bank-files bucket (Terraform sets it on the dev seed task).", file=sys.stderr)
+        return 2
+    try:
+        keys = keys_from_environment()
+    except Exception as error:
+        print(f"Demo data was not seeded: {error}.", file=sys.stderr)
+        return 2
     found = agents()
     if not found:
         print("No Agent accounts yet; nothing to seed.")
         return 0
     now = datetime.now(timezone.utc)
+    legal_entity = os.environ.get("LEGAL_ENTITY_ID", "sg")
+    agent_ids = [agent for agent, _ in found]
+    failed = False
     with connect("client_management") as connection:
-        added, notes = seed(connection, [agent for agent, _ in found], os.environ.get("LEGAL_ENTITY_ID", "sg"), now)
-        document = roster(connection, os.environ.get("LEGAL_ENTITY_ID", "sg"))
-    print(f"Demo data: {added} client(s) added across {len(found)} Agent(s); {notes} demo note(s) written or re-dated.")
-    try:
-        if publish_roster(document, os.environ.get("SIMULATOR_ROSTER_SECRET_ID")):
-            print(f"Simulator roster: {len(document['accounts'])} account(s) published.")
-    except Exception as error:  # The demo data is already in place; the producer just keeps its last roster.
-        print(f"Warning: the simulator roster was not published ({error}).", flush=True)
+        added, notes, nrics = seed(connection, agent_ids, legal_entity, now, keys)
+    print(f"Demo data: {added} client(s) added across {len(found)} Agent(s); {notes} demo note(s) written or re-dated; "
+          f"{nrics} demo NRIC(s) stored.")
+    # The import task needs its login before the first run that finds a history file.
     if os.environ.get("IMPORTER_DB_SECRET_ID"):
         try:
             with connect("client_management") as connection:
                 if ensure_importer_login(connection, os.environ["IMPORTER_DB_SECRET_ID"]):
                     print("Import task login created.")
         except Exception as error:  # Its SQL carries a password, so print only the kind of error.
+            failed = True
             print(f"Warning: the import task's login was not set up ({type(error).__name__}); "
                   "imports fail until the next deploy.", flush=True)
+    try:
+        import boto3
+        with connect("client_management") as connection:
+            files = history_files(connection, agent_ids, legal_entity, now)
+        sent = upload_history(boto3.client("s3", region_name=os.environ.get("AWS_REGION")), bucket, files)
+        print(f"Demo history: {sent} file(s) sent to s3://{bucket}/inbound/." if files
+              else "Demo history: every demo client already has its transactions.")
+    except Exception as error:  # Type and S3 error code only.
+        failed = True
+        code = (getattr(error, "response", None) or {}).get("Error", {}).get("Code")
+        print(f"Warning: demo history was not sent ({type(error).__name__}" + (f", {code}" if code else "") +
+              "); the next deploy tries again.", flush=True)
+    with connect("client_management") as connection:
+        document = roster(connection, legal_entity, demo_account_ids(agent_ids, now))
+    try:
+        if publish_roster(document, os.environ.get("SIMULATOR_ROSTER_SECRET_ID")):
+            print(f"Simulator roster: {len(document['accounts'])} account(s) published.")
+    except Exception as error:  # The demo data is already in place; the producer just keeps its last roster.
+        print(f"Warning: the simulator roster was not published ({error}).", flush=True)
     with connect("client_request_case_management") as connection:
         cases = seed_cases(connection, found, now)
     waiting = sum(1 for _, subject in found if not subject)
     print(f"Demo cases: {cases} created" + (f"; {waiting} Agent(s) get theirs after first sign-in." if waiting else "."))
-    return 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

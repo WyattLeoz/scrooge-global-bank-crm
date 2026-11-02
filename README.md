@@ -105,7 +105,7 @@ Start at the [documentation hub](docs/README.md) for architecture, component gui
 
 Start, sign in to, test on and stop the shared AWS dev environment: **[Dev environment guide](docs/cloud/operations.md#environment-controls)**.
 
-Every dev Start, Resume and Deploy tops up demo data for each Agent: 25 clients with six months of transactions, birthdays and bank anniversaries spread through the year, pinned facts, notes with remind-me dates for Client Memory, and a few dispute cases ([seed](scripts/db/seed_demo.py)). Demo rows use `example.com` emails and the `DEMO` transaction source.
+Every dev Start, Resume and Deploy tops up demo data for each Agent: 25 clients with synthetic NRICs, birthdays and bank anniversaries spread through the year, pinned facts, notes with remind-me dates for Client Memory, and a few dispute cases ([seed](scripts/db/seed_demo.py)). Their six months of transactions arrive as one bank file per Agent, imported like core banking's files and listed on the **Import runs** page ([bank transaction files](docs/cloud/operations.md#bank-transaction-files)). Demo rows use `example.com` emails, and demo transaction IDs start with `DEMO-`.
 
 ## Components
 

@@ -23,5 +23,6 @@
 ## Development reference
 
 - [System architecture](architecture/overview.md)
+- [How the CRM meets the brief](architecture/brief-coverage.md): Features 1–6, design choices and known limits
 - [AI evaluation approach](architecture/ai-evaluation.md)
 - [Development conventions](conventions/README.md)

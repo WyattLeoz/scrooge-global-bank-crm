@@ -30,8 +30,10 @@ import java.util.regex.Pattern;
  * whether the token's session and account currently permit protected access, establishing the
  * session on its first request. On success the caller reaches the controller as an {@link Actor}
  * via {@code @AuthenticationPrincipal}; no controller can forget to check, because none is ever
- * reached without it. The exact-route exceptions are onboarding completion and logout: both
- * controllers receive the token's {@code SessionIdentity}, never an {@link Actor}.
+ * reached without it. The exact-route exceptions are onboarding completion, logout and the
+ * page-hidden report: those controllers receive the token's {@code SessionIdentity}, never an
+ * {@link Actor}. The page-hidden report stays out of the check so it can neither establish nor
+ * extend a session, nor clear the very mark it sets.
  *
  * <p>User Management classifies all of its own {@code /api/**} routes as activity-eligible. The
  * only per-request activity signal is the agreed {@value #USER_INITIATED_HEADER} header with the
@@ -63,6 +65,9 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
     /** The one idempotent replay route a terminated session may reach. */
     static final String LOGOUT_PATH = "/api/v1/me/logout";
 
+    /** The browser's best-effort "this page went away"; {@code PageHiddenService} decides. */
+    static final String PAGE_HIDDEN_PATH = "/api/v1/me/session/page-hidden";
+
     /** A newly authenticated user may settle a marker left by an uncertain credential call. */
     static final String CREDENTIAL_TRANSITION_COMPLETION_PATH = "/api/v1/me/credential-transition-completions";
     static final String MFA_RECOVERY_COMPLETION_PATH = "/api/v1/me/mfa-recovery-completions";
@@ -90,6 +95,7 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
         // a bare "/api" prefix would wrongly claim unrelated paths such as "/apiary".
         boolean userApi = path.equals("/api") || path.startsWith("/api/");
         return !userApi || isOnboardingCompletion(request, path) || isLogout(request, path)
+                || isPageHidden(request, path)
                 || isCredentialTransitionCompletion(request, path) || isMfaRecoveryCompletion(request, path) || isEmailChangeVerification(request, path)
                 || isPublicPasswordReset(request, path)
                 || ("GET".equals(request.getMethod()) && "/api/v1/me/mfa-recovery-status".equals(path));
@@ -105,6 +111,10 @@ final class CurrentStateAuthorizationFilter extends OncePerRequestFilter {
 
     private static boolean isLogout(HttpServletRequest request, String path) {
         return "POST".equals(request.getMethod()) && LOGOUT_PATH.equals(path);
+    }
+
+    private static boolean isPageHidden(HttpServletRequest request, String path) {
+        return "POST".equals(request.getMethod()) && PAGE_HIDDEN_PATH.equals(path);
     }
 
     private static boolean isCredentialTransitionCompletion(HttpServletRequest request, String path) {

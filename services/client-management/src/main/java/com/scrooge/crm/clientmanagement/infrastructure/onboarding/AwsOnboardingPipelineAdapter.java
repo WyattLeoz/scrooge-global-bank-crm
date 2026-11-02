@@ -39,6 +39,7 @@ import software.amazon.awssdk.services.sqs.model.ReceiveMessageResponse;
 import software.amazon.awssdk.services.sqs.model.SendMessageRequest;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 @Component
 @EnableConfigurationProperties(OnboardingProperties.class)
@@ -194,15 +195,7 @@ public class AwsOnboardingPipelineAdapter implements OnboardingStoragePort, Onbo
                 for (Message msg : response.messages()) {
                     try {
                         JsonNode node = OBJECT_MAPPER.readTree(msg.body());
-                        String s3Key = node.path("key").asText(null);
-                        String status = node.path("status").asText("READ");
-                        String extractionJson = null;
-                        if (node.has("extraction")) {
-                            extractionJson = node.path("extraction").toString();
-                        } else if (node.has("kind")) {
-                            extractionJson = msg.body();
-                        }
-                        messages.add(new OnboardingQueueMessage(msg.receiptHandle(), s3Key, status, extractionJson));
+                        messages.add(parseReading(msg.receiptHandle(), node));
                     } catch (Exception parseEx) {
                         log.warn("Failed to parse SQS message body: {}", parseEx.getMessage());
                     }
@@ -221,6 +214,29 @@ public class AwsOnboardingPipelineAdapter implements OnboardingStoragePort, Onbo
             return list;
         }
         return Collections.emptyList();
+    }
+
+    /**
+     * A reading as the document reader sends it. The NRIC/FIN arrives as top-level {@code identityNumber}
+     * and {@code identityNumberStatus}, outside {@code extraction}; an older reading with its fields at
+     * the top level has them removed before it is kept as the extraction.
+     */
+    static OnboardingQueueMessage parseReading(String receiptHandle, JsonNode node) {
+        String s3Key = node.path("key").asText(null);
+        String status = node.path("status").asText("READ");
+        String extractionJson = null;
+        if (node.has("extraction")) {
+            extractionJson = node.path("extraction").toString();
+        } else if (node.has("kind") && node instanceof ObjectNode object) {
+            ObjectNode fields = object.deepCopy();
+            fields.remove("identityNumber");
+            fields.remove("identityNumberStatus");
+            extractionJson = fields.toString();
+        }
+        JsonNode number = node.path("identityNumber");
+        String identityNumber = number.isString() ? number.asString() : null;
+        String identityNumberStatus = node.path("identityNumberStatus").asText(null);
+        return new OnboardingQueueMessage(receiptHandle, s3Key, status, extractionJson, identityNumber, identityNumberStatus);
     }
 
     @Override

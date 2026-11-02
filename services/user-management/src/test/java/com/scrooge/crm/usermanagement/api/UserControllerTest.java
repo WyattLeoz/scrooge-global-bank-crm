@@ -19,6 +19,7 @@ import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandOutbox;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityCommandType;
 import com.scrooge.crm.usermanagement.domain.user.NewUser;
 import com.scrooge.crm.usermanagement.domain.session.LogoutService;
+import com.scrooge.crm.usermanagement.domain.session.PageHiddenService;
 import com.scrooge.crm.usermanagement.domain.user.Role;
 import com.scrooge.crm.usermanagement.domain.user.UserDirectoryService;
 import com.scrooge.crm.usermanagement.domain.user.UserInvitationService;
@@ -62,7 +63,8 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 @Import(SecurityConfig.class)
 @MockitoBean(types = {AuthorizationCheckService.class, JwtDecoder.class, UserDirectoryService.class, UserProfileService.class,
         UserInvitationService.class, UserLifecycleService.class, LogoutService.class, AdminPasswordResetService.class,
-        PasswordChangeService.class, MfaRecoveryService.class, MfaRecoveryCompletionService.class, PromotionService.class})
+        PasswordChangeService.class, MfaRecoveryService.class, MfaRecoveryCompletionService.class, PromotionService.class,
+        PageHiddenService.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class UserControllerTest {
 

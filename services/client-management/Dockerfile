@@ -46,13 +46,18 @@ COPY --from=builder --chown=appuser:appgroup /workspace/extracted/spring-boot-lo
 COPY --from=builder --chown=appuser:appgroup /workspace/extracted/snapshot-dependencies/ ./
 COPY --from=builder --chown=appuser:appgroup /workspace/extracted/application/ ./
 
+# Makes the load balancer's HTTPS certificate when the task asks for one (CRM_ALB_TLS_PORT), then runs
+# the command below. Root-owned and read-only, so the application user cannot change it.
+COPY --chmod=0555 docker/alb-tls.sh /usr/local/bin/alb-tls.sh
+
 # Enforce non-root execution
 USER 10001:10001
 
-EXPOSE 8080
+# 8443 is the load balancer's HTTPS port, open only when CRM_ALB_TLS_PORT is set.
+EXPOSE 8080 8443
 
 # Forward SIGTERM directly to JVM process for graceful shutdown
 STOPSIGNAL SIGTERM
 
 # Execute Spring Boot launcher as PID 1
-ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]
+ENTRYPOINT ["/usr/local/bin/alb-tls.sh", "java", "org.springframework.boot.loader.launch.JarLauncher"]

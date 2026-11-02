@@ -83,7 +83,13 @@ terraform -chdir=terraform/foundation plan -out=foundation.tfplan
 3. Review the plan, then run **apply** with approval and the intended optional integration inputs below. No separate SHA input is required; the workflow uses its checkout commit.
 4. Wait for **Ready:** in the log. The workflow summary and Terraform `deployment.website` output provide the CloudFront URL.
 
-Dev Apply provisions databases/roles, runs service migrations, bootstraps staff, starts the services and publishes the frontend with its environment runtime configuration. Keep the same integration choices when retrying startup.
+Dev Apply provisions databases/roles, makes the runtime keys, runs service migrations, bootstraps staff, starts the services and publishes the frontend with its environment runtime configuration. Keep the same integration choices when retrying startup. The demo seed then puts each Agent's transaction history into the `bank-files` bucket, and the import shows it within 5 minutes; see [bank transaction files](operations.md#bank-transaction-files).
+
+Parts of dev that cost money even with every optional input off:
+
+- **Cognito Plus tier**, which records sign-in events for the audit log ([failed sign-ins](operations.md#failed-sign-ins)): about USD 0.020 per monthly active user, with no free tier. That is under USD 1 a month for dev's staff, and about USD 60 a month at 3,000 staff.
+- **Transaction import** every 5 minutes while dev runs: about USD 3 a month in Fargate time.
+- **Sign-in events** Lambda, queue and log group: cents a month at dev's volume.
 
 ## Optional integrations
 
@@ -91,7 +97,7 @@ Dev Apply provisions databases/roles, runs service migrations, bootstraps staff,
 | --- | --- |
 | `enable_gmail` | Populate `scrooge-crm/operator/gmail` before Apply. Register `https://<cloudfront-host>/api/v1/mailbox/callback` as the Google OAuth redirect URI; Agents then connect their own mailbox in the app. |
 | `enable_lake` | Apply foundation and publish the lake-exporter image first, then Apply dev with this input checked. |
-| `enable_transaction_simulator` | Apply foundation and publish the simulator/database-tool images first. The synthetic bank then drops a transaction file for the demo accounts into the `bank-files` bucket every 15 minutes, and a scheduled task imports new files every 5 minutes; see [bank transaction files](operations.md#bank-transaction-files). |
+| `enable_transaction_simulator` | Apply foundation and publish the simulator/database-tool images first. The synthetic bank then drops a transaction file for the demo accounts into the `bank-files` bucket every 15 minutes. The bucket and the 5-minute import are there with or without it; see [bank transaction files](operations.md#bank-transaction-files). |
 | `enable_notetaker` | Apply foundation, then let CD publish the notetaker-transcription image (rerun **Build & Deploy** on `main` if no merge has since), then Apply dev with this input checked. Costs about USD 140 a month while on, plus Amazon Transcribe per minute of meeting. |
 
 For the lake, sign in as an Admin and open **Ask the lake** after the first export, normally within 15 minutes. Export runs every 15 minutes; the online judge runs at 02:00 Singapore time. Both schedules are disabled while dev is paused. A failed lake-setup task warns rather than blocking the entire deployment; exports will fail until setup succeeds on a later deploy/resume.

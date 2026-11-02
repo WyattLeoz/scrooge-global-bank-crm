@@ -52,6 +52,21 @@ class ArtifactHistoryTests(unittest.TestCase):
         self.assertEqual(release["tools"], self.initial)
         self.assertEqual(release["frontend"], self.initial)
 
+    def test_a_java_start_up_script_rebuilds_only_its_image(self):
+        self.write("services/user-management/docker/alb-tls.sh", "#!/bin/sh\n")
+        changed = self.commit("start-up script only")
+        release = artifacts.versions("HEAD")
+        self.assertEqual(release["images"]["user-management"], changed)
+        self.assertEqual(release["images"]["client-management"], self.initial)
+        self.assertEqual(release["migrations"]["user-management"], self.initial)
+
+    def test_runtime_keys_script_rebuilds_the_tools_image(self):
+        self.write("scripts/db/runtime_keys.py", "# runtime keys")
+        changed = self.commit("runtime keys")
+        release = artifacts.versions("HEAD")
+        self.assertEqual(release["tools"], changed)
+        self.assertEqual(set(release["images"].values()), {self.initial})
+
     def test_shared_migration_recipe_changes_all_migrations_only(self):
         self.write("scripts/db/migration.Dockerfile", "FROM flyway\n")
         changed = self.commit("migration recipe")

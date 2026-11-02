@@ -23,6 +23,41 @@ resource "aws_cloudwatch_metric_alarm" "dead_letter" {
   alarm_actions = [aws_sns_topic.alarms.arn]
 }
 
+resource "aws_cloudwatch_metric_alarm" "sign_in_events_dead_letter" {
+  alarm_name          = "${local.name}-sign-in-events-dead-letter"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "ApproximateNumberOfMessagesVisible"
+  namespace           = "AWS/SQS"
+  period              = 60
+  statistic           = "Maximum"
+  threshold           = 0
+  treat_missing_data  = "notBreaching"
+  dimensions = {
+    QueueName = module.sign_in_queue.dead_letter.name
+  }
+
+  alarm_actions = [aws_sns_topic.alarms.arn]
+}
+
+# A failed invocation loses that batch of sign-in events: CloudWatch Logs retries, then drops it.
+resource "aws_cloudwatch_metric_alarm" "sign_in_events_errors" {
+  alarm_name          = "${local.name}-sign-in-events-errors"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "Errors"
+  namespace           = "AWS/Lambda"
+  period              = 60
+  statistic           = "Sum"
+  threshold           = 0
+  treat_missing_data  = "notBreaching"
+  dimensions = {
+    FunctionName = aws_lambda_function.sign_in_events.function_name
+  }
+
+  alarm_actions = [aws_sns_topic.alarms.arn]
+}
+
 resource "aws_cloudwatch_metric_alarm" "audit_routing_dead_letter" {
   alarm_name          = "${local.name}-audit-routing-dead-letter"
   comparison_operator = "GreaterThanThreshold"

@@ -1,0 +1,81 @@
+{
+  "description": "Shared NRIC/FIN vectors: Client Management's NricProtectorTest and the demo seed's Python tests both reproduce every value. Ciphertext is AES-256-GCM iv(12)||ciphertext||tag(16) over the UTF-8 normalised NRIC/FIN with AAD client-nric:v1:<legalEntityId>:<clientId> (UTF-8); hmac is lowercase hex HMAC-SHA256 over <legalEntityId>:<nric> (UTF-8). Both keys are base64 of 32 bytes, as CRM_CRYPTO_SECRET_KEY and CRM_NRIC_INDEX_KEY are. Synthetic keys, test use only.",
+  "encryptionKeyId": "vector-key-v1",
+  "encryptionKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "indexKey": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8=",
+  "vectors": [
+    {
+      "legalEntityId": "SG-TEST-ENTITY",
+      "clientId": "3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "input": "S1234567D",
+      "nric": "S1234567D",
+      "last4": "567D",
+      "masked": "*****567D",
+      "aad": "client-nric:v1:SG-TEST-ENTITY:3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "iv": "000102030405060708090a0b",
+      "ciphertext": "000102030405060708090a0b1433e428f1d0f42cc9d2398ea86f4a05e4a7ff7627c30d8cbb",
+      "hmac": "336c959e3a930d91bade0784fc95c6cfa2f4031afad988d2356e80b860889997"
+    },
+    {
+      "legalEntityId": "SG-TEST-ENTITY",
+      "clientId": "9a8b7c6d-5e4f-4321-8fed-cba987654321",
+      "input": " t 1234567 j ",
+      "nric": "T1234567J",
+      "last4": "567J",
+      "masked": "*****567J",
+      "aad": "client-nric:v1:SG-TEST-ENTITY:9a8b7c6d-5e4f-4321-8fed-cba987654321",
+      "iv": "0c0d0e0f1011121314151617",
+      "ciphertext": "0c0d0e0f1011121314151617cccf5beb4b43ca647daeda481f9bdd4c873446e58a187ecc79",
+      "hmac": "eda41772639406cd8f1bcf9cd3d5aa8fe8a7988a4c3317e236f6bf01e0480722"
+    },
+    {
+      "legalEntityId": "SG-OTHER-ENTITY",
+      "clientId": "3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "input": "s1234567d",
+      "nric": "S1234567D",
+      "last4": "567D",
+      "masked": "*****567D",
+      "aad": "client-nric:v1:SG-OTHER-ENTITY:3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "iv": "18191a1b1c1d1e1f20212223",
+      "ciphertext": "18191a1b1c1d1e1f20212223402e7223ef7c5378455fbc60e7a668bc44806ac2531c72bae0",
+      "hmac": "97131f12eae1127aade3518d00b7f0ffe207d1249eac5fd7551eba9481a79f8e"
+    },
+    {
+      "legalEntityId": "SG-TEST-ENTITY",
+      "clientId": "00000000-0000-4000-8000-000000000001",
+      "input": "F1234567N",
+      "nric": "F1234567N",
+      "last4": "567N",
+      "masked": "*****567N",
+      "aad": "client-nric:v1:SG-TEST-ENTITY:00000000-0000-4000-8000-000000000001",
+      "iv": "2425262728292a2b2c2d2e2f",
+      "ciphertext": "2425262728292a2b2c2d2e2fb5be91ed177b6b1e77ca395c34e535e2e678b6c841d7a3ce01",
+      "hmac": "613085fcf460d1404c9467629866acd35e3bd19737b8bd33e3caa972c97e647f"
+    },
+    {
+      "legalEntityId": "SG-TEST-ENTITY",
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "input": "G1234567X",
+      "nric": "G1234567X",
+      "last4": "567X",
+      "masked": "*****567X",
+      "aad": "client-nric:v1:SG-TEST-ENTITY:00000000-0000-4000-8000-000000000002",
+      "iv": "303132333435363738393a3b",
+      "ciphertext": "303132333435363738393a3bf40403f3dd5a7c3472eaa54ebf3f99e96a9bc77d67a5f8817a",
+      "hmac": "77f979fc0237482477adbd5886eef2d5f598503c48924d7df16dd2313351b941"
+    },
+    {
+      "legalEntityId": "SG-TEST-ENTITY",
+      "clientId": "00000000-0000-4000-8000-000000000003",
+      "input": "M1234567K",
+      "nric": "M1234567K",
+      "last4": "567K",
+      "masked": "*****567K",
+      "aad": "client-nric:v1:SG-TEST-ENTITY:00000000-0000-4000-8000-000000000003",
+      "iv": "3c3d3e3f4041424344454647",
+      "ciphertext": "3c3d3e3f40414243444546473aef0bc3c07ae380e713634f50c8af54870734be83ae6f0828",
+      "hmac": "2b6e9f6ad5205deb312996951c7a3e4c6d1b38d573148325dbb3cf018e723bed"
+    }
+  ],
+  "invalid": ["S1234567A", "S123456D", "A1234567D", "S12345678", "", "S1234567DD"]
+}

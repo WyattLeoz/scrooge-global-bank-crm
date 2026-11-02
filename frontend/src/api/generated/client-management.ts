@@ -833,6 +833,11 @@ export interface components {
              * @example 018983
              */
             postalCode: string;
+            /**
+             * @description A new Singapore NRIC or FIN with a valid check letter; absent or null leaves the recorded one unchanged. Never returned: responses carry nricMasked only.
+             * @example S1234567D
+             */
+            nric?: string;
         };
         /** @description Client profile details */
         ClientResponse: {
@@ -908,6 +913,11 @@ export interface components {
              * @example 018983
              */
             postalCode?: string;
+            /**
+             * @description The client's NRIC/FIN masked to its last three digits and check letter; null when none is recorded. The full value is never returned.
+             * @example *****567D
+             */
+            nricMasked?: string | null;
             /**
              * @description Lifecycle state (INACTIVE, ACTIVE, DELETED)
              * @example INACTIVE
@@ -1215,6 +1225,11 @@ export interface components {
              * @example 018983
              */
             postalCode: string;
+            /**
+             * @description Singapore NRIC or FIN with a valid check letter; spaces and case are normalised. Stored encrypted and never returned: responses carry nricMasked only.
+             * @example S1234567D
+             */
+            nric: string;
         };
         SubmitVerificationReviewRequest: {
             /** Format: int64 */

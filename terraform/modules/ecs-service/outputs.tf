@@ -19,3 +19,8 @@ output "configuration" {
     suspended     = aws_appautoscaling_target.service.suspended_state[0].dynamic_scaling_out_suspended
   }
 }
+
+output "load_balancers" {
+  description = "Target groups and container ports the service registers its tasks with."
+  value       = [for item in aws_ecs_service.main.load_balancer : { target_group_arn = item.target_group_arn, container_port = item.container_port }]
+}

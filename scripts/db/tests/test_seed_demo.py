@@ -189,10 +189,20 @@ class RosterTest(unittest.TestCase):
     def test_roster_lists_active_demo_accounts_as_strings(self):
         client, account = uuid.UUID(int=1), uuid.UUID(int=2)
         connection = self.Connection([(client, account)])
-        document = seed_demo.roster(connection, "sg")
+        document = seed_demo.roster(connection, "sg", [account])
         self.assertEqual(document, {"legalEntityId": "sg", "accounts": [{"clientId": str(client), "accountId": str(account)}]})
-        self.assertEqual(connection.queries[0][1], ("sg", "DEMO"))
-        self.assertIn("deleted_at IS NULL", connection.queries[0][0])
+        self.assertEqual(connection.queries[0][1], ("sg", [account]))
+        for condition in ("deleted_at IS NULL", "account_id = ANY(%s)", "account_status = 'Active'"):
+            self.assertIn(condition, connection.queries[0][0])
+
+    def test_roster_finds_accounts_by_demo_id_not_by_transaction_source(self):
+        # History now arrives through the import, so the roster must not wait for it.
+        connection = self.Connection([])
+        seed_demo.roster(connection, "sg", [uuid.UUID(int=2)])
+        self.assertNotIn("source_system", connection.queries[0][0])
+        self.assertNotIn("bank_transaction", connection.queries[0][0])
+        ids = seed_demo.demo_account_ids(AGENTS[:2], NOW)
+        self.assertEqual(ids, [a["account_id"] for i, agent in enumerate(AGENTS[:2]) for a in seed_demo.agent_dataset(agent, i, NOW)[1]])
 
     def test_publishing_is_skipped_without_a_secret(self):
         self.assertFalse(seed_demo.publish_roster({"legalEntityId": "sg", "accounts": []}, None))

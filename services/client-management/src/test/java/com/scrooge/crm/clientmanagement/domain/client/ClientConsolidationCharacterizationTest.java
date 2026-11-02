@@ -80,7 +80,8 @@ class ClientConsolidationCharacterizationTest {
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
     private final ClientService service = new ClientService(clients, audits, notifications, encryption, profilePolicy,
-        regionPolicy, authorization, reservationService, activeAccountQuery, auditAccess, clock, SG_ZONE, mock(com.scrooge.crm.clientmanagement.domain.promotion.AssignmentGuardPort.class));
+        regionPolicy, authorization, reservationService, activeAccountQuery, auditAccess, clock, SG_ZONE, mock(com.scrooge.crm.clientmanagement.domain.promotion.AssignmentGuardPort.class),
+        new FakeNricProtection());
 
     @BeforeEach
     void encryptIdentity() {
@@ -180,7 +181,7 @@ class ClientConsolidationCharacterizationTest {
 
     private CreateClientCommand validCommand() {
         return new CreateClientCommand("Jane", "Tan", LocalDate.of(1990, 1, 15), "Female", "jane.tan@example.com",
-            "+6581234567", "10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983");
+            "+6581234567", "10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983", "S1234567D");
     }
 
     private Actor actor() {

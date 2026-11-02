@@ -112,6 +112,11 @@ export function ClientRegistryPage() {
       cell: (c) => <ClientIdentity client={c} />,
     },
     { key: 'id', header: 'Client ID', cell: (c) => <CopyId id={c.clientId} prefix="cli_" /> },
+    {
+      key: 'nric',
+      header: 'NRIC/FIN',
+      cell: (c) => <span className="font-mono text-xs text-ink-secondary">{c.nricMasked ?? 'Not recorded'}</span>,
+    },
     { key: 'verification', header: 'Verification', cell: (c) => <VerificationPill status={c.verificationStatus} /> },
     { key: 'lifecycle', header: 'Lifecycle', cell: (c) => <LifecycleStatus lifecycle={c.lifecycle} /> },
     { key: 'accounts', header: 'Accounts', cell: (c) => <AccountCount clientId={c.clientId} /> },

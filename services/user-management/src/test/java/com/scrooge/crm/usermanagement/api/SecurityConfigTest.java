@@ -128,6 +128,11 @@ class SecurityConfigTest {
             return "logout:" + caller.subject();
         }
 
+        @PostMapping("/api/v1/me/session/page-hidden")
+        String pageHiddenProbe(@AuthenticationPrincipal SessionIdentity caller) {
+            return "page-hidden:" + caller.subject();
+        }
+
         @PostMapping("/api/v1/me/credential-transition-completions")
         String credentialTransitionCompletionProbe(@AuthenticationPrincipal SessionIdentity caller) {
             return "recovery:" + caller.subject();
@@ -246,6 +251,33 @@ class SecurityConfigTest {
                 .hasStatusOk().bodyText().isEqualTo("logout:user-sub-1");
 
         verify(authorizationChecks, never()).check(any(), any(), any());
+    }
+
+    @Test
+    void thePageHiddenReportReachesItsHandlerAsTheTokenIdentityWithoutTheStateCheck() {
+        // The check would establish or extend the session, and would clear the very mark this sets.
+        assertThat(mvc.post().uri("/api/v1/me/session/page-hidden").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatusOk().bodyText().isEqualTo("page-hidden:user-sub-1");
+        assertThat(mvc.post().uri("/api/v1/me/session/page-hidden")).hasStatus(401);
+        assertThat(mvc.post().uri("/api/v1/me/session/page-hidden").header(HttpHeaders.AUTHORIZATION, bearer("service-token")))
+                .hasStatus(403);
+
+        verify(authorizationChecks, never()).check(any(), any(), any());
+    }
+
+    @Test
+    void thePageHiddenExemptionMatchesOnlyTheExactMethodAndPath() {
+        when(authorizationChecks.check(any(), any(), any()))
+                .thenReturn(AuthorizationDecision.denied(DenialReason.ACCOUNT_NOT_ACTIVE));
+
+        assertThat(mvc.get().uri("/api/v1/me/session/page-hidden").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+        assertThat(mvc.post().uri("/api/v1/me/session/page-hidden/").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+        assertThat(mvc.post().uri("/api/v1/me/session").header(HttpHeaders.AUTHORIZATION, bearer("human-token")))
+                .hasStatus(403);
+
+        verify(authorizationChecks, times(3)).check(any(), any(), any());
     }
 
     @Test
@@ -543,6 +575,7 @@ class SecurityConfigTest {
         List<ApiOperation> others = contractApiOperations().stream()
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, ONBOARDING_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, "/api/v1/me/logout")))
+                .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, "/api/v1/me/session/page-hidden")))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, CREDENTIAL_TRANSITION_COMPLETION_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.POST, MFA_RECOVERY_COMPLETION_PATH)))
                 .filter(operation -> !operation.equals(new ApiOperation(HttpMethod.GET, MFA_RECOVERY_STATUS_PATH)))

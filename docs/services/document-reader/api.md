@@ -33,3 +33,22 @@ Working directory for component commands and source paths: `lambdas/document-rea
   again; after 5 tries it goes to the dead-letter queue. Each model call waits at most 60 s and is tried twice, within
   the Lambda's 270 s timeout. Any other problem still sends a result, so the asking service is never left waiting,
   including a file no longer stored ("Read it again to copy it in").
+
+## NRIC/FIN on onboarding files
+
+Files under `onboarding/` or `clients/` (Client Management's onboarding documents) are read with a prompt that also
+asks for the number on a Singapore identity card or FIN card. Their results have two more top-level fields, outside
+`extraction`:
+
+- `identityNumber`: the normalised NRIC/FIN (`S1234567D`), present only with status `READ`; otherwise `null`.
+- `identityNumberStatus`:
+  - `READ` when an identity card shows a valid number.
+  - `INVALID_CHECKSUM` when it has the right form but a wrong check letter (misread, or not a genuine card).
+  - `NOT_FOUND` for everything else: a passport, another document, the back of a card, no number, or a file that was
+    not read.
+
+The number is checked in code (`reader/nric.py`, the same algorithm and vectors as Client Management's `Nric`). It
+is taken out of the model's answer before the reading is built, so `extraction` stays masked. A passport number is
+never asked for, and one the model writes anyway is dropped. Case Desk files (any other key) never get these fields.
+The number is never logged. Client Management hashes it on receipt and keeps only the hash and its last four
+characters.

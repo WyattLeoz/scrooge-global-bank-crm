@@ -26,7 +26,6 @@ import type {
   ClientActivity,
   ClientDocumentResponse,
   OnboardingCheckItem,
-  VerificationFailureReason,
   VerificationStatus,
 } from '@/api/types';
 import { useCurrentUser } from '@/auth/session';
@@ -37,15 +36,13 @@ import { arrowNudge, Button, ButtonLink } from '@/components/ui/Button';
 import { Card, DataRow, MetricCard, PageHeader } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Dialog } from '@/components/ui/Dialog';
-import { TextField } from '@/components/ui/Field';
 import { CopyId, EmptyState, ErrorPanel, Notice, PageSkeleton } from '@/components/ui/misc';
 import { Pagination } from '@/components/ui/Pagination';
 import { Tabs } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/Toast';
 import { canWriteClients } from '@/lib/access';
-import { fieldErrorMap, isCode } from '@/lib/errors';
+import { isCode } from '@/lib/errors';
 import { formatAmount, formatDate, formatDateTime, shortId } from '@/lib/format';
-import { isNricFormat, normalizeNric } from '@/lib/nric';
 import { TransactionPanel } from '@/pages/transactions/TransactionPanel';
 import { NotesPanel, PinnedFacts, useClientNotes } from './ClientNotes';
 import { ClientMemoryDialog } from '@/components/memory/ClientMemoryDialog';
@@ -64,10 +61,6 @@ const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
 };
-
-function failureText(reason: VerificationFailureReason | null) {
-  return reason === 'NRIC_CHECKSUM_INVALID' ? 'has an invalid check letter' : 'does not match the date of birth on file';
-}
 
 function age(dob: string) {
   const d = new Date(dob);
@@ -133,7 +126,6 @@ export function ClientDetailPage() {
 
   const c = client.data;
   const approved = c.verificationStatus === 'APPROVED';
-  const rejected = c.verificationStatus === 'REJECTED';
   const eligibleForAccounts = approved && c.lifecycle === 'ACTIVE';
   const accountCount = accounts.data?.totalElements;
   const documents = documentsQuery.data ?? [];
@@ -270,23 +262,12 @@ export function ClientDetailPage() {
             </Notice>
           )}
 
-          {rejected && (
-            <Notice tone="rose" icon={<ShieldCheck className="size-4" />}>
-              <p className="font-semibold">Identity verification rejected</p>
-              <p className="mt-0.5">
-                {`The NRIC presented (${c.nricMasked}) ${failureText(c.verificationFailureReason)}. The client has been notified by email. Verify again with the correct NRIC to activate the profile.`}
-              </p>
-              <Button size="sm" variant="warning" className="mt-2" onClick={() => setVerifyOpen(true)}>
-                Review and verify
-              </Button>
-            </Notice>
-          )}
-
           {c.verificationStatus === 'UNVERIFIED' && (
             <Notice tone="amber" icon={<ShieldCheck className="size-4" />}>
               <p className="font-semibold">Onboarding verification outstanding</p>
               <p className="mt-0.5">
-                Review the client’s NRIC and profile before approving onboarding. Accounts can only be opened for active, approved clients.
+                Review the client’s identity document and profile before approving onboarding. Accounts can only be opened for active,
+                approved clients.
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="warning" onClick={() => setVerifyOpen(true)}>
@@ -517,6 +498,7 @@ function ProfilePanel({ client: c, canWrite }: { client: Client; canWrite: boole
     ['Last name', c.lastName],
     ['Date of birth', formatDate(c.dateOfBirth), true],
     ['Gender', genderLabel(c.gender)],
+    ['NRIC/FIN', c.nricMasked ?? 'Not recorded', c.nricMasked != null],
     ['Email', c.email, true],
     ['Phone', c.phoneNumber, true],
     ['Address', c.address],
@@ -525,7 +507,6 @@ function ProfilePanel({ client: c, canWrite }: { client: Client; canWrite: boole
     ['Country', c.country],
     ['Postal code', c.postalCode, true],
     ['Verification', VERIFICATION_LABEL[c.verificationStatus]],
-    ['NRIC presented', c.nricMasked ?? '–', true],
   ];
   return (
     <Card className="p-5">
@@ -804,8 +785,6 @@ function DocumentsPanel({
 }
 
 function VerifyDialog({ client, open, onClose }: { client: Client; open: boolean; onClose: () => void }) {
-  const [nric, setNric] = useState('');
-  const [touched, setTouched] = useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
   const name = `${client.firstName} ${client.lastName}`;
@@ -817,16 +796,11 @@ function VerifyDialog({ client, open, onClose }: { client: Client; open: boolean
   });
 
   const verify = useMutation({
-    mutationFn: () =>
-      clientManagement.verify(client.clientId, normalizeNric(nric || client.nricMasked || 'S1234567D'), client.recordVersion),
+    mutationFn: () => clientManagement.verify(client.clientId, client.recordVersion),
     onSuccess: (updated) => {
       queryClient.setQueryData(['clients', client.clientId], updated);
       void queryClient.invalidateQueries({ queryKey: ['clients'] });
-      toast(
-        updated.verificationStatus === 'APPROVED'
-          ? `${name} verified and activated.`
-          : `Verification rejected: the NRIC ${failureText(updated.verificationFailureReason)}. ${client.firstName} has been notified.`,
-      );
+      toast(`${name} verified and activated.`);
       close();
     },
   });
@@ -846,24 +820,19 @@ function VerifyDialog({ client, open, onClose }: { client: Client; open: boolean
   });
 
   const close = () => {
-    setNric('');
-    setTouched(false);
     verify.reset();
     rejectLinkMutation.reset();
     onClose();
   };
 
   const stale = isCode(verify.error, 'stale-version');
-  const formatOk = isNricFormat(nric);
-  const nricError =
-    fieldErrorMap(verify.error).nric ??
-    (touched && !formatOk ? 'Enter an NRIC starting with S or T, followed by seven digits and a letter.' : undefined);
 
   const documents: ClientDocumentResponse[] = documentsQuery.data ?? [];
   const activeDocuments = documents.filter((d) => d.status !== 'REJECTED');
   const rejectedDocuments = documents.filter((d) => d.status === 'REJECTED');
   const hasActiveDocuments = activeDocuments.length > 0;
-  const canApprove = hasActiveDocuments || (API_MODE === 'mock' && !hasActiveDocuments && formatOk);
+  // The mock has no document pipeline, so a demo can approve without uploads.
+  const canApprove = hasActiveDocuments || API_MODE === 'mock';
 
   return (
     <Dialog
@@ -875,9 +844,7 @@ function VerifyDialog({ client, open, onClose }: { client: Client; open: boolean
           ? 'Review the uploaded identity and proof of address documents below. Approving activates the client profile.'
           : rejectedDocuments.length > 0
             ? 'All previous documents were rejected. Review history or wait for replacement documents.'
-            : API_MODE === 'mock'
-              ? 'Demo verification checks a sample NRIC against the profile. Use fictional details only.'
-              : 'Confirm that you have reviewed the original NRIC and client profile. Approval activates the client and records the verification decision.'
+            : 'Confirm that you have reviewed the original identity document and client profile. Approval activates the client and records the verification decision.'
       }
       footer={
         <>
@@ -912,7 +879,7 @@ function VerifyDialog({ client, open, onClose }: { client: Client; open: boolean
                 loading={verify.isPending}
                 onClick={() => verify.mutate()}
               >
-                {API_MODE === 'mock' && !hasActiveDocuments ? 'Check NRIC' : 'Approve verification'}
+                Approve verification
               </Button>
             </>
           )}
@@ -925,6 +892,9 @@ function VerifyDialog({ client, open, onClose }: { client: Client; open: boolean
         </DataRow>
         <DataRow label="Date of birth">
           <span className="font-mono text-xs">{formatDate(client.dateOfBirth)}</span>
+        </DataRow>
+        <DataRow label="NRIC/FIN">
+          <span className="font-mono text-xs">{client.nricMasked ?? 'Not recorded'}</span>
         </DataRow>
         <DataRow label="Email">
           <span className="font-mono text-xs">{client.email}</span>
@@ -978,22 +948,6 @@ function VerifyDialog({ client, open, onClose }: { client: Client; open: boolean
       )}
 
       {verify.error != null && <ErrorPanel error={verify.error} className="mb-4" />}
-
-      {API_MODE === 'mock' && !hasActiveDocuments && (
-        <TextField
-          label="NRIC"
-          mono
-          value={nric}
-          onChange={(e) => setNric(e.target.value.toUpperCase())}
-          onBlur={() => setTouched(true)}
-          maxLength={9}
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="S1234567D"
-          error={nricError}
-          hint="Use a fictional NRIC for this demo."
-        />
-      )}
     </Dialog>
   );
 }

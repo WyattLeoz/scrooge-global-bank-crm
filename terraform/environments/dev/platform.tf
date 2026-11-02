@@ -40,6 +40,15 @@ resource "aws_vpc_security_group_ingress_rule" "load_balancer" {
   ip_protocol                  = "tcp"
 }
 
+# HTTPS from the ALB only; Cloud Map callers stay on 8080, so there is no 8443 rule from the group itself.
+resource "aws_vpc_security_group_ingress_rule" "load_balancer_tls" {
+  security_group_id            = aws_security_group.application.id
+  referenced_security_group_id = module.internal_alb.security_group_id
+  from_port                    = 8443
+  to_port                      = 8443
+  ip_protocol                  = "tcp"
+}
+
 data "aws_iam_policy_document" "tasks" {
   statement {
     actions = ["sts:AssumeRole"]

@@ -1,7 +1,12 @@
 resource "aws_cognito_user_pool" "main" {
   name = var.name
-  # Access token customization (scopesToAdd) needs the Essentials tier.
-  user_pool_tier = "ESSENTIALS"
+  # Plus: access token customization (scopesToAdd) needs Essentials or above, and the user-activity
+  # log below needs Plus with threat protection on. Plus has no free tier (about USD 0.020 per MAU).
+  user_pool_tier = "PLUS"
+  # Threat protection in audit-only mode: Cognito scores and logs each sign-in but never blocks one.
+  user_pool_add_ons {
+    advanced_security_mode = "AUDIT"
+  }
   # User Management creates each provider user with the CRM user UUID as the
   # username and the email as an alias, so staff still sign in with their email.
   # Email-only usernames reject that create. Changing this replaces the pool.
@@ -173,4 +178,24 @@ resource "aws_lambda_permission" "pre_token" {
   function_name = aws_lambda_function.pre_token.function_name
   principal     = "cognito-idp.amazonaws.com"
   source_arn    = aws_cognito_user_pool.main.arn
+}
+
+# Cognito's own record of each sign-in, pass or fail, exported to CloudWatch Logs. It exists only on
+# the Plus tier with threat protection on (above). Delivery is best effort. The log group is under
+# /aws/vendedlogs/, as AWS advises, so the resource policy Cognito's delivery adds stays small.
+resource "aws_cloudwatch_log_group" "user_activity" {
+  name              = "/aws/vendedlogs/cognito/${var.name}/user-activity"
+  retention_in_days = 30
+  kms_key_id        = var.kms_key_arn
+}
+
+resource "aws_cognito_log_delivery_configuration" "user_activity" {
+  user_pool_id = aws_cognito_user_pool.main.id
+  log_configurations {
+    event_source = "userAuthEvents"
+    log_level    = "INFO"
+    cloud_watch_logs_configuration {
+      log_group_arn = aws_cloudwatch_log_group.user_activity.arn
+    }
+  }
 }

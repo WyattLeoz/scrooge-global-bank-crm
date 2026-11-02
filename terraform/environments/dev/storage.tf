@@ -25,6 +25,8 @@ data "aws_iam_policy_document" "kms" {
       values = [
         "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/ecs/${local.name}/*",
         "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${local.name}-audit-ingestion",
+        "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${local.name}-sign-in-events",
+        "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/vendedlogs/cognito/${local.name}/*",
       ]
     }
 
@@ -173,9 +175,15 @@ resource "aws_secretsmanager_secret" "database" {
 }
 
 resource "aws_secretsmanager_secret" "runtime" {
-  for_each                = toset(concat(["client-machine", "client-crypto", "verification", "case-crypto", "outreach-machine", "outreach-audit"], var.enable_transaction_simulator ? ["core-banking-roster", "transaction-import-db"] : [], var.enable_notetaker ? ["notetaker-transcription", "vexa-admin", "notetaker-vexa-key"] : []))
+  for_each                = toset(concat(["client-machine", "client-crypto", "client-nric-index", "verification", "case-crypto", "outreach-machine", "outreach-audit", "transaction-import-db"], var.enable_transaction_simulator ? ["core-banking-roster"] : [], var.enable_notetaker ? ["notetaker-transcription", "vexa-admin", "notetaker-vexa-key"] : []))
   name                    = "${local.name}/runtime/${each.key}"
   recovery_window_in_days = 0
+}
+
+# Random keys the database-tools image makes once (provision.py on Start, runtime_keys.py on every
+# Deploy and Resume, so a key added in a release exists before any task that reads it starts).
+locals {
+  generated_runtime_keys = ["client-crypto", "client-nric-index", "case-crypto", "verification", "outreach-audit"]
 }
 
 # A placeholder only, so the bank file producer runs before the seed task publishes the roster of

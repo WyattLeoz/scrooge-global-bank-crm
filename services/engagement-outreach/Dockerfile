@@ -44,9 +44,14 @@ COPY --from=build --chown=app:app /build/extracted/spring-boot-loader/ ./
 COPY --from=build --chown=app:app /build/extracted/snapshot-dependencies/ ./
 COPY --from=build --chown=app:app /build/extracted/application/ ./
 
+# Makes the load balancer's HTTPS certificate when the task asks for one (CRM_ALB_TLS_PORT), then runs
+# the command below. Root-owned and read-only, so the application user cannot change it.
+COPY --chmod=0555 docker/alb-tls.sh /usr/local/bin/alb-tls.sh
+
 USER app
 
-EXPOSE 8080
+# 8443 is the load balancer's HTTPS port, open only when CRM_ALB_TLS_PORT is set.
+EXPOSE 8080 8443
 
 # Container-aware heap sizing: the task's memory limit is the real limit.
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"
@@ -54,4 +59,4 @@ ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"
 # No HEALTHCHECK: the platform's load balancer and container health checks own liveness and
 # readiness (/actuator/health/liveness, /actuator/health/readiness).
 
-ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS org.springframework.boot.loader.launch.JarLauncher"]
+ENTRYPOINT ["/usr/local/bin/alb-tls.sh", "sh", "-c", "exec java $JAVA_OPTS org.springframework.boot.loader.launch.JarLauncher"]

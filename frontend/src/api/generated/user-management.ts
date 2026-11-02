@@ -285,6 +285,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/session/page-hidden": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say that the page holding this session went away
+         * @description Sent by the browser on pagehide (not when the page enters the back/forward cache) as a keepalive request. Marks the token's session with the time, only if the session is currently valid; ends nothing and is not activity, so the inactivity deadline does not move. Any later request on the session clears the mark, so a reload is not a close. When a deadline later passes, the session's SESSION_ENDED audit record carries PAGE_CLOSED dated at the mark instead of a timeout. Bypasses the entry authorization check, so it never establishes or extends a session. Returns 204 whether or not a session was marked.
+         */
+        post: operations["markSessionPageHidden"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{userId}/email-change-requests": {
         parameters: {
             query?: never;
@@ -1568,6 +1588,25 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    markSessionPageHidden: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted. A valid session is marked; anything else is left unchanged. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
         };
     };
     requestEmailChange: {
