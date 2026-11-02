@@ -105,12 +105,15 @@ class SharedAuditCrossServiceIT {
         IngestAuditEventRequest account = fixture("account-created.json");
         IngestAuditEventRequest client = fixture("client-updated.json");
         IngestAuditEventRequest consolidatedAccount = fixture("consolidated-account-created.json");
+        IngestAuditEventRequest partialImport = fixture("import-run-partially-successful.json");
 
         assertThat(ingestion.ingest(CallingService.ACCOUNT_SERVICE, account).getStatusCode())
                 .isEqualTo(HttpStatus.CREATED);
         assertThat(ingestion.ingest(CallingService.CLIENT_SERVICE, client).getStatusCode())
                 .isEqualTo(HttpStatus.CREATED);
         assertThat(ingestion.ingest(CallingService.CLIENT_SERVICE, consolidatedAccount).getStatusCode())
+                .isEqualTo(HttpStatus.CREATED);
+        assertThat(ingestion.ingest(CallingService.CLIENT_SERVICE, partialImport).getStatusCode())
                 .isEqualTo(HttpStatus.CREATED);
         assertThat(ingestion.ingest(CallingService.ACCOUNT_SERVICE, account).getStatusCode())
                 .isEqualTo(HttpStatus.OK);
@@ -129,7 +132,17 @@ class SharedAuditCrossServiceIT {
 
         List<AuditReadRecord> combined = reads.list(PageRequest.of(0, 20)).getContent();
         assertThat(combined).extracting(AuditReadRecord::eventId)
-                .containsExactlyInAnyOrder(account.eventId(), client.eventId(), consolidatedAccount.eventId(), outreach.eventId());
+                .containsExactlyInAnyOrder(account.eventId(), client.eventId(), consolidatedAccount.eventId(), outreach.eventId(),
+                        partialImport.eventId());
+        // A partly kept import run is stored and read back as its own outcome, not as FAILED.
+        assertThat(reads.findById(partialImport.eventId())).get()
+                .satisfies(stored -> {
+                    assertThat(stored.sourceService()).isEqualTo(AuditSourceService.CLIENT_MANAGEMENT);
+                    assertThat(stored.action()).isEqualTo("TRANSACTION_IMPORT_COMPLETED");
+                    assertThat(stored.outcome())
+                            .isEqualTo(com.scrooge.crm.usermanagement.domain.audit.AuditOutcome.PARTIALLY_SUCCESSFUL);
+                    assertThat(stored.reasonCode()).isNull();
+                });
         assertThat(reads.findById(account.eventId())).get()
                 .satisfies(stored -> {
                     assertThat(stored.sourceService()).isEqualTo(AuditSourceService.ACCOUNT_MANAGEMENT);

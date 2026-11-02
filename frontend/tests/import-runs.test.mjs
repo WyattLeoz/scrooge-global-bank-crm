@@ -5,7 +5,7 @@ import { beforeEach, test } from 'node:test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { MOCK_USER_IDS as ids } from '../src/mock/seed.ts';
-import { ImportRunStatusPill } from '../src/components/ui/Badge.tsx';
+import { ImportRunStatusPill, OutcomePill } from '../src/components/ui/Badge.tsx';
 import { formatBytes, formatDuration } from '../src/lib/format.ts';
 import { failureStage, fileFormat, NO_FILE } from '../src/pages/imports/importRunText.ts';
 
@@ -134,6 +134,11 @@ test('each run status reads as text with its own tone, and a skipped file is not
   assert.match(html('PARTIALLY_SUCCESSFUL'), /bg-amber-50[^>]*>Partially successful</);
   assert.match(html('FAILED'), /bg-rose-50[^>]*>Failed</);
   assert.match(html('SKIPPED'), /bg-slate-100[^>]*>Skipped</);
+});
+
+test('a partly kept import run reads as partially successful in the audit log, not as failed', () => {
+  const html = renderToStaticMarkup(createElement(OutcomePill, { outcome: 'PARTIALLY_SUCCESSFUL' }));
+  assert.match(html, /bg-amber-50[^>]*>Partially successful</);
 });
 
 test('a duration reads in seconds, minutes or hours, and is blank while running', () => {

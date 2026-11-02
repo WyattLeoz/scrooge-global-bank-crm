@@ -98,5 +98,5 @@ instants stored `TIMESTAMPTZ` in UTC.
 - [Manual identity review](manual-verification.md)
 - [Quality requirements and project traceability](requirements.md)
 - [Transaction scenarios](transaction-scenarios.md)
-- [Transaction simulator](transaction-simulator.md)
+- [External core banking server (simulator)](transaction-simulator.md)
 - [Load and recovery testing](load-testing.md)

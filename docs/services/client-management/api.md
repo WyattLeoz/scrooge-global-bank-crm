@@ -180,10 +180,11 @@ details. The frontend shows them under **Import runs**.
 Each run writes a start and a completion import audit. The completion evidence of a
 file run carries the file name and SHA-256, the trailer count, rejections by reason
 and the first 100 rejected lines as line, field and reason. Local outcomes are
-`SUCCEEDED`, `PARTIALLY_SUCCESSFUL`, `FAILED` and `SKIPPED`; the shared audit store
-accepts only `SUCCEEDED`, `DENIED` and `FAILED`, so delivery sends
-`PARTIALLY_SUCCESSFUL` as `FAILED` with reason `PARTIALLY_SUCCESSFUL`, and `SKIPPED`
-as `SUCCEEDED` with reason `DUPLICATE_FILE`.
+`SUCCEEDED`, `PARTIALLY_SUCCESSFUL`, `FAILED` and `SKIPPED`. The shared audit store
+keeps `PARTIALLY_SUCCESSFUL` as its own outcome and has no `SKIPPED`, so delivery
+sends `SKIPPED` as `SUCCEEDED` with reason `DUPLICATE_FILE`. Releases before this one
+sent a partial run as `FAILED` with reason `PARTIALLY_SUCCESSFUL`; those records stay
+as they are.
 
 ## Audit
 

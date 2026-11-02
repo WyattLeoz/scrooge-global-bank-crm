@@ -44,7 +44,7 @@ export interface EmailChangeRequest {
 }
 
 export type SourceService = UserManagementComponents['schemas']['AuditEventResponse']['sourceService'];
-export type AuditOutcome = 'SUCCEEDED' | 'DENIED' | 'FAILED';
+export type AuditOutcome = 'SUCCEEDED' | 'DENIED' | 'FAILED' | 'PARTIALLY_SUCCESSFUL';
 
 export interface AuditEvent {
   eventId: string;

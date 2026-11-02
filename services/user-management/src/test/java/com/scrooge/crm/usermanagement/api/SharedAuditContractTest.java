@@ -34,6 +34,16 @@ class SharedAuditContractTest {
     }
 
     @Test
+    void ingestionAndReadAcceptAPartiallySuccessfulOutcome() {
+        var schemas = api().getComponents().getSchemas();
+        for (String name : new String[] {"IngestAuditEventRequest", "AuditEventResponse"}) {
+            Schema<?> outcome = (Schema<?>) schemas.get(name).getProperties().get("outcome");
+            assertThat(outcome.getEnum()).map(String::valueOf)
+                    .containsExactlyInAnyOrder("SUCCEEDED", "DENIED", "FAILED", "PARTIALLY_SUCCESSFUL");
+        }
+    }
+
+    @Test
     void safeReadSchemaExcludesPayloadAndDigest() {
         Schema<?> response = api().getComponents().getSchemas().get("AuditEventResponse");
         assertThat(response.getProperties())
@@ -42,7 +52,8 @@ class SharedAuditContractTest {
 
     @Test
     void canonicalFixturesNeverClaimTheirSourceOrContainPlaintext() throws IOException {
-        for (String fixture : new String[] {"account-created.json", "client-updated.json"}) {
+        for (String fixture : new String[] {"account-created.json", "client-updated.json",
+                "import-run-partially-successful.json"}) {
             String json = Files.readString(Path.of("src/test/resources/contracts/audit", fixture));
             assertThat(json).doesNotContain("sourceService", "plaintext", "contentDigest");
         }

@@ -113,7 +113,7 @@ Then start one import through the authenticated `POST /local-validation/v1/impor
 
 For each run, record its run ID, file name and SHA-256, start/end timestamps, terminal status, processed/accepted/rejected counts, and safe rejection/failure reasons. Check `client_management.import_run`, `client_management.import_rejection` (`line_number`, `field_name`), `client_management.bank_transaction`, and `client_management.import_audit_outbox`, and where the file was filed, with its `.result.json` when it failed or was skipped. Committed chunks have matching import business-event intent. A file refused at `VALIDATE` saves nothing.
 
-The import audit outbox keeps the local outcome, including `SKIPPED`. The shared audit store accepts only `SUCCEEDED`, `DENIED` and `FAILED`, so a skipped duplicate reaches it as `SUCCEEDED` with reason `DUPLICATE_FILE`, and a partial run as `FAILED` with reason `PARTIALLY_SUCCESSFUL`; the completion payload keeps the local detail.
+The import audit outbox keeps the local outcome, including `SKIPPED`. A partial run reaches the shared audit store as `PARTIALLY_SUCCESSFUL`. The store has no `SKIPPED`, so a skipped duplicate reaches it as `SUCCEEDED` with reason `DUPLICATE_FILE`; the completion payload keeps the local detail.
 
 Confirm that owning agents can read imported transactions and other agents cannot. Imported data describes bank history; do not infer that importing these records changes account balances or initiates banking operations.
 

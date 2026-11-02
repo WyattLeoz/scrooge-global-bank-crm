@@ -52,11 +52,26 @@ class CanonicalAuditPublisherTest {
         var request = ArgumentCaptor.forClass(PutEventsRequest.class);
         verify(client).putEvents(request.capture());
         var detail = JsonMapper.builder().build().readTree(request.getValue().entries().getFirst().detail());
-        // The shared audit vocabulary is SUCCEEDED, DENIED and FAILED only.
+        // The shared audit vocabulary has no SKIPPED.
         assertThat(detail.path("outcome").asString()).isEqualTo("SUCCEEDED");
         assertThat(detail.path("reasonCode").asString()).isEqualTo("DUPLICATE_FILE");
         assertThat(detail.path("action").asString()).isEqualTo("TRANSACTION_IMPORT_COMPLETED");
         assertThat(detail.has("sanitizedPayload")).isFalse();
+    }
+
+    @Test
+    void aPartlyKeptRunIsPublishedAsPartiallySuccessfulWithItsOwnReason() {
+        when(client.putEvents(any(PutEventsRequest.class))).thenReturn(PutEventsResponse.builder().failedEntryCount(0).build());
+        UUID run = UUID.randomUUID();
+        publisher.eventBridgeImportAudit().deliver(new ImportAuditOutbox(UUID.randomUUID(),
+                "import-run:" + run + ":completed", "import:" + run, "SYSTEM", run,
+                ImportAuditAction.TRANSACTION_IMPORT_COMPLETED, ImportAuditOutcome.PARTIALLY_SUCCESSFUL, null,
+                Instant.parse("2026-11-02T09:20:00Z"), "{\"processedCount\":9}"), "sg");
+        var request = ArgumentCaptor.forClass(PutEventsRequest.class);
+        verify(client).putEvents(request.capture());
+        var detail = JsonMapper.builder().build().readTree(request.getValue().entries().getFirst().detail());
+        assertThat(detail.path("outcome").asString()).isEqualTo("PARTIALLY_SUCCESSFUL");
+        assertThat(detail.has("reasonCode")).isFalse();
     }
 
     @Test

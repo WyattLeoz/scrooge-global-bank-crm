@@ -19,37 +19,26 @@ import org.springframework.web.client.RestClient;
 
 /**
  * Proves the import audit envelope carries only actor, action, outcome, run correlation, reason
- * category, and instant, maps a partial run onto the owner's closed outcome vocabulary, and never
- * includes an amount, description, token, or raw payload.
+ * category, and instant, sends a partial run as {@code PARTIALLY_SUCCESSFUL}, and never includes an
+ * amount, description, token, or raw payload.
  */
 class UserManagementImportAuditAdapterTest {
 
     private static final String INGEST_URL = "https://users.test/internal/v1/audit-events";
     private static final UUID EVENT_ID = UUID.fromString("66666666-6666-4666-8666-666666666666");
     private static final Instant OCCURRED_AT = Instant.parse("2026-10-11T00:00:00Z");
+    private static final UUID PARTIAL_FIXTURE_EVENT_ID = UUID.fromString("88888888-8888-4888-8888-888888888888");
+    private static final String PARTIAL_FIXTURE = "src/test/resources/contracts/audit/import-run-partially-successful.json";
 
     @Test
-    void sendsAMetadataOnlyImportRunEnvelope() {
+    void sendsAPartialRunAsPartiallySuccessfulInTheSharedFixtureEnvelope() throws java.io.IOException {
         var fixture = fixture();
         fixture.server.expect(requestTo(INGEST_URL))
-            .andExpect(content().json("""
-                {
-                  "schemaVersion": 1,
-                  "eventId": "66666666-6666-4666-8666-666666666666",
-                  "idempotencyKey": "import-run:77777777-7777-4777-8777-777777777777:completed",
-                  "legalEntityId": "SG-TEST-ENTITY",
-                  "correlationId": "import:77777777-7777-4777-8777-777777777777",
-                  "actorId": "SYSTEM",
-                  "action": "TRANSACTION_IMPORT_COMPLETED",
-                  "outcome": "FAILED",
-                  "reasonCode": "PARTIALLY_SUCCESSFUL",
-                  "occurredAt": "2026-10-11T00:00:00Z",
-                  "sanitizedPayload": "{\\\"processedCount\\\":3}"
-                }
-                """, JsonCompareMode.STRICT))
+            .andExpect(content().json(java.nio.file.Files.readString(java.nio.file.Path.of(PARTIAL_FIXTURE)),
+                JsonCompareMode.STRICT))
             .andRespond(withStatus(HttpStatus.CREATED));
 
-        fixture.adapter.deliver(partialRunEvent(), "SG-TEST-ENTITY");
+        fixture.adapter.deliver(partialRunEvent(PARTIAL_FIXTURE_EVENT_ID), "SG");
 
         fixture.server.verify();
     }
@@ -116,13 +105,14 @@ class UserManagementImportAuditAdapterTest {
         "SUCCEEDED, NULL, SUCCEEDED, NULL",
         "SKIPPED, DUPLICATE_FILE, SUCCEEDED, DUPLICATE_FILE",
         "SKIPPED, NULL, SUCCEEDED, SKIPPED",
-        "PARTIALLY_SUCCESSFUL, NULL, FAILED, PARTIALLY_SUCCESSFUL",
+        "PARTIALLY_SUCCESSFUL, NULL, PARTIALLY_SUCCESSFUL, NULL",
+        "PARTIALLY_SUCCESSFUL, SAVE, PARTIALLY_SUCCESSFUL, SAVE",
         "FAILED, INVALID_HEADER, FAILED, INVALID_HEADER",
         "DENIED, OPERATOR_REQUEST, DENIED, OPERATOR_REQUEST"
     })
     void mapsEveryLocalOutcomeOntoTheSharedVocabulary(String local, String category, String outcome, String reason) {
         org.assertj.core.api.Assertions.assertThat(UserManagementImportAuditAdapter.canonicalOutcome(local))
-            .isEqualTo(outcome).isIn("SUCCEEDED", "DENIED", "FAILED");
+            .isEqualTo(outcome).isIn("SUCCEEDED", "DENIED", "FAILED", "PARTIALLY_SUCCESSFUL");
         org.assertj.core.api.Assertions.assertThat(UserManagementImportAuditAdapter.canonicalReason(local, category))
             .isEqualTo(reason);
     }
@@ -139,7 +129,11 @@ class UserManagementImportAuditAdapterTest {
     }
 
     private static ImportAuditOutbox partialRunEvent() {
-        return new ImportAuditOutbox(EVENT_ID, "import-run:77777777-7777-4777-8777-777777777777:completed",
+        return partialRunEvent(EVENT_ID);
+    }
+
+    private static ImportAuditOutbox partialRunEvent(UUID eventId) {
+        return new ImportAuditOutbox(eventId, "import-run:77777777-7777-4777-8777-777777777777:completed",
             "import:77777777-7777-4777-8777-777777777777", "SYSTEM",
             UUID.fromString("77777777-7777-4777-8777-777777777777"),
             ImportAuditAction.TRANSACTION_IMPORT_COMPLETED, ImportAuditOutcome.PARTIALLY_SUCCESSFUL, null,

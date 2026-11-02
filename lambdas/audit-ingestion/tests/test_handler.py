@@ -100,6 +100,26 @@ class HandlerTest(unittest.TestCase):
         self.assertEqual("2026-10-27T07:44:19.089000000Z", item["occurred_at"])
         self.assertNotIn("payload", item)
 
+    def test_appends_a_partially_successful_import_run_as_its_own_outcome(self):
+        message = envelope(
+            action="TRANSACTION_IMPORT_COMPLETED",
+            outcome="PARTIALLY_SUCCESSFUL",
+            actorId="SYSTEM",
+        )
+        message["source"] = "crm.client-management"
+        del message["detail"]["clientId"], message["detail"]["caseId"]
+
+        result = handler.handler({"Records": [{"messageId": "one", "body": json.dumps(message)}]}, None)
+
+        self.assertEqual({"batchItemFailures": []}, result)
+        item = next(iter(self.table.items.values()))
+        self.assertEqual("PARTIALLY_SUCCESSFUL", item["outcome"])
+        self.assertNotIn("reason_code", item)
+
+    def test_rejects_an_unknown_outcome(self):
+        with self.assertRaises(ValueError):
+            handler._item_from(envelope(outcome="PARTIAL"))
+
     def test_identical_delivery_is_idempotent(self):
         record = {"messageId": "one", "body": json.dumps(envelope())}
         handler.handler({"Records": [record]}, None)

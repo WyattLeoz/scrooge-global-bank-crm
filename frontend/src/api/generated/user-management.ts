@@ -745,7 +745,7 @@ export interface components {
             transactionId?: string | null;
             action: string;
             /** @enum {string} */
-            outcome: "SUCCEEDED" | "DENIED" | "FAILED";
+            outcome: "SUCCEEDED" | "DENIED" | "FAILED" | "PARTIALLY_SUCCESSFUL";
             reasonCode?: string | null;
             /** Format: date-time */
             occurredAt: string;
@@ -776,7 +776,7 @@ export interface components {
             caseId?: string | null;
             action: string;
             /** @enum {string} */
-            outcome: "SUCCEEDED" | "DENIED" | "FAILED";
+            outcome: "SUCCEEDED" | "DENIED" | "FAILED" | "PARTIALLY_SUCCESSFUL";
             reasonCode?: string | null;
             /** Format: date-time */
             occurredAt: string;

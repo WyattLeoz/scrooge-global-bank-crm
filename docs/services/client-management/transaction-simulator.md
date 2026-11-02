@@ -1,6 +1,6 @@
-# Synthetic core-banking source
+# External core banking server (simulator)
 
-The synthetic bank lives in `services/client-management/simulator/`. It is for local demonstration, tests and the dev environment, not production banking data or identity assurance. It has two modes: the file producer, which is how dev runs now, and the HTTP change stream, which stays for one release while the JSON importer is still compiled.
+The simulator plays the **external core banking server**: the bank's own system, outside the CRM, that hands transactions to the CRM. The CRM never calls it and shares no database with it. The two meet only at the `bank-files` bucket, where the simulator drops files into `inbound/` and the CRM's importer collects them. Its code lives in `services/client-management/simulator/` for convenience, but it builds its own image and runs as its own scheduled task with its own permissions. In dev it runs only with `enable_transaction_simulator` on; without it, the seed's history files are the only bank files. It is for local demonstration, tests and the dev environment, not production banking data or identity assurance. It has two modes: the file producer, which is how dev runs now, and the HTTP change stream, which stays for one release while the JSON importer is still compiled.
 
 Run `python3 -m unittest discover -s simulator -p 'test_*.py'` from `services/client-management/` to check both. The tests use no network and no AWS.
 

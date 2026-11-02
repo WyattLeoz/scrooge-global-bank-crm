@@ -21,7 +21,7 @@ SOURCE_SERVICES = {
     "crm.client-request-case-management": "CLIENT_REQUEST_CASE_MANAGEMENT",
     "crm.engagement-outreach": "ENGAGEMENT_OUTREACH",
 }
-OUTCOMES = {"SUCCEEDED", "DENIED", "FAILED"}
+OUTCOMES = {"SUCCEEDED", "DENIED", "FAILED", "PARTIALLY_SUCCESSFUL"}
 ACTION = re.compile(r"^[A-Z][A-Z0-9_]{2,79}$")
 REASON = re.compile(r"^[A-Z][A-Z0-9_]{1,79}$")
 ALLOWED_DETAIL_FIELDS = {
@@ -103,7 +103,7 @@ def _item_from(envelope: dict[str, Any]) -> dict[str, Any]:
     correlation_id = _text(detail, "correlationId", 128)
     actor_id = _text(detail, "actorId", 128)
     action = _text(detail, "action", 80)
-    outcome = _text(detail, "outcome", 16)
+    outcome = _text(detail, "outcome", 32)
     reason_code = detail.get("reasonCode")
 
     if ACTION.fullmatch(action) is None:

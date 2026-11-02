@@ -18,6 +18,7 @@ import org.springframework.web.client.RestClient;
 public class UserManagementImportAuditAdapter implements AuditDeliveryPort<ImportAuditOutbox> {
 
     private static final int SCHEMA_VERSION = 1;
+    private static final String PARTIALLY_SUCCESSFUL = "PARTIALLY_SUCCESSFUL";
 
     private final RestClient restClient;
 
@@ -51,24 +52,21 @@ public class UserManagementImportAuditAdapter implements AuditDeliveryPort<Impor
     }
 
     /**
-     * The shared audit owner keeps a closed {@code SUCCEEDED}/{@code DENIED}/{@code FAILED}
-     * vocabulary. A partially successful run is delivered as {@code FAILED} with a distinct reason, and
-     * a skipped duplicate bank file as {@code SUCCEEDED} with its reason ({@code DUPLICATE_FILE}): the
-     * run did what it should and nothing failed. No information is lost, since the reason and the
-     * payload carry the local outcome, and the owner's contract is respected.
+     * Maps a local import outcome onto the shared audit vocabulary ({@code SUCCEEDED},
+     * {@code DENIED}, {@code FAILED}, {@code PARTIALLY_SUCCESSFUL}). A partially successful run keeps
+     * its own outcome. A skipped duplicate bank file is {@code SUCCEEDED} with its reason
+     * ({@code DUPLICATE_FILE}): the run did what it should and nothing failed.
      */
     public static String canonicalOutcome(String outcome) {
         return switch (outcome) {
             case "SUCCEEDED", "SKIPPED" -> "SUCCEEDED";
             case "DENIED" -> "DENIED";
+            case PARTIALLY_SUCCESSFUL -> PARTIALLY_SUCCESSFUL;
             default -> "FAILED";
         };
     }
 
     public static String canonicalReason(String outcome, String reasonCategory) {
-        if ("PARTIALLY_SUCCESSFUL".equals(outcome)) {
-            return "PARTIALLY_SUCCESSFUL";
-        }
         if ("SKIPPED".equals(outcome) && reasonCategory == null) {
             return "SKIPPED";
         }

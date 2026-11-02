@@ -17,6 +17,8 @@ PRODUCER_FIXTURES = {
     "client-updated.json": ROOT / "services/client-management/src/test/resources/contracts/audit/client-updated.json",
     "consolidated-account-created.json": ROOT
     / "services/client-management/src/test/resources/contracts/audit/consolidated-account-created.json",
+    "import-run-partially-successful.json": ROOT
+    / "services/client-management/src/test/resources/contracts/audit/import-run-partially-successful.json",
 }
 
 
