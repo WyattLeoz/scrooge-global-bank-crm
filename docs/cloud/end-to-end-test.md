@@ -77,7 +77,10 @@ comment on that issue with:
   at most five clients shown.
 - [ ] **D2** Open the full follow-ups board. **Expect:** each client once, with every reason
   (birthday, note, promise, callback) and an "Open case" badge where one is open.
-- [ ] **D3** Click a client's row. **Expect:** a side panel with why now and their pinned facts.
+- [ ] **D3** Click a client's row, then the row of a client with the "Open case" badge. **Expect:** a
+  side panel with why now and their pinned facts. For the client with the badge, the panel starts with
+  "This client has an open case" and "hold off on new products until it's fixed", then each open case's
+  number, category, status and due date; the number opens the case.
 - [ ] **D4** Record a contact: call, connected, note "E2E: called, all good". **Expect:** the client
   leaves the board; their Contact history tab shows it; Overview's "Contacted this week" goes up by one.
 - [ ] **D5** Record another client as no answer. **Expect:** saved, and the client stays on the board.
@@ -121,14 +124,20 @@ comment on that issue with:
   ✓, ✗ or "can't tell" with evidence, and a note that they do not prove a document is genuine.
 - [ ] **F7** **Draft reply**, once. **Expect:** a reply from the case's facts, with no promised refund,
   invented amount or internal number. Edit it and copy it.
-- [ ] **F8** Mark every item done and complete the case. **Expect:** the dialog confirms the new
-  details, and the E2E client's profile shows the new address.
+- [ ] **F8** Mark every item done, approve the case, then **Complete**. **Expect:** "Complete this
+  request" shows the E2E client's details with the address from F2 already filled in (read with the F6
+  document), and "Now:" with the old value under each field that changes. Correct the address if it
+  needs it, then **Complete and update profile**. **Expect:** the timeline says "Client profile updated
+  in Client Management: address", and the client's profile shows the new address without anyone editing
+  the client.
 - [ ] **F9** Priority rules: add "disputes first" and "due within 24 hours", ranked 1 and 2. Then have
   AI draft a rule from a sentence, and do not save it. **Expect:** the inbox shows each case's rule and
   why; the unsaved AI rule changes nothing.
 - [ ] **F10** Open a dispute case. **Expect:** how your similar closed cases ended, and findings such as
   a double charge.
-- [ ] **F11** Back on Follow-ups. **Expect:** a client with an open case shows the "Open case" badge.
+- [ ] **F11** Back on Follow-ups. **Expect:** a client with an open case shows the "Open case" badge,
+  and its panel lists the case as in D3. If the E2E client is still on the board, they have no badge,
+  since F8 completed their case.
 
 ## G. Gmail (Google test account)
 
