@@ -65,7 +65,7 @@ export function reminderWindow(today: string) {
 
 const keyPart = (value: string) => value.replace(/[^A-Za-z0-9-]/g, '-').slice(0, 60);
 
-function fromMoment(m: Moment): Omit<Reminder, 'section'> {
+export function fromMoment(m: Moment): Omit<Reminder, 'section'> {
   const kind = m.kind as ReminderKind;
   const why =
     kind === 'BIRTHDAY'
@@ -88,7 +88,7 @@ function fromMoment(m: Moment): Omit<Reminder, 'section'> {
   };
 }
 
-function fromNote(n: NoteReminderResponse): Omit<Reminder, 'section'> {
+export function fromNote(n: NoteReminderResponse): Omit<Reminder, 'section'> {
   return {
     key: `NOTE:${n.noteId}`,
     kind: 'NOTE',
@@ -102,7 +102,7 @@ function fromNote(n: NoteReminderResponse): Omit<Reminder, 'section'> {
   };
 }
 
-function fromFixedCase(c: CompletedClientCase): Omit<Reminder, 'section'> {
+export function fromFixedCase(c: CompletedClientCase): Omit<Reminder, 'section'> {
   const fixedOn = sgDate(c.completedAt);
   const category = CATEGORY_LABEL[c.category].toLowerCase();
   const fixed = {

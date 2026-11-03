@@ -26,7 +26,7 @@ run "default_disposable_environment" {
     error_message = "Client Management must use the existing operator sender-address secret for SES."
   }
   assert {
-    condition     = local.implemented["engagement-outreach"].database == "engagement_outreach" && local.implemented["engagement-outreach"].schema == "engagement_outreach" && local.routes["engagement-outreach"].priority == 40 && toset(local.routes["engagement-outreach"].paths) == toset(["/api/v1/outreach", "/api/v1/outreach/*"])
+    condition     = local.implemented["engagement-outreach"].database == "engagement_outreach" && local.implemented["engagement-outreach"].schema == "engagement_outreach" && local.routes["engagement-outreach"].priority == 40 && toset(local.routes["engagement-outreach"].paths) == toset(["/api/v1/outreach", "/api/v1/outreach/*", "/api/v1/follow-ups"])
     error_message = "Outreach needs its isolated Aurora database/schema and public-only ALB route."
   }
   assert {
@@ -221,7 +221,7 @@ run "staff_tokens_carry_client_management_scopes" {
 run "outreach_private_origins_and_runtime_secrets" {
   command = plan
   assert {
-    condition     = local.service_environment["engagement-outreach"].CRM_OUTREACH_ALLOWED_PRIVATE_HTTP_ORIGINS == "http://user-management.crm.local:8080,http://client-management.crm.local:8080" && toset(keys(local.extra_secrets["engagement-outreach"])) == toset(["CRM_OUTREACH_MACHINE_CLIENT_SECRET", "CRM_OUTREACH_AUDIT_KEY"]) && local.database_environment["engagement-outreach"].password == "CRM_OUTREACH_DB_PASSWORD" && contains(keys(aws_secretsmanager_secret.runtime), "outreach-audit") && contains(keys(aws_secretsmanager_secret.runtime), "outreach-machine")
+    condition     = local.service_environment["engagement-outreach"].CRM_OUTREACH_ALLOWED_PRIVATE_HTTP_ORIGINS == "http://user-management.crm.local:8080,http://client-management.crm.local:8080,http://client-request-case-management.crm.local:8080" && local.service_environment["engagement-outreach"].CRM_OUTREACH_CASE_MANAGEMENT_BASE_URL == "http://client-request-case-management.crm.local:8080" && toset(keys(local.extra_secrets["engagement-outreach"])) == toset(["CRM_OUTREACH_MACHINE_CLIENT_SECRET", "CRM_OUTREACH_AUDIT_KEY"]) && local.database_environment["engagement-outreach"].password == "CRM_OUTREACH_DB_PASSWORD" && contains(keys(aws_secretsmanager_secret.runtime), "outreach-audit") && contains(keys(aws_secretsmanager_secret.runtime), "outreach-machine")
     error_message = "Outreach needs exact private origins and runtime secret injection rather than plaintext credentials."
   }
 }

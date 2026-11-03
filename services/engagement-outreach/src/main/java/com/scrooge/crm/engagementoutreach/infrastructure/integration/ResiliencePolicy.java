@@ -38,6 +38,24 @@ public record ResiliencePolicy(
                 Duration.ofSeconds(10), 3, 20);
     }
 
+    /** The Agent's clients for the Follow-ups board, read a page of 100 at a time. */
+    public static ResiliencePolicy followUpClients() {
+        return new ResiliencePolicy("follow-ups-clients", Duration.ofMillis(200), Duration.ofMillis(1500), 20, 50,
+                Duration.ofSeconds(10), 3, 20);
+    }
+
+    /** The Agent's note reminders and reminder states for the Follow-ups board. */
+    public static ResiliencePolicy followUpReminders() {
+        return new ResiliencePolicy("follow-ups-reminders", Duration.ofMillis(200), Duration.ofMillis(1500), 20, 50,
+                Duration.ofSeconds(10), 3, 20);
+    }
+
+    /** The Agent's open and recently completed cases for the Follow-ups board. */
+    public static ResiliencePolicy followUpCases() {
+        return new ResiliencePolicy("follow-ups-cases", Duration.ofMillis(200), Duration.ofMillis(1500), 20, 50,
+                Duration.ofSeconds(10), 3, 20);
+    }
+
     /** The shared audit store, from the outbox dispatcher (which has its own retry schedule). */
     public static ResiliencePolicy sharedAudit() {
         return new ResiliencePolicy("shared-audit", Duration.ofMillis(500), Duration.ofMillis(1500), 10, 50,

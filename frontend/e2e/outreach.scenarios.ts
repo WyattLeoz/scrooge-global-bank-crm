@@ -71,10 +71,12 @@ export function outreachScenarios() {
     await expect(board.getByRole('button', { name: /Siti Aminah/ })).toHaveCount(0);
   });
   test('when Outreach cannot be reached, follow-ups still show without callbacks', async ({ page }) => {
-    // Serve the outreach client with a queue that always fails, as if the service were down.
+    // Serve the outreach client with a merged board and a queue that always fail, as if the service were down. The app
+    // then reads each source itself, as it did before the merged board.
     await page.route('**/src/api/outreach.ts*', async (route) => {
       const response = await route.fetch();
-      const body = `${await response.text()}\noutreach.queue = () => Promise.reject(new Error('Engagement & Outreach is unavailable'));\n`;
+      const down = "() => Promise.reject(new Error('Engagement & Outreach is unavailable'))";
+      const body = `${await response.text()}\noutreach.queue = ${down};\noutreach.followUps = ${down};\n`;
       await route.fulfill({ response, body });
     });
     await signIn(page, users.agent);
@@ -89,6 +91,47 @@ export function outreachScenarios() {
     await expect(board.getByRole('region', { name: 'Overdue' }).getByRole('button', { name: /Amelia Tan/ })).toBeVisible();
     await expect(board.getByRole('region', { name: 'Today' }).getByRole('button', { name: /Marcus Tan/ })).toBeVisible();
     await expect(board.getByRole('button', { name: /Siti Aminah|Grace Lim/ })).toHaveCount(0);
+  });
+  test('Follow-ups come from the merged board, so a queue that fails no longer hides callbacks', async ({ page }) => {
+    await page.route('**/src/api/outreach.ts*', async (route) => {
+      const response = await route.fetch();
+      const body = `${await response.text()}
+const merged = outreach.followUps;
+outreach.followUps = () => { window.__boardReads = (window.__boardReads ?? 0) + 1; return merged(); };
+outreach.queue = () => Promise.reject(new Error('the board must not read the queue itself'));
+`;
+      await route.fulfill({ response, body });
+    });
+    await signIn(page, users.agent);
+    await page.goto('/app/follow-ups');
+    const board = page.locator('[data-follow-up-board]');
+    await expect(board.getByRole('region', { name: 'Overdue' }).getByRole('button', { name: /Siti Aminah/ })).toBeVisible();
+    await expect(board.getByRole('region', { name: 'Overdue' }).getByRole('button', { name: /Amelia Tan/ })).toBeVisible();
+    await expect(page.getByText("Callbacks can't be loaded right now.")).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { __boardReads?: number }).__boardReads ?? 0)).toBeGreaterThan(0);
+  });
+  test('a source the merged board could not read is named, and the rest still show', async ({ page }) => {
+    // As the service answers when Client Management's reminders are down: no client memory reasons, callbacks kept.
+    await page.route('**/src/api/outreach.ts*', async (route) => {
+      const response = await route.fetch();
+      const body = `${await response.text()}
+const merged = outreach.followUps;
+outreach.followUps = () => merged().then((board) => ({
+  ...board,
+  unavailable: [...board.unavailable, 'REMINDERS'],
+  items: board.items
+    .map((item) => ({ ...item, reasons: item.reasons.filter((r) => r.kind === 'CALLBACK') }))
+    .filter((item) => item.reasons.length > 0),
+}));
+`;
+      await route.fulfill({ response, body });
+    });
+    await signIn(page, users.agent);
+    await page.goto('/app/follow-ups');
+    const board = page.locator('[data-follow-up-board]');
+    await expect(page.getByText(/Some follow-ups can't be loaded right now \(birthdays, notes, promises/)).toBeVisible();
+    await expect(board.getByRole('region', { name: 'Overdue' }).getByRole('button', { name: /Siti Aminah/ })).toBeVisible();
+    await expect(board.getByRole('button', { name: /Amelia Tan/ })).toHaveCount(0);
   });
   test('campaigns, check-in workflows and Outreach admin tools are not in the app', async ({ page }) => {
     await signIn(page, users.admin);

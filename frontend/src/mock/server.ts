@@ -16,7 +16,10 @@ import type {
 import { maskNric, normalizeNric, nricProblem } from '@/lib/nric';
 import { clientIdRecord, updateRecord } from './auditRecords';
 import { mockMemoryReading, mockNotetakerTranscript } from './clientMemory';
-import { sgDate } from '@/lib/clientCalendar';
+import type { FollowUpBoardReason, FollowUpBoardResponse, QueueItem } from '@/api/outreachTypes';
+import { endOfSgDay, sgDate } from '@/lib/clientCalendar';
+import { buildFollowUps, type FollowUpReason, WEEK_DAYS } from '@/lib/followUps';
+import { addDays, reminderWindow } from '@/lib/reminders';
 import { createSeed, LEGAL_ENTITY, type MockAccount, type MockDb, nricFingerprint, seedImportRuns } from './seed';
 
 // In-browser stand-in for the three services. It applies the documented role,
@@ -859,6 +862,10 @@ route('GET', '/api/v1/clients/reminders', (req, _p, q) => {
   const to = q.get('to') ?? '';
   if (!from || !to || to < from)
     throw new Problem(400, 'validation-error', 'Request validation failed', 'The range must end on or after its start.');
+  return ok(mockReminders(actor, from, to));
+});
+
+function mockReminders(actor: CrmUser, from: string, to: string) {
   const mine = new Map(db.clients.filter((c) => c.owningAgentId === actor.id && c.lifecycle !== 'DELETED').map((c) => [c.clientId, c]));
   const notes = Object.values(db.clientNotes ?? {})
     .flat()
@@ -866,12 +873,64 @@ route('GET', '/api/v1/clients/reminders', (req, _p, q) => {
     .sort((a, b) => (a.remindOn ?? '').localeCompare(b.remindOn ?? ''))
     .map((n) => {
       const c = mine.get(n.clientId) as Client;
-      return { noteId: n.noteId, clientId: n.clientId, clientName: `${c.firstName} ${c.lastName}`, body: n.body, remindOn: n.remindOn };
+      // Kept only with a remind-me day, above.
+      return {
+        noteId: n.noteId,
+        clientId: n.clientId,
+        clientName: `${c.firstName} ${c.lastName}`,
+        body: n.body,
+        remindOn: n.remindOn as string,
+      };
     });
   const states = Object.values(db.reminderStates ?? {})
     .filter((st) => st.agentId === actor.id && mine.has(st.clientId))
     .map(({ agentId: _agent, ...st }) => st);
-  return ok({ notes, states });
+  return { notes, states };
+}
+
+// Engagement & Outreach's merged Follow-ups board, built from the mock's clients, reminders and callbacks with the same
+// rules. The mock has no case service, so cases are named unavailable, as the real board names any source it can't read.
+route('GET', '/api/v1/follow-ups', (req) => {
+  const actor = authenticate(req);
+  if (actor.role !== 'AGENT') throw new Problem(403, 'operation-forbidden', 'Not permitted', 'Follow-ups belong to Agents.');
+  const today = sgDate(new Date());
+  const { from, to } = reminderWindow(today);
+  const { notes, states } = mockReminders(actor, from, to);
+  const until = endOfSgDay(addDays(today, WEEK_DAYS));
+  const queue = outreachMock(
+    { ...req, method: 'GET', path: `/api/v1/outreach/queue?until=${encodeURIComponent(until)}&limit=100`, body: undefined },
+    actor,
+    db.clients,
+  );
+  const items = buildFollowUps({
+    today,
+    clients: db.clients.filter((c) => c.owningAgentId === actor.id),
+    queue: queue.status === 200 ? (queue.body as { items: QueueItem[] }).items : [],
+    notes,
+    states,
+  });
+  const reason = (r: FollowUpReason): FollowUpBoardReason => {
+    const key = r.reminder?.key;
+    const title = r.reminder?.title ?? '';
+    return {
+      id: r.id,
+      kind: r.kind,
+      column: r.column,
+      date: r.date,
+      ...(key ? { reminderKey: key } : {}),
+      ...(r.kind === 'BIRTHDAY' || r.kind === 'MILESTONE' ? { age: Number(title.match(/Turns (\d+)/)?.[1]) } : {}),
+      ...(r.kind === 'ANNIVERSARY' ? { years: Number(title.match(/^(\d+)/)?.[1]) } : {}),
+      ...(r.kind === 'NOTE' || r.kind === 'PROMISE' ? { note: notes.find((n) => `NOTE:${n.noteId}` === key) } : {}),
+      ...(r.queueItem ? { callback: r.queueItem } : {}),
+    };
+  };
+  const board: FollowUpBoardResponse = {
+    today,
+    items: items.map((f) => ({ ...f, reasons: f.reasons.map(reason), openCases: [] })),
+    openCases: [],
+    unavailable: ['CASES'],
+  };
+  return ok(board);
 });
 
 route('GET', '/api/v1/clients/:id', (req, [id]) => {
@@ -1117,7 +1176,10 @@ route('PUT', '/api/v1/clients/:id/reminders/:id', (req, [id, key]) => {
   const body = req.body as { status?: string; snoozedUntil?: string | null };
   db.reminderStates ??= {};
   const slot = `${id}|${reminderKey}`;
+  const correlationId = req.headers['X-Correlation-ID'];
   if (body.status === 'OPEN') {
+    if (db.reminderStates[slot])
+      audit('CLIENT_MANAGEMENT', actor, 'CLIENT_REMINDER_REOPENED', 'SUCCEEDED', { clientId: id }, correlationId);
     delete db.reminderStates[slot];
     return ok(undefined);
   }
@@ -1138,7 +1200,12 @@ route('PUT', '/api/v1/clients/:id/reminders/:id', (req, [id, key]) => {
     updatedAt: now(),
     agentId: actor.id,
   };
+  const before = db.reminderStates[slot];
   db.reminderStates[slot] = state;
+  if (before?.status !== state.status || before?.snoozedUntil !== state.snoozedUntil) {
+    const action = state.status === 'DONE' ? 'CLIENT_REMINDER_COMPLETED' : 'CLIENT_REMINDER_SNOOZED';
+    audit('CLIENT_MANAGEMENT', actor, action, 'SUCCEEDED', { clientId: id }, correlationId);
+  }
   const { agentId: _agent, ...response } = state;
   return ok(response);
 });
@@ -1612,6 +1679,9 @@ const activityAction: Record<string, string> = {
   CLIENT_NOTE_UPDATED: 'NOTE_UPDATED',
   CLIENT_NOTE_DELETED: 'NOTE_DELETED',
   CLIENT_VERIFICATION_LINK_SENT: 'VERIFICATION_LINK_SENT',
+  CLIENT_REMINDER_COMPLETED: 'REMINDER_COMPLETED',
+  CLIENT_REMINDER_SNOOZED: 'REMINDER_SNOOZED',
+  CLIENT_REMINDER_REOPENED: 'REMINDER_REOPENED',
 };
 const activityDescription: Record<string, string> = {
   CREATE: 'Created client profile',
@@ -1623,6 +1693,9 @@ const activityDescription: Record<string, string> = {
   NOTE_UPDATED: 'Edited a client note',
   NOTE_DELETED: 'Deleted a client note',
   VERIFICATION_LINK_SENT: 'Sent an identity verification link',
+  REMINDER_COMPLETED: 'Marked a reminder done',
+  REMINDER_SNOOZED: 'Snoozed a reminder',
+  REMINDER_REOPENED: 'Opened a reminder again',
 };
 
 route('GET', '/api/v1/clients/:id/activity', (req, [id], q) => {

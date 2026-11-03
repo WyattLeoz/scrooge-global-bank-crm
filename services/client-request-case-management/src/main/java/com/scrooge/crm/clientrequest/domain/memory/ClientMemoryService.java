@@ -56,7 +56,8 @@ public class ClientMemoryService {
 
     /**
      * A short-lived address for the browser to stream the agent's own spoken notes about one of their clients to the
-     * speech service and read the words back. The words come back to the agent, who reads them with {@link #read}.
+     * speech service and read the words back. The words come back to the agent, who reads them with {@link #read}. Each
+     * session opened is audited with the client and the agent; no audio and no words are recorded.
      */
     public SpeechToTextPort.LiveSession listen(String agentId, String clientId) {
         if (!model.isEnabled()) {
@@ -65,8 +66,10 @@ public class ClientMemoryService {
         if (!speech.isEnabled()) {
             throw new ClientMemoryException.SpeechOff();
         }
-        directory.myClient(clientId).orElseThrow(() -> new CaseAccessDeniedException(agentId, clientId));
-        return speech.open();
+        ClientContact client = directory.myClient(clientId).orElseThrow(() -> new CaseAccessDeniedException(agentId, clientId));
+        SpeechToTextPort.LiveSession session = speech.open();
+        audits.save(AuditOutbox.clientMemorySpeechStarted(client.clientId(), agentId, clock.instant()));
+        return session;
     }
 
     /** A meeting transcript with speakers, or the agent's own typed notes. */

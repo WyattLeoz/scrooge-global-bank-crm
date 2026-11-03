@@ -62,6 +62,7 @@ crm:
       allowed-private-http-origins: ${CRM_OUTREACH_ALLOWED_PRIVATE_HTTP_ORIGINS:}
       user-management-base-url: ${CRM_OUTREACH_USER_MANAGEMENT_BASE_URL:}
       client-management-base-url: ${CRM_OUTREACH_CLIENT_MANAGEMENT_BASE_URL:}
+      case-management-base-url: ${CRM_OUTREACH_CASE_MANAGEMENT_BASE_URL:}
       token-uri: ${CRM_OUTREACH_MACHINE_TOKEN_URI:}
       client-id: ${CRM_OUTREACH_MACHINE_CLIENT_ID:}
       client-secret: ${CRM_OUTREACH_MACHINE_CLIENT_SECRET:}

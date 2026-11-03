@@ -10,5 +10,9 @@ public enum AuditAction {
     NOTE_UPDATED,
     NOTE_DELETED,
     /** An Agent sent the client an identity verification (upload) link. */
-    VERIFICATION_LINK_SENT
+    VERIFICATION_LINK_SENT,
+    /** An Agent marked a reminder about a client done, snoozed it, or opened it again. */
+    REMINDER_COMPLETED,
+    REMINDER_SNOOZED,
+    REMINDER_REOPENED
 }

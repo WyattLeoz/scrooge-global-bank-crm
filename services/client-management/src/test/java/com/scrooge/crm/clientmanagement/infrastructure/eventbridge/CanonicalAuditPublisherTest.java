@@ -5,12 +5,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+import com.scrooge.crm.clientmanagement.domain.audit.AuditAction;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditEvent;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.audit.AuditStoreException;
 import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditAction;
 import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditOutbox;
 import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditOutcome;
+import com.scrooge.crm.clientmanagement.domain.shared.EncryptedPayload;
 import com.scrooge.crm.clientmanagement.infrastructure.config.BusinessEventProperties;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -39,6 +44,26 @@ class CanonicalAuditPublisherTest {
         assertThat(detail.path("eventId").asString()).isEqualTo(event.toString());
         assertThat(detail.has("encryptedPayload")).isFalse();
         assertThat(detail.has("sanitizedPayload")).isFalse();
+    }
+
+    @Test
+    void reminderChangesArePublishedAsClientReminderActions() {
+        when(client.putEvents(any(PutEventsRequest.class))).thenReturn(PutEventsResponse.builder().failedEntryCount(0).build());
+        Map<AuditAction, String> expected = Map.of(
+                AuditAction.REMINDER_COMPLETED, "CLIENT_REMINDER_COMPLETED",
+                AuditAction.REMINDER_SNOOZED, "CLIENT_REMINDER_SNOOZED",
+                AuditAction.REMINDER_REOPENED, "CLIENT_REMINDER_REOPENED");
+        var store = publisher.eventBridgeClientAudit();
+        expected.forEach((action, canonical) -> {
+            clearInvocations(client);
+            store.store(new AuditEvent(UUID.randomUUID(), "key", "correlation", "sg", "agent", UUID.randomUUID(), action,
+                    AuditOutcome.SUCCESS, Instant.parse("2026-11-03T00:00:00Z"), new EncryptedPayload("k1", new byte[] {1})));
+            var request = ArgumentCaptor.forClass(PutEventsRequest.class);
+            verify(client).putEvents(request.capture());
+            var detail = JsonMapper.builder().build().readTree(request.getValue().entries().getFirst().detail());
+            assertThat(detail.path("action").asString()).isEqualTo(canonical);
+            assertThat(detail.path("outcome").asString()).isEqualTo("SUCCEEDED");
+        });
     }
 
     @Test

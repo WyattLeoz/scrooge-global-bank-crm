@@ -44,6 +44,9 @@ public record ClientActivityResponse(
             case NOTE_UPDATED -> "Edited a client note";
             case NOTE_DELETED -> "Deleted a client note";
             case VERIFICATION_LINK_SENT -> "Sent an identity verification link";
+            case REMINDER_COMPLETED -> "Marked a reminder done";
+            case REMINDER_SNOOZED -> "Snoozed a reminder";
+            case REMINDER_REOPENED -> "Opened a reminder again";
         };
         return new ClientActivityResponse(
             summary.eventId(),

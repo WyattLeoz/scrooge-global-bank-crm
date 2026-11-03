@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildFollowUps, whenLabel } from '../src/lib/followUps.ts';
+import { buildFollowUps, followUpsFromBoard, whenLabel } from '../src/lib/followUps.ts';
 
 const TODAY = '2026-11-02';
 const client = (id, firstName, dateOfBirth) => ({
@@ -172,4 +172,76 @@ test("a client's open cases ride along with their follow-up, and none show witho
     ['CASE-2026-1001'],
   );
   assert.deepEqual(build({ notes: [amy] })[0].openCases, []);
+});
+
+test("the server's merged board shows the same reasons, titles and reminder keys as the browser worked out", () => {
+  const promise = note('p', 'amelia', 'Amelia Tan', 'I promised: send the FD rates by 30 Oct 2026.', '2026-10-30');
+  const queued = callback('cb-amelia', 'amelia', '2026-11-02T08:00:00Z');
+  const fixed = {
+    caseNumber: 'CASE-2026-0042',
+    clientRef: 'amelia',
+    clientName: 'Amelia Tan',
+    category: 'TRANSACTION_DISPUTE',
+    completedAt: '2026-10-30T02:00:00Z',
+    handedOver: false,
+  };
+  const open = {
+    caseNumber: 'CASE-2026-0050',
+    clientRef: 'amelia',
+    clientName: 'Amelia Tan',
+    category: 'GENERAL_ENQUIRY',
+    status: 'IN_REVIEW',
+    dueAt: null,
+    deadline: null,
+  };
+  const legacy = build({
+    clients: [client('amelia', 'Amelia', '1971-11-06')],
+    notes: [promise],
+    queue: [queued],
+    cases: { open: [open], completed: [fixed] },
+  });
+  const merged = followUpsFromBoard({
+    today: TODAY,
+    items: [
+      {
+        clientId: 'amelia',
+        clientName: 'Amelia Tan',
+        column: 'OVERDUE',
+        date: '2026-10-30',
+        reasons: [
+          { id: 'memory:NOTE:p', kind: 'PROMISE', column: 'OVERDUE', date: '2026-10-30', reminderKey: 'NOTE:p', note: promise },
+          {
+            id: 'memory:CASE_FIXED:CASE-2026-0042',
+            kind: 'CASE_FIXED',
+            column: 'TODAY',
+            date: TODAY,
+            reminderKey: 'CASE_FIXED:CASE-2026-0042',
+            completedCase: fixed,
+          },
+          // Client memory reasons come before callbacks on the same day, as the server orders them.
+          { id: 'callback:cb-amelia', kind: 'CALLBACK', column: 'TODAY', date: TODAY, callback: queued },
+          {
+            id: 'memory:MILESTONE:2026-11-06',
+            kind: 'MILESTONE',
+            column: 'WEEK',
+            date: '2026-11-06',
+            reminderKey: 'MILESTONE:2026-11-06',
+            age: 55,
+          },
+        ],
+        openCases: [open],
+      },
+    ],
+    openCases: [open],
+    unavailable: [],
+  });
+  const shape = (items) =>
+    items.map((f) => [
+      f.clientId,
+      f.column,
+      f.date,
+      f.openCases.map((c) => c.caseNumber),
+      f.reasons.map((r) => [r.id, r.kind, r.column, r.date, r.title, r.why, r.reminder?.key ?? null, r.reminder?.href ?? null]),
+    ]);
+  assert.deepEqual(shape(merged), shape(legacy));
 });

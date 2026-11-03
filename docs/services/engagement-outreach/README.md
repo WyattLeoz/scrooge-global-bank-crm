@@ -6,12 +6,14 @@ Management decides, on each request, whether the caller may read or record outre
 User Management supplies current authorisation, and the shared audit pipeline receives change
 metadata. Recording a contact does not send a message or create a bank transaction.
 
-The app uses the service for the Follow-ups and Calendar lists (the queue), the counts on the home
-page, recording a contact and each client's contact history.
+The app uses the service for the Follow-ups board (merged here, see below), the Calendar's
+callbacks (the queue), the counts on the home page, recording a contact and each client's contact
+history.
 
 ## What the service does
 
-Every route is under `/api/v1/outreach` and, except `/me`, for Agents only. The
+Every route is under `/api/v1/outreach`, except the Follow-ups board at `/api/v1/follow-ups`, and,
+except `/me`, for Agents only. The
 [OpenAPI contract](../../../services/engagement-outreach/openapi/engagement-outreach-v1.yaml) is
 the reference.
 
@@ -26,6 +28,36 @@ the reference.
 "Today" and "this week" are Singapore time. Queue items name the client by id only. A Client
 Management refusal is `404 client-not-found`, so client ids cannot be probed; no answer is `503
 dependency-unavailable` with `Retry-After`, and nothing is read or written.
+
+## The Follow-ups board
+
+`GET /api/v1/follow-ups` returns the Agent's whole Follow-ups board, merged here instead of in the
+browser: the clients to get back to this week, most pressing first, each once, in the column of
+their most pressing reason, with their open cases.
+
+- **Sources.** Client Management's `GET /api/v1/clients` (birthdays, ages 55 and 65, years with
+  the bank) and `GET /api/v1/clients/reminders` (notes and promises with a remind-me day, and what
+  the Agent marked done or snoozed); Smart Case Desk's `GET /api/v1/cases/by-client` (open cases,
+  and a check-in three days after a completed one); and this service's own open callbacks. A
+  check-in is left out for a client with an open closure here.
+- **How they are read.** The three are called at once, each on its own thread with its own
+  connect and read timeouts (200 ms and 1.5 s), circuit breaker and bulkhead, and the board waits
+  at most 2.5 s for any of them. Each call carries the staff member's own access token, as the
+  browser's did, so Client Management and the case service decide what that Agent may see and
+  audit it as them. Nothing read is stored or logged; a failure logs the source and the kind of
+  failure only. A clear refusal (4xx) does not count towards the breaker.
+- **When a source is down.** The board is still returned, and `unavailable` names each source it
+  could not read: `CLIENTS`, `REMINDERS` or `CASES`. What that source would have added is left out.
+  Without reminders no client memory reason shows, since which are done or snoozed is unknown.
+  Without clients there are no birthdays, milestones, anniversaries, callbacks or check-ins, which
+  need the client to be the Agent's own. Without cases there are no check-ins and no open cases.
+- **The rules** are the ones the browser used ([`FollowUpBoard`](../../../services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/domain/followup/FollowUpBoard.java)),
+  and a frontend test checks the app shows the server's board as it showed its own.
+- **The old path stays for one release.** The app falls back to reading each source itself when
+  the board can't be had (a release without it, or this service down), and `GET /queue` and the
+  other sources are unchanged. The fallback and this note can go in the release after next.
+- **Demo mode** has no Client Management or case service, so it names all three as unavailable
+  and shows callbacks only.
 
 Recording an attempt:
 

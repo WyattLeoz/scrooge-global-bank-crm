@@ -48,6 +48,10 @@ class MeetingDebriefsIT {
             .extracting(d -> d.clientId() + "/" + d.outcome())
             .containsExactlyInAnyOrder("c-1/DISMISSED", "c-2/DEBRIEFED");
         assertThat(debriefs.findByAgentIdAndEventIdIn("debrief-agent-2", List.of("evt-1"))).hasSize(1);
+        // Each answer kept is audited once, with its outcome as the reason; the second answer to the same prompt is not.
+        assertThat(jdbc.queryForList("SELECT client_id || '/' || reason_code FROM audit_outbox WHERE actor_id = 'debrief-agent-1' "
+            + "AND action = 'CASE_CLIENT_MEMORY_DEBRIEF_ANSWERED' AND case_id IS NULL", String.class))
+            .containsExactlyInAnyOrder("c-1/DISMISSED", "c-2/DEBRIEFED");
     }
 
     @Test

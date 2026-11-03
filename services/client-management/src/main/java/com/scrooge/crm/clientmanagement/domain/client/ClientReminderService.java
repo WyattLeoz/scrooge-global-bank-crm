@@ -1,25 +1,37 @@
 package com.scrooge.crm.clientmanagement.domain.client;
 
+import com.scrooge.crm.clientmanagement.domain.audit.AuditAction;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditEvent;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditOutboxPort;
+import com.scrooge.crm.clientmanagement.domain.audit.AuditOutcome;
 import com.scrooge.crm.clientmanagement.domain.security.Actor;
 import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthorizationService;
 import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
+import com.scrooge.crm.clientmanagement.domain.shared.PayloadEncryptionPort;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * The Agent's reminders: notes they asked to be reminded about, and what they did about each reminder.
- * Reminders belong to the Agent's work list, so only the owning Agent reads or changes them. Done and
- * snoozed are workflow state, not client data, and are not audited.
+ * Reminders belong to the Agent's work list, so only the owning Agent reads or changes them. Marking
+ * one done, snoozing it and opening it again are audited in the same transaction, with the reminder's
+ * key and the before and after state encrypted, like a note change.
  */
 @Service
 public class ClientReminderService {
@@ -28,11 +40,14 @@ public class ClientReminderService {
     static final int MAX_ITEMS = 2000;
     static final Duration STATE_HISTORY = Duration.ofDays(400);
     private static final Pattern KEY = Pattern.compile("[A-Z_]{3,20}:[A-Za-z0-9-]{1,60}");
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final ClientRepository clients;
     private final ClientNoteRepository notes;
     private final ClientReminderStateRepository states;
     private final ClientOperationAuthorizationService authorization;
+    private final AuditOutboxPort audits;
+    private final PayloadEncryptionPort encryption;
     private final Clock clock;
     private final ZoneId calendarZone;
 
@@ -41,6 +56,8 @@ public class ClientReminderService {
         ClientNoteRepository notes,
         ClientReminderStateRepository states,
         ClientOperationAuthorizationService authorization,
+        AuditOutboxPort audits,
+        PayloadEncryptionPort encryption,
         Clock clock,
         ZoneId calendarZone
     ) {
@@ -48,6 +65,8 @@ public class ClientReminderService {
         this.notes = notes;
         this.states = states;
         this.authorization = authorization;
+        this.audits = audits;
+        this.encryption = encryption;
         this.clock = clock;
         this.calendarZone = calendarZone;
     }
@@ -76,7 +95,8 @@ public class ClientReminderService {
 
     /**
      * Marks one reminder done, snoozes it to a later day, or reopens it ({@code status} null). Returns
-     * the stored state, or null once reopened.
+     * the stored state, or null once reopened. A change is audited; asking for the state it already has
+     * is not.
      */
     @Transactional
     public ClientReminderState set(UUID clientId, String key, ReminderStatus status, LocalDate snoozedUntil,
@@ -100,14 +120,65 @@ public class ClientReminderService {
         ).orElseThrow(DomainException::clientNotFound);
 
         ClientReminderState.Key id = new ClientReminderState.Key(actor.legalEntityId(), clientId, key);
+        ClientReminderState existing = states.findById(id).orElse(null);
+        String beforeStatus = existing == null ? "" : existing.status().name();
+        String beforeSnoozedUntil = existing == null ? "" : date(existing.snoozedUntil());
+        Instant now = clock.instant();
         if (status == null) {
-            states.findById(id).ifPresent(states::delete);
+            if (existing != null) {
+                states.delete(existing);
+                audit(clientId, key, AuditAction.REMINDER_REOPENED, beforeStatus, "", beforeSnoozedUntil, "", actor,
+                    correlationId, now);
+            }
             return null;
         }
-        ClientReminderState state = states.findById(id).orElseGet(() -> new ClientReminderState(id));
-        Instant now = clock.instant();
+        ClientReminderState state = existing == null ? new ClientReminderState(id) : existing;
         state.set(status, snoozedUntil, actor.userId().toString(), now);
-        return states.saveAndFlush(state);
+        ClientReminderState saved = states.saveAndFlush(state);
+        String afterSnoozedUntil = date(saved.snoozedUntil());
+        if (!beforeStatus.equals(status.name()) || !beforeSnoozedUntil.equals(afterSnoozedUntil)) {
+            audit(clientId, key, status == ReminderStatus.DONE ? AuditAction.REMINDER_COMPLETED : AuditAction.REMINDER_SNOOZED,
+                beforeStatus, status.name(), beforeSnoozedUntil, afterSnoozedUntil, actor, correlationId, now);
+        }
+        return saved;
+    }
+
+    private void audit(UUID clientId, String key, AuditAction action, String beforeStatus, String afterStatus,
+                       String beforeSnoozedUntil, String afterSnoozedUntil, Actor actor, String correlationId, Instant now) {
+        List<Map<String, String>> changes = new ArrayList<>();
+        changes.add(change("status", beforeStatus, afterStatus));
+        if (!beforeSnoozedUntil.equals(afterSnoozedUntil)) {
+            changes.add(change("snoozedUntil", beforeSnoozedUntil, afterSnoozedUntil));
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("clientId", clientId.toString());
+        payload.put("reminderKey", key);
+        payload.put("changes", changes);
+        UUID eventId = UUID.randomUUID();
+        audits.append(new AuditEvent(
+            eventId,
+            "audit:reminder-" + action.name().toLowerCase(Locale.ROOT) + ":" + clientId + ":" + eventId,
+            correlationId,
+            actor.legalEntityId(),
+            actor.userId().toString(),
+            clientId,
+            action,
+            AuditOutcome.SUCCESS,
+            now,
+            encryption.encrypt(OBJECT_MAPPER.writeValueAsString(payload))
+        ));
+    }
+
+    private static Map<String, String> change(String attribute, String before, String after) {
+        Map<String, String> change = new LinkedHashMap<>();
+        change.put("attribute", attribute);
+        change.put("before", before);
+        change.put("after", after);
+        return change;
+    }
+
+    private static String date(LocalDate value) {
+        return Objects.toString(value, "");
     }
 
     private static void requireAgent(Actor actor) {

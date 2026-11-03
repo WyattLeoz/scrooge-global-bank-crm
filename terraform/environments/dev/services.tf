@@ -16,8 +16,9 @@ locals {
   }
 
   routes = {
+    # Outreach also serves the Follow-ups board it merges from Client Management and the case service.
     engagement-outreach = {
-      priority = 40, paths = ["/api/v1/outreach", "/api/v1/outreach/*"]
+      priority = 40, paths = ["/api/v1/outreach", "/api/v1/outreach/*", "/api/v1/follow-ups"]
     }
     # The two password reset routes are anonymous: staff use them before they can sign in.
     # Five values is the most one listener rule can match.
@@ -190,7 +191,8 @@ locals {
       CRM_OUTREACH_MACHINE_TOKEN_URI                 = local.token_endpoint
       CRM_OUTREACH_USER_MANAGEMENT_BASE_URL          = "http://user-management.crm.local:8080"
       CRM_OUTREACH_CLIENT_MANAGEMENT_BASE_URL        = "http://client-management.crm.local:8080"
-      CRM_OUTREACH_ALLOWED_PRIVATE_HTTP_ORIGINS      = "http://user-management.crm.local:8080,http://client-management.crm.local:8080"
+      CRM_OUTREACH_CASE_MANAGEMENT_BASE_URL          = "http://client-request-case-management.crm.local:8080"
+      CRM_OUTREACH_ALLOWED_PRIVATE_HTTP_ORIGINS      = "http://user-management.crm.local:8080,http://client-management.crm.local:8080,http://client-request-case-management.crm.local:8080"
       CRM_OUTREACH_LEGAL_ENTITY_ID                   = var.legal_entity_id
       CRM_OUTREACH_AUDIT_KEY_ID                      = "dev-v1"
       CRM_OUTREACH_DEMO_SEED                         = "false"

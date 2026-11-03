@@ -14,7 +14,34 @@ The Python lake exporter produces a de-identified data lake every 15 minutes. Ad
 
 The AI notetaker is a preview that dev runs only while its `enable_notetaker` switch is on, and that has not yet been tried in a real call. The case service asks a self-hosted Vexa, inside the VPC, to send a bot into an Agent's Google Meet call once the Agent confirms the client agreed. Vexa sends the call's audio to the notetaker transcription service, which streams it to Amazon Transcribe in ap-southeast-1. Recording is off and no audio is kept. The transcript stays in Vexa's database until the meeting is debriefed, and at most 48 hours; the case service never stores it. See the [case service guide](../services/client-request-case-management/README.md#notetaker) and the [transcription service](../services/notetaker-transcription/README.md).
 
-Engagement & Outreach owns contact history and callbacks. It reads client ownership from Client Management on each request and keeps no copy of Client Management's client facts. Its application is implemented; live deployment acceptance is tracked separately from local verification.
+Engagement & Outreach owns contact history and callbacks. It reads client ownership from Client Management on each request and keeps no copy of Client Management's client facts. It also merges the Follow-ups board (`GET /api/v1/follow-ups`): it reads the Agent's clients and reminders from Client Management and their cases from the case service at once, with the Agent's own token and a timeout and circuit breaker each, and names any source it could not read ([how](../services/engagement-outreach/README.md#the-follow-ups-board)). Its application is implemented; live deployment acceptance is tracked separately from local verification.
+
+## Bounded contexts
+
+Client Memory is its own bounded context, though it ships in the case service's one deployable for now. Its domain code is `domain.memory` (readings, speech, meetings with clients, debriefs) and `domain.notetaker` (the AI notetaker and its transcripts). It owns reading notetaker transcripts; Smart Case Desk's meeting notes take one in when the Agent adds it to a case.
+
+```mermaid
+flowchart LR
+    subgraph case-service [Case service, one deployable]
+        subgraph memory [Client Memory]
+            M[domain.memory]
+            N[domain.notetaker]
+        end
+        subgraph desk [Smart Case Desk]
+            C[domain cases, mailbox, meetings, classification]
+        end
+        P{{ports: ClientDirectoryPort, CalendarPort, CalendarAccessPort, LanguageModelPort, SpeechToTextPort, NotetakerPort}}
+        K[(shared kernel: AuditOutbox, ClientContact, RequestCategory, Sentence, MeetingFactChecks, KeywordClassifier)]
+    end
+    M --> P
+    N --> P
+    M --> K
+    N --> K
+    C -. meeting notes consume transcripts .-> N
+    C -- implements CalendarAccessPort --> P
+```
+
+An ArchUnit rule (`ClientMemoryModuleRule` in the case service's tests) holds the boundary: Client Memory may use a port (an interface named `...Port`, or a type declared in one), the exceptions ports throw, and the shared kernel, and nothing else from Case Desk. Case Desk may use Client Memory. A test shows the rule fails on a Client Memory class that imports `CaseService`. Moving Client Memory to its own service later means giving those ports network adapters; no Case Desk class needs to change.
 
 ## Encryption in transit
 

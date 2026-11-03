@@ -26,7 +26,7 @@ public final class IntegrationFixtures {
         return new IntegrationProperties(stub.baseUrl(), stub.baseUrl(), stub.baseUrl() + StubServer.TOKEN_PATH,
                 "outreach-machine-test", "test-secret", "sg", "test-key-1", AUDIT_KEY,
                 "user-management/authorization.check", "user-management/audit-events.write",
-                "client-management/internal.access");
+                "client-management/internal.access", java.util.List.of(), stub.baseUrl());
     }
 
     /** Integrated mode with every dependency at the stub. */
@@ -34,6 +34,7 @@ public final class IntegrationFixtures {
         var settings = propertiesFor(stub);
         registry.add("crm.outreach.integration.user-management-base-url", settings::userManagementBaseUrl);
         registry.add("crm.outreach.integration.client-management-base-url", settings::clientManagementBaseUrl);
+        registry.add("crm.outreach.integration.case-management-base-url", settings::caseManagementBaseUrl);
         registry.add("crm.outreach.integration.token-uri", settings::tokenUri);
         registry.add("crm.outreach.integration.client-id", settings::clientId);
         registry.add("crm.outreach.integration.client-secret", settings::clientSecret);

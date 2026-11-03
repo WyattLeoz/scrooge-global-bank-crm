@@ -82,6 +82,22 @@ class CanonicalAuditEventTest {
     }
 
     @Test
+    void clientReminderChangesAreClientEventsWithEncryptedPayloads() {
+        for (String action : new String[] {"CLIENT_REMINDER_COMPLETED", "CLIENT_REMINDER_SNOOZED", "CLIENT_REMINDER_REOPENED"}) {
+            CanonicalAuditEvent event = CanonicalAuditEvent.create(
+                    EVENT_ID, "key", AuditSourceService.CLIENT_MANAGEMENT, "SG", "correlation", "actor",
+                    null, CLIENT_ID, null, action, AuditOutcome.SUCCEEDED, null, OCCURRED_AT,
+                    new CanonicalAuditPayload.Encrypted("key-1", new byte[] {1}));
+
+            assertThat(event.action()).isEqualTo(action);
+        }
+        assertThatIllegalArgumentException().isThrownBy(() -> CanonicalAuditEvent.create(
+                EVENT_ID, "key", AuditSourceService.CLIENT_MANAGEMENT, "SG", "correlation", "actor",
+                null, null, null, "CLIENT_REMINDER_COMPLETED", AuditOutcome.SUCCEEDED, null, OCCURRED_AT,
+                new CanonicalAuditPayload.Encrypted("key-1", new byte[] {1})));
+    }
+
+    @Test
     void arbitraryReasonTextIsRejected() {
         assertThatIllegalArgumentException().isThrownBy(() -> CanonicalAuditEvent.create(
                 EVENT_ID, "key", AuditSourceService.CLIENT_MANAGEMENT, "SG", "correlation", "actor",

@@ -1,9 +1,18 @@
-import type { ClientCases, OpenClientCase } from '@/api/clientRequests';
-import type { QueueItem } from '@/api/outreachTypes';
+import type { ClientCases, CompletedClientCase, OpenClientCase } from '@/api/clientRequests';
+import type { FollowUpBoardReason, FollowUpBoardResponse, QueueItem } from '@/api/outreachTypes';
 import type { NoteReminderResponse, ReminderStateResponse } from '@/api/schema';
 import type { Client } from '@/api/types';
-import { clientNames, sgDate } from './clientCalendar';
-import { addDays, buildReminders, type Reminder, type ReminderKind } from './reminders';
+import { clientNames, momentTitle, sgDate } from './clientCalendar';
+import {
+  addDays,
+  buildReminders,
+  fromFixedCase,
+  fromMoment,
+  fromNote,
+  type Reminder,
+  type ReminderKind,
+  type ReminderSection,
+} from './reminders';
 
 /**
  * Follow-ups: the clients the Agent should get back to, and why. Reasons come from client memory (birthdays, milestone
@@ -139,6 +148,49 @@ export function buildFollowUps(input: {
       };
     })
     .sort((a, b) => ORDER[a.column] - ORDER[b.column] || a.date.localeCompare(b.date) || a.clientName.localeCompare(b.clientName));
+}
+
+const SECTION: Record<FollowUpColumn, ReminderSection> = { OVERDUE: 'OVERDUE', TODAY: 'TODAY', WEEK: 'UPCOMING' };
+
+/** One reason from the server's board, with the same title, why and reminder the browser used to work out itself. */
+function fromBoardReason(r: FollowUpBoardReason, clientId: string, clientName: string, today: string): FollowUpReason | null {
+  if (r.kind === 'CALLBACK') {
+    const reason = r.callback ? fromCallback(r.callback, today) : null;
+    return reason ? { ...reason, column: r.column } : null;
+  }
+  let base: Omit<Reminder, 'section'> | null = null;
+  if (r.kind === 'BIRTHDAY' || r.kind === 'MILESTONE' || r.kind === 'ANNIVERSARY') {
+    const count = r.kind === 'ANNIVERSARY' ? r.years : r.age;
+    if (count === undefined) return null;
+    base = fromMoment({
+      id: `${clientId}:${r.kind}:${r.date}`,
+      date: r.date,
+      kind: r.kind,
+      clientId,
+      clientName,
+      title: momentTitle(r.kind, count),
+      href: `/app/clients/${clientId}`,
+    });
+  } else if ((r.kind === 'NOTE' || r.kind === 'PROMISE') && r.note) {
+    base = fromNote(r.note);
+  } else if (r.kind === 'CASE_FIXED' && r.completedCase) {
+    base = fromFixedCase(r.completedCase as CompletedClientCase);
+  }
+  if (!base) return null;
+  const reminder: Reminder = { ...base, key: r.reminderKey ?? base.key, section: SECTION[r.column] };
+  return { ...fromReminder(reminder), id: r.id, column: r.column };
+}
+
+/** The board Engagement & Outreach merged, as the app shows it. Order is the server's. */
+export function followUpsFromBoard(board: FollowUpBoardResponse): ClientFollowUp[] {
+  return board.items.map((item) => ({
+    clientId: item.clientId,
+    clientName: item.clientName,
+    column: item.column,
+    date: item.date,
+    reasons: item.reasons.flatMap((r) => fromBoardReason(r, item.clientId, item.clientName, board.today) ?? []),
+    openCases: item.openCases as OpenClientCase[],
+  }));
 }
 
 const SHORT_DAY = new Intl.DateTimeFormat('en-SG', { weekday: 'short', timeZone: 'Asia/Singapore' });

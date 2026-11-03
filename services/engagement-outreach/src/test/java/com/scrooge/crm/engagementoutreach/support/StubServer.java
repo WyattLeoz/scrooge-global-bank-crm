@@ -27,6 +27,7 @@ public final class StubServer implements AutoCloseable {
     private final Map<String, Function<String, Response>> responses = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> hits = new ConcurrentHashMap<>();
     private final Map<String, List<String>> bodies = new ConcurrentHashMap<>();
+    private final Map<String, List<String>> authorizations = new ConcurrentHashMap<>();
 
     public record Response(int status, String body, Duration delay) {
     }
@@ -39,6 +40,9 @@ public final class StubServer implements AutoCloseable {
             hits.computeIfAbsent(path, p -> new AtomicInteger()).incrementAndGet();
             String request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             bodies.computeIfAbsent(path, p -> new CopyOnWriteArrayList<>()).add(request);
+            String authorization = exchange.getRequestHeaders().getFirst("Authorization");
+            authorizations.computeIfAbsent(path, p -> new CopyOnWriteArrayList<>())
+                    .add(authorization == null ? "" : authorization);
             Response response = responses.getOrDefault(path, body -> new Response(404, "{}", Duration.ZERO))
                     .apply(request);
             try {
@@ -91,6 +95,11 @@ public final class StubServer implements AutoCloseable {
 
     public List<String> bodies(String path) {
         return bodies.getOrDefault(path, List.of());
+    }
+
+    /** The Authorization header of each request to {@code path}, in order; empty when none was sent. */
+    public List<String> authorizations(String path) {
+        return authorizations.getOrDefault(path, List.of());
     }
 
     @Override

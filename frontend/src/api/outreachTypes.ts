@@ -45,6 +45,54 @@ export interface QueueQuery {
 export interface QueueResponse {
   items: QueueItem[];
 }
+/** A source the Follow-ups board could not read; what it would have added is left out. */
+export type FollowUpSource = 'CLIENTS' | 'REMINDERS' | 'CASES';
+export type FollowUpBoardKind = 'BIRTHDAY' | 'MILESTONE' | 'ANNIVERSARY' | 'NOTE' | 'PROMISE' | 'CASE_FIXED' | 'CALLBACK';
+export type FollowUpBoardColumn = 'OVERDUE' | 'TODAY' | 'WEEK';
+/** One reason on the board; only the fields for its kind are present. */
+export interface FollowUpBoardReason {
+  id: string;
+  kind: FollowUpBoardKind;
+  column: FollowUpBoardColumn;
+  date: string;
+  /** Client memory reasons: done and snoozed in Client Management under this key. */
+  reminderKey?: string;
+  age?: number;
+  years?: number;
+  note?: { noteId: string; clientId: string; clientName: string; body: string; remindOn: string };
+  completedCase?: {
+    caseNumber: string;
+    clientRef: string;
+    clientName: string;
+    category: string;
+    completedAt: string;
+    handedOver: boolean;
+  };
+  callback?: QueueItem;
+}
+export interface FollowUpBoardOpenCase {
+  caseNumber: string;
+  clientRef: string;
+  clientName: string;
+  category: string;
+  status: string;
+  dueAt: string | null;
+  deadline: string | null;
+}
+/** GET /api/v1/follow-ups: the board merged by Engagement & Outreach from every source. */
+export interface FollowUpBoardResponse {
+  today: string;
+  items: {
+    clientId: string;
+    clientName: string;
+    column: FollowUpBoardColumn;
+    date: string;
+    reasons: FollowUpBoardReason[];
+    openCases: FollowUpBoardOpenCase[];
+  }[];
+  openCases: FollowUpBoardOpenCase[];
+  unavailable: FollowUpSource[];
+}
 export interface AgentSummary {
   /** contactedThisWeek counts distinct clients this Agent contacted since Monday, Singapore time. */
   totals: { callbacksDueToday: number; contactedThisWeek: number };

@@ -167,7 +167,19 @@ export interface ClientActivity {
   eventId: string;
   clientId: string;
   actorId: string;
-  action: 'CREATE' | 'READ' | 'UPDATE' | 'VERIFY' | 'DELETE' | 'NOTE_ADDED' | 'NOTE_UPDATED' | 'NOTE_DELETED' | 'VERIFICATION_LINK_SENT';
+  action:
+    | 'CREATE'
+    | 'READ'
+    | 'UPDATE'
+    | 'VERIFY'
+    | 'DELETE'
+    | 'NOTE_ADDED'
+    | 'NOTE_UPDATED'
+    | 'NOTE_DELETED'
+    | 'VERIFICATION_LINK_SENT'
+    | 'REMINDER_COMPLETED'
+    | 'REMINDER_SNOOZED'
+    | 'REMINDER_REOPENED';
   outcome: string;
   description: string;
   occurredAt: string;

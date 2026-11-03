@@ -24,4 +24,7 @@ class ArchitectureRulesTest {
     static final ArchRule domainDoesNotUseServletOrAwsSdk = noClasses()
         .that().resideInAPackage("..domain..")
         .should().dependOnClassesThat().resideInAnyPackage("jakarta.servlet..", "software.amazon.awssdk..");
+
+    @ArchTest
+    static final ArchRule clientMemoryReachesCaseCodeOnlyThroughPorts = ClientMemoryModuleRule.RULE;
 }

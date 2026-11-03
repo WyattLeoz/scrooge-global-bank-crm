@@ -71,3 +71,44 @@ test('outreach audit events show their service boundary in the overview, audit l
   await expect(page.getByText('engagement-outreach', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Client audit log entry' })).toHaveCount(0);
 });
+
+test('a transcript the CRM deleted on its own shows System as the actor', async ({ page }) => {
+  await signIn(page, users.admin);
+  await page.evaluate(() => {
+    const key = 'precision-ledger-mock-db-v2';
+    const db = JSON.parse(localStorage.getItem(key) ?? '{}');
+    db.audit.unshift({
+      eventId: 'e0600000-0000-4000-8000-000000000002',
+      sourceService: 'CLIENT_REQUEST_CASE_MANAGEMENT',
+      legalEntityId: 'sg',
+      actorId: 'system',
+      userId: null,
+      clientId: db.clients[0].clientId,
+      accountId: null,
+      action: 'CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED',
+      outcome: 'SUCCEEDED',
+      reasonCode: 'DEBRIEF_ANSWERED',
+      occurredAt: new Date().toISOString(),
+      correlationId: 'client-memory-purge-actor',
+    });
+    localStorage.setItem(key, JSON.stringify(db));
+  });
+  await page.goto('/app/audit');
+  const row = page.getByRole('row').filter({ hasText: 'CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED' });
+  await expect(row.getByText('System', { exact: true })).toBeVisible();
+});
+
+test('snoozing a follow-up reason shows on the client activity', async ({ page }) => {
+  await signIn(page, users.agent);
+  await page.goto('/app/follow-ups');
+  const week = page.locator('[data-follow-up-board]').getByRole('region', { name: 'This week' });
+  await week.getByRole('button', { name: /Charlotte Lee/ }).click();
+  const charlotte = page.getByRole('dialog', { name: 'Follow up with Charlotte Lee' });
+  await charlotte.getByRole('button', { name: 'Snooze' }).click();
+  await charlotte.getByRole('button', { name: 'Next week' }).click();
+  await expect(page.getByText('Snoozed until next week.')).toBeVisible();
+
+  await openClient(page, 'Charlotte Lee');
+  await page.getByRole('tab', { name: /Activity/ }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Snoozed a reminder' }).first()).toBeVisible();
+});

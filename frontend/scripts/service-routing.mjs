@@ -39,7 +39,8 @@ function matchesPrefix(pathname, prefix) {
 
 /** Which service owns a browser-visible path. Unknown `/api` paths default to Client Management. */
 export function classifyServicePath(pathname) {
-  if (matchesPrefix(pathname, '/api/v1/outreach')) {
+  // Engagement & Outreach also serves the merged Follow-ups board, outside its own base path.
+  if (matchesPrefix(pathname, '/api/v1/outreach') || matchesPrefix(pathname, '/api/v1/follow-ups')) {
     return SERVICE.ENGAGEMENT_OUTREACH;
   }
   if (USER_MANAGEMENT_PATH_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix))) {

@@ -75,6 +75,17 @@ public class IntegrationClients {
         return client(properties.clientManagementBaseUrl(), policy);
     }
 
+    /**
+     * A client with no machine token: each request sets the staff member's own bearer token, so the other service decides
+     * what that person may see and audits it as them.
+     */
+    public RestClient onBehalfOfCaller(String baseUrl, ResiliencePolicy policy) {
+        return RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(requestFactory(policy.connectTimeout(), policy.readTimeout()))
+                .build();
+    }
+
     private RestClient client(String baseUrl, ResiliencePolicy policy) {
         OAuth2ClientHttpRequestInterceptor oauth = new OAuth2ClientHttpRequestInterceptor(tokens);
         oauth.setPrincipalResolver(new RequestAttributePrincipalResolver());

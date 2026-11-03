@@ -9,13 +9,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.scrooge.crm.clientrequest.domain.AuditOutbox;
+import com.scrooge.crm.clientrequest.domain.AuditOutboxRepository;
 import com.scrooge.crm.clientrequest.domain.ClientContact;
 import com.scrooge.crm.clientrequest.domain.mailbox.ClientDirectoryPort;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
 import com.scrooge.crm.clientrequest.domain.meetings.CalendarPort;
 import com.scrooge.crm.clientrequest.domain.meetings.CalendarPort.AgendaEvent;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceException;
-import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceService;
 import com.scrooge.crm.clientrequest.domain.notetaker.MeetingNotetaker;
 import com.scrooge.crm.clientrequest.domain.notetaker.MeetingNotetakerRepository;
 import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerPort;
@@ -29,19 +30,21 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionOperations;
 
 class ClientAgendaServiceTest {
 
     static final Instant NOW = Instant.parse("2026-11-01T04:00:00Z");
 
     final ClientDirectoryPort directory = mock(ClientDirectoryPort.class);
-    final MeetingSourceService sources = mock(MeetingSourceService.class);
+    final CalendarAccessPort sources = mock(CalendarAccessPort.class);
     final CalendarPort calendar = mock(CalendarPort.class);
     final MeetingDebriefRepository debriefs = mock(MeetingDebriefRepository.class);
     final NotetakerPort notetaker = mock(NotetakerPort.class);
     final MeetingNotetakerRepository notetakers = mock(MeetingNotetakerRepository.class);
+    final AuditOutboxRepository audits = mock(AuditOutboxRepository.class);
     final ClientAgendaService service = new ClientAgendaService(directory, sources, calendar, debriefs, notetaker, notetakers,
-        Clock.fixed(NOW, ZoneOffset.UTC));
+        audits, TransactionOperations.withoutTransaction(), Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
     void meetingsWithTheAgentsClientsAreMatchedByEmailSoonestFirst() {
@@ -87,21 +90,32 @@ class ClientAgendaServiceTest {
     }
 
     @Test
-    void theFirstAnswerToADebriefPromptStands() {
+    void theFirstAnswerToADebriefPromptStandsAndIsAuditedWithItsOutcomeOnly() {
         service.record("agent-1", "evt-1", "c-1", MeetingDebrief.Outcome.DEBRIEFED);
         ArgumentCaptor<MeetingDebrief> saved = ArgumentCaptor.forClass(MeetingDebrief.class);
         verify(debriefs).saveAndFlush(saved.capture());
         assertThat(saved.getValue().outcome()).isEqualTo(MeetingDebrief.Outcome.DEBRIEFED);
+        ArgumentCaptor<AuditOutbox> audit = ArgumentCaptor.forClass(AuditOutbox.class);
+        verify(audits).save(audit.capture());
+        assertThat(audit.getValue().action()).isEqualTo("CASE_CLIENT_MEMORY_DEBRIEF_ANSWERED");
+        assertThat(audit.getValue().clientId()).isEqualTo("c-1");
+        assertThat(audit.getValue().actorId()).isEqualTo("agent-1");
+        assertThat(audit.getValue().reasonCode()).isEqualTo("DEBRIEFED");
+        assertThat(audit.getValue().caseId()).isNull();
+        assertThat(audit.getValue().occurredAt()).isEqualTo(NOW);
 
         MeetingDebriefRepository answered = mock(MeetingDebriefRepository.class);
         when(answered.existsByAgentIdAndEventIdAndClientId("agent-1", "evt-1", "c-1")).thenReturn(true);
-        new ClientAgendaService(directory, sources, calendar, answered, notetaker, notetakers, Clock.fixed(NOW, ZoneOffset.UTC))
+        new ClientAgendaService(directory, sources, calendar, answered, notetaker, notetakers, audits,
+            TransactionOperations.withoutTransaction(), Clock.fixed(NOW, ZoneOffset.UTC))
             .record("agent-1", "evt-1", "c-1", MeetingDebrief.Outcome.DISMISSED);
         verify(answered, never()).saveAndFlush(any());
+        verify(audits).save(any());
 
         MeetingDebriefRepository racing = mock(MeetingDebriefRepository.class);
         when(racing.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("uq_client_meeting_debrief"));
-        new ClientAgendaService(directory, sources, calendar, racing, notetaker, notetakers, Clock.fixed(NOW, ZoneOffset.UTC))
+        new ClientAgendaService(directory, sources, calendar, racing, notetaker, notetakers, audits,
+            TransactionOperations.withoutTransaction(), Clock.fixed(NOW, ZoneOffset.UTC))
             .record("agent-1", "evt-1", "c-1", MeetingDebrief.Outcome.DISMISSED);
     }
 

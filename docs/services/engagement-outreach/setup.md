@@ -103,6 +103,12 @@ All of these settings are required. Missing ones stop startup with an error that
 | `CRM_OUTREACH_LEGAL_ENTITY_ID` | Legal entity sent with access decisions and audit events, and written on new rows |
 | `CRM_OUTREACH_AUDIT_KEY_ID` / `CRM_OUTREACH_AUDIT_KEY` | Audit payload key: its id, and 32 bytes as base64 |
 
+One more is optional: `CRM_OUTREACH_CASE_MANAGEMENT_BASE_URL`, Smart Case Desk's base URL, for the
+Follow-ups board's cases. When it is blank the board names `CASES` as unavailable.
+`CRM_OUTREACH_ALLOWED_PRIVATE_HTTP_ORIGINS` may list `http://user-management.crm.local:8080`,
+`http://client-management.crm.local:8080` and `http://client-request-case-management.crm.local:8080`,
+and nothing else.
+
 The machine client needs the scopes `user-management/authorization.check`,
 `user-management/audit-events.write` and `client-management/internal.access`. Client Management
 must accept the actions `RECORD_OUTREACH` and `READ_OUTREACH_HISTORY` from it. The

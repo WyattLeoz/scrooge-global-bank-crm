@@ -26,7 +26,7 @@ import org.springframework.transaction.support.TransactionOperations;
  * named participant; the call's audio is transcribed in AWS Singapore and no audio is kept. After the meeting the agent
  * reads the transcript into client memory. The transcript stays in the notetaker only until the agent answers the debrief
  * prompt, or at most 48 hours after the meeting, and never in this service's tables. Who confirmed consent, and when, is
- * audited; never anything said.
+ * audited, as are each read of a transcript and each deletion; never anything said.
  */
 @Service
 public class NotetakerService {
@@ -38,6 +38,11 @@ public class NotetakerService {
     /** Bots asked about each time the agent's meetings are read. */
     static final int REFRESH_AT_MOST = 10;
     static final int PURGE_AT_MOST = 50;
+    /** Why a transcript was deleted, as the audit's reason code. */
+    static final String PURGED_AFTER_DEBRIEF = "DEBRIEF_ANSWERED";
+    static final String PURGED_TO_SEND_AGAIN = "NOTETAKER_SENT_AGAIN";
+    static final String PURGED_AFTER_STOP = "NOTETAKER_STOPPED";
+    static final String PURGED_AFTER_48_HOURS = "KEPT_48_HOURS";
     private static final Logger log = LoggerFactory.getLogger(NotetakerService.class);
 
     private final NotetakerPort notetaker;
@@ -97,7 +102,7 @@ public class NotetakerService {
         if (existing != null && (MeetingNotetaker.Status.LIVE.contains(existing.status()) || existing.status() == MeetingNotetaker.Status.ENDED)) {
             return NotetakerView.of(existing);
         }
-        if (existing != null && existing.purgedAt() == null && !purge(existing, now)) {
+        if (existing != null && existing.purgedAt() == null && !purge(existing, now, PURGED_TO_SEND_AGAIN)) {
             throw new NotetakerException.Busy("The last notetaker is still leaving the call. Try again in a minute.");
         }
 
@@ -187,7 +192,10 @@ public class NotetakerService {
             heard.speakers(), NotetakerTranscripts.agentSpeaker(heard.speakers(), heard.clientName()));
     }
 
-    /** What the bot heard in a meeting that has ended, for client memory or a case's meeting notes. Nothing is kept here. */
+    /**
+     * What the bot heard in a meeting that has ended, for client memory or a case's meeting notes. Nothing is kept here;
+     * each read is audited with the client and the agent.
+     */
     public Heard heard(String agentId, UUID notetakerId) {
         MeetingNotetaker row = own(agentId, notetakerId);
         if (row.purgedAt() != null) {
@@ -208,6 +216,7 @@ public class NotetakerService {
         if (speakers.isEmpty()) {
             throw new NotetakerException.NoTranscript("The notetaker heard nothing in this meeting.");
         }
+        audits.save(AuditOutbox.clientMemoryTranscriptRead(row.clientId(), agentId, clock.instant()));
         return new Heard(row, lines, speakers, client.name());
     }
 
@@ -218,7 +227,7 @@ public class NotetakerService {
         }
         notetakers.findByAgentIdAndEventId(agentId, eventId)
             .filter(row -> row.purgedAt() == null && !MeetingNotetaker.Status.LIVE.contains(row.status()))
-            .ifPresent(row -> purge(row, clock.instant()));
+            .ifPresent(row -> purge(row, clock.instant(), PURGED_AFTER_DEBRIEF));
     }
 
     /**
@@ -240,7 +249,8 @@ public class NotetakerService {
                     }
                     notetakers.save(row);
                 }
-                if (purge(row, now)) {
+                String reason = row.status() == MeetingNotetaker.Status.STOPPED ? PURGED_AFTER_STOP : PURGED_AFTER_48_HOURS;
+                if (purge(row, now, reason)) {
                     purged++;
                 }
             } catch (NotetakerException.Unavailable e) {
@@ -251,7 +261,8 @@ public class NotetakerService {
         return purged;
     }
 
-    private boolean purge(MeetingNotetaker row, Instant now) {
+    /** Deletes the transcript from the notetaker, then records that and audits it, by the system, in one transaction. */
+    private boolean purge(MeetingNotetaker row, Instant now, String reason) {
         try {
             if (!notetaker.purge(row.botId())) {
                 return false;
@@ -260,8 +271,11 @@ public class NotetakerService {
             log.warn("A notetaker transcript could not be deleted now; the sweep tries again");
             return false;
         }
-        row.purged(now);
-        notetakers.save(row);
+        transactions.executeWithoutResult(status -> {
+            row.purged(now);
+            notetakers.save(row);
+            audits.save(AuditOutbox.clientMemoryTranscriptPurged(row.clientId(), reason, now));
+        });
         return true;
     }
 

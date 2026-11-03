@@ -262,6 +262,40 @@ class HandlerTest(unittest.TestCase):
         ).hexdigest()
         self.assertEqual(expected, handler._item_from(envelope())["content_digest"])
 
+    def test_accepts_every_client_memory_action_with_its_reason(self):
+        cases = [
+            ("CASE_CLIENT_MEMORY_DEBRIEF_ANSWERED", "agent-1", "DEBRIEFED"),
+            ("CASE_CLIENT_MEMORY_DEBRIEF_ANSWERED", "agent-1", "DISMISSED"),
+            ("CASE_CLIENT_MEMORY_SPEECH_STARTED", "agent-1", None),
+            ("CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_READ", "agent-1", None),
+            ("CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED", "system", "DEBRIEF_ANSWERED"),
+            ("CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED", "system", "KEPT_48_HOURS"),
+            # Client Memory's calendar is Case Desk's one connection, so it reuses F4's action.
+            ("CASE_CALENDAR_CONNECTED", "agent-1", None),
+        ]
+        for action, actor, reason in cases:
+            with self.subTest(action=action, reason=reason):
+                item = handler._item_from(
+                    envelope(action=action, actorId=actor, reasonCode=reason, caseId=None)
+                )
+                self.assertEqual(action, item["action"])
+                self.assertEqual(actor, item["actor_id"])
+                self.assertEqual(reason, item.get("reason_code"))
+                self.assertNotIn("case_id", item)
+
+    def test_accepts_client_reminder_actions_from_client_management(self):
+        for action in [
+            "CLIENT_REMINDER_COMPLETED",
+            "CLIENT_REMINDER_SNOOZED",
+            "CLIENT_REMINDER_REOPENED",
+        ]:
+            with self.subTest(action=action):
+                event = envelope(action=action, caseId=None)
+                event["source"] = "crm.client-management"
+                item = handler._item_from(event)
+                self.assertEqual("CLIENT_MANAGEMENT", item["source_service"])
+                self.assertEqual(action, item["action"])
+
     def test_rejects_an_origin_that_is_not_a_code(self):
         for origin in ["ai proposed", "", 7, "A" * 41]:
             with self.subTest(origin=origin):

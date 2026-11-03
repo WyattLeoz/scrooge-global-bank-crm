@@ -81,7 +81,7 @@ An Agent's reminders. Birthdays, ages 55 and 65 and years with the bank are work
 - **Note reminders:** `GET` returns notes on the Agent's own clients with a `remindOn` date in the range (at most 400 days), with the client's name.
 - **What the Agent did:** each reminder has a key naming one occurrence, such as `BIRTHDAY:2026-11-05`, `ANNIVERSARY:2026-11-03`, `CALLBACK:<queue item>` or `NOTE:<note id>`. `PUT` with `DONE`, `SNOOZED` (with a `snoozedUntil` day after today, within a year) or `OPEN` (clears it). `GET` also returns the Agent's states: everything snoozed, and anything changed in the last 400 days.
 - **Who:** Agents only. An Admin gets `403`. Another Agent gets `404` for a client that isn't theirs.
-- **Not audited:** done and snoozed are the Agent's own workflow state, not client data. A note's reminder date is client data and is audited with the note.
+- **Audit:** a change is audited as `REMINDER_COMPLETED` (marked done), `REMINDER_SNOOZED` or `REMINDER_REOPENED` (done or snoozed taken off), published as `CLIENT_REMINDER_COMPLETED`, `CLIENT_REMINDER_SNOOZED` and `CLIENT_REMINDER_REOPENED`. Each carries the client and the Agent, with the reminder key and the before and after state in the encrypted payload. A save that changes nothing is not audited. A note's reminder date is audited with the note. V37 adds them to `audit_event`'s allowed actions.
 
 ## Transaction import
 

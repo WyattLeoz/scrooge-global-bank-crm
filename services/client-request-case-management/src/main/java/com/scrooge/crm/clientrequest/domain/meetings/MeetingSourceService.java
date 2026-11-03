@@ -5,6 +5,7 @@ import com.scrooge.crm.clientrequest.domain.mailbox.CredentialCipherPort;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxAuthorizationPort;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxConnectionService;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
+import com.scrooge.crm.clientrequest.domain.memory.CalendarAccessPort;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
@@ -17,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
  * same cipher as Gmail tokens and never shared between agents.
  */
 @Service
-public class MeetingSourceService {
+public class MeetingSourceService implements CalendarAccessPort {
 
     private final Clock clock;
     private final CredentialCipherPort cipher;
@@ -98,6 +99,7 @@ public class MeetingSourceService {
      * Calendar connection comes first; a Gmail connection made before Calendar had its own consent is still
      * used if it holds the permission.
      */
+    @Override
     @Transactional(noRollbackFor = MeetingSourceException.NotConnected.class)
     public Optional<String> calendarAccessToken(String agentId) {
         if (!calendar.needsGoogleAccess()) {

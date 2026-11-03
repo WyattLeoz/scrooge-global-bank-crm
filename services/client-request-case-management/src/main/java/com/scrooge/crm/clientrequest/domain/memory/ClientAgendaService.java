@@ -1,13 +1,13 @@
 package com.scrooge.crm.clientrequest.domain.memory;
 
+import com.scrooge.crm.clientrequest.domain.AuditOutbox;
+import com.scrooge.crm.clientrequest.domain.AuditOutboxRepository;
 import com.scrooge.crm.clientrequest.domain.ClientContact;
 import com.scrooge.crm.clientrequest.domain.mailbox.ClientDirectoryPort;
-import com.scrooge.crm.clientrequest.domain.mailbox.MailIntakeService;
 import com.scrooge.crm.clientrequest.domain.mailbox.MailboxException;
 import com.scrooge.crm.clientrequest.domain.meetings.CalendarPort;
 import com.scrooge.crm.clientrequest.domain.meetings.CalendarPort.AgendaEvent;
 import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceException;
-import com.scrooge.crm.clientrequest.domain.meetings.MeetingSourceService;
 import com.scrooge.crm.clientrequest.domain.notetaker.MeetingNotetaker;
 import com.scrooge.crm.clientrequest.domain.notetaker.MeetingNotetakerRepository;
 import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerPort;
@@ -26,6 +26,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * The agent's meetings with their own clients, from their own Google Calendar: a brief before each one, and a prompt to
@@ -44,22 +45,26 @@ public class ClientAgendaService {
     static final int MAX_TO_DEBRIEF = 5;
 
     private final ClientDirectoryPort directory;
-    private final MeetingSourceService sources;
+    private final CalendarAccessPort sources;
     private final CalendarPort calendar;
     private final MeetingDebriefRepository debriefs;
     private final NotetakerPort notetaker;
     private final MeetingNotetakerRepository notetakers;
+    private final AuditOutboxRepository audits;
+    private final TransactionOperations transactions;
     private final Clock clock;
 
-    public ClientAgendaService(ClientDirectoryPort directory, MeetingSourceService sources, CalendarPort calendar,
+    public ClientAgendaService(ClientDirectoryPort directory, CalendarAccessPort sources, CalendarPort calendar,
                                MeetingDebriefRepository debriefs, NotetakerPort notetaker, MeetingNotetakerRepository notetakers,
-                               Clock clock) {
+                               AuditOutboxRepository audits, TransactionOperations transactions, Clock clock) {
         this.directory = directory;
         this.sources = sources;
         this.calendar = calendar;
         this.debriefs = debriefs;
         this.notetaker = notetaker;
         this.notetakers = notetakers;
+        this.audits = audits;
+        this.transactions = transactions;
         this.clock = clock;
     }
 
@@ -145,7 +150,7 @@ public class ClientAgendaService {
      */
     public Optional<Joinable> joinable(String agentId, String eventId, String clientId) {
         Instant now = clock.instant();
-        Map<String, ClientContact> byEmail = MailIntakeService.clientsByEmail(directory.myClients());
+        Map<String, ClientContact> byEmail = ClientContact.byEmail(directory.myClients());
         if (byEmail.isEmpty()) {
             return Optional.empty();
         }
@@ -170,7 +175,7 @@ public class ClientAgendaService {
     private Read read(String agentId, Instant now) {
         Map<String, ClientContact> byEmail;
         try {
-            byEmail = MailIntakeService.clientsByEmail(directory.myClients());
+            byEmail = ClientContact.byEmail(directory.myClients());
         } catch (MailboxException.DirectoryUnavailable e) {
             return new Read(Map.of(), List.of(), Agenda.failed(CalendarStatus.UNAVAILABLE,
                 "Your clients could not be read from Client Management. Try again shortly.", notetaker.isEnabled()));
@@ -202,13 +207,20 @@ public class ClientAgendaService {
             .toList();
     }
 
-    /** The agent debriefed a meeting with one client or had nothing to add. The first answer stands. */
+    /**
+     * The agent debriefed a meeting with one client or had nothing to add. The first answer stands, and it is audited in the
+     * same transaction with the client and the outcome only.
+     */
     public void record(String agentId, String eventId, String clientId, MeetingDebrief.Outcome outcome) {
         if (debriefs.existsByAgentIdAndEventIdAndClientId(agentId, eventId, clientId)) {
             return;
         }
+        Instant now = clock.instant();
         try {
-            debriefs.saveAndFlush(new MeetingDebrief(agentId, eventId, clientId, outcome, clock.instant()));
+            transactions.executeWithoutResult(status -> {
+                debriefs.saveAndFlush(new MeetingDebrief(agentId, eventId, clientId, outcome, now));
+                audits.save(AuditOutbox.clientMemoryDebriefAnswered(clientId, agentId, outcome.name(), now));
+            });
         } catch (DataIntegrityViolationException e) {
             // Answered by a request a moment before, as from a double click.
         }

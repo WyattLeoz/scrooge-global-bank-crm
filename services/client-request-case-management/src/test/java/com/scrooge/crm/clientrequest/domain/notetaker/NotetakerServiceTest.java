@@ -149,7 +149,9 @@ class NotetakerServiceTest {
         assertThat(row.purgedAt()).isNull();
         assertThat(row.endedAt()).isNull();
         assertThat(row.consentConfirmedAt()).isEqualTo(NOW);
-        assertThat(audited().action()).isEqualTo("CASE_CLIENT_MEMORY_NOTETAKER_SENT");
+        assertThat(allAudited()).extracting(a -> a.action() + "/" + a.actorId() + "/" + a.reasonCode()).containsExactly(
+            "CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED/system/NOTETAKER_SENT_AGAIN",
+            "CASE_CLIENT_MEMORY_NOTETAKER_SENT/agent-1/null");
     }
 
     @Test
@@ -311,6 +313,12 @@ class NotetakerServiceTest {
         assertThat(transcript.text()).startsWith("WEBVTT\n").contains("<v Amelia>My son starts NS in January.");
         assertThat(row.status()).isEqualTo(MeetingNotetaker.Status.ENDED);
         assertThat(row.endedAt()).isEqualTo(NOW);
+        AuditOutbox audit = audited();
+        assertThat(audit.action()).isEqualTo("CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_READ");
+        assertThat(audit.clientId()).isEqualTo("c-1");
+        assertThat(audit.actorId()).isEqualTo("agent-1");
+        assertThat(audit.caseId()).isNull();
+        assertThat(audit.reasonCode()).isNull();
     }
 
     @Test
@@ -333,6 +341,7 @@ class NotetakerServiceTest {
             .isInstanceOf(NotetakerException.NoTranscript.class).hasMessageContaining("deleted");
 
         verify(notetaker, never()).transcript(anyString());
+        verifyNoInteractions(audits);
     }
 
     @Test
@@ -347,6 +356,7 @@ class NotetakerServiceTest {
         when(notetaker.transcript("41")).thenReturn(List.of(new Line("Amelia", 0, 1, "  ")));
         assertThatThrownBy(() -> service.transcript("agent-1", row.id()))
             .isInstanceOf(NotetakerException.NoTranscript.class).hasMessageContaining("heard nothing");
+        verifyNoInteractions(audits);
     }
 
     @Test
@@ -372,6 +382,12 @@ class NotetakerServiceTest {
 
         assertThat(ended.purgedAt()).isEqualTo(NOW);
         verify(notetakers).save(ended);
+        AuditOutbox audit = audited();
+        assertThat(audit.action()).isEqualTo("CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED");
+        assertThat(audit.actorId()).isEqualTo("system");
+        assertThat(audit.clientId()).isEqualTo("c-1");
+        assertThat(audit.reasonCode()).isEqualTo("DEBRIEF_ANSWERED");
+        assertThat(audit.occurredAt()).isEqualTo(NOW);
 
         MeetingNotetaker live = row("42", BotStatus.IN_CALL);
         when(notetakers.findByAgentIdAndEventId("agent-1", "evt-2")).thenReturn(Optional.of(live));
@@ -397,6 +413,21 @@ class NotetakerServiceTest {
         assertThat(lingering.purgedAt()).isNull();
         assertThat(ended.purgedAt()).isEqualTo(NOW);
         assertThat(leaving.purgedAt()).isNull();
+        // Only the one deleted is audited, by the system.
+        assertThat(audited().reasonCode()).isEqualTo("KEPT_48_HOURS");
+        assertThat(audited().actorId()).isEqualTo("system");
+    }
+
+    @Test
+    void aBotTheAgentTookOutIsDeletedByTheSweepAndAuditedAsStopped() {
+        MeetingNotetaker stopped = row("44", BotStatus.IN_CALL);
+        stopped.stopped(NOW);
+        when(notetakers.findToPurge(any(), any())).thenReturn(List.of(stopped));
+        when(notetaker.purge("44")).thenReturn(true);
+
+        assertThat(service.purgeDue()).isEqualTo(1);
+
+        assertThat(audited().reasonCode()).isEqualTo("NOTETAKER_STOPPED");
     }
 
     @Test
@@ -409,6 +440,13 @@ class NotetakerServiceTest {
         assertThat(service.purgeDue()).isZero();
 
         verify(notetaker, never()).purge(anyString());
+        verifyNoInteractions(audits);
+    }
+
+    private List<AuditOutbox> allAudited() {
+        ArgumentCaptor<AuditOutbox> audit = ArgumentCaptor.forClass(AuditOutbox.class);
+        verify(audits, times(2)).save(audit.capture());
+        return audit.getAllValues();
     }
 
     private AuditOutbox audited() {

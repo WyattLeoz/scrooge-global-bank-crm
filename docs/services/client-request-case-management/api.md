@@ -75,6 +75,7 @@ Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Goo
 - **Who:** Agents only, for their own clients (`403 client-access-denied` otherwise). `409 client-memory-speech-off` when speaking is switched off, and `409 client-memory-needs-model` when the model is.
 - **Language:** `CRM_TRANSCRIPTION_LANGUAGE_CODE`, British English (`en-GB`) by default. Transcribe has no Singapore English.
 - **Permission:** the task role needs `transcribe:StartStreamTranscriptionWebSocket`.
+- **Audit:** `CASE_CLIENT_MEMORY_SPEECH_STARTED` for each session opened, with the client and the Agent. No audio and no words.
 
 **Meetings with clients** (`GET /api/v1/mailbox/client-memory/meetings`). The Agent's meetings with their own clients from their own Google Calendar: a brief before each one, and a prompt to debrief each one that just ended.
 
@@ -91,6 +92,7 @@ Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Goo
 - **Stored:** the Agent, the event id, the client id, the outcome and when, in `client_meeting_debrief` (V18). Nothing else about the meeting.
 - **Who:** Agents only. An answer only hides the Agent's own prompt.
 - **Notetaker:** a notetaker transcript of that meeting is deleted from Vexa when the prompt is answered either way.
+- **Audit:** `CASE_CLIENT_MEMORY_DEBRIEF_ANSWERED` with the client, the Agent and the outcome (`DEBRIEFED` or `DISMISSED`) as the reason code, in the same transaction as the answer. A repeat is not audited again.
 
 ## Notetaker
 
@@ -118,8 +120,10 @@ The AI notetaker joins an Agent's Google Meet call with one of their clients, an
 - **Errors:** `409 notetaker-no-transcript` while the bot is in the call, after it was stopped or deleted, or when it heard nothing. `403 client-access-denied` when the client is no longer the Agent's.
 - The same transcript can be added to one of the client's cases as [meeting notes](#meeting-notes) until it is deleted.
 - **Nothing is stored here:** the text is read from Vexa each time.
+- **Audit:** `CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_READ` with the client and the Agent, each time it is read. None of the text.
+- **Who owns it:** Client Memory owns reading notetaker transcripts. Case Desk's [meeting notes](#meeting-notes) only take one in, as text the Agent adds to a case.
 
-**Deleting transcripts.** A transcript is deleted from Vexa when the Agent answers the debrief prompt, and a sweep every 10 minutes deletes those of stopped bots and of meetings that ended (or bots sent) over 48 hours ago, taking out a bot still in a call first. Deleting waits while Vexa is still finishing a bot.
+**Deleting transcripts.** A transcript is deleted from Vexa when the Agent answers the debrief prompt, and a sweep every 10 minutes deletes those of stopped bots and of meetings that ended (or bots sent) over 48 hours ago, taking out a bot still in a call first. Deleting waits while Vexa is still finishing a bot. Each deletion is audited as `CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED` with the client, the actor `system` (this service did it, even when an Agent's answer set it off) and why as the reason code: `DEBRIEF_ANSWERED`, `NOTETAKER_SENT_AGAIN`, `NOTETAKER_STOPPED` or `KEPT_48_HOURS`.
 
 **Who:** Agents only, for their own bots (`404 notetaker-not-found` otherwise). `503 notetaker-unavailable` when Vexa can't be reached.
 
@@ -241,7 +245,11 @@ Every action below goes to the audit outbox in the same transaction as the chang
 | `CASE_DOCUMENT_READ_REQUESTED` | An attachment is sent to the document reader, by the Agent or by intake (`system`) | |
 | `CASE_DOCUMENT_CHECKED` | The reader's result is applied (`system`) | The outcome as the reason code: `CHECKS_PASSED`, `CHECKS_FAILED`, `CHECKS_INCOMPLETE`, `NO_CHECKLIST_ITEM` or `NOT_READ_<status>` |
 | `CASE_ATTACHMENT_DOWNLOADED` | The Agent downloads an attachment | |
-| `CASE_CLIENT_EMAIL_SENT`, `CASE_CLIENT_MEMORY_READ`, `CASE_CLIENT_MEMORY_NOTETAKER_SENT`, `CASE_CLIENT_MEMORY_NOTETAKER_STOPPED` | See the sections above | |
+| `CASE_CLIENT_EMAIL_SENT`, `CASE_CLIENT_MEMORY_READ`, `CASE_CLIENT_MEMORY_SPEECH_STARTED`, `CASE_CLIENT_MEMORY_NOTETAKER_SENT`, `CASE_CLIENT_MEMORY_NOTETAKER_STOPPED`, `CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_READ` | See the sections above | The client; no case |
+| `CASE_CLIENT_MEMORY_DEBRIEF_ANSWERED` | The Agent answers a debrief prompt | The outcome as the reason code: `DEBRIEFED` or `DISMISSED` |
+| `CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED` | A notetaker transcript is deleted from Vexa (`system`) | Why as the reason code: `DEBRIEF_ANSWERED`, `NOTETAKER_SENT_AGAIN`, `NOTETAKER_STOPPED` or `KEPT_48_HOURS` |
+
+Client Memory connects to Google Calendar through the Agent's one Calendar connection, so connecting or disconnecting it is the `CASE_CALENDAR_CONNECTED` or `CASE_CALENDAR_DISCONNECTED` above, not a Client Memory action.
 
 `origin` and `reason_code` were added to `audit_outbox` in V24, both nullable.
 

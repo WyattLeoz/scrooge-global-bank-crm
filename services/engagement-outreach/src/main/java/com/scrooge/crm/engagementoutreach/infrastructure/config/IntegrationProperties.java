@@ -14,6 +14,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *
  * @param clientId / clientSecret this service's Cognito machine client (client credentials)
  * @param auditKeyId / auditKey AES-256 key (base64) that encrypts audit payloads for the shared audit store
+ * @param caseManagementBaseUrl Smart Case Desk, for the Follow-ups board's cases; optional, and when blank the board
+ *     names cases as unavailable
  */
 @ConfigurationProperties("crm.outreach.integration")
 public record IntegrationProperties(
@@ -28,7 +30,8 @@ public record IntegrationProperties(
         @DefaultValue("user-management/authorization.check") String authorizationScope,
         @DefaultValue("user-management/audit-events.write") String auditScope,
         @DefaultValue("client-management/internal.access") String clientAccessScope,
-        @DefaultValue List<String> allowedPrivateHttpOrigins) {
+        @DefaultValue List<String> allowedPrivateHttpOrigins,
+        String caseManagementBaseUrl) {
 
     @org.springframework.boot.context.properties.bind.ConstructorBinding
     public IntegrationProperties {
@@ -40,19 +43,26 @@ public record IntegrationProperties(
             String clientId, String clientSecret, String legalEntityId, String auditKeyId, String auditKey,
             String authorizationScope, String auditScope, String clientAccessScope) {
         this(userManagementBaseUrl, clientManagementBaseUrl, tokenUri, clientId, clientSecret, legalEntityId,
-                auditKeyId, auditKey, authorizationScope, auditScope, clientAccessScope, List.of());
+                auditKeyId, auditKey, authorizationScope, auditScope, clientAccessScope, List.of(), null);
     }
+
+    /** The services this one may reach over plain HTTP inside the VPC, when a deployment opts in. */
+    static final List<String> PRIVATE_HTTP_ORIGINS = List.of("http://user-management.crm.local:8080",
+            "http://client-management.crm.local:8080", "http://client-request-case-management.crm.local:8080");
 
     /** Fails with every missing or malformed setting named, so a misconfigured deployment can't start. */
     public IntegrationProperties requireComplete() {
         List<String> problems = new ArrayList<>();
         for (String origin : allowedPrivateHttpOrigins) {
-            if (!List.of("http://user-management.crm.local:8080", "http://client-management.crm.local:8080").contains(origin)) {
+            if (!PRIVATE_HTTP_ORIGINS.contains(origin)) {
                 problems.add("allowed-private-http-origins contains an unsupported service origin");
             }
         }
         url(userManagementBaseUrl, "user-management-base-url", true, problems);
         url(clientManagementBaseUrl, "client-management-base-url", true, problems);
+        if (caseManagementBaseUrl != null && !caseManagementBaseUrl.isBlank()) {
+            url(caseManagementBaseUrl, "case-management-base-url", true, problems);
+        }
         url(tokenUri, "token-uri", false, problems);
         text(clientId, "client-id", problems);
         text(clientSecret, "client-secret", problems);

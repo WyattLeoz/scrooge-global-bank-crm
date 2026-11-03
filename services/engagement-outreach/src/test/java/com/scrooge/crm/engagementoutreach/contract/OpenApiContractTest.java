@@ -24,6 +24,9 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
+import com.scrooge.crm.engagementoutreach.api.dto.FollowUpBoardResponse;
+import com.scrooge.crm.engagementoutreach.domain.followup.FollowUpBoard;
+import com.scrooge.crm.engagementoutreach.domain.followup.FollowUpSourcesPort;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
@@ -42,6 +45,8 @@ import tools.jackson.databind.JsonNode;
 class OpenApiContractTest {
 
     private static final String BASE = "/api/v1/outreach";
+    /** The one route outside the outreach base path, which its path item names in its own servers. */
+    private static final String FOLLOW_UPS = "/api/v1/follow-ups";
     private static final Set<String> METHODS = Set.of("get", "post", "put", "delete", "patch");
 
     private static JsonNode document;
@@ -92,6 +97,9 @@ class OpenApiContractTest {
         assertThat(enumValues("Outcome")).isEqualTo(names(Outcome.values()));
         assertThat(enumValues("ClosureReason")).isEqualTo(names(ClosureReason.values()));
         assertThat(enumValues("RuleCode")).isEqualTo(names(RuleCode.values()));
+        assertThat(enumValues("FollowUpSource")).isEqualTo(names(FollowUpSourcesPort.Source.values()));
+        assertThat(enumValues("FollowUpColumn")).isEqualTo(names(FollowUpBoard.Column.values()));
+        assertThat(enumValues("FollowUpKind")).isEqualTo(names(FollowUpBoard.Kind.values()));
         assertThat(schema("QueueItem").get("properties").get("kind").get("enum").get(0).stringValue())
                 .isEqualTo(QueueItem.Kind.CALLBACK.name());
     }
@@ -101,6 +109,10 @@ class OpenApiContractTest {
         assertThat(properties("Attempt")).isEqualTo(components(AttemptResponse.class));
         assertThat(properties("LogAttemptRequest")).isEqualTo(components(LogAttemptRequest.class));
         assertThat(properties("QueueItem")).isEqualTo(components(QueueItem.class));
+        assertThat(properties("FollowUpBoard")).isEqualTo(components(FollowUpBoardResponse.class));
+        assertThat(properties("ClientFollowUp")).isEqualTo(components(FollowUpBoardResponse.Item.class));
+        assertThat(properties("FollowUpReason")).isEqualTo(components(FollowUpBoardResponse.Reason.class));
+        assertThat(properties("OpenClientCase")).isEqualTo(components(FollowUpSourcesPort.OpenCase.class));
         assertThat(properties("AgentSummary")).containsExactly("totals");
         assertThat(schema("AgentSummary").get("properties").get("totals").get("properties").propertyNames())
                 .containsExactlyInAnyOrderElementsOf(components(QueueService.Totals.class));
@@ -138,9 +150,13 @@ class OpenApiContractTest {
 
     private static Set<String> documentedRoutes() {
         Set<String> routes = new TreeSet<>();
-        document.get("paths").properties().forEach(path -> path.getValue().propertyNames().stream()
-                .filter(METHODS::contains)
-                .forEach(method -> routes.add(method.toUpperCase() + " " + path.getKey())));
+        document.get("paths").properties().forEach(path -> {
+            JsonNode servers = path.getValue().get("servers");
+            String base = servers == null ? BASE : servers.get(0).get("url").stringValue();
+            path.getValue().propertyNames().stream()
+                    .filter(METHODS::contains)
+                    .forEach(method -> routes.add(method.toUpperCase() + " " + base + path.getKey()));
+        });
         return routes;
     }
 
@@ -158,9 +174,9 @@ class OpenApiContractTest {
                     continue;
                 }
                 String path = prefix + (mapping.path().length == 0 ? "" : mapping.path()[0]);
-                assertThat(path).as("route outside the outreach base path").startsWith(BASE);
+                assertThat(path.startsWith(BASE) || path.equals(FOLLOW_UPS)).as("route outside the outreach base path: " + path).isTrue();
                 for (var verb : mapping.method()) {
-                    routes.add(verb.name() + " " + path.substring(BASE.length()));
+                    routes.add(verb.name() + " " + path);
                 }
             }
         }

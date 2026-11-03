@@ -3,9 +3,7 @@ package com.scrooge.crm.clientrequest.domain.mailbox;
 import com.scrooge.crm.clientrequest.domain.CaseService;
 import com.scrooge.crm.clientrequest.domain.ClientContact;
 import java.time.Duration;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -165,18 +163,6 @@ public class MailIntakeService {
      * Index by email. An address shared by two clients is left out: a case cannot say which of them wrote.
      */
     public static Map<String, ClientContact> clientsByEmail(List<ClientContact> clients) {
-        Map<String, ClientContact> byEmail = new HashMap<>();
-        Map<String, Boolean> ambiguous = new HashMap<>();
-        for (ClientContact client : clients) {
-            if (client.email() == null || client.email().isBlank()) {
-                continue;
-            }
-            String email = client.email().strip().toLowerCase(Locale.ROOT);
-            if (byEmail.putIfAbsent(email, client) != null) {
-                ambiguous.put(email, true);
-            }
-        }
-        ambiguous.keySet().forEach(byEmail::remove);
-        return byEmail;
+        return ClientContact.byEmail(clients);
     }
 }

@@ -165,5 +165,14 @@ class ClientMemoryServiceTest {
         assertThatThrownBy(() -> service.listen("agent-1", AMELIA.clientId())).isInstanceOf(ClientMemoryException.ModelOff.class);
         assertThat(service.options()).isEqualTo(new ClientMemoryService.Options(false, false));
         verify(speech, times(1)).open();
+
+        // Only the one session opened is audited: the client and the agent, with no audio or words.
+        ArgumentCaptor<AuditOutbox> audit = ArgumentCaptor.forClass(AuditOutbox.class);
+        verify(audits, times(1)).save(audit.capture());
+        assertThat(audit.getValue().action()).isEqualTo("CASE_CLIENT_MEMORY_SPEECH_STARTED");
+        assertThat(audit.getValue().clientId()).isEqualTo(AMELIA.clientId());
+        assertThat(audit.getValue().actorId()).isEqualTo("agent-1");
+        assertThat(audit.getValue().caseId()).isNull();
+        assertThat(audit.getValue().reasonCode()).isNull();
     }
 }

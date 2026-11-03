@@ -71,6 +71,32 @@ paths:
               schema: {$ref: "#/components/schemas/QueueResponse"}
         default: {$ref: "#/components/responses/Problem"}
 
+  /follow-ups:
+    servers:
+      - url: /api/v1
+    get:
+      tags: [Agent]
+      summary: The caller's Follow-ups board, merged from every source
+      description: >
+        Served at /api/v1/follow-ups, outside the outreach base path. The clients the caller should get back to
+        this week, most pressing first, each in the column of their most pressing reason, with their open cases.
+        Reasons are birthdays, ages 55 and 65, the first and every fifth year with the bank, notes and promises
+        with a remind-me day (from Client Management), a check-in three days after a completed case (from Smart
+        Case Desk, left out for a client closed to outreach) and the caller's open callbacks (this service).
+        Client Management and Smart Case Desk are read at once with the caller's own token, each with its own
+        timeouts and circuit breaker. A source that can't be read is listed in `unavailable` and what it would
+        have added is left out: without REMINDERS no client memory reason shows (their done and snoozed state is
+        unknown); without CLIENTS there are no birthdays, milestones, anniversaries, callbacks or check-ins;
+        without CASES there are no check-ins and no open cases.
+      operationId: followUps
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FollowUpBoard"}
+        default: {$ref: "#/components/responses/Problem"}
+
   /clients/{clientId}/attempts:
     parameters:
       - $ref: "#/components/parameters/ClientId"
@@ -270,6 +296,87 @@ components:
         items:
           type: array
           items: {$ref: "#/components/schemas/QueueItem"}
+
+    # --- follow-ups ------------------------------------------------------------------------------
+    FollowUpSource: {type: string, enum: [CLIENTS, REMINDERS, CASES]}
+    FollowUpColumn: {type: string, enum: [OVERDUE, TODAY, WEEK]}
+    FollowUpKind: {type: string, enum: [BIRTHDAY, MILESTONE, ANNIVERSARY, NOTE, PROMISE, CASE_FIXED, CALLBACK]}
+    FollowUpBoard:
+      type: object
+      required: [today, items, openCases, unavailable]
+      properties:
+        today: {type: string, format: date, description: Today in Singapore}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/ClientFollowUp"}
+        openCases:
+          type: array
+          description: Every case still open with the caller, as Smart Case Desk gave them; empty without CASES
+          items: {$ref: "#/components/schemas/OpenClientCase"}
+        unavailable:
+          type: array
+          description: The sources that could not be read
+          items: {$ref: "#/components/schemas/FollowUpSource"}
+    ClientFollowUp:
+      type: object
+      required: [clientId, clientName, column, date, reasons, openCases]
+      properties:
+        clientId: {type: string, format: uuid}
+        clientName: {type: string}
+        column: {$ref: "#/components/schemas/FollowUpColumn"}
+        date: {type: string, format: date, description: The most pressing reason's day}
+        reasons:
+          type: array
+          description: Most pressing first
+          items: {$ref: "#/components/schemas/FollowUpReason"}
+        openCases:
+          type: array
+          items: {$ref: "#/components/schemas/OpenClientCase"}
+    FollowUpReason:
+      type: object
+      description: One reason. Only the fields for its kind are present.
+      required: [id, kind, column, date]
+      properties:
+        id: {type: string, description: '"memory:<reminderKey>" or "callback:<itemId>"'}
+        kind: {$ref: "#/components/schemas/FollowUpKind"}
+        column: {$ref: "#/components/schemas/FollowUpColumn"}
+        date: {type: string, format: date, description: The Singapore day it is due or about}
+        reminderKey: {type: string, description: 'Client memory reasons: the key Client Management keeps done and snoozed under, e.g. BIRTHDAY:2026-11-05'}
+        age: {type: integer, description: BIRTHDAY and MILESTONE only}
+        years: {type: integer, description: ANNIVERSARY only}
+        note:
+          type: object
+          description: NOTE and PROMISE only
+          required: [noteId, clientId, clientName, body, remindOn]
+          properties:
+            noteId: {type: string, format: uuid}
+            clientId: {type: string, format: uuid}
+            clientName: {type: string}
+            body: {type: string}
+            remindOn: {type: string, format: date}
+        completedCase:
+          type: object
+          description: CASE_FIXED only
+          required: [caseNumber, clientRef, clientName, category, completedAt, handedOver]
+          properties:
+            caseNumber: {type: string}
+            clientRef: {type: string}
+            clientName: {type: string}
+            category: {type: string}
+            completedAt: {type: string, format: date-time}
+            handedOver: {type: boolean, description: Completed by the client's previous Agent}
+        callback: {$ref: "#/components/schemas/QueueItem"}
+    OpenClientCase:
+      type: object
+      required: [caseNumber, clientRef, clientName, category, status]
+      properties:
+        caseNumber: {type: string}
+        clientRef: {type: string}
+        clientName: {type: string}
+        category: {type: string}
+        status: {type: string}
+        dueAt: {type: [string, "null"], format: date-time}
+        deadline: {type: [string, "null"], enum: [ON_TRACK, DUE_SOON, OVERDUE, null]}
 
     # --- history -------------------------------------------------------------------------------
     Attempt:

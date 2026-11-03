@@ -27,7 +27,17 @@ export function useActorDirectory() {
   return (actorId: string) => map.get(actorId);
 }
 
+/** Services record their own actions, such as deleting a notetaker transcript, as "system" (or "SYSTEM"). */
+export const isSystemActor = (actorId: string) => actorId.toLowerCase() === 'system';
+
 export function Actor({ actorId, lookup }: { actorId: string; lookup: (id: string) => string | undefined }) {
+  if (isSystemActor(actorId)) {
+    return (
+      <span className="text-[13px] text-ink-secondary" title="Done by the CRM itself, not a person">
+        System
+      </span>
+    );
+  }
   const email = lookup(actorId);
   return email ? (
     <span className="text-[13px] text-ink" title={actorId}>

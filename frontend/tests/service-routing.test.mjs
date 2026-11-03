@@ -15,11 +15,12 @@ const ORIGINS = {
 };
 
 test('outreach requests bypass the consolidated Client Management fallback', () => {
-  for (const pathname of ['/api/v1/outreach', '/api/v1/outreach/me', '/api/v1/outreach/clients/abc/attempts']) {
+  for (const pathname of ['/api/v1/outreach', '/api/v1/outreach/me', '/api/v1/outreach/clients/abc/attempts', '/api/v1/follow-ups']) {
     assert.equal(classifyServicePath(pathname), SERVICE.ENGAGEMENT_OUTREACH);
     assert.equal(resolveServiceOrigin(pathname, ORIGINS), ORIGINS.engagementOutreach);
   }
   assert.equal(classifyServicePath('/api/v1/outreach-export'), SERVICE.CLIENT_MANAGEMENT);
+  assert.equal(classifyServicePath('/api/v1/follow-ups-export'), SERVICE.CLIENT_MANAGEMENT);
 });
 
 test('public identity, staff, audit and password-reset paths go to User Management', () => {

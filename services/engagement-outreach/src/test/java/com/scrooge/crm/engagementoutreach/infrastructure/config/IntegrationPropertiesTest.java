@@ -13,11 +13,28 @@ import org.springframework.boot.context.properties.source.MapConfigurationProper
 class IntegrationPropertiesTest {
     private static final String USER = "http://user-management.crm.local:8080";
     private static final String CLIENT = "http://client-management.crm.local:8080";
+    private static final String CASES = "http://client-request-case-management.crm.local:8080";
 
     private IntegrationProperties properties(String user, String client, String token, List<String> origins) {
+        return properties(user, client, token, origins, null);
+    }
+
+    private IntegrationProperties properties(String user, String client, String token, List<String> origins, String cases) {
         return new IntegrationProperties(user, client, token, "test-client", "test-only-secret", "sg", "test-key",
                 Base64.getEncoder().encodeToString(new byte[32]), "user-management/authorization.check",
-                "user-management/audit-events.write", "client-management/internal.access", origins);
+                "user-management/audit-events.write", "client-management/internal.access", origins, cases);
+    }
+
+    @Test void theCaseServiceIsOptionalAndPrivateHttpToItNeedsItsOwnOrigin() {
+        String token = "https://issuer.example/oauth2/token";
+        assertThatCode(() -> properties(USER, CLIENT, token, List.of(USER, CLIENT), "").requireComplete())
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> properties(USER, CLIENT, token, List.of(USER, CLIENT), CASES).requireComplete())
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("case-management-base-url");
+        assertThatCode(() -> properties(USER, CLIENT, token, List.of(USER, CLIENT, CASES), CASES).requireComplete())
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> properties(USER, CLIENT, token, List.of(USER, CLIENT, "http://cases.crm.local:8080"),
+                "http://cases.crm.local:8080").requireComplete()).isInstanceOf(IllegalStateException.class);
     }
 
     @Test void privateHttpRequiresExplicitExactOrigins() {

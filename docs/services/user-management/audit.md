@@ -19,6 +19,14 @@ When an audit event is missing, follow the event ID through the producer outbox,
 
 The dev Terraform root enables direct publishing for all services. Deploy the infrastructure before the service images. For local development, direct publishing is off by default: User Management keeps its existing DynamoDB adapter, Client Management and Outreach use the HTTP integration, and the Case service retains its audit outbox until a publisher is enabled. Run Lambda checks from `lambdas/audit-ingestion` with `python -m unittest discover -s tests -v`.
 
+## Client Memory and reminders
+
+The audit-ingestion Lambda takes any action matching `^[A-Z][A-Z0-9_]{2,79}$` from an approved source, and the admin API returns the action as recorded, so a new action needs no change here unless it comes through the compatibility endpoint.
+
+- **Case Desk's Client Memory** (`crm.client-request-case-management`): `CASE_CLIENT_MEMORY_DEBRIEF_ANSWERED` (the outcome as the reason code), `CASE_CLIENT_MEMORY_SPEECH_STARTED`, `CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_READ` and `CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED` (actor `system`, why as the reason code). See the [case service audit](../client-request-case-management/api.md#audit-actions).
+- **Reminders** (`crm.client-management`): `CLIENT_REMINDER_COMPLETED`, `CLIENT_REMINDER_SNOOZED` and `CLIENT_REMINDER_REOPENED`. These are client events with an encrypted payload, so the compatibility endpoint's client action list includes them too.
+- **System actor:** an action the CRM took on its own has the actor `system` (or `SYSTEM`), and the Audit pages show it as System rather than as a person.
+
 ## Failed sign-ins
 
 `LOGIN_FAILED` (outcome `FAILED`) records a failed password or TOTP attempt on an existing CRM account. Its only source is Cognito's own user-activity log, which needs the user pool on the Plus feature plan with threat protection in audit-only mode:

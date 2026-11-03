@@ -40,7 +40,7 @@ npm run dev -- --port 5173 --strictPort
 
 Open `http://localhost:5173/sign-in` and use a CRM account.
 
-To keep gateway mode between runs, save those environment settings in `.env.local`. Adjust the URLs to your service ports; Vite otherwise defaults Client Management to port 8082. Optional service targets are `CLIENT_REQUEST_URL` (8085), `LAKE_AGENT_URL` (8090) and `OUTREACH_MANAGEMENT_URL` (8086).
+To keep gateway mode between runs, save those environment settings in `.env.local`. Adjust the URLs to your service ports; Vite otherwise defaults Client Management to port 8082. Optional service targets are `CLIENT_REQUEST_URL` (8085), `LAKE_AGENT_URL` (8090) and `OUTREACH_MANAGEMENT_URL` (8086), which also serves the Follow-ups board at `/api/v1/follow-ups`. Without it the board falls back to reading each source from the browser.
 
 ## Cloud deployment
 

@@ -24,6 +24,7 @@ export default defineConfig(({ command, mode }) => {
   // Specific main service routes must precede the consolidated Client Management fallback.
   const proxy: Record<string, { target: string; changeOrigin: true }> = {
     '^/api/v1/outreach(?:/|[?]|$)': { target: outreach, changeOrigin: true },
+    '^/api/v1/follow-ups(?:/|[?]|$)': { target: outreach, changeOrigin: true },
     '^/api/v1/clients/[^/]+/accounts(?:/|[?]|$)': { target: accountManagement, changeOrigin: true },
     '^/api/v1/accounts(?:/|[?]|$)': { target: accountManagement, changeOrigin: true },
     '^/api/v1/(cases|mailbox)(?:/|[?]|$)': { target: clientRequests, changeOrigin: true },

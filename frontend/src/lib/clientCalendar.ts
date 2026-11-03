@@ -29,6 +29,13 @@ const MILESTONES: Record<number, string> = {
   65: 'CPF LIFE payouts can start',
 };
 
+/** The title of a birthday, milestone or anniversary moment: "Turns 36", "Turns 55 · CPF ...", "5 years with the bank". */
+export function momentTitle(kind: 'BIRTHDAY' | 'MILESTONE' | 'ANNIVERSARY', count: number): string {
+  if (kind === 'ANNIVERSARY') return count === 1 ? '1 year with the bank' : `${count} years with the bank`;
+  const milestone = MILESTONES[count];
+  return milestone ? `Turns ${count} · ${milestone}` : `Turns ${count}`;
+}
+
 const pad = (n: number) => String(n).padStart(2, '0');
 const ymd = (y: number, m: number, d: number) => `${y}-${pad(m)}-${pad(d)}`;
 const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
@@ -76,7 +83,7 @@ export function clientMoments(clients: Client[], from: string, to: string): Mome
           kind: milestone ? 'MILESTONE' : 'BIRTHDAY',
           clientId: c.clientId,
           clientName,
-          title: milestone ? `Turns ${age} · ${milestone}` : `Turns ${age}`,
+          title: momentTitle(milestone ? 'MILESTONE' : 'BIRTHDAY', age),
           href,
         });
       }
@@ -89,7 +96,7 @@ export function clientMoments(clients: Client[], from: string, to: string): Mome
           kind: 'ANNIVERSARY',
           clientId: c.clientId,
           clientName,
-          title: years === 1 ? '1 year with the bank' : `${years} years with the bank`,
+          title: momentTitle('ANNIVERSARY', years),
           href,
         });
       }

@@ -129,12 +129,14 @@ class ClientReminderIT {
     }
 
     @Test
-    void remindersAreMarkedDoneSnoozedOrOpenedAgain() {
+    void remindersAreMarkedDoneSnoozedOrOpenedAgainAndEachChangeIsAudited() {
         UUID clientId = persistClient(AGENT_USER_ID, "mei.ling@example.com", "+6581234567");
         String birthday = "BIRTHDAY:" + TODAY.plusDays(3);
 
         var done = put(clientId, birthday, "{\"status\":\"DONE\"}");
         assertThat(done).hasStatusOk();
+        // Asking for the state it already has changes nothing, so nothing more is audited.
+        assertThat(put(clientId, birthday, "{\"status\":\"DONE\"}")).hasStatusOk();
         assertThat(done).bodyJson().extractingPath("$.status").asString().isEqualTo("DONE");
         assertThat(list(TODAY, TODAY.plusDays(7))).bodyJson().extractingPath("$.states[*].key").asArray().containsExactly(birthday);
 
@@ -148,7 +150,13 @@ class ClientReminderIT {
         assertThat(put(clientId, birthday, "{\"status\":\"OPEN\"}")).hasStatusOk();
         assertThat(list(TODAY, TODAY.plusDays(7))).bodyJson().extractingPath("$.states").asArray().isEmpty();
         assertThat(put(clientId, "birthday;drop", "{\"status\":\"DONE\"}")).hasStatus(HttpStatus.BAD_REQUEST);
-        assertThat(count("audit_event")).isZero();
+        // Opening a reminder with no state changes nothing either.
+        assertThat(put(clientId, birthday, "{\"status\":\"OPEN\"}")).hasStatusOk();
+        assertThat(jdbc.queryForList("SELECT action FROM audit_event ORDER BY occurred_at", String.class))
+            .containsExactly("REMINDER_COMPLETED", "REMINDER_SNOOZED", "REMINDER_REOPENED");
+        assertThat(jdbc.queryForList("SELECT DISTINCT client_id::text || '/' || actor_id FROM audit_event", String.class))
+            .containsExactly(clientId + "/" + AGENT_USER_ID);
+        assertThat(count("audit_outbox")).isEqualTo(3);
     }
 
     @Test

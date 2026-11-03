@@ -143,6 +143,45 @@ public class AuditOutbox {
         return clientMemoryNotetaker("CASE_CLIENT_MEMORY_NOTETAKER_STOPPED", clientId, actorId, occurredAt);
     }
 
+    public static final String CLIENT_MEMORY_DEBRIEF_ANSWERED = "CASE_CLIENT_MEMORY_DEBRIEF_ANSWERED";
+    public static final String CLIENT_MEMORY_SPEECH_STARTED = "CASE_CLIENT_MEMORY_SPEECH_STARTED";
+    public static final String CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_READ = "CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_READ";
+    public static final String CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED = "CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED";
+
+    /**
+     * An agent answered the prompt to debrief a meeting with one of their clients, with {@code DEBRIEFED} or
+     * {@code DISMISSED} (nothing to add) as the reason code. Nothing about the meeting is recorded.
+     */
+    public static AuditOutbox clientMemoryDebriefAnswered(String clientId, String actorId, String outcome, Instant occurredAt) {
+        AuditOutbox event = clientMemoryRead(clientId, actorId, occurredAt);
+        event.action = CLIENT_MEMORY_DEBRIEF_ANSWERED;
+        event.reasonCode = outcome;
+        return event;
+    }
+
+    /** An agent opened a session to speak notes about one of their clients. No audio and no words are recorded. */
+    public static AuditOutbox clientMemorySpeechStarted(String clientId, String actorId, Instant occurredAt) {
+        AuditOutbox event = clientMemoryRead(clientId, actorId, occurredAt);
+        event.action = CLIENT_MEMORY_SPEECH_STARTED;
+        return event;
+    }
+
+    /** An agent read what the AI notetaker heard in a meeting with one of their clients. None of it is recorded. */
+    public static AuditOutbox clientMemoryTranscriptRead(String clientId, String actorId, Instant occurredAt) {
+        return clientMemoryNotetaker(CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_READ, clientId, actorId, occurredAt);
+    }
+
+    /**
+     * This service deleted a notetaker transcript, so the actor is {@link CaseService#SYSTEM_ACTOR}. The reason code says
+     * why: the debrief was answered, the bot was sent again, the agent took it out, or its 48 hours were up.
+     */
+    public static AuditOutbox clientMemoryTranscriptPurged(String clientId, String reasonCode, Instant occurredAt) {
+        AuditOutbox event = clientMemoryNotetaker(CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED, clientId, CaseService.SYSTEM_ACTOR,
+            occurredAt);
+        event.reasonCode = reasonCode;
+        return event;
+    }
+
     private static AuditOutbox clientMemoryNotetaker(String action, String clientId, String actorId, Instant occurredAt) {
         AuditOutbox event = new AuditOutbox();
         event.eventId = UUID.randomUUID();

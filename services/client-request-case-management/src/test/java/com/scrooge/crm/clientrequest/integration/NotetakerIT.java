@@ -93,6 +93,10 @@ class NotetakerIT {
         assertThat(notetakers.purgeDue()).isEqualTo(1);
         assertThat(rows.findById(view.id()).orElseThrow().purgedAt()).isNotNull();
         assertThat(notetakers.purgeDue()).isZero();
+        // The service deleted it, so the system is the actor, with why as the reason.
+        assertThat(jdbc.queryForList("SELECT actor_id || '/' || reason_code FROM audit_outbox WHERE client_id = 'c-1' "
+            + "AND action = 'CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED'", String.class))
+            .containsExactly("system/NOTETAKER_STOPPED");
     }
 
     @Test

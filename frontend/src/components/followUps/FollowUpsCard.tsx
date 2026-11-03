@@ -7,7 +7,7 @@ import { ErrorPanel, Monogram } from '@/components/ui/misc';
 import { Segmented } from '@/components/ui/Tabs';
 import { leavingClass, useDepartures } from '@/components/ui/useDepartures';
 import { COLUMN_LABEL, COLUMNS, type ClientFollowUp, type FollowUpColumn, KIND_LABEL, whenLabel } from '@/lib/followUps';
-import { CallbacksUnavailable } from './CallbacksUnavailable';
+import { CallbacksUnavailable, SourcesUnavailable } from './CallbacksUnavailable';
 import { FollowUpPanel } from './FollowUpPanel';
 import { useFollowUps } from './useFollowUps';
 
@@ -27,7 +27,7 @@ function initialsOf(name: string) {
 
 /** The week's follow-ups on Overview, one tab per due column. Each row opens the follow-up panel. */
 export function FollowUpsCard() {
-  const { today, items, error, loading, callbacksUnavailable, retryCallbacks } = useFollowUps();
+  const { today, items, error, loading, callbacksUnavailable, unavailable, retryCallbacks } = useFollowUps();
   const [chosen, setChosen] = useState<FollowUpColumn | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const count = (column: FollowUpColumn) => items.filter((f) => f.column === column).length;
@@ -65,6 +65,11 @@ export function FollowUpsCard() {
         {callbacksUnavailable && !error && !loading && (
           <div className="px-4 pb-1">
             <CallbacksUnavailable onRetry={retryCallbacks} />
+          </div>
+        )}
+        {unavailable.length > 0 && !error && !loading && (
+          <div className="px-4 pb-1">
+            <SourcesUnavailable missing={unavailable} onRetry={retryCallbacks} />
           </div>
         )}
         {error ? (
