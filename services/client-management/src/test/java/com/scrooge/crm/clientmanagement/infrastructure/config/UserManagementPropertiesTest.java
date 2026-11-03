@@ -56,8 +56,10 @@ class UserManagementPropertiesTest {
 
     @Test
     void timeoutCannotExceedContractMaximum() {
+        assertThatCode(() -> properties("https://user-management.example.internal", Duration.ofSeconds(2)))
+            .doesNotThrowAnyException();
         assertThatIllegalArgumentException()
-            .isThrownBy(() -> properties("https://user-management.example.internal", Duration.ofMillis(251)));
+            .isThrownBy(() -> properties("https://user-management.example.internal", Duration.ofMillis(5001)));
         assertThatIllegalArgumentException()
             .isThrownBy(() -> properties("https://user-management.example.internal", Duration.ZERO));
     }

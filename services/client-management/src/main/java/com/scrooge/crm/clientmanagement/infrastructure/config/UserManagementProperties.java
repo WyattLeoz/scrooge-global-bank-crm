@@ -12,7 +12,7 @@ public record UserManagementProperties(
     URI allowedPrivateHttpBaseUrl
 ) {
 
-    private static final Duration MAXIMUM_TIMEOUT = Duration.ofMillis(250);
+    private static final Duration MAXIMUM_TIMEOUT = Duration.ofSeconds(5);
 
     public UserManagementProperties {
         if (baseUrl == null || !baseUrl.isAbsolute() || baseUrl.getHost() == null
@@ -24,7 +24,7 @@ public record UserManagementProperties(
                 "User Management base URL must be HTTPS, loopback HTTP, or the explicitly allowed private HTTP URL without a path");
         }
         if (timeout == null || timeout.isZero() || timeout.isNegative() || timeout.compareTo(MAXIMUM_TIMEOUT) > 0) {
-            throw new IllegalArgumentException("User Management timeout must be between 1 ms and 250 ms");
+            throw new IllegalArgumentException("User Management timeout must be between 1 ms and 5 s");
         }
         if (legalEntityId == null || legalEntityId.isBlank()) {
             throw new IllegalArgumentException("Legal entity ID is required");
