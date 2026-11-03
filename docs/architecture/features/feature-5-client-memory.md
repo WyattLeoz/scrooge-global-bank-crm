@@ -14,46 +14,11 @@ The numbered steps in the picture follow the main sequence diagram below, "Debri
 
 Every API call first passes the shared token and authorization checks ([S0a](../solution-view.md#s0a-every-api-call)); every audited change goes through the outbox and audit pipeline ([S0b](../solution-view.md#s0b-every-audited-change)). The diagrams below show those as notes.
 
+How to read the pictures: each actor has its own colour and column, and its arrows and labels use that colour. The numbered circles are the steps explained in the table under each picture. A solid arrow is a call, a dashed arrow a reply, and an open arrowhead an event sent without waiting. A tinted IF or ELSE band is a branch, and a yellow box is a note. Click a picture for the sharp SVG; the editable Excalidraw source is beside it ([how to edit](../solution-view.md#sequence-diagrams)).
+
 ### Debrief by speech becomes notes and case proposals
 
-```mermaid
-%% id: f5-debrief-by-speech
-sequenceDiagram
-  autonumber
-  actor Agent as Agent (browser)
-  participant Edge as Edge (CloudFront → ALB)
-  participant Case as Case service (ECS)
-  participant CM as Client Management (ECS)
-  participant Tr as Amazon Transcribe streaming
-  participant Bedrock as Bedrock (Converse)
-  participant Audit as Audit (S0b)
-
-  Agent->>Edge: POST /api/v1/mailbox/client-memory/speech-sessions
-  Edge->>Case: forward /api/v1/mailbox/*
-  Note over Case: token + authorization check (S0a)<br>model and speech must both be on
-  Case->>CM: GET /api/v1/clients/{id} with the Agent's token
-  Note over Case: CASE_CLIENT_MEMORY_SPEECH_STARTED to outbox (S0b)
-  Case-->>Agent: 201 signed wss address, valid 5 min
-  Agent-)Tr: microphone audio, 16 kHz PCM over WebSocket
-  Tr--)Agent: words as they are heard
-  Note over Agent: Agent stops, reads and edits the words<br>nothing is recorded
-  Agent->>Case: POST .../client-memory/readings (via Edge)
-  Note over Case: S0a, text checks, client read again<br>from Client Management
-  Case->>Bedrock: Converse, temperature 0, at most 1500 tokens
-  Bedrock-->>Case: moments, promises, issues as JSON
-  Note over Case: code keeps a quote only if it is word for word<br>in one line, works out the dates<br>an unusable answer is asked for once more
-  alt no usable answer after two tries
-    Case-->>Agent: 503 model unavailable, or 422 could not read
-  else checked suggestions
-    Case-)Audit: CASE_CLIENT_MEMORY_READ, no text
-    Case-->>Agent: 200 moments, promises, issues with quotes
-  end
-  Agent->>Case: POST .../meetings/debriefs DEBRIEFED (from a prompt)
-  Agent->>CM: POST /api/v1/clients/{id}/notes, one per kept item
-  Note over CM: CLIENT_NOTE_ADDED (S0b)
-  Agent->>Case: POST /api/v1/cases for a problem the Agent opens
-  Note over Case: CASE_CREATED (S0b)
-```
+[![Sequence diagram: Debrief by speech becomes notes and case proposals](../diagrams/sequences/f5-debrief-by-speech.png)](../diagrams/sequences/f5-debrief-by-speech.svg)
 
 | Step | What happens | Code |
 |---|---|---|
@@ -64,9 +29,9 @@ sequenceDiagram
 | 5 | The browser opens the address and streams the microphone as 16 kHz 16-bit mono PCM. No audio passes through the CRM. A take stops after 180 seconds. | `frontend/src/lib/dictation.ts#startDictation` · `frontend/src/lib/dictation.ts#MAX_TAKE_SECONDS` |
 | 6 | Transcribe sends the words back as they are heard. When the Agent stops, the words join the editable notes in the dialog. | `frontend/src/lib/dictation.ts#startDictation` · `frontend/src/components/memory/ClientMemoryDialog.tsx#SpeakPanel` |
 | 7 | The browser sends the text as a debrief (or as a transcript, when the Agent pasted or uploaded one) with the meeting day. The service checks the length (10 to 200,000 characters), that the meeting is not in the future or over a year ago, and reads the client again. A transcript with speakers needs the Agent to say which speaker they are. | `frontend/src/api/clientRequests.ts#readMemory` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/ClientMemoryController.java#read` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/ClientMemoryService.java#read` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/TranscriptText.java#MAX_CHARS` |
-| 8 | The service builds the prompt (a long transcript loses part of its middle, up to 60,000 characters) and calls Bedrock's Converse API at temperature 0 with at most 1,500 output tokens. The prompt says the text is untrusted data. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/ClientMemoryChecks.java#prompt` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/ClientMemoryChecks.java#SYSTEM_PROMPT` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/classification/BedrockLanguageModelAdapter.java#complete` |
-| 9 | The model answers with moments, promises and issues. Code keeps at most 8 moments, 5 promises and 3 issues, each only if its quote is word for word in a line of the right speaker, and works out each reminder date. Dispute wording is never left as a general enquiry. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/ClientMemoryChecks.java#check` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/MemoryDates.java` |
-| 10 | An answer that is not usable is asked for once more. If neither try gives a usable answer, the Agent gets 422 (the model answered badly) or 503 (the model could not be reached), and can still type notes on the client's page. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/ClientMemoryService.java#ask` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/error/GlobalExceptionHandler.java#handleClientMemory` |
+| 8 | The service builds the prompt (a long transcript loses part of its middle, up to 60,000 characters) and calls Bedrock's Converse API at temperature 0 with at most 1,500 output tokens. The prompt says the text is untrusted data. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/ClientMemoryChecks.java#prompt` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/ClientMemoryChecks.java#SYSTEM_PROMPT` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/classification/BedrockLanguageModelAdapter.java#ask` |
+| 9 | The model answers with moments, promises and issues. Code keeps at most 8 moments, 5 promises and 3 issues, each only if its quote is word for word in one line (a promise in a line the Agent spoke, an issue in a line the client spoke), and works out each reminder date. Dispute wording is never left as a general enquiry. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/ClientMemoryChecks.java#check` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/MemoryDates.java` |
+| 10 | A call that fails, or an answer that is not usable, is tried once more. If neither try gives a usable answer, the Agent gets 422 (the model answered at least once, badly) or 503 (it never answered), and can still type notes on the client's page. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/ClientMemoryService.java#ask` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/error/GlobalExceptionHandler.java#handleClientMemory` |
 | 11 | The read is audited as `CASE_CLIENT_MEMORY_READ` with the client and the Agent, never the text. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/AuditOutbox.java#clientMemoryRead` |
 | 12 | The browser shows each suggestion with its quote and reminder date, all ticked; the text is not stored by the case service. | `frontend/src/components/memory/ClientMemoryDialog.tsx#ClientMemoryDialog` |
 | 13 | When the dialog was opened from a debrief prompt, the browser marks the meeting debriefed so the prompt goes away. This also deletes any notetaker transcript of it. | `frontend/src/components/memory/MeetingBrief.tsx#DebriefPrompts` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/ClientMemoryController.java#debriefed` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/ClientAgendaService.java#record` |
@@ -77,85 +42,24 @@ sequenceDiagram
 
 Engagement and Outreach puts the board together on the server, from its own callbacks and what Client Management and the case service give the Agent.
 
-```mermaid
-%% id: f5-follow-ups-board
-sequenceDiagram
-  autonumber
-  actor Agent as Agent (browser)
-  participant Edge as Edge (CloudFront → ALB)
-  participant EO as Engagement and Outreach (ECS)
-  participant CM as Client Management (ECS)
-  participant Case as Case service (ECS)
-
-  Agent->>Edge: GET /api/v1/follow-ups
-  Edge->>EO: forwarded
-  Note over EO: token + authorization check (S0a), Agents only
-  par read the sources at once, with the Agent's own token
-    EO->>CM: GET /api/v1/clients, every page
-    CM-->>EO: the Agent's own clients
-  and
-    EO->>CM: GET /api/v1/clients/reminders?from&to
-    CM-->>EO: notes with a remind date, done and snoozed states
-  and
-    EO->>Case: GET /api/v1/cases/by-client
-    Case-->>EO: open and recently completed cases
-  end
-  Note over EO: its own open callbacks and closures,<br>birthdays, ages 55 and 65, years with the bank,<br>notes and promises due, callbacks, check-ins,<br>most pressing first, this week only
-  EO-->>Agent: the board, and any source it could not read in unavailable
-```
+[![Sequence diagram: Follow-ups board](../diagrams/sequences/f5-follow-ups-board.png)](../diagrams/sequences/f5-follow-ups-board.svg)
 
 | Step | What happens | Code |
 |---|---|---|
-| 1–3 | The Follow-ups page and the Overview card ask Engagement & Outreach for the merged board. Only Agents may. | `frontend/src/components/followUps/useFollowUps.ts#useFollowUps` · `frontend/src/api/outreach.ts#followUps` · `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/api/FollowUpController.java#board` |
-| 4–9 | Outreach reads the Agent's clients and reminders from Client Management and their cases from the case service in parallel, with the Agent's own token. Each source has its own timeout, circuit breaker and bulkhead; a 4xx refusal does not open the breaker. | `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/infrastructure/followup/HttpFollowUpSourcesAdapter.java#read` · `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/infrastructure/integration/ResiliencePolicy.java` · `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/api/ClientController.java#listClients` · `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/api/ClientReminderController.java#listReminders` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/CaseController.java#byClient` |
+| 1–2 | The Follow-ups page and the Overview card ask Engagement & Outreach for the merged board. Only Agents may. | `frontend/src/components/followUps/useFollowUps.ts#useFollowUps` · `frontend/src/api/outreach.ts#followUps` · `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/api/FollowUpController.java#board` |
+| 3–8 | Outreach reads the Agent's clients and reminders from Client Management and their cases from the case service in parallel, with the Agent's own token. Each source has its own timeout, circuit breaker and bulkhead; a 4xx refusal does not open the breaker. | `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/infrastructure/followup/HttpFollowUpSourcesAdapter.java#read` · `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/infrastructure/integration/ResiliencePolicy.java` · `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/api/ClientController.java#listClients` · `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/api/ClientReminderController.java#listReminders` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/CaseController.java#byClient` |
 | Notes | It adds its own open callbacks, leaves out check-ins for clients closed to outreach, and builds the list: each client once, with every reason, most pressing first. | `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/domain/followup/FollowUpService.java#board` · `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/domain/followup/FollowUpBoard.java#build` |
-| 10 | The board comes back. A source it could not read is named in `unavailable`, and the page shows the rest with a notice. If the board itself cannot be had, the browser reads each source as it did before, for one release. | `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/api/dto/FollowUpBoardResponse.java` · `frontend/src/lib/followUps.ts#followUpsFromBoard` |
+| 9 | The board comes back. A source it could not read is named in `unavailable`, and the page shows the rest with a notice. If the board itself cannot be had, the browser reads each source as it did before, for one release. | `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/api/dto/FollowUpBoardResponse.java` · `frontend/src/lib/followUps.ts#followUpsFromBoard` |
 
 ### Record a contact
 
-```mermaid
-%% id: f5-record-a-contact
-sequenceDiagram
-  autonumber
-  actor Agent as Agent (browser)
-  participant Case as Case service (ECS)
-  participant Google as Gmail API
-  participant EO as Engagement and Outreach (ECS)
-  participant OD as Outreach database (Aurora)
-  participant CM as Client Management (ECS)
-  participant Audit as Audit (S0b)
-
-  Note over Agent,CM: every call goes through Edge (CloudFront → ALB), token + authorization check (S0a)
-  opt channel is email (behind enable_case_gmail)
-    Agent->>Case: POST /api/v1/mailbox/messages
-    Case->>Google: send from the Agent's own Gmail
-    Case-)Audit: CASE_CLIENT_EMAIL_SENT, no subject or body
-    Case-->>Agent: 201 sent to the client's address
-  end
-  Agent->>EO: POST /api/v1/outreach/clients/{id}/attempts with Idempotency-Key
-  EO->>CM: POST /internal/v1/client-access-decisions RECORD_OUTREACH
-  alt refused or unavailable
-    EO-->>Agent: 404 as if no client, or 503
-  end
-  EO->>OD: lock the client, replay check, 30 a minute per Agent
-  Note over EO: ContactRules.checkLog<br>hard: CLOSED<br>soft: CALLBACK_PENDING, COOLDOWN, ROLLING_LIMIT, DAILY_LIMIT
-  alt hard rule
-    EO-->>Agent: 422 contact-hard-block
-  else soft rules not acknowledged
-    EO-->>Agent: 409 contact-rule-violation, all violations
-    Agent->>EO: POST again with acknowledgedViolations
-  end
-  EO->>OD: attempt, callback or closure, and outbox rows in one transaction
-  EO-->>Agent: 201 result, or 200 for a replayed key
-  EO-)Audit: OUTREACH_ATTEMPT_LOGGED via EventBridge, every 5 s
-  Agent->>CM: PUT /api/v1/clients/{id}/reminders/{key} DONE
-```
+[![Sequence diagram: Record a contact](../diagrams/sequences/f5-record-a-contact.png)](../diagrams/sequences/f5-record-a-contact.svg)
 
 | Step | What happens | Code |
 |---|---|---|
-| 1–4 | For an email follow-up the browser first sends the message from the Agent's own Gmail through the case service, once; a retry reuses the address it was sent to. Gmail is behind `enable_case_gmail`. | `frontend/src/components/followUps/FollowUpPanel.tsx#PanelBody` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/MailboxController.java#send` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/mailbox/ClientEmailService.java#send` |
+| 1–4 | For an email follow-up the browser first sends the message from the Agent's own Gmail through the case service, once; the case service reads the client's address from Client Management with the Agent's token, and a retry reuses the address it was sent to. Gmail is behind `enable_case_gmail`. | `frontend/src/components/followUps/FollowUpPanel.tsx#PanelBody` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/MailboxController.java#send` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/mailbox/ClientEmailService.java#send` |
 | 5 | The browser logs the attempt (outbound, channel, result, note, callback time) with a new idempotency key. | `frontend/src/api/outreach.ts#logAttempt` · `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/api/AttemptController.java#log` |
-| 6–7 | Outreach asks Client Management, with its machine identity, whether this Agent may record outreach for this client. A refusal looks like a missing client (404); no decision is a 503 and nothing is written. | `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/domain/access/ClientAccessService.java#require` · `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/infrastructure/clientmanagement/ClientManagementAccessAdapter.java#allows` · `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/api/ClientAccessDecisionController.java#decide` |
+| 6–7 | Outreach asks Client Management, with its machine identity, whether this Agent may record outreach for this client. A refusal looks like a missing client (404); no decision is a 503 and nothing is written. The panel treats that 404 as no contact history: a plain follow-up still marks its reminders done, but a callback or a do-not-contact is not saved. | `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/domain/access/ClientAccessService.java#require` · `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/infrastructure/clientmanagement/ClientManagementAccessAdapter.java#allows` · `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/api/ClientAccessDecisionController.java#decide` |
 | 8 | In one transaction Outreach takes a Postgres advisory lock on the client, so concurrent logs queue. A key already used returns the stored answer. More than 30 attempts a minute by one Agent is a 429. | `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/domain/attempt/AttemptLoggingService.java#record` · `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/infrastructure/persistence/JdbcClientLockAdapter.java#lockForWrite` |
 | 9–10 | A client closed to outreach is a hard block (422). Soft rules: an open callback, 30 days after "not interested", 4 outbound contacts in 30 days, 1 a day in Singapore time. All soft violations come back together as a 409. An attempt logged over 24 hours late is checked for hard blocks only. | `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/domain/rules/ContactRules.java#checkLog` · `services/engagement-outreach/src/main/resources/application.yml` · `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/api/error/GlobalExceptionHandler.java` |
 | 11 | The panel shows the violations; the Agent acknowledges them and saves again. The codes are stored on the attempt. | `frontend/src/components/followUps/FollowUpPanel.tsx#PanelBody` |
@@ -168,98 +72,21 @@ sequenceDiagram
 
 Reading the Agent's calendar needs the Google sign-in that dev configures only with `enable_case_gmail`.
 
-```mermaid
-%% id: f5-pre-meeting-brief
-sequenceDiagram
-  autonumber
-  actor Agent as Agent (browser)
-  participant Case as Case service (ECS)
-  participant CM as Client Management (ECS)
-  participant Google as Google Calendar API
-  participant EO as Engagement and Outreach (ECS)
-
-  Note over Agent,EO: every call goes through Edge (CloudFront → ALB), token + authorization check (S0a)
-  Agent->>Case: GET /api/v1/mailbox/client-memory/meetings
-  Case->>CM: GET /api/v1/clients, the Agent's clients and emails
-  Note over Case: the Agent's own Google token,<br>refreshed if it has expired
-  Case->>Google: GET calendar/v3/calendars/primary/events, last 48 h to next 7 days
-  Google-->>Case: events with attendees
-  Note over Case: keep events with a client's email as an attendee<br>Meet link kept back from the browser
-  alt Calendar not connected or Google unavailable
-    Case-->>Agent: 200 calendar NOT_CONNECTED or UNAVAILABLE, no meetings
-  else read
-    Case-->>Agent: 200 up to 10 upcoming, up to 5 to debrief
-  end
-  par brief for the meeting's client
-    Agent->>CM: GET /api/v1/clients/{id}/notes
-    CM-->>Agent: notes, pinned facts, remind dates
-  and
-    Agent->>CM: GET /api/v1/clients/reminders
-    CM-->>Agent: reminders marked done
-  and
-    Agent->>Case: GET /api/v1/cases/by-client
-    Case-->>Agent: open cases
-  and
-    Agent->>EO: GET .../clients/{id}/attempts?size=1
-    EO-->>Agent: last contact
-  end
-  Note over Agent: buildBrief by fixed rules, no AI<br>each part shows on its own if a service is down
-```
+[![Sequence diagram: Pre-meeting brief from Google Calendar](../diagrams/sequences/f5-pre-meeting-brief.png)](../diagrams/sequences/f5-pre-meeting-brief.svg)
 
 | Step | What happens | Code |
 |---|---|---|
 | 1 | The Overview page and the client's page read the Agent's meetings with their clients. The same call refreshes the status of any notetaker the Agent sent. | `frontend/src/components/memory/MeetingBrief.tsx#useClientAgenda` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/ClientMemoryController.java#meetings` |
 | 2 | The case service reads the Agent's clients and their email addresses. An address two clients share is left out. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/ClientAgendaService.java#agenda` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/crm/RestClientDirectoryAdapter.java#myClients` |
 | 3–4 | With the Agent's own Google token (a Calendar connection, or the Gmail connection when it has the Calendar scope) it reads the primary calendar once for the whole window. It keeps events with one of the Agent's clients as an attendee; an event with two of them is two meetings. Only the title, times and whether it is on Google Meet are passed on, and nothing is stored. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/meetings/MeetingSourceService.java#calendarAccessToken` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/meetings/GoogleCalendarAdapter.java#agenda` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/ClientAgendaService.java#agenda` |
-| 5–6 | Without a Calendar connection, or with Google down, the answer says so and the lists are empty. Otherwise it returns meetings under way or in the next 7 days, and meetings that ended in the last 48 hours and are not yet debriefed or dismissed. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/ClientAgendaService.java#toDebrief` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/MeetingDebriefRepository.java` |
+| 5–6 | Without a Calendar connection, or with Google or Client Management down, the answer says so and the lists are empty. Otherwise it returns meetings under way or in the next 7 days, and meetings that ended in the last 48 hours and are not yet debriefed or dismissed. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/ClientAgendaService.java#toDebrief` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/MeetingDebriefRepository.java` |
 | 7–14 | For each upcoming meeting the browser reads the client's notes, the Agent's reminder states, open cases and the last contact, and builds the brief: pinned facts, notes and promises due by the meeting day (at most 5), open cases, last contact. A meeting that ended shows a Debrief prompt that opens the main flow. | `frontend/src/components/memory/MeetingBrief.tsx#ClientBrief` · `frontend/src/lib/meetingBrief.ts#buildBrief` · `frontend/src/components/memory/MeetingBrief.tsx#DebriefPrompts` |
 
 ### Notetaker with consent (preview)
 
 The AI notetaker is a preview: `enable_notetaker` is on by default, but it has not yet been tried in a real Google Meet call. It needs the Calendar connection from the flow above.
 
-```mermaid
-%% id: f5-notetaker-with-consent
-sequenceDiagram
-  autonumber
-  actor Agent as Agent (browser)
-  participant Case as Case service (ECS)
-  participant Google as Google Calendar and Meet
-  participant Vexa as Vexa (ECS on EC2, in the VPC)
-  participant NT as notetaker-transcription (ECS)
-  participant Tr as Amazon Transcribe streaming
-  participant Audit as Audit (S0b)
-
-  Note over Agent,Case: preview, behind enable_notetaker<br>calls go through Edge (CloudFront → ALB) and S0a
-  Agent->>Case: POST /api/v1/mailbox/client-memory/notetakers clientAgreed true
-  Case->>Google: read the event again from the Agent's calendar
-  alt no Meet link, more than one client, or over 15 min before start
-    Case-->>Agent: 422 notetaker-not-offered
-  end
-  Case->>Vexa: POST /bots meeting_url, recording off
-  Vexa-)Google: bot joins the Meet call as a guest
-  Case-)Audit: CASE_CLIENT_MEMORY_NOTETAKER_SENT, who confirmed and when
-  Case-->>Agent: 201 notetaker JOINING
-  loop while the call runs, per speaker
-    Vexa->>NT: POST /v1/audio/transcriptions, shared token
-    NT->>Tr: StartStreamTranscription
-    Tr-->>NT: words and times
-    NT-->>Vexa: segments, nothing kept
-  end
-  opt client changes their mind
-    Agent->>Case: DELETE .../notetakers/{id}
-    Case->>Vexa: DELETE /bots/{platform}/{code}
-    Case-)Audit: CASE_CLIENT_MEMORY_NOTETAKER_STOPPED
-  end
-  Agent->>Case: GET .../notetakers/{id}/transcript, after the call
-  Case->>Vexa: GET /transcripts/by-id/{id}
-  Vexa-->>Case: lines with speakers and times
-  Case-->>Agent: WebVTT text and speakers, not stored
-  Note over Agent,Case: the Agent reads it with POST .../readings (main flow)
-  Agent->>Case: POST .../meetings/debriefs
-  Case->>Vexa: DELETE /meetings/{id}, transcript deleted
-  Note over Case,Vexa: NotetakerSweep every 10 min deletes<br>transcripts 48 h after the meeting
-```
+[![Sequence diagram: Notetaker with consent (preview)](../diagrams/sequences/f5-notetaker-with-consent.png)](../diagrams/sequences/f5-notetaker-with-consent.svg)
 
 | Step | What happens | Code |
 |---|---|---|
@@ -270,7 +97,7 @@ sequenceDiagram
 | 7 | The browser shows the bot's status; each read of the meetings refreshes it from Vexa. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/notetaker/NotetakerService.java#refresh` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/notetaker/MeetingNotetaker.java` |
 | 8–11 | During the call Vexa sends each speaker's audio to the transcription service with a shared token. It streams the audio to Amazon Transcribe in `ap-southeast-1` and returns the segments. Its task role may call only `transcribe:StartStreamTranscription`. It stores and logs no audio and no words. | `services/notetaker-transcription/src/main/java/com/scrooge/crm/transcription/api/TranscriptionController.java#transcribe` · `services/notetaker-transcription/src/main/java/com/scrooge/crm/transcription/api/BearerTokenFilter.java` · `services/notetaker-transcription/src/main/java/com/scrooge/crm/transcription/infrastructure/TranscribeStreamingAdapter.java#recognize` · `terraform/environments/dev/notetaker.tf#aws_iam_role_policy` |
 | 12–14 | If the client changes their mind, the Agent takes the bot out. Its transcript is not offered. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/ClientMemoryController.java#stopNotetaker` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/notetaker/NotetakerService.java#stop` |
-| 15–18 | After the call, Debrief with transcript fetches what the bot heard from Vexa, which keeps it in its own `vexa` database on Aurora. The case service turns it into WebVTT text, guesses which speaker is the Agent, and stores nothing. The dialog then reads it as in the main flow. | `frontend/src/components/memory/MeetingBrief.tsx#DebriefPrompts` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/notetaker/NotetakerService.java#transcript` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/notetaker/VexaNotetakerAdapter.java#transcript` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/notetaker/NotetakerTranscripts.java#webVtt` |
+| 15–18 | After the call, Read the transcript on the debrief prompt fetches what the bot heard from Vexa, which keeps it in its own `vexa` database on Aurora. The case service turns it into WebVTT text, guesses which speaker is the Agent, and stores nothing. The dialog then reads it as in the main flow. | `frontend/src/components/memory/MeetingBrief.tsx#DebriefPrompts` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/notetaker/NotetakerService.java#transcript` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/notetaker/VexaNotetakerAdapter.java#transcript` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/notetaker/NotetakerTranscripts.java#webVtt` |
 | 19–20 | Answering the debrief prompt either way deletes the transcript from Vexa. A sweep every 10 minutes deletes the rest 48 hours after the meeting, taking out any bot still in a call first. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/notetaker/NotetakerService.java#release` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/notetaker/NotetakerService.java#purgeDue` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/notetaker/NotetakerSweep.java#purge` |
 
 `enable_notetaker` is on by default: the Vexa host runs in an Auto Scaling group across both zones, the transcription service runs 2 to 6 tasks, and alarms and a dashboard watch them. If the bot dropped out more than 5 minutes before the meeting's end, or Vexa stops answering about it, the Agent is told to upload the call's transcript when they debrief. The notetaker stays a **preview** until one real Google Meet call passes, which needs a person to let the bot in.

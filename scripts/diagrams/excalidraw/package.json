@@ -1,0 +1,17 @@
+{
+  "name": "sequence-diagram-tools",
+  "private": true,
+  "type": "module",
+  "description": "Renders the Excalidraw sequence diagrams in docs/architecture/diagrams/sequences to SVG and PNG",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@excalidraw/utils": "0.1.8",
+    "@resvg/resvg-js": "2.6.2",
+    "fractional-indexing": "3.2.0",
+    "jsdom": "26.1.0",
+    "opentype.js": "1.3.4",
+    "subset-font": "2.4.0"
+  }
+}

@@ -37,41 +37,7 @@ show these as one note instead of repeating them.
 
 Every staff request carries a Cognito access token. The service that receives it checks the token itself against Cognito's signing keys. It then asks User Management, with its own machine token, whether this sign-in may act now. Token claims never grant a CRM role. A denial is 401 or 403. If User Management cannot answer, the request is refused with 503 (fail closed), and the browser is not signed out. User Management makes the same check in-process for its own `/api/**` routes. CloudFront reaches the internal ALB over HTTP through a VPC origin. The ALB uses HTTPS to the task on port 8443. Service-to-service calls to User Management use Cloud Map (`http://user-management.crm.local:8080`) inside the VPC, not the ALB.
 
-```mermaid
-%% id: s0a-every-api-call
-sequenceDiagram
-  autonumber
-  actor Staff as Staff browser
-  participant Edge as Edge (CloudFront + WAF → ALB)
-  participant Svc as CRM service
-  participant Cog as Cognito
-  participant UM as User Management
-  participant DB as User Management Aurora
-  Staff->>Edge: HTTPS request with Cognito access token
-  Edge->>Svc: forward by path, HTTPS to the task on 8443
-  Svc->>Cog: fetch signing keys (JWKS), first use only
-  Cog-->>Svc: public keys, cached by the service
-  Note over Svc: signature, expiry, issuer,<br>token_use = access, allowed client_id,<br>sub + origin_jti + auth_time, route scope
-  alt token invalid or route scope missing
-    Svc-->>Staff: 401 bad token, 403 missing scope
-  else token accepted
-    Svc->>Cog: client_credentials for its own machine token
-    Cog-->>Svc: machine token with authorization.check scope, reused until near expiry
-    Svc->>UM: POST /internal/v1/authorization-checks<br>machine token + subject, originJti, authTime
-    Note over UM: machine client and<br>user-management/authorization.check scope required
-    UM->>DB: read role, account status, sign-in session
-    DB-->>UM: current committed state
-    alt granted
-      UM-->>Svc: 200 granted, userId, role, ACTIVE
-      Svc-->>Staff: 2xx if the route's role rule passes, else 403
-    else not granted
-      UM-->>Svc: 200 granted false, denialReason
-      Svc-->>Staff: 401 for a SESSION_ reason, otherwise 403
-    else unreachable, timeout, non-2xx or no machine token
-      Svc-->>Staff: 503, fail closed, never a sign-out
-    end
-  end
-```
+[![Sequence diagram: S0a: every API call](diagrams/sequences/s0a-every-api-call.png)](diagrams/sequences/s0a-every-api-call.svg)
 
 | Step | What happens | Code |
 |---|---|---|
@@ -100,51 +66,7 @@ How each service does it:
 
 User Management, Client Management, the case service and Engagement & Outreach all write audit records the same way. The business change and an outbox row commit in one database transaction. A scheduled dispatcher in the same service later publishes the row to the shared EventBridge bus. EventBridge routes it to an SQS queue. The `audit-ingestion` Lambda validates the record and appends it to the DynamoDB audit table, create-only. Admins read the table through User Management. Denials and failed checks have no business change to join, so they commit in their own transaction (`appendWithoutBusinessChange`, `AuthorizationAuditRecorder`). No service in dev writes audit straight to EventBridge or DynamoDB from the request path. The older HTTP route, User Management `POST /internal/v1/audit-events`, is kept for rollback only. Ask the Lake publishes to the same bus from its own state table rather than an outbox (table below).
 
-```mermaid
-%% id: s0b-every-audited-change
-sequenceDiagram
-  autonumber
-  participant Svc as CRM service and its dispatcher
-  participant SDB as Service database (Aurora)
-  participant EB as EventBridge bus scrooge-crm-dev-events
-  participant Q as SQS scrooge-crm-dev-audit
-  participant DLQ as Dead-letter queues
-  participant L as audit-ingestion Lambda
-  participant DDB as DynamoDB scrooge-crm-dev-audit
-  participant UM as User Management
-  actor Admin
-  Svc->>SDB: business change and outbox row, one transaction
-  SDB-->>Svc: both commit, or both roll back
-  loop dispatcher, every few seconds
-    Svc->>SDB: claim pending outbox rows
-    Svc->>EB: PutEvents, source crm.service-name, CRM Audit Event
-    alt accepted
-      Svc->>SDB: mark row delivered
-    else rejected or unreachable
-      Svc->>SDB: keep row, retry later with backoff
-    end
-  end
-  EB-)Q: rule scrooge-crm-dev-audit matches source and detail-type
-  alt EventBridge cannot deliver to the queue
-    EB-)DLQ: scrooge-crm-dev-audit-routing-dlq
-  end
-  Q-)L: batch of up to 100, 5 concurrent at most
-  Note over L: allow-list: detail-type, the five sources,<br>detail fields, schema 1, action format,<br>outcome, content digest recomputed
-  L->>DDB: PutItem only if event_id does not exist
-  alt event_id already stored
-    L->>DDB: GetItem, compare content digest
-    Note over L: same digest is a duplicate, success<br>different digest is a failure
-  end
-  alt invalid record or write failed
-    L-->>Q: batchItemFailures, only that message returns
-    Q-)DLQ: after 5 receives, scrooge-crm-dev-audit-dlq
-  end
-  Admin->>UM: GET /api/v1/audit-events
-  Note over UM: token + authorization check (S0a)<br>View audit events permission
-  UM->>DDB: Query index audit-list-by-occurred-at
-  DDB-->>UM: newest events first
-  UM-->>Admin: page of audit events
-```
+[![Sequence diagram: S0b: every audited change](diagrams/sequences/s0b-every-audited-change.png)](diagrams/sequences/s0b-every-audited-change.svg)
 
 | Step | What happens | Code |
 |---|---|---|
@@ -319,7 +241,8 @@ account but not a bank's production system.
 
 ## Keeping the diagrams true
 
-The drawings are generated; edit the model, not the `.drawio` files.
+The AWS drawings are generated; edit the model, not the `.drawio` files. The sequence diagrams are the reverse: the
+`.excalidraw` files are the source and are edited directly (see below).
 
 - `scripts/diagrams/solution_model.py` holds D0; `feature_views.py` and `system_views.py` place D0's elements
   in D1 to D9.
@@ -328,9 +251,39 @@ The drawings are generated; edit the model, not the `.drawio` files.
 - A change that an open pull request brings is modelled with `planned_in_pr`, `removed_in_pr`,
   `gate_removed_in_pr` or `label_after`, keyed by the branch's short name. It is drawn only once that key is in
   `MERGED` in `solution_model.py`; until then the element table above gains a column naming the pull request.
-- `python3 scripts/diagrams/sequences.py --render` checks the sequence diagrams' code references and renders
-  them to [diagrams/sequences/](diagrams/sequences/) (needs Node.js for mermaid-cli).
-- `python3 -m unittest discover -s scripts/diagrams/tests` runs in CI. It fails when an element names
-  Terraform that does not exist, a view's numbers stop matching its sequence diagram, a cited file or symbol
-  disappears, D9's jobs differ from the workflows, a committed `.drawio` is stale, or a relative link or image in
-  these pages is broken.
+- `python3 -m unittest discover -s scripts/diagrams/tests` runs in CI (after `npm ci` in
+  `scripts/diagrams/excalidraw`). It fails when an element names Terraform that does not exist, a view's numbers
+  stop matching its sequence diagram, a cited file or symbol disappears, D9's jobs differ from the workflows, a
+  committed `.drawio` is stale, a sequence diagram's SVG or PNG is not what its `.excalidraw` source renders to,
+  or a relative link or image in these pages is broken.
+
+### Sequence diagrams
+
+The sequence diagrams are drawn by hand in [Excalidraw](https://excalidraw.com), not generated from text, so they
+can be laid out for the reader. Each has three files in [diagrams/sequences/](diagrams/sequences/):
+`<id>.excalidraw` is the source, and `<id>.svg` and `<id>.png` are exported from it. A page shows the PNG, linked
+to the SVG (which stays sharp when zoomed), with the table of steps and code under it.
+
+How a picture is drawn: one coloured column per actor, and the arrows and their labels take the colour of the actor
+that sends them. A numbered circle on each arrow is the step number in the table below the picture. A solid arrow
+is a call, a dashed arrow a reply, an open arrowhead an event sent without waiting. A tinted band marked IF, ELSE,
+LOOP, AT THE SAME TIME or AND is a branch; the bands of one decision sit directly above each other. A yellow box is
+a note. Long diagrams repeat the actors at the bottom.
+
+To change a diagram:
+
+1. Open `<id>.excalidraw` at excalidraw.com (Open, or drag the file in) or in the Excalidraw editor of your IDE,
+   edit it and save it back to the same file. Keep every step as a circle with its number in it, numbered
+   `1` to `n` without gaps, and keep the rows of the table under the picture in step with it.
+2. `python3 scripts/diagrams/sequences.py --render` exports the SVG and PNG (it runs `npm ci` in
+   `scripts/diagrams/excalidraw` first; needs Node.js 22 or later). Commit all three files.
+3. `python3 scripts/diagrams/sequences.py` checks without Node.js: each picture has its source, its numbering is
+   complete, its SVG and PNG were exported from the current source (each records the SHA-256 of the file it came
+   from), the table explains every step and none that does not exist, and every `path#symbol` in the tables
+   exists. `--check-render` also renders each source again and compares it with the committed SVG.
+
+To add a diagram, draw it in Excalidraw, or start from an outline: `node scaffold.mjs outline.json <id>.excalidraw`
+in `scripts/diagrams/excalidraw` lays out actors, numbered steps, branches and notes (the outline format is
+described at the top of `sequence.mjs`) and the result is then edited by hand. Add the picture to a page as
+`[![Sequence diagram: <title>](../diagrams/sequences/<id>.png)](../diagrams/sequences/<id>.svg)`, with a table of
+`Step | What happens | Code` under it.
