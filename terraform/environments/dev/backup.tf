@@ -1,8 +1,9 @@
 # AWS Backup: every 12 hours, the Aurora cluster, the audit table and the documents bucket are backed up to a
-# vault in this region, and each recovery point is copied to a vault in var.backup_region. This sets the
-# recovery point objective (12 h) in docs/cloud/disaster-recovery.md. Aurora's own automated backups
-# (point-in-time restore, var.aurora_backup_retention_days) and the audit table's PITR cover mistakes inside
-# the region; these copies cover losing the region.
+# vault in this region. With var.enable_cross_region_backup, each recovery point is also copied to a vault in
+# var.backup_region; that is off here, because the account's service control policy allows only
+# ap-southeast-1, so nothing covers losing the region (docs/cloud/disaster-recovery.md). Aurora's own automated
+# backups (point-in-time restore, var.aurora_backup_retention_days) and the audit table's PITR cover mistakes
+# inside the region.
 #
 # Both vaults use var.backup_force_destroy, so destroying dev deletes their recovery points too.
 

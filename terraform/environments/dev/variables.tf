@@ -74,9 +74,9 @@ variable "aurora_restore_snapshot" {
 }
 
 variable "enable_cross_region_backup" {
-  description = "Copy each AWS Backup recovery point to a vault in backup_region, for a rebuild after a regional outage."
+  description = "Copy each AWS Backup recovery point to a vault in backup_region, for a rebuild after a regional outage. Off: the course account's service control policy denies every region but ap-southeast-1, so the copy vault cannot be created there. Turn on only in an account whose policy allows backup_region."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "backup_region" {
@@ -254,4 +254,10 @@ variable "legal_entity_id" {
     condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9-]{0,63}$", var.legal_entity_id))
     error_message = "legal_entity_id is 1 to 64 letters, digits or hyphens, starting with a letter or digit (the database columns hold 64)."
   }
+}
+
+variable "enable_waf_logging" {
+  description = "Log the CloudFront web ACL's blocked and counted requests to aws-waf-logs-<name> in us-east-1. Off: the course account's service control policy denies CloudWatch Logs in us-east-1, through which every WAF log destination is delivered."
+  type        = bool
+  default     = false
 }

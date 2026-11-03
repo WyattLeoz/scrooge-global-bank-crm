@@ -15,9 +15,9 @@ output "waf" {
   value = {
     rules            = [for rule in sort([for item in aws_wafv2_web_acl.main.rule : format("%03d %s", item.priority, item.name)]) : substr(rule, 4, -1)]
     managed_groups   = sort([for item in aws_wafv2_web_acl.main.rule : one(item.statement[0].managed_rule_group_statement).name if length(item.statement[0].managed_rule_group_statement) > 0])
-    log_group        = aws_cloudwatch_log_group.waf.name
+    log_group        = one(aws_cloudwatch_log_group.waf[*].name)
     redacted_headers = local.waf_redacted_headers
     count_only       = { for item in aws_wafv2_web_acl.main.rule : item.name => sort([for override in one(item.statement[0].managed_rule_group_statement).rule_action_override : override.name]) if length(item.statement[0].managed_rule_group_statement) > 0 }
-    logged_actions   = sort([for condition in one(one(aws_wafv2_web_acl_logging_configuration.main.logging_filter).filter).condition : one(condition.action_condition).action])
+    logged_actions   = sort(flatten([for logging in aws_wafv2_web_acl_logging_configuration.main : [for condition in one(one(logging.logging_filter).filter).condition : one(condition.action_condition).action]]))
   }
 }

@@ -2,6 +2,8 @@
 
 How dev survives each kind of failure, how long recovery takes, and how to restore data. The targets are the brief's: **RTO 12 hours, RPO 12 hours**. Terraform is in `terraform/environments/dev` (`backup.tf`, `modules/aurora`); the GitHub workflows are in [cloud operations](operations.md).
 
+**This account can use only ap-southeast-1.** The course AWS Organization's service control policy denies every other region (AWS Backup in ap-southeast-2 was refused on the first apply). So there is no copy of the data outside Singapore, and losing the region cannot be recovered within this account. Every target below except the region row is met inside ap-southeast-1.
+
 ## Targets by failure
 
 | Failure | What happens | Recovery | RTO | RPO |
@@ -13,13 +15,13 @@ How dev survives each kind of failure, how long recovery takes, and how to resto
 | Valkey primary fails | ElastiCache promotes the replica (Multi-AZ, automatic failover). Transaction pages read Aurora meanwhile. | Automatic | About a minute | Cache only; rebuilt from Aurora |
 | Vexa's notetaker host fails, or its AZ | The ASG's EC2 health check replaces the host in either AZ; ECS starts Vexa after pulling its 2.3 GB image. A bot in a call is lost; the Agent is told to upload the call's transcript, and what the bot heard is still offered. | Automatic | Estimated 10–15 min, not measured | What the bot heard after the host died |
 | Data deleted or corrupted by mistake | Aurora point-in-time restore (any second in the last 7 days), audit table PITR (35 days), documents bucket versions and AWS Backup recovery points. | Manual, [below](#restore-data-in-this-region) | Hours | Seconds (Aurora, audit table); 12 h for a whole-bucket restore |
-| Singapore region lost | Nothing in ap-southeast-1 answers. Every 12 hours AWS Backup copies the Aurora cluster, the audit table and the documents bucket to a vault in ap-southeast-2. | Manual rebuild, [below](#rebuild-in-another-region) | 12 h target, not yet rehearsed | 12 h |
+| Singapore region lost | Nothing in ap-southeast-1 answers, and no backup exists elsewhere: the account's policy allows no other region. | None in this account. Production would run in an account whose policy allows a second region, set `enable_cross_region_backup`, and rebuild as [below](#rebuild-in-another-region). | Not met in this account (12 h with the copy, not rehearsed) | Not met in this account (12 h with the copy) |
 
-The 12-hour RPO comes from the AWS Backup schedule (`cron(0 0/12 * * ? *)`); each recovery point and its copy are kept 7 days. Inside the region, Aurora's own backups (`aurora_backup_retention_days`, 7) and DynamoDB PITR give much finer recovery.
+The AWS Backup schedule is every 12 hours (`cron(0 0/12 * * ? *)`), and each recovery point is kept 7 days. Inside the region, Aurora's own backups (`aurora_backup_retention_days`, 7) and DynamoDB PITR give much finer recovery.
 
 ## Backups
 
-| Data | In-region | Copy in ap-southeast-2 |
+| Data | In-region | Copy in ap-southeast-2 (only with `enable_cross_region_backup`, off here) |
 | --- | --- | --- |
 | Aurora cluster (all service databases) | Automated backups for 7 days, PITR to the second; AWS Backup every 12 h | AWS Backup copy, 7 days |
 | Audit table (DynamoDB) | PITR, 35 days; AWS Backup every 12 h | AWS Backup copy, 7 days |
@@ -27,14 +29,14 @@ The 12-hour RPO comes from the AWS Backup schedule (`cron(0 0/12 * * ? *)`); eac
 | Valkey | None: a cache, rebuilt from Aurora | – |
 | Lake (S3 Tables) | None: rebuilt by the next export | – |
 
-Vaults: `scrooge-crm-dev-backup` (ap-southeast-1, main key) and `scrooge-crm-dev-backup-copy` (ap-southeast-2, its own key). To see the last jobs:
+Vault: `scrooge-crm-dev-backup` (ap-southeast-1, main key). With `enable_cross_region_backup` on, also `scrooge-crm-dev-backup-copy` (ap-southeast-2, its own key). To see the last jobs:
 
 ```sh
 aws backup list-backup-jobs --by-backup-vault-name scrooge-crm-dev-backup --region ap-southeast-1 --max-results 10
 aws backup list-copy-jobs --region ap-southeast-1 --max-results 10
 ```
 
-Dev stays destroyable: `aurora_deletion_protection` and `aurora_final_snapshot` are off, and `backup_force_destroy` lets destroy delete both vaults with their recovery points. A production deployment sets the first two to `true` and the third to `false`. `enable_cross_region_backup = false` drops the copy, its vault and its key.
+Dev stays destroyable: `aurora_deletion_protection` and `aurora_final_snapshot` are off, and `backup_force_destroy` lets destroy delete both vaults with their recovery points. A production deployment sets the first two to `true` and the third to `false`. `enable_cross_region_backup` is `false` by default because of the account's region policy; `true` adds the copy, its vault and its key in `backup_region`, for an account that allows that region. Turning it off after the ap-southeast-2 key was made schedules that key's deletion (7 days).
 
 ## Restore data in this region
 
@@ -70,9 +72,11 @@ The live table is append-only (see [centralized audit](../services/user-manageme
 
 ## Rebuild in another region
 
+**Not possible in this account:** its service control policy denies ap-southeast-2 and every region but ap-southeast-1, and with `enable_cross_region_backup` off there are no copies to restore. These steps are what a production deployment would follow, in an account whose policy allows a second region and with `enable_cross_region_backup` on beforehand.
+
 Used only if ap-southeast-1 is unavailable for longer than the RTO allows. The root accepts `aws_region = "ap-southeast-2"` with AZs `ap-southeast-2a` and `ap-southeast-2b`, and then sends its own backup copies back to ap-southeast-1 (`backup_region`).
 
-Not in place yet, so a real rebuild needs these first (each an approved change):
+Besides the copies, a rebuild needs these first (each an approved change):
 
 - **State.** The state bucket is in ap-southeast-1. Create one in ap-southeast-2 and initialise with `terraform init -reconfigure -backend-config=bucket=<new bucket> -backend-config=region=ap-southeast-2`.
 - **Images.** ECR repositories are in ap-southeast-1 (foundation) with no cross-region replication. Rebuild and push the images to repositories in ap-southeast-2, or add replication to foundation beforehand.

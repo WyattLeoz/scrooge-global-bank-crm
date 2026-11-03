@@ -109,6 +109,8 @@ module "api_edge" {
   providers  = { aws = aws, aws.edge = aws.edge }
   name       = local.name
   alb_origin = module.internal_alb.origin
+  # Off: this account's service control policy denies CloudWatch Logs in us-east-1.
+  enable_waf_logging = var.enable_waf_logging
   frontend_bucket = {
     id                          = aws_s3_bucket.private["frontend"].id
     arn                         = aws_s3_bucket.private["frontend"].arn

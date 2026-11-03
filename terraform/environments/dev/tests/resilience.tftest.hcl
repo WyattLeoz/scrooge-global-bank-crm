@@ -16,8 +16,11 @@ mock_provider "aws" {
   alias = "edge"
 }
 
-run "backups_every_12_hours_with_a_copy_in_sydney" {
+run "backups_every_12_hours_with_a_copy_in_sydney_where_allowed" {
   command = plan
+  variables {
+    enable_cross_region_backup = true
+  }
   override_resource {
     target          = aws_backup_vault.copy[0]
     override_during = plan
@@ -50,7 +53,7 @@ run "dev_defaults_allow_destroy" {
   command = plan
   assert {
     condition = (!module.aurora.configuration.deletion_protection && module.aurora.configuration.skip_final_snapshot
-      && aws_backup_vault.main.force_destroy && aws_backup_vault.copy[0].force_destroy
+      && aws_backup_vault.main.force_destroy
     && aws_s3_bucket.documents.force_destroy && !aws_dynamodb_table.audit.deletion_protection_enabled)
     error_message = "Dev must stay destroyable: no Aurora or audit-table deletion protection, no final snapshot, and vaults and buckets that empty themselves."
   }
@@ -63,6 +66,7 @@ run "production_settings_keep_the_data" {
     aurora_final_snapshot        = true
     aurora_backup_retention_days = 35
     backup_force_destroy         = false
+    enable_cross_region_backup   = true
   }
   assert {
     condition = (module.aurora.configuration.deletion_protection && !module.aurora.configuration.skip_final_snapshot
@@ -72,14 +76,13 @@ run "production_settings_keep_the_data" {
   }
 }
 
-run "cross_region_copy_can_be_switched_off" {
+# The account's service control policy denies every region but ap-southeast-1, so by default nothing is made
+# outside it.
+run "no_copy_outside_the_region_by_default" {
   command = plan
-  variables {
-    enable_cross_region_backup = false
-  }
   assert {
     condition     = length(aws_backup_vault.copy) == 0 && length(aws_kms_key.backup_copy) == 0 && length(one(aws_backup_plan.main.rule).copy_action) == 0
-    error_message = "Without the cross-region copy there is no second vault, key or copy rule."
+    error_message = "By default there is no second vault, key or copy rule outside ap-southeast-1."
   }
 }
 
@@ -94,9 +97,10 @@ run "reject_short_aurora_retention" {
 run "rebuild_in_sydney" {
   command = plan
   variables {
-    aws_region         = "ap-southeast-2"
-    availability_zones = ["ap-southeast-2a", "ap-southeast-2b"]
-    backup_region      = "ap-southeast-1"
+    aws_region                 = "ap-southeast-2"
+    availability_zones         = ["ap-southeast-2a", "ap-southeast-2b"]
+    backup_region              = "ap-southeast-1"
+    enable_cross_region_backup = true
   }
   assert {
     condition     = length(module.network.application_subnet_ids) == 2 && aws_backup_vault.copy[0].region == "ap-southeast-1"
@@ -357,21 +361,35 @@ run "failed_sign_in_batches_are_kept" {
   }
 }
 
-run "waf_blocks_bad_reputation_and_injection_and_logs_without_tokens" {
+run "waf_blocks_bad_reputation_and_injection" {
   command = plan
   assert {
     condition = (tolist(module.api_edge.waf.rules) == tolist(["ip-reputation", "common", "known-bad-inputs", "sql-injection", "rate"])
-      && tolist(module.api_edge.waf.managed_groups) == tolist(["AWSManagedRulesAmazonIpReputationList", "AWSManagedRulesCommonRuleSet", "AWSManagedRulesKnownBadInputsRuleSet", "AWSManagedRulesSQLiRuleSet"])
-      && startswith(module.api_edge.waf.log_group, "aws-waf-logs-")
-      && contains(module.api_edge.waf.redacted_headers, "authorization")
-    && tolist(module.api_edge.waf.logged_actions) == tolist(["BLOCK", "COUNT"]))
-    error_message = "The web ACL has the reputation, common, bad-input, SQL injection and rate rules, and logs blocked and counted requests to aws-waf-logs-* with Authorization redacted."
+    && tolist(module.api_edge.waf.managed_groups) == tolist(["AWSManagedRulesAmazonIpReputationList", "AWSManagedRulesCommonRuleSet", "AWSManagedRulesKnownBadInputsRuleSet", "AWSManagedRulesSQLiRuleSet"]))
+    error_message = "The web ACL has the reputation, common, bad-input, SQL injection and rate rules."
   }
   assert {
     condition = (tolist(module.api_edge.waf.count_only["sql-injection"]) == tolist(["SQLiExtendedPatterns_BODY", "SQLi_BODY"])
       && tolist(module.api_edge.waf.count_only["common"]) == tolist(["SizeRestrictions_BODY"])
     && length(module.api_edge.waf.count_only["known-bad-inputs"]) == 0 && length(module.api_edge.waf.count_only["ip-reputation"]) == 0)
-    error_message = "Only the body-inspecting rules count instead of block (SQL injection in bodies and the body-size rule), so uploads pass and are logged."
+    error_message = "Only the body-inspecting rules count instead of block (SQL injection in bodies and the body-size rule), so uploads pass."
+  }
+  assert {
+    condition     = module.api_edge.waf.log_group == null && length(module.api_edge.waf.logged_actions) == 0
+    error_message = "WAF logging is off by default: the account's service control policy denies CloudWatch Logs in us-east-1."
+  }
+}
+
+run "waf_logs_without_tokens_where_allowed" {
+  command = plan
+  variables {
+    enable_waf_logging = true
+  }
+  assert {
+    condition = (startswith(module.api_edge.waf.log_group, "aws-waf-logs-")
+      && contains(module.api_edge.waf.redacted_headers, "authorization")
+    && tolist(module.api_edge.waf.logged_actions) == tolist(["BLOCK", "COUNT"]))
+    error_message = "With logging on, blocked and counted requests go to aws-waf-logs-* with Authorization redacted."
   }
 }
 

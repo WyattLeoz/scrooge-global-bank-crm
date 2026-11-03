@@ -258,19 +258,23 @@ resource "aws_wafv2_web_acl" "main" {
 
 }
 
-# Requests the web ACL blocked or counted, for 30 days. The log group is in us-east-1 with the web ACL, as
-# CloudFront-scope logging requires, and its name must start with aws-waf-logs-. Allowed requests are not
-# logged. Sign-in tokens and cookies are redacted before WAF writes the record.
+# With var.enable_waf_logging: requests the web ACL blocked or counted, for 30 days. The log group is in
+# us-east-1 with the web ACL, as CloudFront-scope logging requires, and its name must start with
+# aws-waf-logs-. Allowed requests are not logged. Sign-in tokens and cookies are redacted before WAF writes
+# the record. Every destination (CloudWatch Logs, S3, Firehose) is delivered through CloudWatch Logs in
+# us-east-1, which some accounts' service control policies deny.
 resource "aws_cloudwatch_log_group" "waf" {
+  count             = var.enable_waf_logging ? 1 : 0
   provider          = aws.edge
   name              = "aws-waf-logs-${var.name}"
   retention_in_days = 30
 }
 
 resource "aws_wafv2_web_acl_logging_configuration" "main" {
+  count                   = var.enable_waf_logging ? 1 : 0
   provider                = aws.edge
   resource_arn            = aws_wafv2_web_acl.main.arn
-  log_destination_configs = [aws_cloudwatch_log_group.waf.arn]
+  log_destination_configs = [aws_cloudwatch_log_group.waf[0].arn]
   dynamic "redacted_fields" {
     for_each = local.waf_redacted_headers
     content {
