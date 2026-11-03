@@ -91,6 +91,10 @@ public class RequestCase {
     @Column(name = "merged_into_id")
     private UUID mergedIntoId;
 
+    // When the client was erased and their data on the case blanked (V28). Written only by the erasure, never through here.
+    @Column(name = "client_erased_at", insertable = false, updatable = false)
+    private Instant clientErasedAt;
+
     @Version
     private Long version;
 
@@ -327,6 +331,11 @@ public class RequestCase {
 
     public UUID mergedIntoId() {
         return mergedIntoId;
+    }
+
+    /** Null unless the client was erased; the case then holds placeholders instead of their name, email and words. */
+    public Instant clientErasedAt() {
+        return clientErasedAt;
     }
 
     public Long version() {

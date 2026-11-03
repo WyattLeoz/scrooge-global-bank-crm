@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import grounding, lake
+from . import ai_metrics, grounding, lake
 from .tables import TABLES
 
 # Kimi K3 answered the hard questions best of the models this account can call (Claude and other
@@ -108,6 +108,8 @@ READ_ONLY = re.compile(r"(?is)^\s*(select|with|describe)\b")
 RECHECK = ("Before this answer goes to the Admin: no query returned {numbers}. Run a query that returns "
            "{them}, or leave {them} out. Then write the whole answer again from the start, with its Follow-ups line, "
            "as the Admin will read it: do not mention this check or any earlier figure.")
+# What run_sql's own checks refuse, as against SQL DuckDB could not run: a model turn whose SQL they refuse is "blocked".
+REFUSED = {"Send one statement at a time.", "Only SELECT (or DESCRIBE) queries are allowed.", PROFILE_REFUSAL}
 
 
 @dataclass
@@ -335,7 +337,7 @@ def _within(call, seconds):
 
 
 def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None, profile=None, on_step=None, examples=(),
-        keep_reasoning=False, deadline=None, wrap_up_seconds=WRAP_UP_SECONDS):
+        keep_reasoning=False, deadline=None, wrap_up_seconds=WRAP_UP_SECONDS, metered=True):
     """Runs the tool loop. `converse(**request)` is a Bedrock Converse call (a boto3 client's .converse).
 
     `history` is earlier (question, answer) pairs in this conversation, so "and by agent?" makes sense.
@@ -345,7 +347,8 @@ def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None, profi
     questions like this one (examples.similar). The model's earlier reasoning is not sent back on later calls
     unless `keep_reasoning`: it halved input tokens with no change in accuracy (AWS advises the same for Kimi K3).
     With a `deadline` (seconds), the last call that fits is told to answer from what it has, and a call still
-    running at the deadline is abandoned, so an answer always comes back in time.
+    running at the deadline is abandoned, so an answer always comes back in time. Each model call writes one
+    metric line (ai_metrics) unless not `metered`.
     """
     answer = Answer("")
     started = time.monotonic()
@@ -359,15 +362,20 @@ def ask(question, duck, converse, model=MODEL, history=(), sql_cache=None, profi
         answer.text = f"Please ask a shorter question (at most {MAX_QUESTION_CHARS} characters)."
         answer.flags.append("question too long")
         return answer
+    calls = ai_metrics.Calls("lake-agent" if metered else None, model)
     try:
         return _ask(question, duck, converse, model, history, sql_cache, profile, examples, keep_reasoning, deadline,
-                    wrap_up_seconds, answer, record, started)
+                    wrap_up_seconds, answer, record, started, calls)
+    except BaseException:
+        calls.close("fallback")
+        raise
     finally:
+        calls.close()
         answer.seconds = time.monotonic() - started
 
 
 def _ask(question, duck, converse, model, history, sql_cache, profile, examples, keep_reasoning, deadline, wrap_up_seconds,
-         answer, record, started):
+         answer, record, started, calls):
     messages = []
     for earlier_question, earlier_answer in list(history)[-3:]:
         messages += [{"role": "user", "content": [{"text": earlier_question[:MAX_QUESTION_CHARS]}]},
@@ -391,7 +399,7 @@ def _ask(question, duck, converse, model, history, sql_cache, profile, examples,
                    "toolConfig": {"tools": TOOLS}, "inferenceConfig": settings}
         called = time.monotonic()
         try:
-            response = converse(**request) if left is None else _within(lambda: converse(**request), left)
+            response = calls.send(lambda: converse(**request) if left is None else _within(lambda: converse(**request), left))
         except CallTimeout:
             answer.timings.append({"kind": "model", "s": round(time.monotonic() - called, 2), "timedOut": True})
             return out_of_time(answer)
@@ -419,6 +427,7 @@ def _ask(question, duck, converse, model, history, sql_cache, profile, examples,
                 them = "it" if len(unchecked) == 1 else "them"
                 messages.append({"role": "user", "content": [{"text": RECHECK.format(numbers=numbers, them=them)}]})
                 record(kind="check", text="Checking its numbers against the data")
+                calls.block()
                 continue
             answer.unchecked = unchecked
             answer.text, found = redact(text)
@@ -443,6 +452,8 @@ def _ask(question, duck, converse, model, history, sql_cache, profile, examples,
                 record(kind="query", text=label, rows=len(rows))
                 payload, status = {"columns": columns, "rows": [[_plain(v) for v in row] for row in rows]}, "success"
             except ValueError as error:
+                if str(error) in REFUSED:
+                    calls.block()
                 if str(error) == PROFILE_REFUSAL:
                     answer.flags.append("refused a result that profiled individual clients")
                 answer.timings.append({"kind": "query", "s": round(time.monotonic() - ran, 3), "rows": 0, "ok": False})

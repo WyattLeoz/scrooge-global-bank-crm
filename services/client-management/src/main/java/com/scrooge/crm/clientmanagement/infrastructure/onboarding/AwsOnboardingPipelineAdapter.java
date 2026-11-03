@@ -25,7 +25,11 @@ import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3ClientBuilder;
+import software.amazon.awssdk.services.s3.model.Delete;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.ListObjectVersionsResponse;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
@@ -154,6 +158,37 @@ public class AwsOnboardingPipelineAdapter implements OnboardingStoragePort, Onbo
             }
         }
         return "https://" + properties.bucket() + ".s3." + properties.region() + ".amazonaws.com/" + key + "?token=dummy";
+    }
+
+    @Override
+    public void deleteAll(String prefix) {
+        if (prefix == null || prefix.isBlank() || !prefix.endsWith("/")) {
+            throw new IllegalArgumentException("a folder prefix ending in / is required");
+        }
+        dummyStorage.keySet().removeIf(key -> key.startsWith(prefix));
+        if (s3 == null) {
+            return;
+        }
+        String keyMarker = null;
+        String versionMarker = null;
+        do {
+            String key = keyMarker;
+            String version = versionMarker;
+            ListObjectVersionsResponse page = s3.listObjectVersions(r -> r.bucket(properties.bucket())
+                .prefix(prefix).keyMarker(key).versionIdMarker(version));
+            List<ObjectIdentifier> objects = new ArrayList<>();
+            page.versions().forEach(v -> objects.add(ObjectIdentifier.builder().key(v.key()).versionId(v.versionId()).build()));
+            page.deleteMarkers().forEach(m -> objects.add(ObjectIdentifier.builder().key(m.key()).versionId(m.versionId()).build()));
+            if (!objects.isEmpty()) {
+                DeleteObjectsResponse deleted = s3.deleteObjects(r -> r.bucket(properties.bucket())
+                    .delete(Delete.builder().objects(objects).quiet(true).build()));
+                if (deleted.hasErrors() && !deleted.errors().isEmpty()) {
+                    throw new IllegalStateException("S3 refused to delete " + deleted.errors().size() + " object versions");
+                }
+            }
+            keyMarker = Boolean.TRUE.equals(page.isTruncated()) ? page.nextKeyMarker() : null;
+            versionMarker = Boolean.TRUE.equals(page.isTruncated()) ? page.nextVersionIdMarker() : null;
+        } while (keyMarker != null);
     }
 
     @Override

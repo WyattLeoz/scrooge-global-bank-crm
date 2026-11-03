@@ -11,6 +11,10 @@ import com.scrooge.crm.clientmanagement.domain.security.AuthorizationFailureReas
 import com.scrooge.crm.clientmanagement.domain.security.CurrentUserAuthorizationPort;
 import com.scrooge.crm.clientmanagement.domain.security.UserAccountStatus;
 import com.scrooge.crm.clientmanagement.domain.security.UserRole;
+import com.scrooge.crm.clientmanagement.infrastructure.resilience.CircuitBreakerConfiguration;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.net.http.HttpTimeoutException;
 import java.time.Instant;
 import java.util.UUID;
@@ -28,13 +32,27 @@ public class UserManagementAuthorizationAdapter implements CurrentUserAuthorizat
     static final String CLIENT_REGISTRATION_ID = "user-management";
     static final String MACHINE_PRINCIPAL = "client-management-service";
     private final RestClient restClient;
+    private final CircuitBreaker breaker;
 
-    public UserManagementAuthorizationAdapter(@Qualifier("userManagementRestClient") RestClient restClient) {
+    public UserManagementAuthorizationAdapter(
+        @Qualifier("userManagementRestClient") RestClient restClient,
+        CircuitBreakerRegistry breakers
+    ) {
         this.restClient = restClient;
+        this.breaker = breakers.circuitBreaker(CircuitBreakerConfiguration.USER_MANAGEMENT);
     }
 
+    /** An open breaker fails at once, without calling User Management, and the caller turns it into 503. */
     @Override
     public AuthorizationDecision check(AuthorizationCheck check) {
+        try {
+            return breaker.executeSupplier(() -> request(check));
+        } catch (CallNotPermittedException exception) {
+            throw new AuthorizationDependencyException(AuthorizationFailureReason.DEPENDENCY_UNAVAILABLE, exception);
+        }
+    }
+
+    private AuthorizationDecision request(AuthorizationCheck check) {
         try {
             AuthorizationCheckResponse response = restClient.post()
                 .uri("/internal/v1/authorization-checks")

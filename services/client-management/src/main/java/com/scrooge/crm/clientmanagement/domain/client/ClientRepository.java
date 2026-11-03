@@ -33,6 +33,10 @@ public interface ClientRepository extends JpaRepository<Client, UUID>, JpaSpecif
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Client> findWithLockByClientId(UUID clientId);
 
+    /** Any lifecycle, soft-deleted included: erasure applies to deleted clients too. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Client> findWithLockByLegalEntityIdAndClientId(String legalEntityId, UUID clientId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Client> findWithLockByLegalEntityIdAndOwningAgentIdAndClientIdAndLifecycleNot(
         String legalEntityId,

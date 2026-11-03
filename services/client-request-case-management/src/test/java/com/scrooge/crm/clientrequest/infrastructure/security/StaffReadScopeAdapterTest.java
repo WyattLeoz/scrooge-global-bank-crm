@@ -3,7 +3,13 @@ package com.scrooge.crm.clientrequest.infrastructure.security;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
+import com.scrooge.crm.clientrequest.domain.DependencyUnavailableException;
+import com.scrooge.crm.clientrequest.infrastructure.resilience.CircuitBreakerConfiguration;
+import com.scrooge.crm.clientrequest.infrastructure.resilience.CircuitBreakerProperties;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.util.Set;
+import org.springframework.test.web.client.ExpectedCount;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -19,7 +25,9 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 class StaffReadScopeAdapterTest {
     private final RestClient.Builder builder = RestClient.builder();
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-    private final StaffReadScopeAdapter scope = new StaffReadScopeAdapter(builder.build(), "https://clients.test");
+    private final CircuitBreakerRegistry breakers = CircuitBreakerConfiguration.registry(
+        new CircuitBreakerProperties(4, 4, 50, java.time.Duration.ofMinutes(5), 1));
+    private final StaffReadScopeAdapter scope = new StaffReadScopeAdapter(builder.build(), "https://clients.test", breakers);
     @AfterEach void clear() { SecurityContextHolder.clearContext(); RequestContextHolder.resetRequestAttributes(); }
     @Test void theCallersUserIdIsReadFromTheCurrentRequestOnly() {
         assertThat(scope.userId()).isEmpty();
@@ -60,5 +68,40 @@ class StaffReadScopeAdapterTest {
             assertThat(scope.isAdministratorCaller()).as(role).isEqualTo(!"AGENT".equals(role));
             assertThat(scope.isAdministrator()).as("reads stay GET-only").isFalse();
         }
+    }
+
+    @Test void repeatedFailuresOpenTheBreakerAndAdministratorReadsAre503WithoutCallingClientManagement() {
+        asAdministrator();
+        String client = "00000000-0000-0000-0000-000000000001";
+        server.expect(ExpectedCount.times(4), requestTo("https://clients.test/api/v1/clients/" + client)).andRespond(withServerError());
+        for (int i = 0; i < 4; i++) {
+            assertThatThrownBy(() -> scope.canReadClient(client)).isInstanceOf(DependencyUnavailableException.class);
+        }
+        assertThat(breakers.circuitBreaker(CircuitBreakerConfiguration.CLIENT_MANAGEMENT).getState())
+            .isEqualTo(CircuitBreaker.State.OPEN);
+
+        // Neither call reaches the mock server, which expects no more requests.
+        assertThatThrownBy(() -> scope.canReadClient(client)).isInstanceOf(DependencyUnavailableException.class);
+        assertThatThrownBy(scope::clientIds).isInstanceOf(DependencyUnavailableException.class);
+        server.verify();
+    }
+
+    @Test void deniedReadsAreAnswersAndDoNotOpenTheBreaker() {
+        asAdministrator();
+        String client = "00000000-0000-0000-0000-000000000002";
+        server.expect(ExpectedCount.times(6), requestTo("https://clients.test/api/v1/clients/" + client)).andRespond(withStatus(
+            org.springframework.http.HttpStatus.FORBIDDEN));
+        for (int i = 0; i < 6; i++) assertThat(scope.canReadClient(client)).isFalse();
+        assertThat(breakers.circuitBreaker(CircuitBreakerConfiguration.CLIENT_MANAGEMENT).getState())
+            .isEqualTo(CircuitBreaker.State.CLOSED);
+        server.verify();
+    }
+
+    private static void asAdministrator() {
+        var request = new MockHttpServletRequest("GET", "/api/v1/cases");
+        request.setAttribute(StaffReadGuard.ROLE, "ADMIN");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(
+            Jwt.withTokenValue("original").header("alg", "RS256").subject("admin-sub").build()));
     }
 }

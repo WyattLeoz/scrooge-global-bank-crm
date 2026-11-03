@@ -5,6 +5,7 @@ import com.scrooge.crm.clientrequest.domain.AuditOutboxRepository;
 import com.scrooge.crm.clientrequest.domain.CaseAccessDeniedException;
 import com.scrooge.crm.clientrequest.domain.CaseValidationException;
 import com.scrooge.crm.clientrequest.domain.ClientContact;
+import com.scrooge.crm.clientrequest.domain.classification.AiFeature;
 import com.scrooge.crm.clientrequest.domain.classification.LanguageModelPort;
 import com.scrooge.crm.clientrequest.domain.mailbox.ClientDirectoryPort;
 import java.time.Clock;
@@ -134,15 +135,16 @@ public class ClientMemoryService {
                                          LocalDate meeting, LocalDate today, boolean timed) {
         boolean answered = false;
         for (int attempt = 0; attempt < 2; attempt++) {
-            String answer;
+            Optional<ClientMemoryChecks.Found> found;
             try {
-                answer = model.complete(ClientMemoryChecks.SYSTEM_PROMPT, prompt.text(), ClientMemoryChecks.MAX_TOKENS, TEMPERATURE);
+                found = model.ask(AiFeature.CLIENT_MEMORY, ClientMemoryChecks.SYSTEM_PROMPT, prompt.text(),
+                    ClientMemoryChecks.MAX_TOKENS, TEMPERATURE,
+                    answer -> ClientMemoryChecks.check(answer, parsed, agent, meeting, today, timed));
             } catch (RuntimeException e) {
                 log.warn("Client memory reading with {} failed: {}", model.modelId(), e.getClass().getSimpleName());
                 continue;
             }
             answered = true;
-            Optional<ClientMemoryChecks.Found> found = ClientMemoryChecks.check(answer, parsed, agent, meeting, today, timed);
             if (found.isPresent()) {
                 return found.get();
             }

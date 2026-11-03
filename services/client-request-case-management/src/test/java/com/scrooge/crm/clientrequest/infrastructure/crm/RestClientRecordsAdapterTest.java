@@ -39,7 +39,7 @@ class RestClientRecordsAdapterTest {
 
     RestClientRecordsAdapter adapter(String localIdentity) {
         return new RestClientRecordsAdapter(builder.build(), new CrmProperties("https://clients.test"),
-            new ClientManagementCredentials(localIdentity));
+            new ClientManagementCredentials(localIdentity), io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry.ofDefaults());
     }
 
     @AfterEach

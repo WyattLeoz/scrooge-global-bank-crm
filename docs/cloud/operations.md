@@ -24,7 +24,7 @@ Merging to `main` triggers **Build & Deploy**. `test/terraform-test` is also sup
 - **Running:** publish artifacts and deploy automatically.
 - **Paused or absent:** publish artifacts without starting dev. Use Resume for paused dev or Apply for first startup.
 - **Versioning:** applications, migrations, database-tools, simulator and frontend have independent revisions. Unchanged published artifacts are reused. Shared build-tool/workflow changes can rebuild all images.
-- **Scanning:** Trivy runs in CI only. CD builds separate release images without repeating the scan.
+- **Scanning:** Trivy, Semgrep and Checkov run in CI only; see [security scanning](../conventions/development-workflow.md#ci-and-delivery). CD builds separate release images without repeating the scan. The ZAP baseline against dev is a manual workflow.
 
 CD records `releases/<branch>/latest.json` in the frontend artifact bucket after required artifacts are available. Failed builds leave the previous publication selected; older reruns cannot replace a newer one.
 
@@ -94,6 +94,19 @@ WAF request logging is off in dev (`enable_waf_logging = false`). Logs for a Clo
 ## Gmail intake queue
 
 With `enable_case_gmail` on, each new client email waits on `scrooge-crm-dev-case-intake` until the case service sorts it ([Gmail intake](../services/client-request-case-management/README.md#gmail-intake)). `scrooge-crm-dev-case-intake-age` fires when emails have waited over 15 minutes: no task is taking them, so check the case service is running and its log for `case-intake queue could not be read`. `scrooge-crm-dev-case-intake-dead-letter` fires when an email failed five times and no case was opened for it: read the case service log for `could not be sorted`, fix the cause, then redrive the dead-letter queue to the main queue in the SQS console. Redriving is safe; an email already made into a case is skipped. Messages hold only the agent and Gmail's message id.
+
+## AI metrics
+
+Every Amazon Bedrock call writes one metric line in CloudWatch [Embedded Metric Format](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch_Embedded_Metric_Format_Specification.html) to its component's stdout, and CloudWatch Logs extracts the metrics from it. The line is the whole log event, not part of a formatted log message, which is what extraction needs: the ECS `awslogs` driver and Lambda's text log format send each stdout line as one event. No agent, SDK or header is needed. The writers are the case service's [`AiMetricLines`](../../services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/classification/AiMetricLines.java) and `ai_metrics.py` in the [document reader](../../lambdas/document-reader/reader/ai_metrics.py) and the [lake exporter](../../services/lake-exporter/lake_exporter/ai_metrics.py).
+
+- **Namespace** `CRM/AI`. `Calls` (always 1) by `feature` and `outcome`, and by `outcome` alone. `Latency` (ms, only when a request was sent), `InputTokens` and `OutputTokens` (when Bedrock reports usage) by `feature` and `model`. These dimension sets are kept small so the number of custom metrics stays at a few dozen.
+- **Features:** `classification`, `reply-draft`, `name-change`, `client-memory`, `meeting-facts`, `priority-rules` (case service), `document-reading` (document reader), `lake-agent` (one line per model turn) and `lake-judge` (the nightly online review). Eval runs write no lines.
+- **Outcomes:** `ok` means the answer was used. `blocked` means the model answered but the code's checks on its output refused it, such as JSON that isn't the asked-for shape, a reply that claims an outcome, or SQL that isn't read-only. `timeout` and `throttled` are what they say. `fallback` is any other failure, an open circuit breaker included; the feature then takes its non-AI path, or answers 503 where it has none.
+- **What a line holds:** only the feature, the model id and the outcome, besides the numbers. It never holds a prompt, an answer, SQL, a question or an id.
+- **Dashboard** `scrooge-crm-dev-ai` ([ai-metrics.tf](../../terraform/environments/dev/ai-metrics.tf)): calls by outcome, the fallback rate, latency p50 and p90 by feature, tokens by feature, and calls by feature and outcome.
+- **Alarm** `scrooge-crm-dev-ai-fallback-rate` goes to the alarms topic when more than 20% of calls failed (`timeout`, `throttled` or `fallback`) in each of three 5-minute periods in a row. Blocked answers don't count: the model was reached. With no calls there is no data, which is not breaching, so a paused dev stays quiet. When it fires, look at the dashboard to see which feature and outcome, then at that component's log. Throttling means a Bedrock quota; `fallback` with no latency means an open breaker.
+
+The SDK's own retries inside one call (botocore's in Python) count as one call, and their time is in its latency.
 
 ## Load balancer to service HTTPS
 

@@ -26,6 +26,8 @@ final class LiveUserAuthorizationFilter extends OncePerRequestFilter {
 
     private static final String USER_INITIATED_HEADER = "X-CRM-User-Initiated";
 
+    /** The one client change an Admin makes (GDPR erasure); every other client mutation is an Agent's. */
+    private static final Pattern CLIENT_ERASURE = Pattern.compile("^/api/v1/clients/[^/]+/erasure$");
     private static final Pattern CLIENT_TRANSACTIONS =
         Pattern.compile("^/api/v1/clients/([^/]+)/transactions$");
     private static final Pattern ACCOUNT_TRANSACTIONS =
@@ -68,7 +70,11 @@ final class LiveUserAuthorizationFilter extends OncePerRequestFilter {
         try {
             boolean reassignment = "POST".equals(request.getMethod()) &&
                 (request.getContextPath() + "/api/v1/client-reassignments").equals(request.getRequestURI());
+            boolean erasure = "POST".equals(request.getMethod()) && CLIENT_ERASURE.matcher(
+                request.getRequestURI().substring(request.getContextPath().length())).matches();
             Actor actor = reassignment ? authorization.authorizeReassignment(identity,
+                "true".equalsIgnoreCase(request.getHeader(USER_INITIATED_HEADER)),
+                CorrelationIdFilter.correlationId(request)) : erasure ? authorization.authorizeErasure(identity,
                 "true".equalsIgnoreCase(request.getHeader(USER_INITIATED_HEADER)),
                 CorrelationIdFilter.correlationId(request)) : authorization.authorizeApiRequest(
                 identity,

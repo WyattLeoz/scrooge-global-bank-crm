@@ -247,7 +247,8 @@ Every action below goes to the audit outbox in the same transaction as the chang
 | `CASE_ATTACHMENT_DOWNLOADED` | The Agent downloads an attachment | |
 | `CASE_CLIENT_EMAIL_SENT`, `CASE_CLIENT_MEMORY_READ`, `CASE_CLIENT_MEMORY_SPEECH_STARTED`, `CASE_CLIENT_MEMORY_NOTETAKER_SENT`, `CASE_CLIENT_MEMORY_NOTETAKER_STOPPED`, `CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_READ` | See the sections above | The client; no case |
 | `CASE_CLIENT_MEMORY_DEBRIEF_ANSWERED` | The Agent answers a debrief prompt | The outcome as the reason code: `DEBRIEFED` or `DISMISSED` |
-| `CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED` | A notetaker transcript is deleted from Vexa (`system`) | Why as the reason code: `DEBRIEF_ANSWERED`, `NOTETAKER_SENT_AGAIN`, `NOTETAKER_STOPPED` or `KEPT_48_HOURS` |
+| `CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED` | A notetaker transcript is deleted from Vexa (`system`) | Why as the reason code: `DEBRIEF_ANSWERED`, `NOTETAKER_SENT_AGAIN`, `NOTETAKER_STOPPED`, `KEPT_48_HOURS` or `CLIENT_ERASED` |
+| `CASE_CLIENT_DATA_ERASED` | The client's data here was [erased](README.md#client-erasure) (`system`), once per client however often the event arrives | The client only; no case |
 
 Client Memory connects to Google Calendar through the Agent's one Calendar connection, so connecting or disconnecting it is the `CASE_CALENDAR_CONNECTED` or `CASE_CALENDAR_DISCONNECTED` above, not a Client Memory action.
 
@@ -267,3 +268,16 @@ Client Memory connects to Google Calendar through the Agent's one Calendar conne
 - The `local` header sign-in has no user id, so it gets one made from the `X-Agent-Id` value (a name-based UUID). The same header always reaches the same cases.
 
 Client ownership and legal-entity restrictions apply to case access; see the [product overview](../../../README.md#client-requests-case-service).
+
+## Circuit breakers
+
+Calls to the three dependencies go through one Resilience4j circuit breaker each, shared by every caller of that dependency. Calls keep their own timeouts (3 s for User Management, 3 s connect and 5 to 15 s read for Client Management, `CRM_CLASSIFICATION_TIMEOUT_SECONDS` for Bedrock), and a timeout counts as a failure. A breaker opens when half of the last 20 calls failed, judged once at least 10 were made. It then stays open for 30 s, failing each call at once without sending it, and afterwards lets 3 calls through to decide whether to close. A 4xx from User Management or Client Management is an answer and doesn't count.
+
+| Breaker | Calls | While it is open |
+| --- | --- | --- |
+| `user-management` | the authorization check on every `/api/**` request | `503`, never allowed and never a sign-out. A denial from User Management doesn't open it. |
+| `client-management` | Admin client scope (`StaffReadScopeAdapter`) | `503` `dependency-unavailable`. A client never becomes visible by default. Any other failure to get this answer is `503` too. |
+| `client-management` | the Agent's clients, records, profile updates and client owners | the same as Client Management being down: `502` `client-management-unavailable` or `client-directory-unavailable`, or a draft reply without the client's records |
+| `bedrock` | every model call (classification, reply drafts, new-name reading, client memory, meeting facts, priority rules) | the feature's non-AI path: keyword rules, the standard reply, no new name ("can't tell"). Client memory and meeting notes answer `503`, as when the model is down. Drafting priority rules has no non-AI draft, so it answers `503` `dependency-unavailable`. |
+
+Settings live under `crm.client-request.circuit-breakers` (`CRM_CIRCUIT_BREAKER_SLIDING_WINDOW`, `_MINIMUM_CALLS`, `_FAILURE_RATE_PERCENT`, `_OPEN_FOR`, `_HALF_OPEN_CALLS`).

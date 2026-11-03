@@ -14,4 +14,15 @@ Report commands actually run, skipped coverage and unavailable dependencies. Do 
 
 [CI](../../.github/workflows/ci.yml) selects affected services and frontend checks, requires executed Java integration tests, builds/scans images, runs applicable AI safety evals, deployment-tool tests, secret scanning, migration checks and Terraform validation/plans. `ci-gate` aggregates required jobs.
 
+Security scanning in CI:
+
+| Job | Tool | What it checks | Blocks merge |
+| --- | --- | --- | --- |
+| `secrets` | Trivy | Credentials in tracked files | Yes |
+| `sast` | Semgrep (`p/default` rules) | Injection, unsafe deserialisation, hardcoded credentials and similar in source; generated API types and tests are excluded | Yes. Only ERROR-severity rules run for now |
+| `iac-scan` | Checkov | Terraform roots and modules against AWS best practice | Not yet (soft fail). Fix or accept each finding from the first run with a reason in `.checkov.yaml`, then remove `soft_fail` |
+| image scan in `service-validation` | Trivy | HIGH and CRITICAL vulnerabilities in built service images | Yes |
+
+[ZAP baseline](../../.github/workflows/zap-baseline.yml) is a separate, manual workflow: a passive OWASP ZAP scan of the running dev website (no attacks, no sign-in). Start dev, then dispatch it with the `website` output (`https://<id>.cloudfront.net`; it refuses any other host). The report is the `zap-baseline-report` artifact and never fails the run. It is not part of `ci-gate`.
+
 [Build & Deploy](../../.github/workflows/cd.yml) resolves independent artifact versions on its configured branches, reuses published versions, and builds/scans only missing image versions. Deployment must use reviewed revision-specific artifacts and the intended environment inputs. Its [deployment procedure](../cloud/operations.md#deploy-updates) owns operation/stage details; conventions define the contribution and verification rules.

@@ -2063,6 +2063,106 @@
         } ]
       }
     },
+    "/api/v1/clients/{clientId}/erasure" : {
+      "post" : {
+        "tags" : [ "Clients" ],
+        "summary" : "Erase a client's personal data (GDPR Art. 17)",
+        "description" : "Admin only. Replaces the client's name, date of birth, email, phone, address and NRIC/FIN, deletes their notes, reminders and onboarding documents (S3 files included), and keeps the client ID as a soft-deleted tombstone. Audits CLIENT_ERASED with IDs only and publishes client.erased, on which the case service and Engagement & Outreach remove their copies. A client with open accounts must have them closed first. Erasing an erased client changes nothing and returns the first erasure.",
+        "operationId" : "eraseClient",
+        "parameters" : [ {
+          "name" : "clientId",
+          "in" : "path",
+          "description" : "Unique client identifier",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Correlation-ID",
+          "in" : "header",
+          "description" : "Caller correlation ID",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Client erased, or already erased",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ClientErasureResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Malformed client ID parameter",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Authentication required or session rejected",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Only an Admin may erase a client",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "No such client in the Admin's legal entity",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "The client has open accounts or an account being opened",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Authorization, audit or document storage unavailable; nothing was erased",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ "client-management/clients.write" ]
+        } ]
+      }
+    },
     "/api/v1/client-reassignments" : {
       "post" : {
         "tags" : [ "client-reassignment-controller" ],
@@ -4699,6 +4799,26 @@
           }
         },
         "required" : [ "authorId", "body", "clientId", "createdAt", "noteId", "pinned", "recordVersion", "updatedAt" ]
+      },
+      "ClientErasureResponse" : {
+        "type" : "object",
+        "description" : "The result of erasing a client's personal data",
+        "properties" : {
+          "clientId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "The erased client; the ID stays as a tombstone"
+          },
+          "erasedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the client was erased; the first erasure's time when it was already erased"
+          },
+          "alreadyErased" : {
+            "type" : "boolean",
+            "description" : "True when the client had already been erased and nothing changed"
+          }
+        }
       },
       "ClientReassignment" : {
         "type" : "object",

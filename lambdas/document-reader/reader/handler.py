@@ -12,6 +12,9 @@ never get these fields, and the number is never logged.
 A Bedrock outage, throttling, timeout or lost connection leaves the message on the queue to be tried again (and,
 after a few tries, in its dead-letter queue). Anything else gets a result saying the file was not read, so the asker
 is never left waiting; that includes a file that is no longer stored.
+
+Each Bedrock call writes one metric line (reader.ai_metrics), with no content: ok when its reading is used, blocked
+when extract rejected the answer, or timeout, throttled or fallback when the call or the read failed.
 """
 
 import json
@@ -20,7 +23,7 @@ import os
 from datetime import datetime, timezone
 from urllib.parse import unquote_plus
 
-from reader import extract
+from reader import ai_metrics, extract
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -51,17 +54,27 @@ def client(name):
 
 
 def handler(event, context=None):
-    return process(event, client("s3"), bedrock_model(client("bedrock-runtime"), os.environ["MODEL_ID"]), client("sqs"),
-                   os.environ["READINGS_QUEUE_URL"], os.environ["MODEL_ID"])
+    return process(event, client("s3"), bedrock_model(client("bedrock-runtime"), os.environ["MODEL_ID"], metered=True),
+                   client("sqs"), os.environ["READINGS_QUEUE_URL"], os.environ["MODEL_ID"])
 
 
-def bedrock_model(bedrock, model_id):
-    def complete(system, content):
-        response = bedrock.converse(modelId=model_id, system=[{"text": system}],
-                                    messages=[{"role": "user", "content": content}],
-                                    inferenceConfig={"temperature": 0, "maxTokens": 4000})
+def bedrock_model(bedrock, model_id, metered=False):
+    """model(system, content) through Bedrock's Converse API. A `metered` one writes a metric line per call."""
+    return BedrockModel(bedrock, model_id, "document-reading" if metered else None)
+
+
+class BedrockModel:
+    def __init__(self, bedrock, model_id, feature):
+        self.bedrock, self.model_id = bedrock, model_id
+        self.calls = ai_metrics.Calls(feature, model_id)
+
+    def __call__(self, system, content):
+        # extract asks again only when the last answer could not be used.
+        self.calls.block()
+        response = self.calls.send(lambda: self.bedrock.converse(
+            modelId=self.model_id, system=[{"text": system}], messages=[{"role": "user", "content": content}],
+            inferenceConfig={"temperature": 0, "maxTokens": 4000}))
         return "".join(block.get("text", "") for block in response["output"]["message"]["content"])
-    return complete
 
 
 def process(event, s3, model, sqs, readings_queue_url, model_id):
@@ -136,10 +149,13 @@ def read_into(result, s3, model, bucket, key, model_id, reader):
     if why_not:
         log.warning("file contents do not match its type %s", mime_type)
         return {**result, "status": "UNSUPPORTED", "detail": why_not}
+    outcome = "fallback"  # the model's last answer, unless it is used or rejected below
     try:
         extraction = reader(model, content, mime_type)
+        outcome = "ok"
         return {**result, "status": "READ", "extraction": extraction}
     except extract.Unusable:
+        outcome = "blocked"
         log.warning("document reading by %s was unusable twice", model_id)
         return {**result, "status": "FAILED", "detail": "The document could not be read. Try again, or check it by eye."}
     except Exception as error:  # noqa: BLE001
@@ -147,6 +163,9 @@ def read_into(result, s3, model, bucket, key, model_id, reader):
             raise
         log.warning("document reading with %s failed: %s %s", model_id, type(error).__name__, code(error) or "")
         return {**result, "status": "FAILED", "detail": "The document could not be read just now. Try again shortly."}
+    finally:
+        if isinstance(model, BedrockModel):
+            model.calls.close(outcome)
 
 
 def transient(error):

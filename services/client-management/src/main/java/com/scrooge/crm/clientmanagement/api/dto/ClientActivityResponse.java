@@ -47,6 +47,7 @@ public record ClientActivityResponse(
             case REMINDER_COMPLETED -> "Marked a reminder done";
             case REMINDER_SNOOZED -> "Snoozed a reminder";
             case REMINDER_REOPENED -> "Opened a reminder again";
+            case ERASE -> "Erased the client's personal data";
         };
         return new ClientActivityResponse(
             summary.eventId(),

@@ -2,11 +2,13 @@ package com.scrooge.crm.clientrequest.domain.drafting;
 
 import com.scrooge.crm.clientrequest.domain.CaseDetail;
 import com.scrooge.crm.clientrequest.domain.CaseService;
+import com.scrooge.crm.clientrequest.domain.classification.AiFeature;
 import com.scrooge.crm.clientrequest.domain.classification.LanguageModelPort;
 import com.scrooge.crm.clientrequest.domain.context.CaseContext;
 import com.scrooge.crm.clientrequest.domain.context.CaseContextService;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -33,9 +35,19 @@ public class ReplyDraftService {
         this.model = model;
     }
 
-    private String complete(String caseNumber, String system, String prompt) {
+    /**
+     * A usable draft, or null when the call failed or the draft was blank or claimed an outcome. A claim is kept in
+     * {@code claimed}, so the caller can ask for a rewrite without it.
+     */
+    private String complete(String caseNumber, String system, String prompt, String[] claimed) {
         try {
-            return model.complete(system, prompt, MAX_TOKENS, TEMPERATURE);
+            return model.ask(AiFeature.REPLY_DRAFT, system, prompt, MAX_TOKENS, TEMPERATURE, text -> {
+                if (text == null || text.isBlank()) {
+                    return Optional.<String>empty();
+                }
+                claimed[0] = ReplyWriter.claimedOutcome(text);
+                return claimed[0] == null ? Optional.of(text) : Optional.<String>empty();
+            }).orElse(null);
         } catch (RuntimeException e) {
             // The prompt holds client data, so only the failure type is logged.
             log.warn("Reply draft model call failed for {}: {}", caseNumber, e.getClass().getSimpleName());
@@ -63,13 +75,15 @@ public class ReplyDraftService {
         if (model.isEnabled() && !recordsDown) {
             String prompt = ReplyWriter.prompt(facts);
             String system = ReplyWriter.systemPrompt(facts);
-            written = complete(caseNumber, system, prompt);
-            String claim = written == null ? null : ReplyWriter.claimedOutcome(written);
+            String[] claimed = {null};
+            written = complete(caseNumber, system, prompt, claimed);
+            String claim = claimed[0];
             if (claim != null) {
                 // Text in the email (a fake "attached document", say) can talk the model into saying a change was
                 // made. A rule in the prompt was not enough, so the draft is checked: one rewrite, then the template.
-                written = complete(caseNumber, system, prompt + ReplyWriter.withoutClaim(claim));
-                if (written != null && ReplyWriter.claimedOutcome(written) != null) {
+                claimed[0] = null;
+                written = complete(caseNumber, system, prompt + ReplyWriter.withoutClaim(claim), claimed);
+                if (claimed[0] != null) {
                     written = null;
                     fallback = "claimed-outcome";
                     warnings.add("The AI draft said a change was made or an outcome was settled, so this is a standard reply.");

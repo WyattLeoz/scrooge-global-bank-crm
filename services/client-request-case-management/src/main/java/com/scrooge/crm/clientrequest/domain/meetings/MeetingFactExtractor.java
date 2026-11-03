@@ -2,6 +2,7 @@ package com.scrooge.crm.clientrequest.domain.meetings;
 
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
 import com.scrooge.crm.clientrequest.domain.RequirementCode;
+import com.scrooge.crm.clientrequest.domain.classification.AiFeature;
 import com.scrooge.crm.clientrequest.domain.classification.LanguageModelPort;
 import java.util.List;
 import java.util.Optional;
@@ -44,15 +45,15 @@ public class MeetingFactExtractor {
         String prompt = MeetingFactChecks.prompt(category, pending, sentences, speakers);
         boolean answered = false;
         for (int attempt = 0; attempt < 2; attempt++) {
-            String answer;
+            Optional<MeetingFacts> facts;
             try {
-                answer = model.complete(MeetingFactChecks.SYSTEM_PROMPT, prompt, MeetingFactChecks.MAX_TOKENS, TEMPERATURE);
+                facts = model.ask(AiFeature.MEETING_FACTS, MeetingFactChecks.SYSTEM_PROMPT, prompt, MeetingFactChecks.MAX_TOKENS,
+                    TEMPERATURE, answer -> MeetingFactChecks.check(answer, sentences, speakers));
             } catch (RuntimeException e) {
                 log.warn("Meeting reading with {} failed: {}", model.modelId(), e.getClass().getSimpleName());
                 continue;
             }
             answered = true;
-            Optional<MeetingFacts> facts = MeetingFactChecks.check(answer, sentences, speakers);
             if (facts.isPresent()) {
                 return facts;
             }

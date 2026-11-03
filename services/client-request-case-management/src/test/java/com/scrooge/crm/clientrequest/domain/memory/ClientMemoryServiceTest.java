@@ -21,6 +21,7 @@ import com.scrooge.crm.clientrequest.domain.ClientContact;
 import com.scrooge.crm.clientrequest.domain.classification.LanguageModelPort;
 import com.scrooge.crm.clientrequest.domain.mailbox.ClientDirectoryPort;
 import com.scrooge.crm.clientrequest.domain.memory.ClientMemoryService.Source;
+import com.scrooge.crm.clientrequest.infrastructure.classification.MeteredBedrock;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -46,7 +47,8 @@ class ClientMemoryServiceTest {
         """;
 
     private final ClientDirectoryPort directory = mock(ClientDirectoryPort.class);
-    private final LanguageModelPort model = mock(LanguageModelPort.class);
+    // Real default methods, so the features' ask() reaches the stubbed complete().
+    private final LanguageModelPort model = mock(LanguageModelPort.class, org.mockito.Mockito.CALLS_REAL_METHODS);
     private final SpeechToTextPort speech = mock(SpeechToTextPort.class);
     private final AuditOutboxRepository audits = mock(AuditOutboxRepository.class);
     private final ClientMemoryService service = new ClientMemoryService(directory, model, speech, audits, Clock.fixed(NOW, ZoneOffset.UTC));
@@ -174,5 +176,19 @@ class ClientMemoryServiceTest {
         assertThat(audit.getValue().actorId()).isEqualTo("agent-1");
         assertThat(audit.getValue().caseId()).isNull();
         assertThat(audit.getValue().reasonCode()).isNull();
+    }
+
+    @Test
+    void eachReadingCallWritesOneMetricLineWithItsOutcome() {
+        MeteredBedrock bedrock = new MeteredBedrock().answers("not json", ANSWER);
+        new ClientMemoryService(directory, bedrock.model(), speech, audits, Clock.fixed(NOW, ZoneOffset.UTC))
+            .read("agent-1", AMELIA.clientId(), Source.TRANSCRIPT, TRANSCRIPT, "Maya Lim", null);
+        assertThat(bedrock.outcomes("client-memory")).containsExactly("blocked", "ok");
+
+        MeteredBedrock down = new MeteredBedrock().fails(MeteredBedrock.timeout()).fails(MeteredBedrock.unavailable());
+        assertThatThrownBy(() -> new ClientMemoryService(directory, down.model(), speech, audits, Clock.fixed(NOW, ZoneOffset.UTC))
+            .read("agent-1", AMELIA.clientId(), Source.TRANSCRIPT, TRANSCRIPT, "Maya Lim", null))
+            .isInstanceOf(ClientMemoryException.Unavailable.class);
+        assertThat(down.outcomes("client-memory")).containsExactly("timeout", "fallback");
     }
 }

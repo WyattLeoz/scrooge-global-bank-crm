@@ -19,9 +19,9 @@ spring:
     scheduling:
       pool:
         # Queue polls wait up to 20 s for a message (SQS long polling). With Spring's one default thread, the audit
-        # dispatcher and the sweeps would wait behind them. Two polls (readings, case-intake), the audit dispatcher, the
-        # Gmail sync and two sweeps.
-        size: 6
+        # dispatcher and the sweeps would wait behind them. Three polls (readings, case-intake, client-erasure), the audit
+        # dispatcher, the Gmail sync and two sweeps.
+        size: 7
   flyway:
     enabled: true
     default-schema: client_request
@@ -88,6 +88,14 @@ crm:
       timeout-seconds: ${CRM_CLASSIFICATION_TIMEOUT_SECONDS:20}
       # Below this a model's answer is still used but marked for the agent to confirm.
       min-confidence: ${CRM_CLASSIFICATION_MIN_CONFIDENCE:0.6}
+    # Breakers on calls to User Management, Client Management and Bedrock, one per dependency. Open, a
+    # call fails at once: access checks answer 503 (never allowed) and model calls take the non-AI path.
+    circuit-breakers:
+      sliding-window: ${CRM_CIRCUIT_BREAKER_SLIDING_WINDOW:20}
+      minimum-calls: ${CRM_CIRCUIT_BREAKER_MINIMUM_CALLS:10}
+      failure-rate-percent: ${CRM_CIRCUIT_BREAKER_FAILURE_RATE_PERCENT:50}
+      open-for: ${CRM_CIRCUIT_BREAKER_OPEN_FOR:30s}
+      half-open-calls: ${CRM_CIRCUIT_BREAKER_HALF_OPEN_CALLS:3}
     transcription:
       # off: no Speak option; transcribe: Amazon Transcribe streaming, opened by the browser with a short-lived signed
       # address from this service (the task role needs transcribe:StartStreamTranscriptionWebSocket).
@@ -111,6 +119,11 @@ crm:
       lobby-wait: 15m
       alone-wait: 2m
       sweep-interval: 10m
+    client-erasure:
+      # Client Management's client.erased events, delivered by an EventBridge rule to this SQS queue; each client's data
+      # here is blanked and their files deleted. Empty (locally, in tests): nothing is read.
+      queue-url: ${CRM_CLIENT_ERASURE_QUEUE_URL:}
+      queue-region: ${AWS_REGION:}
     audit:
       enabled: ${CRM_AUDIT_PUBLISHING_ENABLED:false}
       event-bus-name: ${CRM_AUDIT_EVENT_BUS_NAME:}

@@ -1669,6 +1669,36 @@ route('DELETE', '/api/v1/clients/:id', (req, [id]) => {
   return noContent();
 });
 
+// When each client was erased, so a second erasure returns the first one.
+const erasedAt = new Map<string, string>();
+
+route('POST', '/api/v1/clients/:id/erasure', (req, [id]) => {
+  const actor = authenticate(req);
+  requireAdmin(actor);
+  const client = db.clients.find((c) => c.clientId === id && c.legalEntityId === LEGAL_ENTITY);
+  if (!client) throw new Problem(404, 'client-not-found', 'Client not found', 'No such client.');
+  const erased = erasedAt.get(id);
+  if (erased) return ok({ clientId: id, erasedAt: erased, alreadyErased: true });
+  if (activeAccounts(id).length > 0)
+    throw new Problem(409, 'resource-conflict', 'Open accounts', "Close the client's accounts before erasing the client.");
+  const at = now();
+  Object.assign(client, {
+    firstName: 'Erased',
+    lastName: 'Erased',
+    email: `erased-${id}@erased.invalid`,
+    phoneNumber: '+000000000000000',
+    address: 'Erased',
+    city: 'Erased',
+    postalCode: '000000',
+    nricMasked: null,
+    lifecycle: 'DELETED',
+    updatedAt: at,
+  });
+  erasedAt.set(id, at);
+  audit('CLIENT_MANAGEMENT', actor, 'CLIENT_ERASED', 'SUCCEEDED', { clientId: id }, req.headers['X-Correlation-ID']);
+  return ok({ clientId: id, erasedAt: at, alreadyErased: false });
+});
+
 const activityAction: Record<string, string> = {
   CLIENT_CREATED: 'CREATE',
   CLIENT_UPDATED: 'UPDATE',
@@ -1682,6 +1712,7 @@ const activityAction: Record<string, string> = {
   CLIENT_REMINDER_COMPLETED: 'REMINDER_COMPLETED',
   CLIENT_REMINDER_SNOOZED: 'REMINDER_SNOOZED',
   CLIENT_REMINDER_REOPENED: 'REMINDER_REOPENED',
+  CLIENT_ERASED: 'ERASE',
 };
 const activityDescription: Record<string, string> = {
   CREATE: 'Created client profile',
@@ -1696,6 +1727,7 @@ const activityDescription: Record<string, string> = {
   REMINDER_COMPLETED: 'Marked a reminder done',
   REMINDER_SNOOZED: 'Snoozed a reminder',
   REMINDER_REOPENED: 'Opened a reminder again',
+  ERASE: "Erased the client's personal data",
 };
 
 route('GET', '/api/v1/clients/:id/activity', (req, [id], q) => {

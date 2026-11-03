@@ -4,6 +4,10 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.scrooge.crm.clientrequest.domain.handover.ClientOwnersPort;
 import com.scrooge.crm.clientrequest.infrastructure.config.CrmProperties;
 import com.scrooge.crm.clientrequest.infrastructure.config.HttpClientConfig;
+import com.scrooge.crm.clientrequest.infrastructure.resilience.CircuitBreakerConfiguration;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
@@ -29,11 +33,14 @@ class RestClientOwnersAdapter implements ClientOwnersPort {
     private final String baseUrl;
     private final ClientManagementCredentials credentials;
 
+    private final CircuitBreaker breaker;
+
     RestClientOwnersAdapter(@Qualifier(HttpClientConfig.OUTBOUND) RestClient http, CrmProperties properties,
-                            ClientManagementCredentials credentials) {
+                            ClientManagementCredentials credentials, CircuitBreakerRegistry breakers) {
         this.http = http;
         this.baseUrl = properties.clientManagementBaseUrl();
         this.credentials = credentials;
+        this.breaker = breakers.circuitBreaker(CircuitBreakerConfiguration.CLIENT_MANAGEMENT);
     }
 
     @Override
@@ -46,8 +53,10 @@ class RestClientOwnersAdapter implements ClientOwnersPort {
             }
             Owner client;
             try {
-                client = http.get().uri(baseUrl + "/api/v1/clients/{id}", clientId).headers(caller)
-                    .header("X-CRM-User-Initiated", "true").retrieve().body(Owner.class);
+                client = breaker.executeSupplier(() -> http.get().uri(baseUrl + "/api/v1/clients/{id}", clientId).headers(caller)
+                    .header("X-CRM-User-Initiated", "true").retrieve().body(Owner.class));
+            } catch (CallNotPermittedException e) {
+                throw new Unavailable("Client Management could not be reached", e);
             } catch (RestClientResponseException e) {
                 if (e.getStatusCode().value() == 404 || e.getStatusCode().value() == 403) {
                     continue;

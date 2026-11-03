@@ -32,7 +32,7 @@ class RestClientOwnersAdapterTest {
     final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
 
     ClientOwnersPort adapter() {
-        return new RestClientOwnersAdapter(builder.build(), new CrmProperties("https://clients.test"), new ClientManagementCredentials(""));
+        return new RestClientOwnersAdapter(builder.build(), new CrmProperties("https://clients.test"), new ClientManagementCredentials(""), io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry.ofDefaults());
     }
 
     @AfterEach

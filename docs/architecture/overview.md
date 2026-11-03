@@ -31,7 +31,7 @@ flowchart LR
             C[domain cases, mailbox, meetings, classification]
         end
         P{{ports: ClientDirectoryPort, CalendarPort, CalendarAccessPort, LanguageModelPort, SpeechToTextPort, NotetakerPort}}
-        K[(shared kernel: AuditOutbox, ClientContact, RequestCategory, Sentence, MeetingFactChecks, KeywordClassifier)]
+        K[(shared kernel: AuditOutbox, ClientContact, RequestCategory, Sentence, MeetingFactChecks, KeywordClassifier, AiFeature)]
     end
     M --> P
     N --> P
@@ -61,17 +61,60 @@ Every service checks every request's Cognito access token itself: signature, iss
 
 ## Consistency
 
-Each service's writes and the audit record of a change commit in one transaction (the outbox), so a change and its audit always agree. Some reads trade freshness for capacity:
+Each service's writes and the audit record of a change commit in one transaction (the outbox), so a change and its audit always agree. "Immediate" means read-your-writes: the next read sees the change. Some reads trade freshness for capacity, and work that crosses a service boundary arrives later:
 
 | Read | Source | Freshness | Why it is acceptable |
 | --- | --- | --- | --- |
 | Opening a client, an account or a transaction; every write; every access check | Aurora writer | Immediate | Decisions and edits must see the latest data. |
+| Role, status and session for each request | User Management, asked on every request, never cached | Immediate | A disabled user or ended session is refused at once (Zero Trust). |
+| Cases, case messages and checklist items | Case service's Aurora writer, optimistic locking on edits | Immediate | One writer; a stale edit is refused, not merged. |
 | Client search and transaction lists (Client Management) | Aurora reader endpoint (`DB_READER_URL`) | Usually under a second behind, at most a few seconds | Lists are browsed, not acted on; opening the client reads the writer. Imported transactions already arrive in 5-minute batches. Aurora Auto Scaling adds readers when reader CPU passes 70%, so heavy list traffic does not slow writes. |
 | Transaction history pages (Client Management) | Valkey, filled from the reader | Cleared after every import; a page read from a lagging reader just after an import can stay up to 60 s | Access is checked and the read audited on every request before the cache is used. |
-| Central audit log (User Management) | DynamoDB, fed from each service's outbox through EventBridge and SQS | Seconds behind | Records are never lost (outbox, retries, DLQ) and appear once delivered. |
+| Imported transactions | Core-banking import every 5 minutes | Up to 5 minutes | The bank's own system is the source; the CRM shows it read-only. |
+| Central audit log (User Management) | DynamoDB, fed from each service's outbox through EventBridge and SQS, batched up to 4 minutes | Seconds to minutes behind | Records are never lost (outbox, retries, DLQ) and appear once delivered. |
+| Email notifications | Outbox dispatcher after the change commits | Seconds | An email never goes out for a change that rolled back. |
+| Document readings (case attachments, onboarding documents) | S3, SQS, the document-reader Lambda and a poller | Usually seconds; retried, then dead-lettered | The Agent sees the file at once and its reading when it is ready. |
+| Gmail intake into cases | Fetch or a sync every 5 minutes queues each email; a worker sorts it | Seconds after a sync | Sorting never blocks Fetch. |
+| Client erasure in the case service and Engagement & Outreach | `client.erased` through EventBridge and SQS | Usually seconds; retried, then dead-lettered with an alarm | Client Management's own erasure is immediate; each consumer is idempotent. |
+| Data lake (Ask the Lake) | Changed rows every 15 minutes, a full read daily | Up to 15 minutes | Answers name the data version they used. |
+
+## Dependency failures
+
+Client Management and the case service call User Management, Client Management and Bedrock through Resilience4j circuit breakers, one per dependency, as Engagement & Outreach already did. Each call keeps its own timeout. After repeated failures a breaker fails calls at once, without sending them, for 30 s. These breakers fail closed: an access check that gets no answer ends as `503`, never as allowed, and a model call takes the feature's non-AI path, or `503` where there is none. See [Client Management](../services/client-management/api.md#circuit-breaker-on-user-management) and the [case service](../services/client-request-case-management/api.md#circuit-breakers).
+
+## Where models run
+
+Every Bedrock call is sent to ap-southeast-1 (Singapore). Where Bedrock offers a model in-region there, the CRM uses the plain model ID so the request stays in Singapore. None of the three models in use is offered that way on demand, so each keeps an inference profile, and Bedrock may run the request in another Region. Checked against the AWS model cards on 3 November 2026:
+
+| Model | Used by | ap-southeast-1 offers | ID kept | Source |
+|---|---|---|---|---|
+| Amazon Nova Lite | Case service: classification, reply drafts, name changes, client memory, meeting facts, priority rules | Geo (APAC) only; not in-region, not global | `apac.amazon.nova-lite-v1:0` | [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-lite.html) |
+| Amazon Nova Pro | Document reader; the lake's answer judge | Geo (APAC) only; not in-region, not global | `apac.amazon.nova-pro-v1:0` | [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-pro.html) |
+| Kimi K3 | Ask the lake agent | Global only; not in-region, and its Geo profiles are US and India | `global.moonshotai.kimi-k3` | [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html) |
+
+- **APAC profile.** A request from Singapore may run in Tokyo, Seoul, Osaka, Mumbai, Singapore or Sydney. Client email text, documents and meeting transcripts sent to Nova stay in Asia Pacific, but not always in Singapore. See [Region compatibility](https://docs.aws.amazon.com/bedrock/latest/userguide/models-region-compatibility.html).
+- **Global profile.** A Kimi K3 request may run in any commercial Region. The lake holds only de-identified data, but the Admin's question is sent as written, so its text can leave Asia Pacific too. `LAKE_AGENT_MODEL=apac.amazon.nova-pro-v1:0` keeps the agent in Asia Pacific, at lower accuracy (see the [lake agent's model comparison](../services/lake-exporter/api.md)).
+- **Not switched.** Kimi K2.5 (`moonshotai.kimi-k2.5`) is offered in-region in ap-southeast-1 ([model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k2-5.html)). Moving the lake agent to it is a model change that needs its own evaluation, so it has not been made.
+- **IAM.** The role policies already allow these profiles and the models in each Region they route to, so nothing changes there.
+
+When a model becomes available in-region in ap-southeast-1, set its plain model ID (`case_classification_model_id` or `document_model_id` in Terraform, or `LAKE_AGENT_MODEL`) and update this table.
 
 ## Access and ownership
 
-Agents work their own clients and cases. Admins see clients/cases in their legal entity read-only and manage staff according to the role hierarchy; Root Admin sets up admins. Services obtain current access decisions from User Management. UI restrictions alone do not authorize a request.
+Agents work their own clients and cases. Admins see clients/cases in their legal entity read-only (the one exception: an Admin erases a client on a GDPR request) and manage staff according to the role hierarchy; Root Admin sets up admins. Services obtain current access decisions from User Management. UI restrictions alone do not authorize a request.
 
 Business services own their persistence and contracts. Database migrations remain service-local; AWS deployment configuration is Terraform under `terraform/`. ECS Fargate, Aurora PostgreSQL, Cognito and Bedrock form the AWS platform described by the root README. See [infrastructure](../cloud/setup.md#terraform-layout) for configuration boundaries rather than assuming deployed resource state.
+
+## Client erasure (GDPR)
+
+An Admin can erase a client for a right-to-erasure request (Art. 17). Client Management blanks the client's personal data in one transaction, keeps the client ID as a soft-deleted tombstone, deletes notes and onboarding documents, replaces the encrypted values in its own audit events, and writes `CLIENT_ERASED` (IDs only) and a `client.erased` business event to its outboxes. EventBridge routes `client.erased` to one SQS queue per service that keeps a copy ([client-erasure.tf](../../terraform/environments/dev/client-erasure.tf)):
+
+| Where | What happens | Details |
+|---|---|---|
+| Client Management | Tombstone with placeholders; notes, reminders, documents (S3 versions too) and links deleted; audit and email values replaced | [API](../services/client-management/api.md#client-erasure-admins) |
+| Case service | Client copies, emails, AI quotes, drafts and meeting notes blanked; attachment files deleted from S3; `mailbox_client_contact` rows deleted; `CASE_CLIENT_DATA_ERASED` audited | [guide](../services/client-request-case-management/README.md#client-erasure) |
+| Engagement & Outreach | Contact notes and other free text deleted | [guide](../services/engagement-outreach/README.md#client-erasure) |
+| Data lake | The next export leaves soft-deleted clients out | [lake guide](../services/lake-exporter/README.md) |
+| Shared audit log | Keeps who, what, when and IDs only | [audit](../services/user-management/audit.md) |
+
+Every step is idempotent, so a redelivered event is harmless, and an erasure a service fails five times waits in that queue's dead-letter queue and raises an alarm. Accounts and transactions are kept, as the bank must keep them, so a client's accounts are closed first. The audit trail keeps IDs only under the Art. 17(3)(b) and (e) exemption for records kept for legal obligations.

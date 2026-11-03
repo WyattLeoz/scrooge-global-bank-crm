@@ -4,6 +4,9 @@ import static org.springframework.security.oauth2.client.web.client.RequestAttri
 import static org.springframework.security.oauth2.client.web.client.RequestAttributePrincipalResolver.principal;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.scrooge.crm.clientrequest.infrastructure.resilience.CircuitBreakerConfiguration;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.Instant;
@@ -34,7 +37,9 @@ import org.springframework.web.client.RestClient;
  * {@code POST /internal/v1/authorization-checks}, with Case Desk's own client-credentials token
  * (pattern: Engagement &amp; Outreach's {@code IntegrationClients}). The staff member's token stays
  * here: only its subject, refresh family and sign-in time are sent. Nothing is cached but the machine
- * token, which Spring Security reuses until shortly before it expires.
+ * token, which Spring Security reuses until shortly before it expires. The call goes through User
+ * Management's circuit breaker: open, it fails at once without a request, and {@link StaffReadGuard}
+ * answers 503.
  */
 @Component
 public class UserManagementAuthorizationClient {
@@ -46,6 +51,7 @@ public class UserManagementAuthorizationClient {
     private final String users;
     private final ClientRegistration registration;
     private final Duration timeout;
+    private final CircuitBreaker breaker;
     private volatile RestClient http;
 
     @Autowired
@@ -54,14 +60,17 @@ public class UserManagementAuthorizationClient {
         @Value("${crm.staff-access.user-management.client-id:}") String clientId,
         @Value("${crm.staff-access.user-management.client-secret:}") String clientSecret,
         @Value("${crm.staff-access.user-management.token-uri:}") String tokenUri,
-        @Value("${crm.staff-access.user-management.scope:user-management/authorization.check}") String scope) {
-        this(users, clientId, clientSecret, tokenUri, scope, Duration.ofSeconds(3));
+        @Value("${crm.staff-access.user-management.scope:user-management/authorization.check}") String scope,
+        CircuitBreakerRegistry breakers) {
+        this(users, clientId, clientSecret, tokenUri, scope, Duration.ofSeconds(3),
+            breakers.circuitBreaker(CircuitBreakerConfiguration.USER_MANAGEMENT));
     }
 
     UserManagementAuthorizationClient(String users, String clientId, String clientSecret, String tokenUri, String scope,
-        Duration timeout) {
+        Duration timeout, CircuitBreaker breaker) {
         this.users = users.strip().replaceAll("/+$", "");
         this.timeout = timeout;
+        this.breaker = breaker;
         this.registration = isBlank(clientId) || isBlank(clientSecret) || isBlank(tokenUri) || isBlank(scope) ? null
             : ClientRegistration.withRegistrationId(REGISTRATION)
                 .tokenUri(tokenUri.strip())
@@ -85,16 +94,23 @@ public class UserManagementAuthorizationClient {
      * The staff member's live role and User Management id.
      *
      * @throws StaffAccessDenied when User Management answers that this session may not act
-     * @throws RuntimeException  for any failure to get an answer, which the guard turns into 503
+     * @throws RuntimeException  for any failure to get an answer, including an open breaker, which the guard
+     *                           turns into 503
      */
     Staff check(Jwt token, boolean userInitiated) {
-        Decision decision = client().post().uri(users + "/internal/v1/authorization-checks")
-            .attributes(clientRegistrationId(REGISTRATION))
-            .attributes(principal(MACHINE_PRINCIPAL))
-            .body(new Check(token.getSubject(), token.getClaimAsString("origin_jti"), token.getClaimAsInstant("auth_time"),
-                true, userInitiated))
-            .retrieve().body(Decision.class);
-        if (decision == null) throw new IllegalStateException("Empty authorization decision");
+        RestClient client = client();
+        Check check = new Check(token.getSubject(), token.getClaimAsString("origin_jti"), token.getClaimAsInstant("auth_time"),
+            true, userInitiated);
+        // Only getting an answer is guarded: a "no" is User Management working, not a failure.
+        Decision decision = breaker.executeSupplier(() -> {
+            Decision answer = client.post().uri(users + "/internal/v1/authorization-checks")
+                .attributes(clientRegistrationId(REGISTRATION))
+                .attributes(principal(MACHINE_PRINCIPAL))
+                .body(check)
+                .retrieve().body(Decision.class);
+            if (answer == null) throw new IllegalStateException("Empty authorization decision");
+            return answer;
+        });
         if (!decision.granted()) {
             boolean session = decision.denialReason() != null && decision.denialReason().startsWith("SESSION_");
             throw new StaffAccessDenied(session ? 401 : 403);

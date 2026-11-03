@@ -17,6 +17,9 @@ public interface MeetingNotetakerRepository extends JpaRepository<MeetingNotetak
 
     List<MeetingNotetaker> findByAgentIdAndEventIdIn(String agentId, Collection<String> eventIds);
 
+    /** Every agent's bots with this client whose transcripts are not yet deleted. */
+    List<MeetingNotetaker> findByClientIdAndPurgedAtIsNull(String clientId);
+
     List<MeetingNotetaker> findByAgentIdAndClientIdAndStatusAndPurgedAtIsNullOrderBySentAtDesc(String agentId, String clientId,
         MeetingNotetaker.Status status);
 

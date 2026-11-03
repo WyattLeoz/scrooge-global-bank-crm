@@ -5,7 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import com.scrooge.crm.clientrequest.infrastructure.resilience.CircuitBreakerConfiguration;
+import com.scrooge.crm.clientrequest.infrastructure.resilience.CircuitBreakerProperties;
 import com.sun.net.httpserver.HttpExchange;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -19,7 +23,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 /** Against a stub User Management and Cognito token endpoint on a real local socket. */
 class UserManagementAuthorizationClientTest {
@@ -59,10 +69,10 @@ class UserManagementAuthorizationClientTest {
         server.start();
         String base = "http://127.0.0.1:" + server.getAddress().getPort();
         client = new UserManagementAuthorizationClient(base + "/", "case-client", "case-secret", base + "/oauth2/token",
-            "user-management/authorization.check", Duration.ofMillis(500));
+            "user-management/authorization.check", Duration.ofMillis(500), CircuitBreaker.ofDefaults("user-management"));
     }
 
-    @AfterEach void stop() { server.stop(0); }
+    @AfterEach void stop() { server.stop(0); SecurityContextHolder.clearContext(); }
 
     private static void respond(HttpExchange exchange, int status, String body) throws IOException {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
@@ -147,9 +157,60 @@ class UserManagementAuthorizationClientTest {
     }
 
     @Test void missingMachineCredentialsStopADeployedServiceAndFailEachLocalCheck() {
-        var unconfigured = new UserManagementAuthorizationClient("http://users.test", "", "", "", "scope", Duration.ofSeconds(1));
+        var unconfigured = new UserManagementAuthorizationClient("http://users.test", "", "", "", "scope", Duration.ofSeconds(1),
+            CircuitBreaker.ofDefaults("user-management"));
         assertThatIllegalStateException().isThrownBy(unconfigured::requireConfigured);
         assertThatThrownBy(() -> unconfigured.check(STAFF, false)).isInstanceOf(IllegalStateException.class);
         client.requireConfigured();
+    }
+
+    @Test void repeatedFailuresOpenTheBreakerAndTheNextCheckIsRefusedWithoutCallingUserManagement() {
+        UserManagementAuthorizationClient guarded = clientWithBreaker(4);
+        checkStatus = 500;
+        for (int i = 0; i < 4; i++) {
+            assertThat(catchThrowable(() -> guarded.check(STAFF, false))).isNotInstanceOf(CallNotPermittedException.class);
+        }
+        int sent = checkAuthorizations.size();
+        assertThat(catchThrowable(() -> guarded.check(STAFF, false))).isInstanceOf(CallNotPermittedException.class)
+            .isNotInstanceOf(UserManagementAuthorizationClient.StaffAccessDenied.class);
+        assertThat(checkAuthorizations).as("an open breaker sends nothing").hasSize(sent);
+    }
+
+    @Test void anOpenBreakerIs503AtTheGuardNeverAllowed() throws Exception {
+        UserManagementAuthorizationClient guarded = clientWithBreaker(4);
+        decision = granted("AGENT", "ACTIVE");
+        checkStatus = 500;
+        for (int i = 0; i < 4; i++) catchThrowable(() -> guarded.check(STAFF, false));
+        checkStatus = 200; // User Management is back, but the breaker stays open for its wait.
+        int sent = checkAuthorizations.size();
+
+        @SuppressWarnings("unchecked")
+        var guard = new StaffReadGuard(guarded, org.mockito.Mockito.mock(ObjectProvider.class));
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(STAFF));
+        var response = new MockHttpServletResponse();
+        boolean[] passed = {false};
+        guard.filter().doFilter(new MockHttpServletRequest("GET", "/api/v1/cases"), response, (req, res) -> passed[0] = true);
+
+        assertThat(response.getStatus()).isEqualTo(503);
+        assertThat(passed[0]).as("the request never reaches the controller").isFalse();
+        assertThat(checkAuthorizations).hasSize(sent);
+    }
+
+    @Test void aDenialIsAnAnswerAndDoesNotOpenTheBreaker() {
+        UserManagementAuthorizationClient guarded = clientWithBreaker(4);
+        decision = denied("ACCOUNT_NOT_ACTIVE");
+        for (int i = 0; i < 6; i++) {
+            assertThat(deniedStatus(catchThrowable(() -> guarded.check(STAFF, false)))).isEqualTo(403);
+        }
+        assertThat(checkAuthorizations).hasSize(6);
+    }
+
+    private UserManagementAuthorizationClient clientWithBreaker(int window) {
+        String base = "http://127.0.0.1:" + server.getAddress().getPort();
+        CircuitBreaker breaker = CircuitBreakerConfiguration.registry(
+                new CircuitBreakerProperties(window, window, 50, Duration.ofMinutes(5), 1))
+            .circuitBreaker(CircuitBreakerConfiguration.USER_MANAGEMENT);
+        return new UserManagementAuthorizationClient(base, "case-client", "case-secret", base + "/oauth2/token",
+            "user-management/authorization.check", Duration.ofMillis(500), breaker);
     }
 }

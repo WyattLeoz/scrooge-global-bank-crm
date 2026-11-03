@@ -12,6 +12,7 @@ import type {
   Client,
   ClientActivityPage,
   ClientAuditRecord,
+  ClientErasure,
   ClientLifecycle,
   ClientPage,
   ClientProfileInput,
@@ -78,6 +79,8 @@ export const clientManagement = {
     return request<Client>(`/api/v1/clients/${clientId}`);
   },
   remove: (clientId: string) => request<void>(`/api/v1/clients/${clientId}`, { method: 'DELETE', userInitiated: true }),
+  /** Admin only: GDPR erasure. Erasing an erased client changes nothing. */
+  erase: (clientId: string) => request<ClientErasure>(`/api/v1/clients/${clientId}/erasure`, { method: 'POST', userInitiated: true }),
   activity: (clientId: string, page: number, size: number) =>
     request<ClientActivityPage>(`/api/v1/clients/${clientId}/activity`, { query: { page, size } }),
   auditRecord: (eventId: string) => request<ClientAuditRecord>(`/api/v1/audit-records/${eventId}`),

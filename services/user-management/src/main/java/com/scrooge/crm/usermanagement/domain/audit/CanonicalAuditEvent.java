@@ -42,7 +42,7 @@ public record CanonicalAuditEvent(
             "CLIENT_CREATED", "CLIENT_READ", "CLIENT_UPDATED", "CLIENT_DELETED", "CLIENT_VERIFIED",
             "CLIENT_NOTE_ADDED", "CLIENT_NOTE_UPDATED", "CLIENT_NOTE_DELETED",
             "CLIENT_VERIFICATION_LINK_SENT", "CLIENT_REMINDER_COMPLETED", "CLIENT_REMINDER_SNOOZED", "CLIENT_REMINDER_REOPENED",
-            "CLIENT_AUTHORIZATION_CHECKED");
+            "CLIENT_ERASED", "CLIENT_AUTHORIZATION_CHECKED");
     // Consolidated transaction reads are owned by Client Management. A transaction detail read
     // carries its client and account identifiers; a collection read carries the client only.
     private static final Set<String> TRANSACTION_READ_ACTIONS = Set.of(

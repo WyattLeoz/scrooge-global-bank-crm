@@ -85,6 +85,13 @@ export interface PublicOnboardingInfoResponse {
   requirements?: Record<string, string>;
 }
 
+/** POST /api/v1/clients/{clientId}/erasure (Admin only). */
+export interface ClientErasure {
+  clientId: string;
+  erasedAt: string;
+  alreadyErased: boolean;
+}
+
 export interface CreateVerificationLinkResponse {
   token: string;
   verificationUrl: string;

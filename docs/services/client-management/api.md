@@ -83,6 +83,24 @@ An Agent's reminders. Birthdays, ages 55 and 65 and years with the bank are work
 - **Who:** Agents only. An Admin gets `403`. Another Agent gets `404` for a client that isn't theirs.
 - **Audit:** a change is audited as `REMINDER_COMPLETED` (marked done), `REMINDER_SNOOZED` or `REMINDER_REOPENED` (done or snoozed taken off), published as `CLIENT_REMINDER_COMPLETED`, `CLIENT_REMINDER_SNOOZED` and `CLIENT_REMINDER_REOPENED`. Each carries the client and the Agent, with the reminder key and the before and after state in the encrypted payload. A save that changes nothing is not audited. A note's reminder date is audited with the note. V37 adds them to `audit_event`'s allowed actions.
 
+### Client erasure (Admins)
+
+```http
+POST /api/v1/clients/{clientId}/erasure
+```
+
+GDPR erasure (Art. 17) for a client's right-to-erasure request. Only an Admin of the client's legal entity may call it; it is the one client change an Admin makes, so it has its own live check (`authorizeErasure`): an Agent gets `403`. It works on active, inactive and soft-deleted clients. In one transaction:
+
+- **The client row** becomes a soft-deleted tombstone (`lifecycle = DELETED`, `erased_at` set). Name, date of birth, gender, email, phone, address and NRIC/FIN are replaced by placeholders that still satisfy the table's checks: `Erased`, 1900-01-01, `PREFER_NOT_TO_SAY`, `erased-<clientId>@erased.invalid`, `+00` and 13 digits from the client ID (no real number starts with `+0`), `Erased`, `Singapore`, `000000`; the NRIC/FIN columns are cleared. The IDs, owner, verification outcome and times stay.
+- **Deleted:** notes, reminder states, onboarding documents (rows, and every S3 version under `onboarding/<clientId>/`, before the commit) and verification links.
+- **Kept with their values replaced:** the client's audit events keep who, what, when and the client ID, and their encrypted before/after values become `{"clientId": …}`; the emails sent to the client keep their rows, with the encrypted address and its fingerprint replaced. V38's triggers allow exactly that, only inside the erasure's transaction (`SET LOCAL crm.client_erasure`); both tables stay append-only otherwise. Queued emails to the client are not sent.
+- **Kept as they are:** accounts and transactions, which the bank must keep. So a client with an open account, or one being opened, gets `409` until it is closed.
+- **Recorded:** a `CLIENT_ERASED` audit event with IDs only (`ERASE` here), and a `client.erased` business event (`{clientId, legalEntityId, erasedAt}`), which EventBridge routes to the case service and Engagement & Outreach ([client-erasure.tf](../../../terraform/environments/dev/client-erasure.tf)). They blank their own copies; the lake export leaves soft-deleted clients out.
+- **Idempotent:** erasing an erased client changes nothing, writes no audit or event, and returns `200` with the first erasure's time and `alreadyErased: true`.
+- **Failures:** if User Management, the audit store or S3 can't be reached, the answer is `503` and nothing is committed; trying again finishes the job.
+
+The audit trail keeping IDs only is the GDPR Art. 17(3)(b) and (e) exemption: records the bank must keep for its legal obligations. That is documented here, not coded around.
+
 ## Transaction import
 
 The bank writes transaction files to an external file store; Client Management
@@ -229,6 +247,28 @@ A request whose User Management check fails, rather than being denied, gets `503
 (`DEPENDENCY_TIMEOUT`, `DEPENDENCY_UNAVAILABLE` or `INVALID_RESPONSE`) and the error
 type, under the request's correlation ID, never the token or the caller.
 
+### Circuit breaker on User Management
+
+Calls to User Management go through one Resilience4j circuit breaker, `user-management`:
+the authorization check on every request, and the reads of a transfer target and of
+Root's promotion handover (`DelegatedAgentEligibilityAdapter`,
+`DelegatedPromotionIntentAdapter`). Each call keeps its own timeout
+(`CRM_USER_MANAGEMENT_TIMEOUT`, at most 250 ms), and a timeout counts as a failure.
+
+- **Opens** when half of the last 20 calls failed, judged once at least 10 were made.
+  A 4xx from the delegated reads is User Management answering, so it doesn't count.
+- **While open** (30 s), the call fails at once without a request. The authorization
+  check fails as `DEPENDENCY_UNAVAILABLE`, so the request gets `503`
+  `dependency-unavailable` and a `FAILED` authorization audit intent, as when User
+  Management is down. A transfer or promotion read gets `503` too. Nothing is
+  allowed while the breaker is open.
+- **Then** it lets 3 calls through. If they succeed it closes; otherwise it opens again.
+
+Settings live under `crm.circuit-breakers` (`CRM_CIRCUIT_BREAKER_SLIDING_WINDOW`,
+`_MINIMUM_CALLS`, `_FAILURE_RATE_PERCENT`, `_OPEN_FOR`, `_HALF_OPEN_CALLS`). Shared
+audit delivery is not behind the breaker: its outboxes keep their own retry and
+redrive.
+
 ### Audit records (Admins)
 
 ```http
@@ -254,12 +294,14 @@ Attribute names and values are `|`-joined lists with `\` and `|` backslash-escap
 A create or delete still stores every profile field's value, encrypted, but the
 endpoint shows only the Client ID; this is a read-time view, so records written by
 earlier releases come out in the same shape and a previous release still reads
-what this one writes. Agents get `403`; account events, notes and unknown IDs get
-`404`. Updates recorded before values were kept return an empty `attributeName`.
+what this one writes. Agents get `403`; account events, notes, erasures and unknown IDs get
+`404`. Updates recorded before values were kept return an empty `attributeName`. After a
+[client erasure](#client-erasure-admins) every event of that client shows no field values: they
+were replaced with the client ID.
 
 ## Authorization
 
-Human APIs validate access tokens and obtain current authorization from User Management. Agents operate on their own clients. Admins and Root Admins can read clients/accounts/transactions across Agents within their legal entity, and cannot perform client business writes. Identity, session, ownership and entity checks must remain enforced by the backend.
+Human APIs validate access tokens and obtain current authorization from User Management. Agents operate on their own clients. Admins and Root Admins can read clients/accounts/transactions across Agents within their legal entity, and cannot perform client business writes, except [erasing a client](#client-erasure-admins). Identity, session, ownership and entity checks must remain enforced by the backend.
 
 Machine integrations use dedicated authenticated internal contracts; do not expose them through the public frontend or substitute machine scopes for human authorization. Consult the [canonical API](../../../services/client-management/openapi/client-management-v1.json) and current security configuration for exact endpoints and scopes.
 

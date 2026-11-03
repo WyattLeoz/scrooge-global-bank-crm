@@ -40,7 +40,7 @@ def run():
     sqs = boto3.client("sqs", region_name=AWS_REGION)
     s3 = boto3.client("s3", region_name=AWS_REGION)
     bedrock = boto3.client("bedrock-runtime", region_name=BEDROCK_REGION)
-    model = handler.bedrock_model(bedrock, MODEL_ID)
+    model = handler.bedrock_model(bedrock, MODEL_ID, metered=True)
 
     log.info("Document reader worker started.")
     log.info("Bedrock region: %s, model: %s", BEDROCK_REGION, MODEL_ID)

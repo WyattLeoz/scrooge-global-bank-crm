@@ -152,6 +152,24 @@ class HandlerTest(unittest.TestCase):
         self.assertEqual("CLIENT_VERIFICATION_LINK_SENT", item["action"])
         self.assertEqual("NONE", item["payload_kind"])
 
+    def test_accepts_the_client_erasure_events_with_ids_only(self):
+        erased = envelope(action="CLIENT_ERASED", caseId=None)
+        del erased["detail"]["caseId"]
+        erased["source"] = "crm.client-management"
+        cases = envelope(action="CASE_CLIENT_DATA_ERASED", caseId=None, actorId="system",
+                         eventId="6b0e4a8e-2f11-4c39-9d0f-6a1b2c3d4e5f", idempotencyKey="client-erasure:4cb8d49c")
+        del cases["detail"]["caseId"]
+
+        result = handler.handler({"Records": [
+            {"messageId": "one", "body": json.dumps(erased)},
+            {"messageId": "two", "body": json.dumps(cases)},
+        ]}, None)
+
+        self.assertEqual({"batchItemFailures": []}, result)
+        actions = sorted(item["action"] for item in self.table.items.values())
+        self.assertEqual(["CASE_CLIENT_DATA_ERASED", "CLIENT_ERASED"], actions)
+        self.assertTrue(all(item["payload_kind"] == "NONE" for item in self.table.items.values()))
+
     def test_identical_delivery_is_idempotent(self):
         record = {"messageId": "one", "body": json.dumps(envelope())}
         handler.handler({"Records": [record]}, None)

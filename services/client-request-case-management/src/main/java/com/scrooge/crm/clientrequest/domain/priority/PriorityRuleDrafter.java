@@ -1,8 +1,11 @@
 package com.scrooge.crm.clientrequest.domain.priority;
 
 import com.scrooge.crm.clientrequest.domain.CaseValidationException;
+import com.scrooge.crm.clientrequest.domain.DependencyUnavailableException;
+import com.scrooge.crm.clientrequest.domain.classification.AiFeature;
 import com.scrooge.crm.clientrequest.domain.classification.LanguageModelPort;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -74,20 +77,28 @@ public class PriorityRuleDrafter {
         for (int attempt = 1; attempt <= 2; attempt++) {
             String prompt = problem == null ? message
                 : message + "\n\nYour last answer could not be used: " + problem + " Answer again with valid rules.";
-            String answer;
+            String[] unusable = {null};
+            Optional<Draft> drafted;
             try {
-                answer = model.complete(SYSTEM_PROMPT, prompt, 2000, 0.0);
+                drafted = model.ask(AiFeature.PRIORITY_RULES, SYSTEM_PROMPT, prompt, 2000, 0.0, answer -> {
+                    try {
+                        return Optional.of(parse(answer));
+                    } catch (CaseValidationException e) {
+                        unusable[0] = e.getMessage();
+                    } catch (RuntimeException e) {
+                        unusable[0] = "it was not one JSON object with a \"rules\" list in the format given.";
+                    }
+                    return Optional.empty();
+                });
             } catch (RuntimeException e) {
                 log.warn("drafting rules with {} failed: {}", model.modelId(), e.getClass().getSimpleName());
-                throw new CaseValidationException("instruction", "The AI did not answer. Try again shortly, or add rules by hand.");
+                // There is no non-AI draft, so this is 503 rather than rules nobody checked.
+                throw new DependencyUnavailableException("The AI did not answer. Try again shortly, or add rules by hand.", e);
             }
-            try {
-                return parse(answer);
-            } catch (CaseValidationException e) {
-                problem = e.getMessage();
-            } catch (RuntimeException e) {
-                problem = "it was not one JSON object with a \"rules\" list in the format given.";
+            if (drafted.isPresent()) {
+                return drafted.get();
             }
+            problem = unusable[0];
             log.warn("rules drafted by {} were unusable (attempt {})", model.modelId(), attempt);
         }
         throw new CaseValidationException("instruction", "The AI's rules could not be used (" + problem + ") Try rewording, or add rules by hand.");

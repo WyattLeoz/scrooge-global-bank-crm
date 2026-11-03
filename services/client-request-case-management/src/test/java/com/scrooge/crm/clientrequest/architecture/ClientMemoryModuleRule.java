@@ -18,7 +18,10 @@ final class ClientMemoryModuleRule {
     static final String ROOT = "com.scrooge.crm.clientrequest.";
     static final String[] MODULE = {ROOT + "domain.memory..", ROOT + "domain.notetaker.."};
 
-    /** Types both sides share: audit records, the client as Client Management describes them, and transcript lines. */
+    /**
+     * Types both sides share: audit records, the client as Client Management describes them, transcript lines, and the
+     * feature name the language-model port takes.
+     */
     static final Set<String> SHARED_KERNEL = Set.of(
         ROOT + "domain.AuditOutbox",
         ROOT + "domain.AuditOutboxRepository",
@@ -26,7 +29,8 @@ final class ClientMemoryModuleRule {
         ROOT + "domain.RequestCategory",
         ROOT + "domain.meetings.Sentence",
         ROOT + "domain.meetings.MeetingFactChecks",
-        ROOT + "domain.classification.KeywordClassifier");
+        ROOT + "domain.classification.KeywordClassifier",
+        ROOT + "domain.classification.AiFeature");
 
     static final ArchRule RULE = classes()
         .that().resideInAnyPackage(MODULE)

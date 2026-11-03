@@ -50,7 +50,8 @@ public class DocumentReadingService {
      */
     static final Duration STALE = Duration.ofMinutes(45);
     static final String STALE_DETAIL = "The document was not read in time; try again";
-    static final String KEY_PREFIX = "cases/";
+    /** Where case attachments are kept in the documents bucket. */
+    public static final String KEY_PREFIX = "cases/";
 
     private final DocumentPipelinePort pipeline;
     private final GmailPort gmail;
@@ -124,7 +125,10 @@ public class DocumentReadingService {
         return readings.save(reading);
     }
 
-    /** Stores what the reader read, with the change the client asks for and the checks. Unknown files are ignored. */
+    /**
+     * Stores what the reader read, with the change the client asks for and the checks. Unknown files are ignored, and so
+     * is a result that arrives after the case's client was erased, so what was read never comes back.
+     */
     @Transactional
     public void apply(ReaderResult result) {
         Optional<CaseAttachment> found = attachmentFor(result.key());
@@ -134,6 +138,10 @@ public class DocumentReadingService {
         }
         CaseAttachment attachment = found.get();
         RequestCase requestCase = cases.findById(attachment.caseId()).orElseThrow();
+        if (requestCase.clientErasedAt() != null) {
+            log.info("document reading for case {} was ignored: its client was erased", requestCase.id());
+            return;
+        }
         AttachmentReading reading = readings.findById(attachment.id()).orElseGet(() -> new AttachmentReading(attachment.id()));
         Instant now = clock.instant();
         if (result.status() != ReadingStatus.READ) {

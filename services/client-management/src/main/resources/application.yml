@@ -105,6 +105,14 @@ crm:
     base-url: ${CRM_USER_MANAGEMENT_BASE_URL}
     timeout: ${CRM_USER_MANAGEMENT_TIMEOUT:250ms}
     legal-entity-id: ${CRM_LEGAL_ENTITY_ID}
+  # Breaker on User Management calls (authorization checks, transfer eligibility). Open, they fail at
+  # once and the request is refused with 503; it never lets a request through unchecked.
+  circuit-breakers:
+    sliding-window: ${CRM_CIRCUIT_BREAKER_SLIDING_WINDOW:20}
+    minimum-calls: ${CRM_CIRCUIT_BREAKER_MINIMUM_CALLS:10}
+    failure-rate-percent: ${CRM_CIRCUIT_BREAKER_FAILURE_RATE_PERCENT:50}
+    open-for: ${CRM_CIRCUIT_BREAKER_OPEN_FOR:30s}
+    half-open-calls: ${CRM_CIRCUIT_BREAKER_HALF_OPEN_CALLS:3}
   # Where transactions are imported from: bank files (the default) or, for one more release, the JSON
   # change stream over HTTP (api). Only the chosen source's beans and settings are built.
   transaction-import:

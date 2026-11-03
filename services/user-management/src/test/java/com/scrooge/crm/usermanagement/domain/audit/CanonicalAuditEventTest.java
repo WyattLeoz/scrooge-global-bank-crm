@@ -98,6 +98,30 @@ class CanonicalAuditEventTest {
     }
 
     @Test
+    void anErasureIsAClientEventThatNamesTheClient() {
+        CanonicalAuditEvent event = CanonicalAuditEvent.create(
+                EVENT_ID, "key", AuditSourceService.CLIENT_MANAGEMENT, "SG", "correlation", "admin",
+                null, CLIENT_ID, null, "CLIENT_ERASED", AuditOutcome.SUCCEEDED, null, OCCURRED_AT,
+                new CanonicalAuditPayload.None());
+
+        assertThat(event.action()).isEqualTo("CLIENT_ERASED");
+        assertThatIllegalArgumentException().isThrownBy(() -> CanonicalAuditEvent.create(
+                EVENT_ID, "key", AuditSourceService.CLIENT_MANAGEMENT, "SG", "correlation", "admin",
+                null, null, null, "CLIENT_ERASED", AuditOutcome.SUCCEEDED, null, OCCURRED_AT,
+                new CanonicalAuditPayload.None()));
+    }
+
+    @Test
+    void theCaseServicesErasureIsACaseEventWithTheClientOnly() {
+        CanonicalAuditEvent event = CanonicalAuditEvent.create(
+                EVENT_ID, "client-erasure:" + CLIENT_ID, AuditSourceService.CLIENT_REQUEST_CASE_MANAGEMENT, "SG",
+                "correlation", "system", null, CLIENT_ID, null, "CASE_CLIENT_DATA_ERASED", AuditOutcome.SUCCEEDED,
+                null, OCCURRED_AT, new CanonicalAuditPayload.None());
+
+        assertThat(event.action()).isEqualTo("CASE_CLIENT_DATA_ERASED");
+    }
+
+    @Test
     void arbitraryReasonTextIsRejected() {
         assertThatIllegalArgumentException().isThrownBy(() -> CanonicalAuditEvent.create(
                 EVENT_ID, "key", AuditSourceService.CLIENT_MANAGEMENT, "SG", "correlation", "actor",

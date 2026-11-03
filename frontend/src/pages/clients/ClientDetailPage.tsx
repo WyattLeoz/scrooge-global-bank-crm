@@ -40,7 +40,7 @@ import { CopyId, EmptyState, ErrorPanel, Notice, PageSkeleton } from '@/componen
 import { Pagination } from '@/components/ui/Pagination';
 import { Tabs } from '@/components/ui/Tabs';
 import { useToast } from '@/components/ui/Toast';
-import { canWriteClients } from '@/lib/access';
+import { canWriteClients, isAdministrator } from '@/lib/access';
 import { isCode } from '@/lib/errors';
 import { formatAmount, formatDate, formatDateTime, shortId } from '@/lib/format';
 import { TransactionPanel } from '@/pages/transactions/TransactionPanel';
@@ -72,7 +72,8 @@ function age(dob: string) {
 
 export function ClientDetailPage() {
   const { clientId = '' } = useParams();
-  const canWrite = canWriteClients(useCurrentUser().role);
+  const role = useCurrentUser().role;
+  const canWrite = canWriteClients(role);
   // ?tab=contacts and the like open a section directly, as Client Memory's "Contact history" link does.
   const [params] = useSearchParams();
   const linked = TABS.find((t) => t === params.get('tab') && (t !== 'contacts' || canWrite));
@@ -360,6 +361,7 @@ export function ClientDetailPage() {
       </div>
 
       {canWrite && <GovernanceCard client={c} accountCount={accountCount} />}
+      {isAdministrator(role) && <ErasureCard client={c} accountCount={accountCount} />}
 
       {canWrite && <VerifyDialog client={c} open={verifyOpen} onClose={() => setVerifyOpen(false)} />}
       {canWrite && (
@@ -949,6 +951,80 @@ function VerifyDialog({ client, open, onClose }: { client: Client; open: boolean
 
       {verify.error != null && <ErrorPanel error={verify.error} className="mb-4" />}
     </Dialog>
+  );
+}
+
+/** Admin only: GDPR erasure. The backend refuses anyone else and a client with open accounts. */
+function ErasureCard({ client, accountCount }: { client: Client; accountCount?: number }) {
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const name = `${client.firstName} ${client.lastName}`;
+  const erase = useMutation({
+    mutationFn: () => clientManagement.erase(client.clientId),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: ['clients', client.clientId] });
+      void queryClient.invalidateQueries({ queryKey: ['clients'] });
+      toast(`${shortId(client.clientId)}'s personal data was erased.`);
+      navigate('/app/clients');
+    },
+  });
+  const blockedByAccounts = (accountCount ?? 0) > 0;
+
+  return (
+    <Card className="mt-8 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="max-w-2xl">
+          <h2 className="text-sm font-semibold text-ink">Erase personal data</h2>
+          <p className="mt-1 text-[13px] text-ink-secondary">
+            For a client's right-to-erasure request. Their name, contact details, address, NRIC/FIN, notes and documents are removed
+            everywhere in the CRM. Only the client ID stays, in the audit trail. This can't be undone.
+          </p>
+        </div>
+        <Button variant="danger" icon={<Ban className="size-3.5" />} onClick={() => setOpen(true)}>
+          Erase personal data
+        </Button>
+      </div>
+
+      <Dialog
+        open={open}
+        onClose={() => {
+          erase.reset();
+          setOpen(false);
+        }}
+        tone="danger"
+        title={`Erase ${name}?`}
+        description="Personal data is removed from client records, cases, outreach and the data lake. The audit trail keeps the client ID only."
+        footer={
+          <>
+            <Button onClick={() => setOpen(false)}>Keep client</Button>
+            <Button
+              variant="danger"
+              className="border-rose-600 bg-rose-600 text-white hover:bg-rose-700 transition-colors"
+              disabled={blockedByAccounts}
+              loading={erase.isPending}
+              onClick={() => erase.mutate()}
+            >
+              Erase personal data
+            </Button>
+          </>
+        }
+      >
+        {blockedByAccounts ? (
+          <Notice tone="amber">
+            {name} still has {accountCount} open account{accountCount === 1 ? '' : 's'}. Account records are kept by law, so the accounts
+            must be closed before the client can be erased.
+          </Notice>
+        ) : (
+          <p className="text-[13px] text-ink-secondary">
+            Cases keep their history with the client's details blanked, and attached files are deleted. If a service can't be reached,
+            nothing is erased and you can try again.
+          </p>
+        )}
+        {erase.error != null && <ErrorPanel error={erase.error} className="mt-4" />}
+      </Dialog>
+    </Card>
   );
 }
 

@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.scrooge.crm.clientrequest.domain.CaseValidationException;
+import com.scrooge.crm.clientrequest.domain.DependencyUnavailableException;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
 import com.scrooge.crm.clientrequest.domain.classification.LanguageModelPort;
+import com.scrooge.crm.clientrequest.infrastructure.classification.MeteredBedrock;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -97,5 +99,17 @@ class PriorityRuleDrafterTest {
         Scripted on = new Scripted();
         assertThatThrownBy(() -> new PriorityRuleDrafter(on).draft("   ", List.of())).hasMessageContaining("Describe");
         assertThat(on.asked).isEmpty();
+    }
+
+    @Test
+    void eachModelCallWritesOneMetricLineWithItsOutcome() {
+        MeteredBedrock bedrock = new MeteredBedrock().answers("not json", GOOD);
+        new PriorityRuleDrafter(bedrock.model()).draft("stolen cards first", List.of());
+        assertThat(bedrock.outcomes("priority-rules")).containsExactly("blocked", "ok");
+
+        MeteredBedrock down = new MeteredBedrock().fails(MeteredBedrock.unavailable());
+        assertThatThrownBy(() -> new PriorityRuleDrafter(down.model()).draft("stolen cards first", List.of()))
+            .isInstanceOf(DependencyUnavailableException.class);
+        assertThat(down.outcomes("priority-rules")).containsExactly("fallback");
     }
 }

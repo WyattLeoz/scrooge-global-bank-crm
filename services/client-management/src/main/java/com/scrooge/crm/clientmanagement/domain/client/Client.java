@@ -112,6 +112,10 @@ public class Client {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    // Null unless the client was erased (V38); the row is then a tombstone with no personal data.
+    @Column(name = "erased_at")
+    private Instant erasedAt;
+
     @Version
     @Column(name = "record_version", nullable = false)
     private long recordVersion;
@@ -245,6 +249,14 @@ public class Client {
 
     public Instant deletedAt() {
         return deletedAt;
+    }
+
+    public Instant erasedAt() {
+        return erasedAt;
+    }
+
+    public boolean isErased() {
+        return erasedAt != null;
     }
 
     public String verifiedBy() {
@@ -500,6 +512,58 @@ public class Client {
         this.lifecycle = ClientLifecycle.DELETED;
         this.deletedAt = deletedAt;
         this.updatedAt = deletedAt;
+    }
+
+    /**
+     * GDPR erasure: replaces every personal field with a placeholder that still satisfies the table's
+     * checks, forgets the NRIC/FIN and leaves a soft-deleted tombstone. The IDs, owner, verification
+     * outcome and times stay. The placeholder email and phone are derived from the client ID, so they
+     * stay unique in the legal entity and never match a real address or number (E.164 has no +0).
+     */
+    public void erase(Instant erasedAt) {
+        if (erasedAt == null) {
+            throw new IllegalArgumentException("Erasure timestamp is required");
+        }
+        if (this.erasedAt != null) {
+            throw new IllegalStateException("Client is already erased");
+        }
+        this.firstName = ERASED_NAME;
+        this.lastName = ERASED_NAME;
+        this.dateOfBirth = ERASED_DATE_OF_BIRTH;
+        this.gender = Gender.PREFER_NOT_TO_SAY;
+        this.emailNormalized = erasedEmail(clientId);
+        this.phoneCanonical = erasedPhone(clientId);
+        this.address = ERASED_NAME;
+        this.city = ERASED_NAME;
+        this.state = ERASED_REGION;
+        this.country = ERASED_REGION;
+        this.postalCode = ERASED_POSTAL_CODE;
+        this.nricCiphertext = null;
+        this.nricKeyId = null;
+        this.nricHmac = null;
+        this.nricLast4 = null;
+        if (lifecycle != ClientLifecycle.DELETED) {
+            this.lifecycle = ClientLifecycle.DELETED;
+            this.deletedAt = erasedAt;
+        }
+        this.erasedAt = erasedAt;
+        this.updatedAt = erasedAt;
+    }
+
+    static final String ERASED_NAME = "Erased";
+    static final LocalDate ERASED_DATE_OF_BIRTH = LocalDate.of(1900, 1, 1);
+    // ck_client_region_sg allows Singapore only; the placeholder names no real place beyond that.
+    static final String ERASED_REGION = "Singapore";
+    static final String ERASED_POSTAL_CODE = "000000";
+
+    static String erasedEmail(UUID clientId) {
+        return "erased-" + clientId + "@erased.invalid";
+    }
+
+    /** {@code +00} and 13 digits from the client ID: no real number starts with +0. */
+    static String erasedPhone(UUID clientId) {
+        long mixed = clientId.getMostSignificantBits() ^ clientId.getLeastSignificantBits();
+        return "+00" + String.format("%013d", Long.remainderUnsigned(mixed, 10_000_000_000_000L));
     }
 
     /**

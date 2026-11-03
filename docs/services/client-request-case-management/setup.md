@@ -48,6 +48,17 @@ Gmail's own settings are in [API and integrations](api.md#gmail-intake). Backgro
 
 The queue's region is `AWS_REGION`. Its dead-letter queue and an age alarm (emails waiting over 15 minutes) notify the alarms topic.
 
+## Client erasure
+
+[How it works](README.md#client-erasure).
+
+| Variable | Purpose |
+|---|---|
+| `CRM_CLIENT_ERASURE_QUEUE_URL` | The SQS queue an EventBridge rule fills with Client Management's `client.erased` events (`crm.client-request.client-erasure.queue-url`). Empty by default, locally and in tests: nothing is read. Its region is `AWS_REGION`. |
+| `CRM_AUDIT_LEGAL_ENTITY_ID` | This service's legal entity (`sg` by default). An event for another legal entity's client is removed with a warning. |
+
+The task role needs `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:ChangeMessageVisibility` and `sqs:GetQueueAttributes` on that queue, and, to delete the client's files from the versioned documents bucket, `s3:ListBucketVersions` on the bucket with `s3:DeleteObject` and `s3:DeleteObjectVersion` on `cases/*`. The queue's visibility timeout should be 300 s (as the consumer asks), with a dead-letter queue after 5 receives and an alarm on it.
+
 ## Meeting notes
 
 **Team, once.** In the Google Cloud project used for Gmail intake, enable the **Google Calendar API**, add the scope `https://www.googleapis.com/auth/calendar.events.readonly` to the OAuth consent screen, and add `<redirect base URL>/api/v1/mailbox/meeting-sources/calendar/callback` to the OAuth client's authorised redirect URIs (Calendar is connected with its own consent, beside the existing Gmail callback). No new secret is needed: the Calendar refresh token is sealed with `CRM_GMAIL_CREDENTIAL_ENCRYPTION_KEY`, and the model is the same one as classification (`CRM_CLASSIFICATION_PROVIDER=bedrock`, `CRM_CLASSIFICATION_MODEL_ID`). Outbound HTTPS to `www.googleapis.com` goes through the existing NAT. The transcripts come from the [notetaker](#notetaker), so adding a meeting to a case needs it on.

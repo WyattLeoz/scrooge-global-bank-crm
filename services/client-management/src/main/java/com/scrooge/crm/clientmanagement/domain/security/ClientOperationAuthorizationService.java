@@ -58,6 +58,23 @@ public class ClientOperationAuthorizationService {
         return current;
     }
 
+    /**
+     * GDPR erasure is an Admin's change, unlike every other client mutation, which only an Agent makes.
+     * Like a reassignment it takes the live Admin decision (the read rule lets an Admin through) and then
+     * refuses anyone who is not an Admin now.
+     */
+    public Actor authorizeErasure(AccessTokenIdentity identity, boolean userInitiated, String correlationId) {
+        Actor actor = authorize(identity, userInitiated, legalEntity.id(), correlationId, true);
+        if (!actor.isAdministrator()) throw new ClientForbiddenException();
+        return actor;
+    }
+
+    public Actor reauthorizeErasure(Actor actor, String correlationId) {
+        Actor current = reauthorize(actor, actor.legalEntityId(), correlationId, true, true);
+        if (!current.isAdministrator()) throw new ClientForbiddenException();
+        return current;
+    }
+
     public Actor reauthorizeMutation(Actor actor, String resourceLegalEntityId, String correlationId) {
         return reauthorize(actor, resourceLegalEntityId, correlationId, true, false);
     }

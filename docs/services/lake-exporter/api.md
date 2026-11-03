@@ -80,8 +80,8 @@ The timings are single runs (23 October), so treat them as indicative; accuracy 
 
 | Model | Hard questions right | Note |
 |---|---|---|
-| **Kimi K3** (default) | 10/12 runs (55–95%), pass^2 on 4/6 questions | Reasoning model; `global.` profile, so a request may run outside Asia Pacific (the data is de-identified) |
-| Amazon Nova Pro (`apac.`) | 1–3 of 5 | Stays in-region: `LAKE_AGENT_MODEL=apac.amazon.nova-pro-v1:0` |
+| **Kimi K3** (default) | 10/12 runs (55–95%), pass^2 on 4/6 questions | Reasoning model; `global.` profile, so a request, including the Admin's question text, may run outside Asia Pacific (the data is de-identified) |
+| Amazon Nova Pro (`apac.`) | 1–3 of 5 | Stays in Asia Pacific, not always Singapore: `LAKE_AGENT_MODEL=apac.amazon.nova-pro-v1:0`. See [where models run](../../architecture/overview.md#where-models-run) |
 
 A question costs a few cents.
 

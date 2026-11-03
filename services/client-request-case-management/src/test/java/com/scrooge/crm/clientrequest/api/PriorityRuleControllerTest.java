@@ -9,7 +9,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.clientrequest.domain.AuditTrail;
-import com.scrooge.crm.clientrequest.domain.CaseValidationException;
+import com.scrooge.crm.clientrequest.domain.DependencyUnavailableException;
 import com.scrooge.crm.clientrequest.domain.priority.PriorityRuleDrafter;
 import com.scrooge.crm.clientrequest.domain.priority.PriorityRules;
 import com.scrooge.crm.clientrequest.domain.priority.PriorityService;
@@ -40,10 +40,10 @@ class PriorityRuleControllerTest {
 
     @Test
     void aDraftTheModelCouldNotWriteIsNotAudited() {
-        when(drafter.draft(anyString(), any())).thenThrow(new CaseValidationException("instruction", "The AI did not answer."));
+        when(drafter.draft(anyString(), any())).thenThrow(new DependencyUnavailableException("The AI did not answer.", null));
 
         assertThatThrownBy(() -> controller.draft(new PriorityRuleController.DraftBody("Anything", List.of()), agent))
-            .isInstanceOf(CaseValidationException.class);
+            .isInstanceOf(DependencyUnavailableException.class);
         verifyNoInteractions(audit);
     }
 }

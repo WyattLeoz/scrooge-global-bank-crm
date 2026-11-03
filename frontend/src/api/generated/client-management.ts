@@ -362,6 +362,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/clients/{clientId}/erasure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Erase a client's personal data (GDPR Art. 17)
+         * @description Admin only. Replaces the client's name, date of birth, email, phone, address and NRIC/FIN, deletes their notes, reminders and onboarding documents (S3 files included), and keeps the client ID as a soft-deleted tombstone. Audits CLIENT_ERASED with IDs only and publishes client.erased, on which the case service and Engagement & Outreach remove their copies. A client with open accounts must have them closed first. Erasing an erased client changes nothing and returns the first erasure.
+         */
+        post: operations["eraseClient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/client-reassignments": {
         parameters: {
             query?: never;
@@ -1365,6 +1385,21 @@ export interface components {
              * @example 0
              */
             recordVersion: number;
+        };
+        /** @description The result of erasing a client's personal data */
+        ClientErasureResponse: {
+            /**
+             * Format: uuid
+             * @description The erased client; the ID stays as a tombstone
+             */
+            clientId?: string;
+            /**
+             * Format: date-time
+             * @description When the client was erased; the first erasure's time when it was already erased
+             */
+            erasedAt?: string;
+            /** @description True when the client had already been erased and nothing changed */
+            alreadyErased?: boolean;
         };
         ClientReassignment: {
             /** Format: uuid */
@@ -3354,6 +3389,86 @@ export interface operations {
                 };
             };
             /** @description Downstream authorization dependency unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    eraseClient: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Caller correlation ID */
+                "X-Correlation-ID"?: string;
+            };
+            path: {
+                /** @description Unique client identifier */
+                clientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Client erased, or already erased */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientErasureResponse"];
+                };
+            };
+            /** @description Malformed client ID parameter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required or session rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Only an Admin may erase a client */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such client in the Admin's legal entity */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The client has open accounts or an account being opened */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authorization, audit or document storage unavailable; nothing was erased */
             503: {
                 headers: {
                     [name: string]: unknown;

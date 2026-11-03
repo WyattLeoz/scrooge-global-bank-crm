@@ -6,6 +6,10 @@ import com.scrooge.crm.clientrequest.domain.context.ProfileChanges;
 import com.scrooge.crm.clientrequest.domain.context.ProfileUpdateException;
 import com.scrooge.crm.clientrequest.infrastructure.config.CrmProperties;
 import com.scrooge.crm.clientrequest.infrastructure.config.HttpClientConfig;
+import com.scrooge.crm.clientrequest.infrastructure.resilience.CircuitBreakerConfiguration;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -31,11 +35,14 @@ class RestClientProfileAdapter implements ClientProfilePort {
     private final String baseUrl;
     private final ClientManagementCredentials credentials;
 
+    private final CircuitBreaker breaker;
+
     RestClientProfileAdapter(@Qualifier(HttpClientConfig.OUTBOUND) RestClient http, CrmProperties properties,
-                             ClientManagementCredentials credentials) {
+                             ClientManagementCredentials credentials, CircuitBreakerRegistry breakers) {
         this.http = http;
         this.baseUrl = properties.clientManagementBaseUrl();
         this.credentials = credentials;
+        this.breaker = breakers.circuitBreaker(CircuitBreakerConfiguration.CLIENT_MANAGEMENT);
     }
 
     @Override
@@ -44,13 +51,15 @@ class RestClientProfileAdapter implements ClientProfilePort {
             ProfileUpdateException.Reason.UNAVAILABLE, "No access token to update the client with", null));
         URI uri = UriComponentsBuilder.fromUriString(baseUrl + "/api/v1/clients/{id}").build(clientId);
         try {
-            CurrentProfile current = http.get().uri(uri).headers(caller).header("X-CRM-User-Initiated", "true")
-                .retrieve().body(CurrentProfile.class);
+            CurrentProfile current = breaker.executeSupplier(() -> http.get().uri(uri).headers(caller)
+                .header("X-CRM-User-Initiated", "true").retrieve().body(CurrentProfile.class));
             if (current == null) {
                 throw new ProfileUpdateException(ProfileUpdateException.Reason.UNAVAILABLE, "Client Management returned no profile", null);
             }
-            http.put().uri(uri).headers(caller).header("X-CRM-User-Initiated", "true")
-                .contentType(MediaType.APPLICATION_JSON).body(merged(current, changes)).retrieve().toBodilessEntity();
+            breaker.executeSupplier(() -> http.put().uri(uri).headers(caller).header("X-CRM-User-Initiated", "true")
+                .contentType(MediaType.APPLICATION_JSON).body(merged(current, changes)).retrieve().toBodilessEntity());
+        } catch (CallNotPermittedException e) {
+            throw new ProfileUpdateException(ProfileUpdateException.Reason.UNAVAILABLE, "Client Management could not be reached", e);
         } catch (RestClientResponseException e) {
             throw failure(e);
         } catch (RestClientException e) {

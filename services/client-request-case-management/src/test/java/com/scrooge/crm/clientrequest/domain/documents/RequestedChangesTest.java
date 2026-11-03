@@ -2,12 +2,15 @@ package com.scrooge.crm.clientrequest.domain.documents;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.scrooge.crm.clientrequest.domain.classification.LanguageModelPort;
+import com.scrooge.crm.clientrequest.infrastructure.classification.MeteredBedrock;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -33,10 +36,10 @@ class RequestedChangesTest {
 
     @Test
     void forANameChangeDocumentTheNewNameIsAskedOfTheTextModelAndCheckedAgainstTheEmail() {
-        LanguageModelPort text = mock(LanguageModelPort.class);
+        LanguageModelPort text = mock(LanguageModelPort.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         when(text.isEnabled()).thenReturn(true);
-        when(text.complete(eq(RequestedChanges.NEW_NAME_PROMPT), contains("Tan Mei Ling"))).thenReturn("{\"newName\": \"Tan Mei Ling\"}");
-        when(text.complete(eq(RequestedChanges.NEW_NAME_PROMPT), contains("update my name"))).thenReturn("{\"newName\": \"Tan Mei Ling\"}");
+        when(text.complete(eq(RequestedChanges.NEW_NAME_PROMPT), contains("Tan Mei Ling"), anyInt(), anyDouble())).thenReturn("{\"newName\": \"Tan Mei Ling\"}");
+        when(text.complete(eq(RequestedChanges.NEW_NAME_PROMPT), contains("update my name"), anyInt(), anyDouble())).thenReturn("{\"newName\": \"Tan Mei Ling\"}");
         RequestedChanges changes = new RequestedChanges(text);
 
         assertThat(changes.add(read(DocumentKind.DEED_POLL, "TAN MEI LING", "LIM MEI LING"), "Name\nPlease change my name to Tan Mei Ling.")
@@ -47,7 +50,7 @@ class RequestedChangesTest {
 
     @Test
     void theTextModelIsOnlyAskedForNameChangeDocuments() {
-        LanguageModelPort text = mock(LanguageModelPort.class);
+        LanguageModelPort text = mock(LanguageModelPort.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         new RequestedChanges(text).add(read(DocumentKind.UTILITY_BILL, "TAN WEI MING"), "Name\nMy new name is Tan Mei Ling.");
         verifyNoInteractions(text);
     }
@@ -57,5 +60,22 @@ class RequestedChangesTest {
         assertThat(RequestedChanges.clean("Tan Mei Ling S1234567D")).isEqualTo("Tan Mei Ling S****567D");
         assertThat(RequestedChanges.clean("passport K1234567")).isEqualTo("passport [number withheld]");
         assertThat(RequestedChanges.clean(" null ")).isNull();
+    }
+
+    @Test
+    void eachNewNameReadingWritesOneMetricLineWithItsOutcome() {
+        MeteredBedrock bedrock = new MeteredBedrock().answers("{\"newName\": \"Tan Mei Ling\"}", "{\"newName\": \"Lim Ah Kow\"}");
+        RequestedChanges changes = new RequestedChanges(bedrock.model());
+        assertThat(changes.add(read(DocumentKind.DEED_POLL, "TAN MEI LING"), "Name\nPlease change my name to Tan Mei Ling.")
+            .requestedName()).isEqualTo("Tan Mei Ling");
+        // A name the email never says is rejected by the check.
+        assertThat(changes.add(read(DocumentKind.DEED_POLL, "TAN MEI LING"), "Name\nPlease change my name to Tan Mei Ling.")
+            .requestedName()).isNull();
+        assertThat(bedrock.outcomes("name-change")).containsExactly("ok", "blocked");
+
+        MeteredBedrock down = new MeteredBedrock().fails(MeteredBedrock.unavailable());
+        assertThat(new RequestedChanges(down.model()).add(read(DocumentKind.DEED_POLL, "TAN MEI LING"),
+            "Name\nPlease change my name to Tan Mei Ling.").requestedName()).isNull();
+        assertThat(down.outcomes("name-change")).containsExactly("fallback");
     }
 }

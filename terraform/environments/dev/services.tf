@@ -196,6 +196,8 @@ locals {
       CRM_OUTREACH_LEGAL_ENTITY_ID                   = var.legal_entity_id
       CRM_OUTREACH_AUDIT_KEY_ID                      = "dev-v1"
       CRM_OUTREACH_DEMO_SEED                         = "false"
+      # GDPR erasure: client.erased from Client Management (client-erasure.tf).
+      CRM_CLIENT_ERASURE_QUEUE_URL = module.client_erasure_queue["outreach"].queue.url
     }
     user-management = merge(local.staff_secret_arn == null ? {} : { STAFF_SEED_SECRET_ID = local.staff_secret_arn }, {
       DB_URL = "jdbc:postgresql://${module.aurora.endpoint}:5432/user_management?${local.jdbc_tls}"
@@ -297,6 +299,8 @@ locals {
       CRM_AUDIT_EVENT_BUS_NAME         = aws_cloudwatch_event_bus.main.name
       CRM_AUDIT_EVENT_BUS_REGION       = var.aws_region
       CRM_AUDIT_LEGAL_ENTITY_ID        = var.legal_entity_id
+      # GDPR erasure: client.erased from Client Management (client-erasure.tf).
+      CRM_CLIENT_ERASURE_QUEUE_URL = module.client_erasure_queue["cases"].queue.url
       }, var.enable_case_gmail ? {
       # Gmail intake: new emails are queued here and sorted into cases by a worker (case-intake.tf).
       CRM_GMAIL_INTAKE_QUEUE_URL = module.case_intake_queue[0].queue.url

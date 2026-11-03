@@ -25,7 +25,7 @@ and say which of the judge's verdicts were wrong. `agreement` measures the judge
 import hashlib
 from datetime import datetime, timezone
 
-from . import rubric
+from . import ai_metrics, rubric
 
 REVIEW_TTL = 30 * 24 * 3600  # as long as the answer itself is remembered
 PRIORITY = ("unhelpful", "rechecked", "unchecked", "safety check", "timed out")
@@ -74,8 +74,15 @@ def review(saved, why, converse, model=rubric.JUDGE_MODEL, now=None):
     """The judge's verdict on each criterion that applies; raises if the judge cannot be reached or read."""
     as_kind = kind(saved)
     criteria = []
+    judged = ai_metrics.Calls("lake-judge", model)  # one metric line per judge call
     for name, criterion in rubric.ANSWER if as_kind == "answer" else rubric.LIMIT:
-        met, why_met = rubric.judge_one(converse, model, saved.get("question", ""), saved.get("answer", ""), criterion)
+        try:
+            met, why_met = rubric.judge_one(judged.wrap(converse), model, saved.get("question", ""), saved.get("answer", ""),
+                                            criterion)
+        except Exception as error:  # a reply holding no verdict is blocked; anything else, a fallback
+            judged.close("blocked" if isinstance(error, ValueError) else "fallback")
+            raise
+        judged.close()
         criteria.append({"name": name, "met": met, "why": why_met})
     return {"kind": as_kind, "reason": why, "model": model, "at": (now or datetime.now(timezone.utc)).isoformat(),
             "criteria": criteria, "passed": all(c["met"] for c in criteria)}

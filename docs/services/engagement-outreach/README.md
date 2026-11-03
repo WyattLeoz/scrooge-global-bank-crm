@@ -80,6 +80,31 @@ Recording an attempt:
 Demo mode replaces User Management with a local roster and Client Management with the client owners
 in the demo seed. It refuses to start on AWS.
 
+## Client erasure
+
+When an Admin erases a client, Client Management publishes `client.erased` on EventBridge, and a
+rule delivers the event to this service's SQS queue (`CRM_CLIENT_ERASURE_QUEUE_URL`; see
+[setup](setup.md#configuration)). Each replica long-polls it on its own thread. In one transaction,
+under the same per-client lock as recording an attempt, Outreach removes the client's free text:
+
+| Table | Removed | Kept |
+| --- | --- | --- |
+| `contact_attempt` | `notes` (set to NULL) | the attempt: agent, channel, direction, purpose, outcome, times, rule codes |
+| `attempt_log_response` | the notes copy, the `summary` (older releases put the client's name in it; it becomes "Contact recorded."), and the legacy engagement and campaign text | ids, callback, closure, warnings: a retried `Idempotency-Key` still gets an answer |
+| `client_closure` | `reopen_reason`, an admin's free text from earlier releases (becomes `[erased]`; the column is required once a closure is reopened) | the closure, its reason code and who closed and reopened it |
+
+Callbacks hold no free text and stay. Outbox payloads, their encrypted audit copies and delivery
+errors hold ids, codes and exception class names only, so they stay too. The ids, outcomes and
+times left behind carry no personal data, and keep the queue, the home page counts and the contact
+limits right.
+
+Erasing is idempotent: a redelivered event or a second erasure changes nothing. An event for a
+legal entity this deployment does not serve (`CRM_OUTREACH_LEGAL_ENTITY_ID`, `sg` in demo mode) is
+logged and deleted without changes. An unreadable message stays on the queue and reaches the
+dead-letter queue after five receives; a failed erasure, such as one while the database is down, is
+retried after the 300-second visibility timeout. Logs carry event and client ids and counts only.
+Outreach writes no audit event of its own: the audit record is Client Management's `CLIENT_ERASED`.
+
 ## What was removed
 
 Until November 2026 Outreach kept a copy of Client Management's client and account facts,

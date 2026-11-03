@@ -43,6 +43,7 @@ public class NotetakerService {
     static final String PURGED_TO_SEND_AGAIN = "NOTETAKER_SENT_AGAIN";
     static final String PURGED_AFTER_STOP = "NOTETAKER_STOPPED";
     static final String PURGED_AFTER_48_HOURS = "KEPT_48_HOURS";
+    static final String PURGED_AFTER_ERASURE = "CLIENT_ERASED";
     private static final Logger log = LoggerFactory.getLogger(NotetakerService.class);
 
     private final NotetakerPort notetaker;
@@ -256,6 +257,32 @@ public class NotetakerService {
             } catch (NotetakerException.Unavailable e) {
                 log.warn("Notetaker transcripts could not be deleted now; trying again later");
                 break;
+            }
+        }
+        return purged;
+    }
+
+    /**
+     * The client was erased: every bot still in a call with them is taken out, and each transcript is deleted from the
+     * notetaker now rather than after 48 hours. The row is marked stopped first, so the transcript is no longer offered
+     * and one the notetaker can't delete now is deleted by the sweep, which takes stopped bots. Returns how many
+     * transcripts were deleted now.
+     */
+    public int forgetClient(String clientId) {
+        Instant now = clock.instant();
+        int purged = 0;
+        for (MeetingNotetaker row : notetakers.findByClientIdAndPurgedAtIsNull(clientId)) {
+            if (notetaker.isEnabled() && MeetingNotetaker.Status.LIVE.contains(row.status())) {
+                try {
+                    notetaker.stop(row.botId());
+                } catch (RuntimeException e) {
+                    log.warn("A notetaker could not be taken out of a call now: {}", e.getClass().getSimpleName());
+                }
+            }
+            row.stopped(now);
+            notetakers.save(row);
+            if (notetaker.isEnabled() && purge(row, now, PURGED_AFTER_ERASURE)) {
+                purged++;
             }
         }
         return purged;

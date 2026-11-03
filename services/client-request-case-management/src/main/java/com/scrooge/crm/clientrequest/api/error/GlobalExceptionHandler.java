@@ -3,6 +3,7 @@ package com.scrooge.crm.clientrequest.api.error;
 import com.scrooge.crm.clientrequest.domain.CaseAccessDeniedException;
 import com.scrooge.crm.clientrequest.domain.CaseLockedException;
 import com.scrooge.crm.clientrequest.domain.CaseNotFoundException;
+import com.scrooge.crm.clientrequest.domain.DependencyUnavailableException;
 import com.scrooge.crm.clientrequest.domain.CaseNotRepliableException;
 import com.scrooge.crm.clientrequest.domain.context.ProfileUpdateException;
 import com.scrooge.crm.clientrequest.domain.handover.CaseHandoverService;
@@ -180,6 +181,11 @@ public class GlobalExceptionHandler {
         }
         log.warn("meeting source unavailable: {}", exception.getMessage());
         return respond(HttpStatus.SERVICE_UNAVAILABLE, "meeting-source-unavailable", "Meeting source unavailable", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(DependencyUnavailableException.class)
+    ResponseEntity<ProblemDetail> handleDependencyUnavailable(DependencyUnavailableException exception, HttpServletRequest request) {
+        return respond(HttpStatus.SERVICE_UNAVAILABLE, "dependency-unavailable", "Dependency unavailable", exception.getMessage(), request);
     }
 
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)

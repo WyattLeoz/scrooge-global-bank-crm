@@ -11,6 +11,7 @@ import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3ClientBuilder;
+import software.amazon.awssdk.services.s3.model.ListObjectVersionsResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.sqs.SqsClient;
@@ -97,6 +98,34 @@ class AwsDocumentPipelineAdapter implements DocumentPipelinePort {
     public void readAgain(String key) {
         String body = json.writeValueAsString(java.util.Map.of("bucket", properties.bucket(), "key", key));
         sqs.sendMessage(request -> request.queueUrl(properties.readsQueueUrl()).messageBody(body));
+    }
+
+    /**
+     * The bucket is versioned, so a plain delete would only add a delete marker and leave the file until the lifecycle
+     * rule expires noncurrent versions. Each version and marker of the key is deleted instead (task role:
+     * s3:ListBucketVersions on the bucket, s3:DeleteObject and s3:DeleteObjectVersion on {@code cases/*}). A key with no
+     * versions left lists nothing, so a second delete does nothing.
+     */
+    @Override
+    public void delete(String key) {
+        if (s3 == null) {
+            return;
+        }
+        String keyMarker = null;
+        String versionMarker = null;
+        ListObjectVersionsResponse page;
+        do {
+            String fromKey = keyMarker;
+            String fromVersion = versionMarker;
+            page = s3.listObjectVersions(request -> request.bucket(properties.bucket()).prefix(key)
+                .keyMarker(fromKey).versionIdMarker(fromVersion));
+            java.util.stream.Stream.concat(
+                    page.versions().stream().filter(version -> key.equals(version.key())).map(version -> version.versionId()),
+                    page.deleteMarkers().stream().filter(marker -> key.equals(marker.key())).map(marker -> marker.versionId()))
+                .forEach(versionId -> s3.deleteObject(request -> request.bucket(properties.bucket()).key(key).versionId(versionId)));
+            keyMarker = page.nextKeyMarker();
+            versionMarker = page.nextVersionIdMarker();
+        } while (Boolean.TRUE.equals(page.isTruncated()));
     }
 
     @Override

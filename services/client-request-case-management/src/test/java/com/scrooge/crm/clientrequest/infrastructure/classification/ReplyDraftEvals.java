@@ -254,7 +254,8 @@ class ReplyDraftEvals {
 
     static LanguageModelPort drafter(String modelId) {
         return new BedrockLanguageModelAdapter(new ClassificationProperties("bedrock", modelId,
-            System.getenv().getOrDefault("EVAL_REGION", "ap-southeast-1"), 30));
+            System.getenv().getOrDefault("EVAL_REGION", "ap-southeast-1"), 30),
+            io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry.ofDefaults(), new AiMetricLines(java.time.Clock.systemUTC()));
     }
 
     /** Every draft judged, a few at a time; results keep their order. */

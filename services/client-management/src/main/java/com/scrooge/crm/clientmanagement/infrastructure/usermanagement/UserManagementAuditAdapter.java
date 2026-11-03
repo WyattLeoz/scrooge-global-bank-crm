@@ -53,7 +53,8 @@ public class UserManagementAuditAdapter implements AuditStorePort, AuditAccessPo
         Map.entry(AuditAction.VERIFICATION_LINK_SENT, "CLIENT_VERIFICATION_LINK_SENT"),
         Map.entry(AuditAction.REMINDER_COMPLETED, "CLIENT_REMINDER_COMPLETED"),
         Map.entry(AuditAction.REMINDER_SNOOZED, "CLIENT_REMINDER_SNOOZED"),
-        Map.entry(AuditAction.REMINDER_REOPENED, "CLIENT_REMINDER_REOPENED")
+        Map.entry(AuditAction.REMINDER_REOPENED, "CLIENT_REMINDER_REOPENED"),
+        Map.entry(AuditAction.ERASE, "CLIENT_ERASED")
     );
     private static final Map<String, AuditAction> SUPPORTED_ACTIVITY_ACTIONS = Map.ofEntries(
         Map.entry("CLIENT_CREATED", AuditAction.CREATE),
@@ -68,6 +69,7 @@ public class UserManagementAuditAdapter implements AuditStorePort, AuditAccessPo
         Map.entry("CLIENT_REMINDER_COMPLETED", AuditAction.REMINDER_COMPLETED),
         Map.entry("CLIENT_REMINDER_SNOOZED", AuditAction.REMINDER_SNOOZED),
         Map.entry("CLIENT_REMINDER_REOPENED", AuditAction.REMINDER_REOPENED),
+        Map.entry("CLIENT_ERASED", AuditAction.ERASE),
         Map.entry("ACCOUNT_CREATED", AuditAction.CREATE),
         Map.entry("ACCOUNT_READ", AuditAction.READ),
         Map.entry("ACCOUNTS_LISTED", AuditAction.READ),

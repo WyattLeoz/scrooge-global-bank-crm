@@ -70,6 +70,11 @@ crm:
       audit-key-id: ${CRM_OUTREACH_AUDIT_KEY_ID:}
       audit-key: ${CRM_OUTREACH_AUDIT_KEY:}
 
+    # Client Management's client.erased events, delivered by EventBridge to this service's SQS
+    # queue. Blank (local runs, tests): no consumer. Long polls 20 s, 5 messages at a time.
+    client-erasure:
+      queue-url: ${CRM_CLIENT_ERASURE_QUEUE_URL:}
+
     # Business zone: "today", "this week" and the daily limit are judged in SGT.
     zone: Asia/Singapore
 

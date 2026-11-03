@@ -30,6 +30,7 @@ What the suites cover:
 | The OpenAPI contract against the code's enums, bodies and limits | `OpenApiContractTest` |
 | Migrations, the schema Hibernate expects, PostgreSQL 17 and Aurora settings | `SchemaMigrationIT`, `RepositoryRoundTripIT`, `Postgres17UpgradeIT`, `AuroraSchemaIT` |
 | The outbox and audit delivery | `EventOutboxIT`, `DurableAuditDeliveryIT`, the audit subscriber tests |
+| Client erasure: the queue message, polling and deletion, the legal entity check, and erasing twice on the real schema | `ClientErasedMessageTest`, `ClientErasureConsumerTest`, `ClientErasureServiceTest`, `ClientErasureIT` |
 | Tokens and scopes, configuration checks, the User and Client Management adapters, package boundaries | `SecurityTest`, `OutreachPropertiesTest`, `IntegrationPropertiesTest`, the adapter tests, `ArchitectureTest` |
 | The service against real Client Management over HTTP | `RealClientManagementHttpIT` |
 

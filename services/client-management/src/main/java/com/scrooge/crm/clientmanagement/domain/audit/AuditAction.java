@@ -14,5 +14,7 @@ public enum AuditAction {
     /** An Agent marked a reminder about a client done, snoozed it, or opened it again. */
     REMINDER_COMPLETED,
     REMINDER_SNOOZED,
-    REMINDER_REOPENED
+    REMINDER_REOPENED,
+    /** An Admin erased the client's personal data (GDPR Art. 17); the event carries IDs only. */
+    ERASE
 }

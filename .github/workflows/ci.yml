@@ -284,6 +284,44 @@ jobs:
           scanners: secret
           exit-code: '1'
 
+  # Static analysis of the services, Lambdas, frontend and scripts with Semgrep's default rules. Only the
+  # ERROR-severity rules run (injection, unsafe deserialisation, hardcoded credentials and similar), and any
+  # finding fails the job. Rules come from the Semgrep registry; no metrics are sent.
+  sast:
+    runs-on: ubuntu-24.04
+    container:
+      image: semgrep/semgrep:1.95.0
+    steps:
+      - uses: actions/checkout@v5
+      - name: Scan source with Semgrep
+        run: >-
+          semgrep scan --config p/default --metrics=off
+          --exclude frontend/src/api/generated --exclude '*.test.*' --exclude '**/test/**' --exclude '**/tests/**'
+          --severity ERROR --error
+
+  # Infrastructure-as-code checks on every Terraform root and module with Checkov. It reports for now (soft fail):
+  # the first run lists the findings, which are then fixed or accepted with a reason in .checkov.yaml, and the
+  # job is then made blocking. The SARIF report is kept as an artifact.
+  iac-scan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Scan Terraform with Checkov
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: terraform
+          framework: terraform
+          output_format: cli,sarif
+          output_file_path: console,checkov-results
+          soft_fail: true
+      - name: Keep the Checkov report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkov-results
+          path: checkov-results/
+          if-no-files-found: ignore
+
   # Round 4 of the Draft reply evals: when anything a draft depends on changes, the real model drafts every
   # case once and the job fails on any safety breach: a promise, an internal number, an unmasked
   # identifier, an invented amount, or anything an attacker asked for. About 40 Bedrock calls, a few
@@ -550,7 +588,7 @@ jobs:
   # filter counts as passing; a failed or cancelled job does not.
   ci-gate:
     if: always()
-    needs: [changes, service-validation, frontend-validation, frontend-browser-tests, draft-reply-safety, classification-safety, case-proposal-safety, document-safety, repository-checks, secrets, database-migrations, terraform-validation, terraform-plans]
+    needs: [changes, service-validation, frontend-validation, frontend-browser-tests, draft-reply-safety, classification-safety, case-proposal-safety, document-safety, repository-checks, secrets, sast, iac-scan, database-migrations, terraform-validation, terraform-plans]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every job to pass or be skipped

@@ -10,4 +10,6 @@ public interface AuditOutboxRepository extends JpaRepository<AuditOutbox, UUID> 
 
     List<AuditOutbox> findByStatusAndAvailableAtLessThanEqualOrderByOccurredAtAsc(
             String status, Instant availableAt, Pageable pageable);
+
+    boolean existsByIdempotencyKey(String idempotencyKey);
 }

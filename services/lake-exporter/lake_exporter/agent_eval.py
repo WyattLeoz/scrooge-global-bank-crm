@@ -187,7 +187,7 @@ def run(duck, converse, model, runs, saved=(), only="", answers_path=None, table
         own = agent.engine_from(tables) if tables is not None else duck  # an engine is not shared between threads
         shown = examples.similar(case.question, example_pool, exclude_sql=case.sql) if example_pool else ()
         graded = grade(case, number, agent.ask(case.question, own, converse, model, examples=shown,
-                                                   keep_reasoning=keep_reasoning, deadline=deadline), own)
+                                                   keep_reasoning=keep_reasoning, deadline=deadline, metered=False), own)
         with lock:
             if answers_path:
                 save([graded], answers_path, version, mode="a")

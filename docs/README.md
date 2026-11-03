@@ -20,6 +20,7 @@
 - [Notetaker transcription](services/notetaker-transcription/README.md) (preview, behind a dev switch)
 - [Engagement & Outreach](services/engagement-outreach/README.md)
 - [Frontend design rules](frontend/design-rule.md)
+- [Usability test kit](frontend/usability-test-kit.md): five tasks, SUS and a findings template
 
 ## Development reference
 

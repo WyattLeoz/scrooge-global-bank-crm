@@ -14,6 +14,7 @@ import com.scrooge.crm.clientmanagement.domain.security.AuthorizationDependencyE
 import com.scrooge.crm.clientmanagement.domain.security.AuthorizationFailureReason;
 import com.scrooge.crm.clientmanagement.domain.security.UserRole;
 import java.time.Instant;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -30,7 +31,7 @@ class UserManagementAuthorizationAdapterTest {
             .baseUrl("https://user-management.example.internal")
             .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer synthetic-machine-token");
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-        UserManagementAuthorizationAdapter adapter = new UserManagementAuthorizationAdapter(builder.build());
+        UserManagementAuthorizationAdapter adapter = new UserManagementAuthorizationAdapter(builder.build(), CircuitBreakerRegistry.ofDefaults());
 
         server.expect(ExpectedCount.twice(), requestTo(
                 "https://user-management.example.internal/internal/v1/authorization-checks"
@@ -70,7 +71,7 @@ class UserManagementAuthorizationAdapterTest {
     void rootAdminRoleFromContractIsParsedRatherThanTreatedAsInvalid() {
         RestClient.Builder builder = RestClient.builder().baseUrl("https://user-management.example.internal");
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-        UserManagementAuthorizationAdapter adapter = new UserManagementAuthorizationAdapter(builder.build());
+        UserManagementAuthorizationAdapter adapter = new UserManagementAuthorizationAdapter(builder.build(), CircuitBreakerRegistry.ofDefaults());
         server.expect(requestTo("https://user-management.example.internal/internal/v1/authorization-checks"))
             .andRespond(withSuccess("""
                 {
@@ -93,7 +94,7 @@ class UserManagementAuthorizationAdapterTest {
     void invalidResponseFailsClosed() {
         RestClient.Builder builder = RestClient.builder().baseUrl("https://user-management.example.internal");
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-        UserManagementAuthorizationAdapter adapter = new UserManagementAuthorizationAdapter(builder.build());
+        UserManagementAuthorizationAdapter adapter = new UserManagementAuthorizationAdapter(builder.build(), CircuitBreakerRegistry.ofDefaults());
         server.expect(requestTo("https://user-management.example.internal/internal/v1/authorization-checks"))
             .andRespond(withSuccess("""
                 {"granted":true,"checkedAt":"2026-09-18T06:00:00Z"}
@@ -109,7 +110,7 @@ class UserManagementAuthorizationAdapterTest {
     void dependencyErrorFailsClosedWithoutRetry() {
         RestClient.Builder builder = RestClient.builder().baseUrl("https://user-management.example.internal");
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-        UserManagementAuthorizationAdapter adapter = new UserManagementAuthorizationAdapter(builder.build());
+        UserManagementAuthorizationAdapter adapter = new UserManagementAuthorizationAdapter(builder.build(), CircuitBreakerRegistry.ofDefaults());
         server.expect(requestTo("https://user-management.example.internal/internal/v1/authorization-checks"))
             .andRespond(withServerError());
 

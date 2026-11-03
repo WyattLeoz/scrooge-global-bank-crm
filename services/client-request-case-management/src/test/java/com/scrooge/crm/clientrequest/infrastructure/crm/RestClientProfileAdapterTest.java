@@ -31,7 +31,7 @@ class RestClientProfileAdapterTest {
     final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
 
     RestClientProfileAdapter adapter() {
-        return new RestClientProfileAdapter(builder.build(), new CrmProperties("https://clients.test"), new ClientManagementCredentials(""));
+        return new RestClientProfileAdapter(builder.build(), new CrmProperties("https://clients.test"), new ClientManagementCredentials(""), io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry.ofDefaults());
     }
 
     @AfterEach

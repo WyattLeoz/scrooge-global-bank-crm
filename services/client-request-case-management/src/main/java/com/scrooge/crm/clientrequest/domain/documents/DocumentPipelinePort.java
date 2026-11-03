@@ -21,6 +21,12 @@ public interface DocumentPipelinePort {
     /** Asks the reader to read a stored file again. */
     void readAgain(String key);
 
+    /**
+     * Deletes a stored file for good, every version of it, as when its client is erased. A key that is already gone is
+     * not an error, so deleting twice is safe.
+     */
+    void delete(String key);
+
     /** Results waiting to be applied; each must be {@link #done} once applied, or it is delivered again. */
     List<Result> results();
 

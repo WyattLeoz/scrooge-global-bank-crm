@@ -1,7 +1,9 @@
 package com.scrooge.crm.clientrequest.domain.documents;
 
+import com.scrooge.crm.clientrequest.domain.classification.AiFeature;
 import com.scrooge.crm.clientrequest.domain.classification.LanguageModelPort;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -62,18 +64,38 @@ public class RequestedChanges {
             return null;
         }
         try {
-            String answer = text.complete(NEW_NAME_PROMPT, "<email>\n" + truncate(email, MAX_EMAIL_CHARS) + "\n</email>");
-            int start = answer == null ? -1 : answer.indexOf('{');
-            int end = answer == null ? -1 : answer.lastIndexOf('}');
-            if (start < 0 || end <= start) {
-                return null;
-            }
-            var value = json.readTree(answer.substring(start, end + 1)).get("newName");
-            return value == null || value.isNull() || !value.isValueNode() ? null : clean(value.asString());
+            return text.ask(AiFeature.NAME_CHANGE, NEW_NAME_PROMPT, "<email>\n" + truncate(email, MAX_EMAIL_CHARS) + "\n</email>",
+                300, 0.0, answer -> newName(answer, email)).map(NewName::value).orElse(null);
         } catch (RuntimeException e) {
             log.warn("new-name reading with {} failed: {}", text.modelId(), e.getClass().getSimpleName());
             return null;
         }
+    }
+
+    /**
+     * What the model read: no new name is a usable answer; an answer that is not the asked-for JSON, or a name
+     * the email does not contain, is not.
+     */
+    private Optional<NewName> newName(String answer, String email) {
+        int start = answer == null ? -1 : answer.indexOf('{');
+        int end = answer == null ? -1 : answer.lastIndexOf('}');
+        if (start < 0 || end <= start) {
+            return Optional.empty();
+        }
+        tools.jackson.databind.JsonNode value;
+        try {
+            value = json.readTree(answer.substring(start, end + 1)).get("newName");
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
+        String name = value == null || value.isNull() || !value.isValueNode() ? null : clean(value.asString());
+        if (name != null && !NameMatch.words(email).containsAll(NameMatch.words(name))) {
+            return Optional.empty();
+        }
+        return Optional.of(new NewName(name));
+    }
+
+    private record NewName(String value) {
     }
 
     /** Trimmed, bounded, and with any identity or passport number masked, as the document reader does. */

@@ -194,6 +194,27 @@ public class AuditOutbox {
         return event;
     }
 
+    /** The idempotency key of a client's erasure here: one record per client, however often the event is delivered. */
+    public static String clientDataErasedKey(String clientId) {
+        return "client-erasure:" + clientId;
+    }
+
+    /**
+     * The client's personal data on their cases was blanked and their files deleted, after Client Management erased
+     * them. Recorded once per client, by the system; only the client's id.
+     */
+    public static AuditOutbox clientDataErased(String clientId, Instant occurredAt) {
+        AuditOutbox event = new AuditOutbox();
+        event.eventId = UUID.randomUUID();
+        event.idempotencyKey = clientDataErasedKey(clientId);
+        event.clientId = clientId;
+        event.action = "CASE_CLIENT_DATA_ERASED";
+        event.actorId = CaseService.SYSTEM_ACTOR;
+        event.occurredAt = occurredAt;
+        event.availableAt = occurredAt;
+        return event;
+    }
+
     public UUID eventId() {
         return eventId;
     }

@@ -83,9 +83,12 @@ start without them.
 | `SERVER_PORT` | 8080 | 8086 for local runs |
 | `CRM_ALB_TLS_PORT` | unset | The load balancer's HTTPS port (8443 on dev); the image makes a self-signed certificate at start. Leave unset locally |
 | `CRM_OUTREACH_USER_MANAGEMENT_BASE_URL` … `CRM_OUTREACH_AUDIT_KEY` | **required in integrated mode** | See [integrated mode](#integrated-mode-configuration) |
+| `CRM_CLIENT_ERASURE_QUEUE_URL` | blank | The SQS queue of `client.erased` events ([client erasure](README.md#client-erasure)). Blank: no consumer, as in local runs and tests. When set, `AWS_REGION` is required and the task role needs `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:ChangeMessageVisibility` and `sqs:GetQueueAttributes` on the queue |
 
 The event dispatcher's settings (`crm.outreach.events.*`: dispatch on, batch 50, 10 attempts, 60 s
-lease, backoff up to 5 min, 2 workers) have defaults in code and can be overridden.
+lease, backoff up to 5 min, 2 workers) have defaults in code and can be overridden. So do the
+erasure consumer's (`crm.outreach.client-erasure.*`: 5 messages per receive, 20 s long poll, 5 s
+pause after the queue could not be read).
 
 Settings earlier releases read, such as `CRM_OUTREACH_SNAPSHOT_SYNC_ENABLED`, the development seed
 settings and the workflow model settings, are ignored.

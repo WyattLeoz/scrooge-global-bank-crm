@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.scrooge.crm.clientrequest.domain.Classification;
 import com.scrooge.crm.clientrequest.domain.RequestCategory;
+import com.scrooge.crm.clientrequest.infrastructure.classification.MeteredBedrock;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
@@ -137,5 +138,22 @@ class RequestClassifierTest {
             List.of("Branch hours", "What time does the branch open on Saturday?", RequestCategory.GENERAL_ENQUIRY)
         ).forEach(example -> assertThat(KeywordClassifier.classify((String) example.get(0), (String) example.get(1)).category())
             .as(example.get(0).toString()).isEqualTo(example.get(2)));
+    }
+
+    @Test
+    void eachModelCallWritesOneMetricLineWithItsOutcome() {
+        MeteredBedrock bedrock = new MeteredBedrock().answers("I think it is an enquiry",
+            "{\"category\": \"GENERAL_ENQUIRY\", \"confidence\": 0.9, \"reason\": \"asks about hours\"}");
+        new RequestClassifier(bedrock.model(), 0.6).classify("Opening hours", "When are you open?");
+        assertThat(bedrock.outcomes("classification")).containsExactly("blocked", "ok");
+
+        MeteredBedrock slow = new MeteredBedrock().fails(MeteredBedrock.timeout());
+        assertThat(new RequestClassifier(slow.model(), 0.6).classify("Opening hours", "When are you open?").classifiedBy())
+            .isEqualTo(Classification.KEYWORD_RULES);
+        assertThat(slow.outcomes("classification")).containsExactly("timeout");
+
+        MeteredBedrock busy = new MeteredBedrock().fails(MeteredBedrock.throttled());
+        new RequestClassifier(busy.model(), 0.6).classify("Opening hours", "When are you open?");
+        assertThat(busy.outcomes("classification")).containsExactly("throttled");
     }
 }

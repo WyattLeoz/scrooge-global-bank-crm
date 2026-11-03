@@ -21,6 +21,7 @@ Everything below runs on the shared dev environment unless it is marked as a pre
 ### Clients, accounts and transactions ([Client Management](docs/services/client-management/README.md))
 
 - **Clients:** Agents create and edit their own clients, record a manual identity review, and soft-delete. Admins see all clients in their legal entity, read-only.
+- **Erasure (GDPR):** on a client's right-to-erasure request an Admin erases the client: their personal data is removed from client records, cases, outreach and the data lake, and the audit trail keeps the client ID only. A client's accounts are closed first. See [client erasure](docs/architecture/overview.md#client-erasure-gdpr).
 - **Client notes:** Agents keep notes about each client and pin up to 8 short facts, such as "Best reached after 6pm", that stay in view on the client page. Admins read them. Every change is audited.
 - **Handing over clients:** Admins move an Agent's clients to another agent, from Clients or from the Agent's page in Team. The clients' open cases go with them, each with a timeline entry, so the new agent picks up where the old one left off.
 - **Bank accounts** for each client, with their lifecycle.

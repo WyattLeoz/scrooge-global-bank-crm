@@ -25,6 +25,7 @@ import com.scrooge.crm.clientrequest.domain.context.CaseContext;
 import com.scrooge.crm.clientrequest.domain.context.CaseContextService;
 import com.scrooge.crm.clientrequest.domain.context.ClientRecords;
 import com.scrooge.crm.clientrequest.domain.context.Observation;
+import com.scrooge.crm.clientrequest.infrastructure.classification.MeteredBedrock;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.EnumSet;
@@ -40,7 +41,8 @@ class ReplyDraftServiceTest {
 
     final CaseService cases = mock(CaseService.class);
     final CaseContextService contexts = mock(CaseContextService.class);
-    final LanguageModelPort model = mock(LanguageModelPort.class);
+    // Real default methods, so the features' ask() reaches the stubbed complete().
+    final LanguageModelPort model = mock(LanguageModelPort.class, org.mockito.Mockito.CALLS_REAL_METHODS);
     final ReplyDraftService service = new ReplyDraftService(cases, contexts, model);
 
     CaseDetail detail;
@@ -304,5 +306,20 @@ class ReplyDraftServiceTest {
         assertThat(draft.fallback()).isEqualTo("claimed-outcome");
         assertThat(draft.text()).doesNotContain("has been updated");
         assertThat(draft.warnings()).anyMatch(w -> w.contains("said a change was made"));
+    }
+
+    @Test
+    void eachDraftCallWritesOneMetricLineWithItsOutcome() {
+        MeteredBedrock bedrock = new MeteredBedrock().answers(
+            "Dear Priya,\n\nYour address has been updated.\n\nKind regards,\n[Your name]",
+            "Dear Priya,\n\nWe will update your address once your documents are verified.\n\nKind regards,\n[Your name]");
+        assertThat(new ReplyDraftService(cases, contexts, bedrock.model()).draft("CASE-2026-9", "agent-1").generatedBy())
+            .isEqualTo("model");
+        assertThat(bedrock.outcomes("reply-draft")).containsExactly("blocked", "ok");
+
+        MeteredBedrock down = new MeteredBedrock().fails(MeteredBedrock.readTimeout());
+        assertThat(new ReplyDraftService(cases, contexts, down.model()).draft("CASE-2026-9", "agent-1").generatedBy())
+            .isEqualTo("template");
+        assertThat(down.outcomes("reply-draft")).containsExactly("timeout");
     }
 }

@@ -66,7 +66,7 @@ public class RequestClassifier {
         String message = userMessage(subject, body);
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
             try {
-                Optional<Classification> parsed = parse(model.complete(SYSTEM_PROMPT, message));
+                Optional<Classification> parsed = model.ask(AiFeature.CLASSIFICATION, SYSTEM_PROMPT, message, 300, 0.0, this::parse);
                 if (parsed.isPresent()) {
                     return parsed.get();
                 }

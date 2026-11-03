@@ -59,6 +59,8 @@ class DocumentReadingServiceTest {
 
         public void readAgain(String key) { readAgain.add(key); }
 
+        public void delete(String key) { stored.remove(key); }
+
         public List<Result> results() { return List.of(); }
 
         public void done(Result result) { }

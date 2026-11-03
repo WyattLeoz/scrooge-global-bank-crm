@@ -36,7 +36,7 @@ class RestClientDirectoryAdapterTest {
     final RestClient.Builder builder = RestClient.builder();
     final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
     final RestClientDirectoryAdapter adapter = new RestClientDirectoryAdapter(builder.build(),
-        new CrmProperties("https://clients.test"), new ClientManagementCredentials(""));
+        new CrmProperties("https://clients.test"), new ClientManagementCredentials(""), io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry.ofDefaults());
 
     @AfterEach
     void clear() {
