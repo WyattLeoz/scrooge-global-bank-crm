@@ -1,0 +1,161 @@
+<mxfile host="scripts/diagrams">
+  <diagram id="d7" name="D7">
+    <mxGraphModel grid="0" page="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" pageScale="1" pageWidth="1500" pageHeight="980" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=22;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="&lt;b&gt;D7 · Resilience: what happens when a part fails&lt;/b&gt;" vertex="1">
+          <mxGeometry x="0" y="0" width="1480" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=14;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="Today's system on &lt;b&gt;main&lt;/b&gt;, one region, two Availability Zones. Numbers match the list." vertex="1">
+          <mxGeometry x="2" y="34" width="1480" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="cloudfront" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#8C4FFF;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudfront;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="&lt;b&gt;CloudFront + WAF&lt;/b&gt; · global edge" vertex="1">
+          <mxGeometry x="496" y="76" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="region" parent="1" style="points=[];outlineConnect=0;gradientColor=none;fontSize=13;fontStyle=0;shape=mxgraph.aws4.group;verticalAlign=top;align=left;spacingLeft=30;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;grIcon=mxgraph.aws4.group_region;strokeColor=#00A4A6;fillColor=none;fontColor=#147EBA;dashed=1;" value="Region ap-southeast-1 (Singapore)" vertex="1">
+          <mxGeometry x="20" y="150" width="1000" height="810" as="geometry" />
+        </mxCell>
+        <mxCell id="vpc" parent="region" style="points=[];outlineConnect=0;gradientColor=none;fontSize=13;fontStyle=0;shape=mxgraph.aws4.group;verticalAlign=top;align=left;spacingLeft=30;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;grIcon=mxgraph.aws4.group_vpc2;strokeColor=#8C4FFF;fillColor=none;fontColor=#8C4FFF;dashed=0;" value="VPC" vertex="1">
+          <mxGeometry x="20" y="40" width="960" height="560" as="geometry" />
+        </mxCell>
+        <mxCell id="alb" parent="vpc" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;gradientColor=none;fillColor=#8C4FFF;strokeColor=none;dashed=0;pointerEvents=1;shape=mxgraph.aws4.application_load_balancer;labelBackgroundColor=none;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="Internal ALB · nodes in both zones · health checks" vertex="1">
+          <mxGeometry x="456" y="24" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="az_a" parent="vpc" style="fillColor=none;strokeColor=#147EBA;dashed=1;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;fontColor=#147EBA;fontSize=13;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="Availability Zone A" vertex="1">
+          <mxGeometry x="20" y="110" width="450" height="430" as="geometry" />
+        </mxCell>
+        <mxCell id="az_b" parent="vpc" style="fillColor=none;strokeColor=#147EBA;dashed=1;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;fontColor=#147EBA;fontSize=13;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="Availability Zone B" vertex="1">
+          <mxGeometry x="490" y="110" width="450" height="430" as="geometry" />
+        </mxCell>
+        <mxCell id="nat_a" parent="az_a" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;gradientColor=none;fillColor=#8C4FFF;strokeColor=none;dashed=0;pointerEvents=1;shape=mxgraph.aws4.nat_gateway;labelBackgroundColor=none;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="NAT gateway A" vertex="1">
+          <mxGeometry x="40" y="50" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tasks_a" parent="az_a" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="a task of each service" vertex="1">
+          <mxGeometry x="240" y="50" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="nat_b" parent="az_b" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;gradientColor=none;fillColor=#8C4FFF;strokeColor=none;dashed=0;pointerEvents=1;shape=mxgraph.aws4.nat_gateway;labelBackgroundColor=none;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="NAT gateway B" vertex="1">
+          <mxGeometry x="370" y="50" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tasks_b" parent="az_b" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="a task of each service" vertex="1">
+          <mxGeometry x="190" y="50" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="aurora_writer" parent="az_a" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#C925D1;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.aurora;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Aurora writer" vertex="1">
+          <mxGeometry x="240" y="190" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="aurora_reader" parent="az_b" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#C925D1;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.aurora;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Aurora reader (1–2)&lt;br&gt;promotion tier 1" vertex="1">
+          <mxGeometry x="40" y="190" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="valkey_primary" parent="az_a" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#C925D1;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.elasticache;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Valkey primary&lt;br&gt;transaction pages" vertex="1">
+          <mxGeometry x="240" y="320" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="valkey_replica" parent="az_b" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#C925D1;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.elasticache;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Valkey replica" vertex="1">
+          <mxGeometry x="40" y="320" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="regional" parent="region" style="rounded=0;fillColor=#F2F2F2;strokeColor=#666666;verticalAlign=top;fontSize=16;fontStyle=1;fontColor=#000000;spacingTop=4;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;fontSize=13;fillColor=#FFFFFF;" value="Regional services: AWS runs these across the zones" vertex="1">
+          <mxGeometry x="20" y="620" width="960" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="documents" parent="regional" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#7AA116;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="S3 buckets&lt;br&gt;versioning on&lt;br&gt;(not bank-files)" vertex="1">
+          <mxGeometry x="40" y="42" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="audit_table" parent="regional" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#C925D1;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.dynamodb;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="DynamoDB&lt;br&gt;point-in-time recovery" vertex="1">
+          <mxGeometry x="180" y="42" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="audit_queue" parent="regional" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#E7157B;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.sqs;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="SQS&lt;br&gt;+ dead-letter queues" vertex="1">
+          <mxGeometry x="340" y="42" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="bus" parent="regional" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#E7157B;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.eventbridge;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="EventBridge" vertex="1">
+          <mxGeometry x="480" y="42" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="audit_ingestion" parent="regional" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambda;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Lambda" vertex="1">
+          <mxGeometry x="600" y="42" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cognito" parent="regional" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cognito;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Cognito" vertex="1">
+          <mxGeometry x="720" y="42" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="backup" parent="regional" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#7AA116;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.backup;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="AWS Backup&lt;br&gt;every 12 h, kept 7 days" vertex="1">
+          <mxGeometry x="860" y="42" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="badge1" parent="az_a" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#00A4A6;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=13;" value="1" vertex="1">
+          <mxGeometry x="296" y="52" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="badge2" parent="az_b" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#00A4A6;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=13;" value="2" vertex="1">
+          <mxGeometry x="412" y="6" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="badge3" parent="az_a" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#00A4A6;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=13;" value="3" vertex="1">
+          <mxGeometry x="360" y="170" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="badge4" parent="az_a" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#00A4A6;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=13;" value="4" vertex="1">
+          <mxGeometry x="360" y="300" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="badge5" parent="regional" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#00A4A6;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=13;" value="5" vertex="1">
+          <mxGeometry x="926" y="6" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="badge6" parent="region" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#00A4A6;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=13;" value="6" vertex="1">
+          <mxGeometry x="966" y="8" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="failures" parent="1" style="rounded=0;fillColor=#F2F2F2;strokeColor=#666666;verticalAlign=top;fontSize=16;fontStyle=1;fontColor=#000000;spacingTop=4;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;fontSize=15;align=left;spacingLeft=10;" value="If this fails" vertex="1">
+          <mxGeometry x="1040" y="70" width="440" height="544" as="geometry" />
+        </mxCell>
+        <mxCell id="failures_list" parent="failures" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=14;fontColor=#232F3E;strokeColor=none;fillColor=none;spacingTop=0;" value="&lt;b&gt;1&lt;/b&gt;&amp;nbsp; &lt;b&gt;A task.&lt;/b&gt; The ALB health check stops sending it requests and ECS starts a new one. Each CRM service keeps 2 to 10 tasks across both zones (lake agent 2 to 4, transcription 2 to 6); a failed deployment rolls back by itself. The one Vexa host is replaced when it fails its EC2 check.&lt;br&gt;&lt;b&gt;2&lt;/b&gt;&amp;nbsp; &lt;b&gt;A zone.&lt;/b&gt; The other zone's tasks keep serving while ECS replaces the lost ones. Each zone has its own NAT gateway for calls to Google, and the Bedrock endpoint has an interface in each zone.&lt;br&gt;&lt;b&gt;3&lt;/b&gt;&amp;nbsp; &lt;b&gt;The Aurora writer.&lt;/b&gt; Aurora promotes the reader in the other zone; services reconnect through the same cluster endpoint.&lt;br&gt;&lt;b&gt;4&lt;/b&gt;&amp;nbsp; &lt;b&gt;The Valkey primary.&lt;/b&gt; The replica takes over (automatic failover). While the cache is down, transaction pages are read from Aurora.&lt;br&gt;&lt;b&gt;5&lt;/b&gt;&amp;nbsp; &lt;b&gt;Data deleted or damaged.&lt;/b&gt; Aurora point-in-time restore reaches back 7 days; the audit and lake-agent tables have point-in-time recovery; buckets other than bank-files keep old versions. AWS Backup takes Aurora, the audit table and the documents bucket every 12 hours, into a vault in this region.&lt;br&gt;&lt;b&gt;6&lt;/b&gt;&amp;nbsp; &lt;b&gt;The region.&lt;/b&gt; Not recoverable in this account. Its service control policy allows only ap-southeast-1, so no backup is copied to another region." vertex="1">
+          <mxGeometry x="10" y="32" width="420" height="378" as="geometry" />
+        </mxCell>
+        <mxCell id="failures_footer" parent="failures" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=14;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="&lt;b&gt;Target: RTO 12 h · RPO 12 h.&lt;/b&gt; Met for failures 1 to 5; not met for 6 in this account (docs/cloud/disaster-recovery.md).&lt;br&gt;Dev settings: Aurora has no deletion protection or final snapshot; destroying dev deletes the backup vaults with their recovery points (backup_force_destroy); services stop while dev is paused." vertex="1">
+          <mxGeometry x="10" y="414" width="420" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" parent="1" style="rounded=0;fillColor=#F2F2F2;strokeColor=#666666;verticalAlign=top;fontSize=16;fontStyle=1;fontColor=#000000;spacingTop=4;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;fillColor=#FFFFFF;" value="" vertex="1">
+          <mxGeometry x="1040" y="630" width="440" height="82" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_sync_a" parent="legend" style="point;html=1;" value="" vertex="1">
+          <mxGeometry x="14" y="21" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_sync_b" parent="legend" style="point;html=1;" value="" vertex="1">
+          <mxGeometry x="68" y="21" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_sync" parent="legend" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=13;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="request (sync)" vertex="1">
+          <mxGeometry x="78" y="12" width="200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_replication_a" parent="legend" style="point;html=1;" value="" vertex="1">
+          <mxGeometry x="14" y="45" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_replication_b" parent="legend" style="point;html=1;" value="" vertex="1">
+          <mxGeometry x="68" y="45" width="1" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_replication" parent="legend" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=13;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="replication" vertex="1">
+          <mxGeometry x="78" y="36" width="200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="d7-resilience:cloudfront&gt;alb:0" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="" edge="1" source="cloudfront" target="alb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d7-resilience:alb&gt;tasks_a:1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=0.3;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="" edge="1" source="alb" target="tasks_a">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="510" y="286" />
+              <mxPoint x="324" y="286" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="d7-resilience:alb&gt;tasks_b:2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=0.7;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="" edge="1" source="alb" target="tasks_b">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="530" y="286" />
+              <mxPoint x="744" y="286" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="d7-resilience:aurora_writer&gt;aurora_reader:3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#8C4FFF;dashed=1;dashPattern=6 4;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="replication" edge="1" source="aurora_writer" target="aurora_reader">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d7-resilience:valkey_primary&gt;valkey_replica:4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#8C4FFF;dashed=1;dashPattern=6 4;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="replication" edge="1" source="valkey_primary" target="valkey_replica">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_sync" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;" value="" edge="1" source="legend_sync_a" target="legend_sync_b">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_replication" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#8C4FFF;dashed=1;dashPattern=6 4;" value="" edge="1" source="legend_replication_a" target="legend_replication_b">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,0 +1,173 @@
+<mxfile host="scripts/diagrams">
+  <diagram id="d8" name="D8">
+    <mxGraphModel grid="0" page="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" pageScale="1" pageWidth="1500" pageHeight="940" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=22;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="&lt;b&gt;D8 · Security: the layers a request passes&lt;/b&gt;" vertex="1">
+          <mxGeometry x="0" y="0" width="1480" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=14;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="Today's system on &lt;b&gt;main&lt;/b&gt;. Red dashed frames are security groups; numbers match the list." vertex="1">
+          <mxGeometry x="2" y="34" width="1480" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="browser" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;gradientColor=none;fillColor=#232F3D;strokeColor=none;dashed=0;pointerEvents=1;shape=mxgraph.aws4.client;labelBackgroundColor=none;verticalLabelPosition=top;verticalAlign=bottom;align=center;labelPosition=center;" value="Staff browser" vertex="1">
+          <mxGeometry x="20" y="300" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cloud" parent="1" style="points=[];outlineConnect=0;gradientColor=none;fontSize=13;fontStyle=0;shape=mxgraph.aws4.group;verticalAlign=top;align=left;spacingLeft=30;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;grIcon=mxgraph.aws4.group_aws_cloud_alt;strokeColor=#232F3E;fillColor=none;fontColor=#232F3E;dashed=0;" value="AWS Cloud · ap-southeast-1" vertex="1">
+          <mxGeometry x="150" y="70" width="870" height="860" as="geometry" />
+        </mxCell>
+        <mxCell id="sec_shield" parent="cloud" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.shield;verticalLabelPosition=top;verticalAlign=bottom;align=center;labelPosition=center;" value="Shield Standard" vertex="1">
+          <mxGeometry x="50" y="70" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="waf" parent="cloud" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.waf;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="WAF: managed rules,&lt;br&gt;2,000 requests / 5 min per IP" vertex="1">
+          <mxGeometry x="180" y="70" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cloudfront" parent="cloud" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#8C4FFF;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudfront;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="CloudFront&lt;br&gt;/api/* HTTPS only" vertex="1">
+          <mxGeometry x="180" y="230" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cognito" parent="cloud" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cognito;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Cognito&lt;br&gt;password + TOTP" vertex="1">
+          <mxGeometry x="50" y="410" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="vpc" parent="cloud" style="points=[];outlineConnect=0;gradientColor=none;fontSize=13;fontStyle=0;shape=mxgraph.aws4.group;verticalAlign=top;align=left;spacingLeft=30;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;grIcon=mxgraph.aws4.group_vpc2;strokeColor=#8C4FFF;fillColor=none;fontColor=#8C4FFF;dashed=0;" value="VPC" vertex="1">
+          <mxGeometry x="310" y="130" width="540" height="540" as="geometry" />
+        </mxCell>
+        <mxCell id="sg_ingress" parent="vpc" style="rounded=0;fillColor=none;strokeColor=#DD344C;strokeWidth=1.5;dashed=1;dashPattern=4 3;verticalAlign=top;align=left;spacingLeft=8;spacingTop=2;fontSize=12;fontStyle=1;fontColor=#DD344C;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="ALB security group" vertex="1">
+          <mxGeometry x="20" y="50" width="150" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="alb" parent="sg_ingress" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;gradientColor=none;fillColor=#8C4FFF;strokeColor=none;dashed=0;pointerEvents=1;shape=mxgraph.aws4.application_load_balancer;labelBackgroundColor=none;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Internal ALB&lt;br&gt;no public address" vertex="1">
+          <mxGeometry x="51" y="50" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="sg_application" parent="vpc" style="rounded=0;fillColor=none;strokeColor=#DD344C;strokeWidth=1.5;dashed=1;dashPattern=4 3;verticalAlign=top;align=left;spacingLeft=8;spacingTop=2;fontSize=12;fontStyle=1;fontColor=#DD344C;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="Application security group" vertex="1">
+          <mxGeometry x="200" y="50" width="320" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="service_task" parent="sg_application" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="" vertex="1">
+          <mxGeometry x="40" y="50" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="service_task_label" parent="sg_application" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=13;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="any service task" vertex="1">
+          <mxGeometry x="92" y="28" width="110" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="user_management" parent="sg_application" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="User&lt;br&gt;Management" vertex="1">
+          <mxGeometry x="220" y="50" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="sg_database" parent="vpc" style="rounded=0;fillColor=none;strokeColor=#DD344C;strokeWidth=1.5;dashed=1;dashPattern=4 3;verticalAlign=top;align=left;spacingLeft=8;spacingTop=2;fontSize=12;fontStyle=1;fontColor=#DD344C;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="Database security group" vertex="1">
+          <mxGeometry x="20" y="320" width="250" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="aurora_writer" parent="sg_database" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#C925D1;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.aurora;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Aurora&lt;br&gt;encrypted with KMS" vertex="1">
+          <mxGeometry x="160" y="50" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="sg_cache" parent="vpc" style="rounded=0;fillColor=none;strokeColor=#DD344C;strokeWidth=1.5;dashed=1;dashPattern=4 3;verticalAlign=top;align=left;spacingLeft=8;spacingTop=2;fontSize=12;fontStyle=1;fontColor=#DD344C;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="Cache security group" vertex="1">
+          <mxGeometry x="310" y="320" width="210" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="valkey_primary" parent="sg_cache" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#C925D1;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.elasticache;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Valkey&lt;br&gt;encrypted, TLS" vertex="1">
+          <mxGeometry x="130" y="50" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="support" parent="cloud" style="rounded=0;fillColor=#F2F2F2;strokeColor=#666666;verticalAlign=top;fontSize=16;fontStyle=1;fontColor=#000000;spacingTop=4;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;fontSize=13;fillColor=#FFFFFF;" value="Keys, secrets, detection and records" vertex="1">
+          <mxGeometry x="20" y="690" width="830" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="sec_iam" parent="support" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.identity_and_access_management;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="IAM: one role&lt;br&gt;per task" vertex="1">
+          <mxGeometry x="30" y="40" width="44" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="sec_kms" parent="support" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.key_management_service;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="KMS key&lt;br&gt;yearly rotation" vertex="1">
+          <mxGeometry x="165" y="40" width="44" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="sec_secrets" parent="support" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.secrets_manager;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Secrets Manager&lt;br&gt;logins and keys" vertex="1">
+          <mxGeometry x="300" y="40" width="44" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="sec_guardduty" parent="support" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.guardduty;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="GuardDuty" vertex="1">
+          <mxGeometry x="435" y="40" width="44" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="cloudtrail" parent="support" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#E7157B;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudtrail;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="CloudTrail&lt;br&gt;log validation" vertex="1">
+          <mxGeometry x="570" y="40" width="44" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="audit_table" parent="support" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#C925D1;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.dynamodb;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Audit table&lt;br&gt;create-only writes" vertex="1">
+          <mxGeometry x="705" y="40" width="44" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="badge1" parent="cloud" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#00A4A6;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=13;" value="1" vertex="1">
+          <mxGeometry x="124" y="42" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="badge2" parent="cloud" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#00A4A6;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=13;" value="2" vertex="1">
+          <mxGeometry x="234" y="220" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="badge3" parent="sg_ingress" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#00A4A6;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=13;" value="3" vertex="1">
+          <mxGeometry x="116" y="136" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="badge4" parent="sg_application" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#00A4A6;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=13;" value="4" vertex="1">
+          <mxGeometry x="286" y="6" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="badge5" parent="sg_application" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#00A4A6;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=13;" value="5" vertex="1">
+          <mxGeometry x="180" y="130" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="badge6" parent="sg_database" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#00A4A6;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=13;" value="6" vertex="1">
+          <mxGeometry x="6" y="150" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="badge7" parent="support" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#00A4A6;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=13;" value="7" vertex="1">
+          <mxGeometry x="796" y="6" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="layers" parent="1" style="rounded=0;fillColor=#F2F2F2;strokeColor=#666666;verticalAlign=top;fontSize=16;fontStyle=1;fontColor=#000000;spacingTop=4;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;fontSize=15;align=left;spacingLeft=10;" value="Layers" vertex="1">
+          <mxGeometry x="1040" y="70" width="440" height="527" as="geometry" />
+        </mxCell>
+        <mxCell id="layers_list" parent="layers" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=14;fontColor=#232F3E;strokeColor=none;fillColor=none;spacingTop=0;" value="&lt;b&gt;1&lt;/b&gt;&amp;nbsp; &lt;b&gt;Edge filtering.&lt;/b&gt; Shield Standard and WAF sit in front of CloudFront. WAF runs four AWS managed rule groups (common, IP reputation, known bad inputs, SQL injection) and a per-IP rate limit; its logs are off, because the account allows no log group in us-east-1.&lt;br&gt;&lt;b&gt;2&lt;/b&gt;&amp;nbsp; &lt;b&gt;CloudFront.&lt;/b&gt; /api/* is HTTPS only and the app's pages redirect HTTP to HTTPS, with the default *.cloudfront.net certificate. The React app comes from a private bucket that only CloudFront can read.&lt;br&gt;&lt;b&gt;3&lt;/b&gt;&amp;nbsp; &lt;b&gt;No public entry to the VPC.&lt;/b&gt; The ALB is internal; its security group admits only CloudFront's origin-facing addresses, on port 80, through the VPC origin.&lt;br&gt;&lt;b&gt;4&lt;/b&gt;&amp;nbsp; &lt;b&gt;ALB to tasks over HTTPS.&lt;/b&gt; Each task makes its certificate when it starts; the application group admits the ALB and its own members only.&lt;br&gt;&lt;b&gt;5&lt;/b&gt;&amp;nbsp; &lt;b&gt;Every request is checked.&lt;/b&gt; The service verifies the Cognito token, then asks User Management whether this user may do this now (S0a). Service-to-service calls use Cloud Map on 8080.&lt;br&gt;&lt;b&gt;6&lt;/b&gt;&amp;nbsp; &lt;b&gt;Data.&lt;/b&gt; Aurora and Valkey admit only the application group, use TLS and are encrypted with the KMS key. The CRM services verify Aurora's certificate; Vexa's third-party image does not. Database logins live in Secrets Manager.&lt;br&gt;&lt;b&gt;7&lt;/b&gt;&amp;nbsp; &lt;b&gt;Detect and record.&lt;/b&gt; GuardDuty and CloudTrail watch the account. The audit Lambda may only add new records: no update or delete permission." vertex="1">
+          <mxGeometry x="10" y="32" width="420" height="429" as="geometry" />
+        </mxCell>
+        <mxCell id="layers_footer" parent="layers" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=14;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="Inside the VPC, CloudFront to the ALB and Cloud Map calls between services are plain HTTP." vertex="1">
+          <mxGeometry x="10" y="465" width="420" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="d8-security-layers:browser&gt;cloudfront:0" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="HTTPS" edge="1" source="browser" target="cloudfront">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d8-security-layers:browser&gt;cognito:1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="sign in" edge="1" source="browser" target="cognito">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="44" y="504" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="d8-security-layers:sec_shield&gt;cloudfront:2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;dashed=1;dashPattern=2 2;endArrow=none;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.25;entryY=0;entryDx=0;entryDy=0;" value="" edge="1" source="sec_shield" target="cloudfront">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="224" y="270" />
+              <mxPoint x="342" y="270" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="d8-security-layers:waf&gt;cloudfront:3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;dashed=1;dashPattern=2 2;endArrow=none;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="" edge="1" source="waf" target="cloudfront">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d8-security-layers:cloudfront&gt;alb:4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="VPC origin&lt;br&gt;:80" edge="1" source="cloudfront" target="alb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d8-security-layers:alb&gt;service_task:5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="HTTPS&lt;br&gt;:8443" edge="1" source="alb" target="service_task">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d8-security-layers:service_task&gt;user_management:6" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="may act?&lt;br&gt;:8080" edge="1" source="service_task" target="user_management">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d8-security-layers:service_task&gt;cognito:7" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" value="signing keys" edge="1" source="service_task" target="cognito">
+          <mxGeometry relative="1" as="geometry" x="0.6">
+            <Array as="points">
+              <mxPoint x="724" y="470" />
+              <mxPoint x="420" y="470" />
+              <mxPoint x="420" y="504" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="d8-security-layers:service_task&gt;aurora_writer:8" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#8C4FFF;fontSize=13;exitX=0.25;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="TLS verify-full :5432" edge="1" source="service_task" target="aurora_writer">
+          <mxGeometry relative="1" as="geometry" x="0.4">
+            <Array as="points">
+              <mxPoint x="712" y="450" />
+              <mxPoint x="664" y="450" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="d8-security-layers:service_task&gt;valkey_primary:9" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#C925D1;fontSize=13;exitX=0.75;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="TLS :6379" edge="1" source="service_task" target="valkey_primary">
+          <mxGeometry relative="1" as="geometry" x="0.6">
+            <Array as="points">
+              <mxPoint x="736" y="490" />
+              <mxPoint x="924" y="490" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -17,7 +17,7 @@
 - [Client Request & Case Management](services/client-request-case-management/README.md)
 - [Document reader](services/document-reader/README.md)
 - [Lake exporter](services/lake-exporter/README.md)
-- [Notetaker transcription](services/notetaker-transcription/README.md) (preview, behind a dev switch)
+- [Notetaker transcription](services/notetaker-transcription/README.md) (preview; deployed in dev by default)
 - [Engagement & Outreach](services/engagement-outreach/README.md)
 - [Frontend design rules](frontend/design-rule.md)
 - [Usability test kit](frontend/usability-test-kit.md): five tasks, SUS and a findings template
@@ -25,6 +25,8 @@
 ## Development reference
 
 - [System architecture](architecture/overview.md)
+- [Solution view](architecture/solution-view.md): AWS diagrams of the whole system, resilience, security and delivery, the shared request and audit flows, and each element's Terraform
+- Feature pages, each with its AWS view and sequence diagrams: [1 User Management](architecture/features/feature-1-user-management.md), [2 Client Profile](architecture/features/feature-2-client-profile.md), [3 Transactions](architecture/features/feature-3-transactions.md), [4 Smart Case Desk](architecture/features/feature-4-smart-case-desk.md), [5 Client Memory](architecture/features/feature-5-client-memory.md), [6 Ask the Lake](architecture/features/feature-6-ask-the-lake.md)
 - [How the CRM meets the brief](architecture/brief-coverage.md): Features 1–6, design choices and known limits
 - [AI evaluation approach](architecture/ai-evaluation.md)
 - [Development conventions](conventions/README.md)

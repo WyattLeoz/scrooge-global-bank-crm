@@ -4,7 +4,7 @@ A CRM for a retail bank's relationship managers. Three roles sign in: **Agents**
 
 ## Features
 
-Everything below runs on the shared dev environment unless it is marked as a preview.
+Everything below runs on the shared dev environment unless it is marked as a preview. Some parts run only while their Terraform switch is on: Gmail and Google Calendar (`enable_case_gmail`), Ask the Lake (`enable_lake`) and the core banking simulator (`enable_transaction_simulator`). The AI notetaker's switch, `enable_notetaker`, is on by default.
 
 ### Staff and sign-in ([User Management](services/user-management))
 
@@ -36,7 +36,7 @@ Everything below runs on the shared dev environment unless it is marked as a pre
 - **Sorting:** AI (Amazon Nova Lite) puts each email into one of three categories: dispute, change of details or general enquiry. Keyword rules take over if the model is off. An unsure category is marked for the Agent to confirm. In the existing eval the model got 97% of answers right and filed no dispute as a general enquiry; keyword rules got 60% and filed 33 ([why AI](docs/services/client-request-case-management/README.md#why-ai-sorts-emails)).
 - **Checklist per category:** what's needed before approval, such as an ID document and proof of address for a change of details, or a statement and the reason for a dispute.
 - **Client context:** the client's accounts and recent transactions from Client Management, with findings worked out by fixed rules: a double charge, a failed-then-charged payment, an amount the client mentioned.
-- **Meeting notes:** an Agent finds meetings with a case's client in their own Google Calendar and adds one the AI notetaker heard to the case. AI reads that one transcript, and code keeps only the facts it can find in it: the client's exact words with the time in the call, amounts said, and what the Agent promised. The transcript is never stored here. The notes show under checklist items, feed the client context and Draft reply, and the Agent still ticks and sends. Adding a meeting needs the notetaker, a preview behind a dev switch (below).
+- **Meeting notes:** an Agent finds meetings with a case's client in their own Google Calendar and adds one the AI notetaker heard to the case. AI reads that one transcript, and code keeps only the facts it can find in it: the client's exact words with the time in the call, amounts said, and what the Agent promised. The transcript is never stored here. The notes show under checklist items, feed the client context and Draft reply, and the Agent still ticks and sends. Adding a meeting needs the notetaker, which is a preview (below).
 - **Document checks:** attachments are stored encrypted in S3, and a separate document reader (a Lambda using Nova Pro) reads each PDF or image into set fields in the background. Fixed rules then check it against the checklist item. Is it in the client's name, dated within 3 months, at the new address, unexpired, showing the disputed charge? Each check shows ✓, ✗ or "can't tell" with its evidence. The agent decides, and the page says the checks don't prove a document is genuine.
 - **Draft reply:** AI writes a reply from the case's facts.
   - Checks in code stop it promising refunds, inventing amounts, revealing internal numbers, or saying a change was made.
@@ -67,7 +67,7 @@ Client Memory keeps what clients share and brings it back at the right time.
 - **Calendar:** the same birthdays, milestones, anniversaries, callbacks and note reminders by day.
 - **Before a meeting:** Overview lists the Agent's meetings with their clients in the next 7 days, read from their own Google Calendar, each with a brief: pinned facts, notes and promises due by the meeting day, open cases, and the last contact. The client's page shows the same brief before their next meeting. The brief is put together by fixed rules, with no AI, and nothing from the calendar is stored.
 - **After a meeting:** for 48 hours after a meeting with a client ends, Overview asks the Agent to debrief it while it's fresh. **Debrief** opens Add to memory for that client and day; **Nothing to add** puts it away. Each meeting is asked about once.
-- **AI notetaker (preview, behind a dev switch):** for a Google Meet call with one client, from 15 minutes before it starts, the Agent ticks that the client agreed and sends a bot named "Scrooge notetaker" that someone in the call lets in. Its audio is transcribed by Amazon Transcribe in Singapore through the [notetaker transcription service](services/notetaker-transcription), and none is kept. After the meeting, the debrief prompt offers **Read the transcript**, which opens Add to memory with it ready to read, and the meeting can be added to a case's meeting notes. The transcript is deleted once the meeting is debriefed, or at most 48 hours after it. Who confirmed consent and when, each reading of the transcript, and each deletion (by the CRM, as System) are audited. Client Memory owns reading the transcript; Smart Case Desk's meeting notes take it in. It needs a self-hosted [Vexa](https://github.com/Vexa-ai/vexa), which dev runs on its own EC2 host only while the `enable_notetaker` switch is on. It has not yet been tried in a real call; it can be tried in the mock workspace.
+- **AI notetaker (preview):** for a Google Meet call with one client, from 15 minutes before it starts, the Agent ticks that the client agreed and sends a bot named "Scrooge notetaker" that someone in the call lets in. Its audio is transcribed by Amazon Transcribe in Singapore through the [notetaker transcription service](services/notetaker-transcription), and none is kept. After the meeting, the debrief prompt offers **Read the transcript**, which opens Add to memory with it ready to read, and the meeting can be added to a case's meeting notes. The transcript is deleted once the meeting is debriefed, or at most 48 hours after it. Who confirmed consent and when, each reading of the transcript, and each deletion (by the CRM, as System) are audited. Client Memory owns reading the transcript; Smart Case Desk's meeting notes take it in. It needs a self-hosted [Vexa](https://github.com/Vexa-ai/vexa), which dev runs on its own EC2 host, with two or more transcription tasks, because `enable_notetaker` is on by default. If the bot drops out early, the Agent is told to upload the call's transcript instead. It has not yet been tried in a real Google Meet call, so it stays a preview until a person runs one; it can be tried in the mock workspace.
 
 ### Getting around
 
@@ -101,6 +101,14 @@ Each AI feature is tested against the real model over a fixed set of cases ([AI 
 
 The safety checks for Draft reply, classification and document reading run in CI on every pull request that changes them.
 
+### Resilience and security
+
+- **Two Availability Zones:** every service runs at least two tasks across both, and scales on load. Aurora fails over to a reader in the other zone, and Valkey to its replica. Transaction lists and client search read from the Aurora readers; transaction pages are cached in Valkey for 60 seconds.
+- **Backups:** AWS Backup takes Aurora, the audit table and the documents bucket every 12 hours, and Aurora can be restored to any second in the last 7 days. All of it stays in Singapore: the course AWS account allows no other region, so losing the region cannot be recovered there ([disaster recovery](docs/cloud/disaster-recovery.md)).
+- **Failing safe:** Client Management, the case service and Engagement & Outreach call other services and Bedrock through circuit breakers. An open breaker never allows access: the access check returns 503.
+- **Checks on every pull request:** tests, Trivy image and secret scans, Semgrep, Checkov (reporting only for now) and Terraform plans. An OWASP ZAP baseline of the dev website can be run by hand; it has not been run yet.
+- **Watching:** CloudWatch alarms and dashboards for the services and the AI calls, and a Bedrock spend alert. Alarms email the team once `alarm_email` is set.
+
 ## Documentation
 
 Start at the [documentation hub](docs/README.md) for architecture, component guides, setup, operations and [conventions](docs/conventions/README.md).
@@ -117,7 +125,7 @@ Every dev Start, Resume and Deploy tops up demo data for each Agent: 25 clients 
 - [Client Management](docs/services/client-management/README.md) — clients, their bank accounts, and transactions imported from core banking.
 - [Client Request & Case Management](services/client-request-case-management) — Smart Case Desk, and Client Memory's reading and speech: Gmail intake, classification, checklists, client context, Draft reply, priority rules.
 - [Lake exporter](services/lake-exporter) — the de-identified data lake and the Ask the Lake agent (Python).
-- [Notetaker transcription](services/notetaker-transcription) — speech to text for the AI notetaker's meeting bot, in front of Amazon Transcribe in Singapore (preview, behind a dev switch).
+- [Notetaker transcription](services/notetaker-transcription) — speech to text for the AI notetaker's meeting bot, in front of Amazon Transcribe in Singapore (preview; deployed in dev by default).
 - [Document reader](lambdas/document-reader) — a Lambda that reads documents clients send into set fields with Bedrock (Python).
 - [Audit ingestion](lambdas/audit-ingestion) — a Lambda that appends queued audit metadata to DynamoDB (Python).
 - [Engagement & Outreach](services/engagement-outreach) — contact history, callbacks and contact rules behind Client Memory's follow-ups.

@@ -1,8 +1,8 @@
 # Try the CRM as an Agent
 
 Use this as a product walkthrough, not a claim that every service is connected or every feature has
-passed real-world acceptance. The full application
-setup will be selected separately: a sample-data demo for learning, or the real local services.
+passed real-world acceptance. Pick a setup below: the sample-data demo for learning, or the real local
+services.
 
 ## The story
 
@@ -16,18 +16,31 @@ clients or record a conversation.
 | --- | --- | --- | --- |
 | 1 | Sign in as an Agent and open Clients | You can find the clients available to your role | Gives you a starting point for your daily work |
 | 2 | Open a sample client, such as Amelia Tan in demo mode | Read the profile and available account/transaction history | Brings the relationship context together before contact |
-| 3 | Explore Smart Case Desk if its backend is available | Open a request and understand its current state and next action | Helps keep a client's request from being lost between staff |
-| 4 | Open Client Memory and pick a client | See every reason to get back to them, and their pinned facts | Helps you choose a useful next action instead of repeating contact |
+| 3 | Open Smart Case Desk | Open a case, read its checklist, document checks and client context, and draft a reply | Helps keep a client's request from being lost between staff |
+| 4 | Open Follow-ups and pick a client | See every reason to get back to them, and their pinned facts | Helps you choose a useful next action instead of repeating contact |
 | 5 | Record how you reached them and how it went | The client leaves the board, or stays with no answer, and the contact shows in the Contact history tab on their client page, where **Record a contact** also records one with no follow-up due | Gives the next Agent an accurate record of the conversation |
 | 6 | Use **Debrief** after a conversation | Say or type what the client shared, then keep the suggestions you want | Brings birthdays, plans and promises back at the right time |
 
-Use synthetic records when learning. The sample-data frontend does not make every feature offline:
-Smart Case Desk still needs its service, and the real workflow runner needs its backend. An unavailable
-page is not evidence that you used the product incorrectly.
+Use synthetic records when learning. On dev, Gmail intake needs `enable_case_gmail` and Ask the Lake
+needs `enable_lake`; a page that says it is not configured is not evidence that you used the product
+incorrectly.
+
+The **AI notetaker** is a preview. Dev deploys it by default, but no one has yet let its bot into a
+real Google Meet call, so treat a real call as a test, not a feature. In the sample-data demo you can
+see how sending the bot and reading its transcript work.
+
+## As an Admin
 
 Admins and Root have a different job: staff administration and audit, with read-only access to client
-business areas. Do not expect one role to perform every action. Test those roles separately when their
-services and approved test accounts are available.
+business areas. Do not expect one role to perform every action.
+
+| Step | What you do | What you are checking |
+| --- | --- | --- |
+| 1 | Open Team and invite an Agent | The invitation goes out and the new user must set a password and an authenticator app |
+| 2 | Open the Audit log | Sign-ins, changes and reads are listed; a client change shows each field before and after |
+| 3 | Open Import runs | Each bank file's run shows its counts and any rejected records |
+| 4 | Ask the Lake a question, such as "disputes per week" | The answer shows the SQL it ran, and the question appears in the Audit log without its text |
+| 5 | Erase a test client whose accounts are closed | Their personal data is gone from client records, cases and outreach, and the audit keeps the client ID only |
 
 ## Campaigns and check-in workflows
 

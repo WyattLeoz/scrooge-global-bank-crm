@@ -1,0 +1,191 @@
+<mxfile host="scripts/diagrams">
+  <diagram id="d9" name="D9">
+    <mxGraphModel grid="0" page="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" pageScale="1" pageWidth="1500" pageHeight="960" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=22;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="&lt;b&gt;D9 · Delivery: from pull request to the dev environment&lt;/b&gt;" vertex="1">
+          <mxGeometry x="0" y="0" width="1480" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=14;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="Job names are the ids in .github/workflows/ci.yml and cd.yml on &lt;b&gt;main&lt;/b&gt;." vertex="1">
+          <mxGeometry x="2" y="34" width="1480" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="pr_lane" parent="1" style="rounded=0;fillColor=#F2F2F2;strokeColor=#666666;verticalAlign=top;fontSize=16;fontStyle=1;fontColor=#000000;spacingTop=4;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;fontSize=15;align=left;spacingLeft=10;" value="Pull request · ci.yml" vertex="1">
+          <mxGeometry x="20" y="70" width="1460" height="480" as="geometry" />
+        </mxCell>
+        <mxCell id="repo" parent="pr_lane" style="shape=image;html=1;imageAspect=0;aspect=fixed;fontSize=13;fontColor=#232F3E;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48ZyBmaWxsPSIjMTgxNjE2Ij48cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZD0iTTY0IDUuMTAzYy0zMy4zNDcgMC02MC4zODggMjcuMDM1LTYwLjM4OCA2MC4zODggMCAyNi42ODIgMTcuMzAzIDQ5LjMxNyA0MS4yOTcgNTcuMzAzIDMuMDE3LjU2IDQuMTI1LTEuMzEgNC4xMjUtMi45MDUgMC0xLjQ0LS4wNTYtNi4xOTctLjA4Mi0xMS4yNDMtMTYuOCAzLjY1My0yMC4zNDUtNy4xMjUtMjAuMzQ1LTcuMTI1LTIuNzQ3LTYuOTgtNi43MDUtOC44MzYtNi43MDUtOC44MzYtNS40OC0zLjc0OC40MTMtMy42Ny40MTMtMy42NyA2LjA2My40MjUgOS4yNTcgNi4yMjMgOS4yNTcgNi4yMjMgNS4zODYgOS4yMyAxNC4xMjcgNi41NjIgMTcuNTczIDUuMDIuNTQyLTMuOTAzIDIuMTA3LTYuNTY4IDMuODM0LTguMDc2LTEzLjQxMy0xLjUyNS0yNy41MTQtNi43MDQtMjcuNTE0LTI5Ljg0MyAwLTYuNTkzIDIuMzYtMTEuOTggNi4yMjMtMTYuMjEtLjYyOC0xLjUyLTIuNjk1LTcuNjYyLjU4NC0xNS45OCAwIDAgNS4wNy0xLjYyMyAxNi42MSA2LjE5QzUzLjcgMzUgNTguODY3IDM0LjMyNyA2NCAzNC4zMDRjNS4xMy4wMjMgMTAuMy42OTQgMTUuMTI3IDIuMDMzIDExLjUyNi03LjgxMyAxNi41OS02LjE5IDE2LjU5LTYuMTkgMy4yODcgOC4zMTcgMS4yMiAxNC40Ni41OTMgMTUuOTggMy44NzIgNC4yMyA2LjIxNSA5LjYxNyA2LjIxNSAxNi4yMSAwIDIzLjE5NC0xNC4xMjcgMjguMy0yNy41NzQgMjkuNzk2IDIuMTY3IDEuODc0IDQuMDk3IDUuNTUgNC4wOTcgMTEuMTgzIDAgOC4wOC0uMDcgMTQuNTgzLS4wNyAxNi41NzIgMCAxLjYwNyAxLjA4OCAzLjQ5IDQuMTQ4IDIuODk3IDIzLjk4LTcuOTk0IDQxLjI2My0zMC42MjIgNDEuMjYzLTU3LjI5NEMxMjQuMzg4IDMyLjE0IDk3LjM1IDUuMTA0IDY0IDUuMTA0eiIvPjxwYXRoIGQ9Ik0yNi40ODQgOTEuODA2Yy0uMTMzLjMtLjYwNS4zOS0xLjAzNS4xODUtLjQ0LS4xOTYtLjY4NS0uNjA1LS41NDMtLjkwNi4xMy0uMzEuNjAzLS4zOTUgMS4wNC0uMTg4LjQ0LjE5Ny42OS42MS41MzcuOTF6bTIuNDQ2IDIuNzI5Yy0uMjg3LjI2Ny0uODUuMTQzLTEuMjMyLS4yOC0uMzk2LS40Mi0uNDctLjk4My0uMTc3LTEuMjU0LjI5OC0uMjY2Ljg0NC0uMTQgMS4yNC4yOC4zOTQuNDI2LjQ3Mi45ODQuMTcgMS4yNTV6TTMxLjMxMiA5OC4wMTJjLS4zNy4yNTgtLjk3Ni4wMTctMS4zNS0uNTItLjM3LS41MzgtLjM3LTEuMTgzLjAxLTEuNDQuMzczLS4yNTguOTctLjAyNSAxLjM1LjUwNy4zNjguNTQ1LjM2OCAxLjE5LS4wMSAxLjQ1MnptMy4yNjEgMy4zNjFjLS4zMy4zNjUtMS4wMzYuMjY3LTEuNTUyLS4yMy0uNTI3LS40ODctLjY3NC0xLjE4LS4zNDMtMS41NDQuMzM2LS4zNjYgMS4wNDUtLjI2NCAxLjU2NC4yMy41MjcuNDg2LjY4NiAxLjE4LjMzMyAxLjU0M3ptNC41IDEuOTUxYy0uMTQ3LjQ3My0uODI1LjY4OC0xLjUxLjQ4Ni0uNjgzLS4yMDctMS4xMy0uNzYtLjk5LTEuMjM4LjE0LS40NzcuODIzLS43IDEuNTEyLS40ODUuNjgzLjIwNiAxLjEzLjc1Ni45ODggMS4yMzd6bTQuOTQzLjM2MWMuMDE3LjQ5OC0uNTYzLjkxLTEuMjguOTItLjcyMy4wMTctMS4zMDgtLjM4Ny0xLjMxNS0uODc3IDAtLjUwMy41NjgtLjkxIDEuMjktLjkyNC43MTctLjAxMyAxLjMwNi4zODcgMS4zMDYuODh6bTQuNTk4LS43ODJjLjA4Ni40ODUtLjQxMy45ODQtMS4xMjYgMS4xMTctLjcuMTMtMS4zNS0uMTcyLTEuNDQtLjY1My0uMDg2LS40OTguNDIyLS45OTcgMS4xMjItMS4xMjYuNzE0LS4xMjMgMS4zNTQuMTcgMS40NDQuNjYzem0wIDAiLz48L2c+PC9zdmc+;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="pull request" vertex="1">
+          <mxGeometry x="20" y="220" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="changes" parent="pr_lane" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;changes&lt;/b&gt;&lt;br&gt;which paths changed" vertex="1">
+          <mxGeometry x="110" y="216" width="170" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="jobs" parent="pr_lane" style="rounded=1;arcSize=6;fillColor=#FFFFFF;strokeColor=#5A6B86;dashed=1;verticalAlign=top;fontSize=13;fontStyle=1;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=2;" value="Each runs when its paths changed; the four evals call the real model on pull requests only" vertex="1">
+          <mxGeometry x="320" y="34" width="820" height="430" as="geometry" />
+        </mxCell>
+        <mxCell id="service-validation" parent="jobs" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;service-validation&lt;/b&gt;&lt;br&gt;Maven tests · image · Trivy scan" vertex="1">
+          <mxGeometry x="20" y="36" width="340" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="frontend-validation" parent="jobs" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;frontend-validation&lt;/b&gt;&lt;br&gt;lint · unit tests · build" vertex="1">
+          <mxGeometry x="20" y="90" width="340" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="frontend-browser-tests" parent="jobs" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;frontend-browser-tests&lt;/b&gt;&lt;br&gt;Playwright" vertex="1">
+          <mxGeometry x="20" y="144" width="340" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="draft-reply-safety" parent="jobs" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;draft-reply-safety&lt;/b&gt;&lt;br&gt;Bedrock eval: draft replies" vertex="1">
+          <mxGeometry x="20" y="198" width="340" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="classification-safety" parent="jobs" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;classification-safety&lt;/b&gt;&lt;br&gt;Bedrock eval: email sorting" vertex="1">
+          <mxGeometry x="20" y="252" width="340" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="case-proposal-safety" parent="jobs" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;case-proposal-safety&lt;/b&gt;&lt;br&gt;Bedrock eval: case proposals" vertex="1">
+          <mxGeometry x="20" y="306" width="340" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="document-safety" parent="jobs" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;document-safety&lt;/b&gt;&lt;br&gt;Bedrock eval: document reading" vertex="1">
+          <mxGeometry x="20" y="360" width="340" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="repository-checks" parent="jobs" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;repository-checks&lt;/b&gt;&lt;br&gt;scripts, Lambdas, diagrams" vertex="1">
+          <mxGeometry x="450" y="36" width="340" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="secrets" parent="jobs" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;secrets&lt;/b&gt;&lt;br&gt;Trivy secret scan" vertex="1">
+          <mxGeometry x="450" y="84" width="340" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="sast" parent="jobs" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;sast&lt;/b&gt;&lt;br&gt;Semgrep, ERROR rules block" vertex="1">
+          <mxGeometry x="450" y="132" width="340" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="iac-scan" parent="jobs" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;iac-scan&lt;/b&gt;&lt;br&gt;Checkov, reports only for now" vertex="1">
+          <mxGeometry x="450" y="180" width="340" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="database-migrations" parent="jobs" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;database-migrations&lt;/b&gt;&lt;br&gt;migrations on PostgreSQL" vertex="1">
+          <mxGeometry x="450" y="228" width="340" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="terraform-validation" parent="jobs" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;terraform-validation&lt;/b&gt;&lt;br&gt;fmt · validate · test" vertex="1">
+          <mxGeometry x="450" y="276" width="340" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="terraform-plans" parent="jobs" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;terraform-plans&lt;/b&gt;&lt;br&gt;plan each root with the CI role" vertex="1">
+          <mxGeometry x="450" y="372" width="340" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="always_note" parent="jobs" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=12;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="always run" vertex="1">
+          <mxGeometry x="450" y="14" width="200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="filtered_note" parent="jobs" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=12;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="after changes" vertex="1">
+          <mxGeometry x="20" y="14" width="200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="ci-gate" parent="pr_lane" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;ci-gate&lt;/b&gt;&lt;br&gt;the required check: every&lt;br&gt;job passed or was skipped" vertex="1">
+          <mxGeometry x="1180" y="206" width="250" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="cd_lane" parent="1" style="rounded=0;fillColor=#F2F2F2;strokeColor=#666666;verticalAlign=top;fontSize=16;fontStyle=1;fontColor=#000000;spacingTop=4;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;fontSize=15;align=left;spacingLeft=10;" value="Merge to main · cd.yml · one run at a time (concurrency group shared-dev-lifecycle)" vertex="1">
+          <mxGeometry x="20" y="580" width="1460" height="360" as="geometry" />
+        </mxCell>
+        <mxCell id="repo_main" parent="cd_lane" style="shape=image;html=1;imageAspect=0;aspect=fixed;fontSize=13;fontColor=#232F3E;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48ZyBmaWxsPSIjMTgxNjE2Ij48cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZD0iTTY0IDUuMTAzYy0zMy4zNDcgMC02MC4zODggMjcuMDM1LTYwLjM4OCA2MC4zODggMCAyNi42ODIgMTcuMzAzIDQ5LjMxNyA0MS4yOTcgNTcuMzAzIDMuMDE3LjU2IDQuMTI1LTEuMzEgNC4xMjUtMi45MDUgMC0xLjQ0LS4wNTYtNi4xOTctLjA4Mi0xMS4yNDMtMTYuOCAzLjY1My0yMC4zNDUtNy4xMjUtMjAuMzQ1LTcuMTI1LTIuNzQ3LTYuOTgtNi43MDUtOC44MzYtNi43MDUtOC44MzYtNS40OC0zLjc0OC40MTMtMy42Ny40MTMtMy42NyA2LjA2My40MjUgOS4yNTcgNi4yMjMgOS4yNTcgNi4yMjMgNS4zODYgOS4yMyAxNC4xMjcgNi41NjIgMTcuNTczIDUuMDIuNTQyLTMuOTAzIDIuMTA3LTYuNTY4IDMuODM0LTguMDc2LTEzLjQxMy0xLjUyNS0yNy41MTQtNi43MDQtMjcuNTE0LTI5Ljg0MyAwLTYuNTkzIDIuMzYtMTEuOTggNi4yMjMtMTYuMjEtLjYyOC0xLjUyLTIuNjk1LTcuNjYyLjU4NC0xNS45OCAwIDAgNS4wNy0xLjYyMyAxNi42MSA2LjE5QzUzLjcgMzUgNTguODY3IDM0LjMyNyA2NCAzNC4zMDRjNS4xMy4wMjMgMTAuMy42OTQgMTUuMTI3IDIuMDMzIDExLjUyNi03LjgxMyAxNi41OS02LjE5IDE2LjU5LTYuMTkgMy4yODcgOC4zMTcgMS4yMiAxNC40Ni41OTMgMTUuOTggMy44NzIgNC4yMyA2LjIxNSA5LjYxNyA2LjIxNSAxNi4yMSAwIDIzLjE5NC0xNC4xMjcgMjguMy0yNy41NzQgMjkuNzk2IDIuMTY3IDEuODc0IDQuMDk3IDUuNTUgNC4wOTcgMTEuMTgzIDAgOC4wOC0uMDcgMTQuNTgzLS4wNyAxNi41NzIgMCAxLjYwNyAxLjA4OCAzLjQ5IDQuMTQ4IDIuODk3IDIzLjk4LTcuOTk0IDQxLjI2My0zMC42MjIgNDEuMjYzLTU3LjI5NEMxMjQuMzg4IDMyLjE0IDk3LjM1IDUuMTA0IDY0IDUuMTA0eiIvPjxwYXRoIGQ9Ik0yNi40ODQgOTEuODA2Yy0uMTMzLjMtLjYwNS4zOS0xLjAzNS4xODUtLjQ0LS4xOTYtLjY4NS0uNjA1LS41NDMtLjkwNi4xMy0uMzEuNjAzLS4zOTUgMS4wNC0uMTg4LjQ0LjE5Ny42OS42MS41MzcuOTF6bTIuNDQ2IDIuNzI5Yy0uMjg3LjI2Ny0uODUuMTQzLTEuMjMyLS4yOC0uMzk2LS40Mi0uNDctLjk4My0uMTc3LTEuMjU0LjI5OC0uMjY2Ljg0NC0uMTQgMS4yNC4yOC4zOTQuNDI2LjQ3Mi45ODQuMTcgMS4yNTV6TTMxLjMxMiA5OC4wMTJjLS4zNy4yNTgtLjk3Ni4wMTctMS4zNS0uNTItLjM3LS41MzgtLjM3LTEuMTgzLjAxLTEuNDQuMzczLS4yNTguOTctLjAyNSAxLjM1LjUwNy4zNjguNTQ1LjM2OCAxLjE5LS4wMSAxLjQ1MnptMy4yNjEgMy4zNjFjLS4zMy4zNjUtMS4wMzYuMjY3LTEuNTUyLS4yMy0uNTI3LS40ODctLjY3NC0xLjE4LS4zNDMtMS41NDQuMzM2LS4zNjYgMS4wNDUtLjI2NCAxLjU2NC4yMy41MjcuNDg2LjY4NiAxLjE4LjMzMyAxLjU0M3ptNC41IDEuOTUxYy0uMTQ3LjQ3My0uODI1LjY4OC0xLjUxLjQ4Ni0uNjgzLS4yMDctMS4xMy0uNzYtLjk5LTEuMjM4LjE0LS40NzcuODIzLS43IDEuNTEyLS40ODUuNjgzLjIwNiAxLjEzLjc1Ni45ODggMS4yMzd6bTQuOTQzLjM2MWMuMDE3LjQ5OC0uNTYzLjkxLTEuMjguOTItLjcyMy4wMTctMS4zMDgtLjM4Ny0xLjMxNS0uODc3IDAtLjUwMy41NjgtLjkxIDEuMjktLjkyNC43MTctLjAxMyAxLjMwNi4zODcgMS4zMDYuODh6bTQuNTk4LS43ODJjLjA4Ni40ODUtLjQxMy45ODQtMS4xMjYgMS4xMTctLjcuMTMtMS4zNS0uMTcyLTEuNDQtLjY1My0uMDg2LS40OTguNDIyLS45OTcgMS4xMjItMS4xMjYuNzE0LS4xMjMgMS4zNTQuMTcgMS40NDQuNjYzem0wIDAiLz48L2c+PC9zdmc+;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="push to main" vertex="1">
+          <mxGeometry x="20" y="150" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="select" parent="cd_lane" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;select&lt;/b&gt;&lt;br&gt;changed artifacts" vertex="1">
+          <mxGeometry x="110" y="146" width="180" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="images" parent="cd_lane" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;images&lt;/b&gt;&lt;br&gt;build and push each image" vertex="1">
+          <mxGeometry x="350" y="66" width="250" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="frontend" parent="cd_lane" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;frontend&lt;/b&gt;&lt;br&gt;lint · build · upload" vertex="1">
+          <mxGeometry x="350" y="226" width="250" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="ecr" parent="cd_lane" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.ecr;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="ECR" vertex="1">
+          <mxGeometry x="650" y="70" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="artifacts" parent="cd_lane" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#7AA116;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="S3 frontend&lt;br&gt;artifacts" vertex="1">
+          <mxGeometry x="650" y="230" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="deploy" parent="cd_lane" style="rounded=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#232F3E;strokeWidth=1.5;verticalAlign=middle;align=left;spacingLeft=10;fontSize=13;fontStyle=0;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="&lt;b&gt;deploy&lt;/b&gt;&lt;br&gt;record the release; deploy&lt;br&gt;when dev is running" vertex="1">
+          <mxGeometry x="800" y="136" width="230" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="oidc" parent="cd_lane" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.identity_and_access_management;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="IAM role via OIDC&lt;br&gt;assumed by every job" vertex="1">
+          <mxGeometry x="1090" y="60" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="terraform" parent="cd_lane" style="shape=image;html=1;imageAspect=0;aspect=fixed;fontSize=13;fontColor=#232F3E;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48ZyBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxwYXRoIGQ9Ik03Ny45NDEgNDQuNXYzNi44MzZMNDYuMzI0IDYyLjkxOFYyNi4wODJ6bTAgMCIgZmlsbD0iIzVjNGVlNSIvPjxwYXRoIGQ9Ik04MS40MSA4MS4zMzZsMzEuNjMzLTE4LjQxOFYyNi4wODJMODEuNDEgNDQuNXptMCAwIiBmaWxsPSIjNDA0MGIyIi8+PHBhdGggZD0iTTExLjI0MiA0Mi4zNkw0Mi44NiA2MC43NzZWMjMuOTQxTDExLjI0MiA1LjUyM3ptMCAwTTc3Ljk0MSA4NS4zNzVMNDYuMzI0IDY2Ljk1N3YzNi44MmwzMS42MTcgMTguNDE4em0wIDAiIGZpbGw9IiM1YzRlZTUiLz48L2c+PC9zdmc+Cg==;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="Terraform apply" vertex="1">
+          <mxGeometry x="1090" y="150" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="dev_rollout" parent="cd_lane" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="migration tasks · ECS&lt;br&gt;rollout · SPA to CloudFront" vertex="1">
+          <mxGeometry x="1090" y="250" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cd_notes" parent="cd_lane" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=12;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="A merge that changes only docs deploys nothing.&lt;br&gt;ZAP baseline (zap-baseline.yml) is a separate, manual scan of dev." vertex="1">
+          <mxGeometry x="1090" y="20" width="360" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="ops_note" parent="cd_lane" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=12;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="&lt;b&gt;Infrastructure Operations&lt;/b&gt; (dev-environment.yml), run by hand: plan, apply, pause, resume or destroy dev, foundation or security, with the feature switches. It shares the shared-dev-lifecycle group, so it never runs alongside a deploy." vertex="1">
+          <mxGeometry x="110" y="300" width="900" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:repo&gt;changes:0" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="repo" target="changes">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:changes&gt;service-validation:1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="changes" target="service-validation">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:changes&gt;frontend-validation:2" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="changes" target="frontend-validation">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:changes&gt;frontend-browser-tests:3" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="changes" target="frontend-browser-tests">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:changes&gt;draft-reply-safety:4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="changes" target="draft-reply-safety">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:changes&gt;classification-safety:5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="changes" target="classification-safety">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:changes&gt;case-proposal-safety:6" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="changes" target="case-proposal-safety">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:changes&gt;document-safety:7" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="changes" target="document-safety">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:terraform-validation&gt;terraform-plans:8" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="" edge="1" source="terraform-validation" target="terraform-plans">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:jobs&gt;ci-gate:9" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.42;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="jobs" target="ci-gate">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:repo_main&gt;select:10" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="repo_main" target="select">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:select&gt;images:11" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.3;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="select" target="images">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:select&gt;frontend:12" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.7;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="select" target="frontend">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:images&gt;ecr:13" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="images" target="ecr">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:frontend&gt;artifacts:14" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="frontend" target="artifacts">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:images&gt;deploy:15" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.3;entryDx=0;entryDy=0;" value="" edge="1" source="images" target="deploy">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="495" y="739" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:frontend&gt;deploy:16" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0;entryY=0.7;entryDx=0;entryDy=0;" value="" edge="1" source="frontend" target="deploy">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="495" y="769" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:deploy&gt;oidc:17" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.2;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="assume" edge="1" source="deploy" target="oidc">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1080" y="731" />
+              <mxPoint x="1080" y="664" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:deploy&gt;terraform:18" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="deploy" target="terraform">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="d9-delivery-pipeline:terraform&gt;dev_rollout:19" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="" edge="1" source="terraform" target="dev_rollout">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
