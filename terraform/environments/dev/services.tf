@@ -247,9 +247,8 @@ locals {
       CRM_COGNITO_ALLOWED_CLIENT_IDS = module.cognito.human_client.id
       CRM_COGNITO_OUTREACH_CLIENT_ID = module.cognito.machine_client_ids["outreach-service"]
       CRM_USER_MANAGEMENT_BASE_URL   = "http://user-management.crm.local:8080"
-      # Each request asks User Management first. The default 250ms is shorter than a cold or busy task answers, and
-      # a few slow answers open the circuit breaker, which refuses every request for 30 seconds ("Dependent service unavailable").
-      CRM_USER_MANAGEMENT_TIMEOUT   = "2s"
+      # UserManagementProperties rejects timeouts above 250 ms at startup.
+      CRM_USER_MANAGEMENT_TIMEOUT   = "250ms"
       CRM_LEGAL_ENTITY_ID           = var.legal_entity_id
       CRM_USER_MANAGEMENT_CLIENT_ID = module.cognito.machine_client_ids["client-service"]
       CRM_COGNITO_TOKEN_URI         = local.token_endpoint

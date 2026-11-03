@@ -18,6 +18,10 @@ mock_provider "aws" {
 run "default_disposable_environment" {
   command = plan
   assert {
+    condition     = local.service_environment["client-management"].CRM_USER_MANAGEMENT_TIMEOUT == "250ms"
+    error_message = "Client Management's User Management timeout must match the application's 250 ms maximum."
+  }
+  assert {
     condition     = local.service_environment["client-management"].CRM_ONBOARDING_PORTAL_URL == "https://${module.api_edge.domain_name}/onboard/verify"
     error_message = "Onboarding email links must point to the deployed frontend verification page."
   }

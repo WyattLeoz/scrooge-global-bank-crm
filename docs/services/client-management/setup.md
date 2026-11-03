@@ -35,6 +35,8 @@ The emailed upload link is `CRM_ONBOARDING_PORTAL_URL` plus `?token=…`. With `
 
 ### Shared development dependency transport
 
+Dev sets `CRM_USER_MANAGEMENT_TIMEOUT=250ms`, matching the maximum accepted by `UserManagementProperties`. A larger value prevents Client Management from starting and causes ECS deployment rollback; address dependency latency without exceeding this configuration limit.
+
 The `aws` profile explicitly permits `http://user-management.crm.local:8080` as the User Management
 private HTTP base URL through `crm.user-management.allowed-private-http-base-url`. This temporary
 shared-dev connection is not encrypted. Other profiles retain HTTPS or loopback HTTP validation;
