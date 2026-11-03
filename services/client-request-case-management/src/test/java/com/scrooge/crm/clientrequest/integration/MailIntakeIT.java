@@ -30,6 +30,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
@@ -47,6 +49,14 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @ActiveProfiles("local")
 @Testcontainers(disabledWithoutDocker = true)
 class MailIntakeIT {
+
+    // Two tasks of their own: the common pool has a single worker on a 2-CPU CI runner, so the second task would
+    // never start while the first waits.
+    private static final ExecutorService TASKS = Executors.newFixedThreadPool(2, runnable -> {
+        Thread thread = new Thread(runnable);
+        thread.setDaemon(true);
+        return thread;
+    });
 
     @Container
     @ServiceConnection
@@ -124,8 +134,8 @@ class MailIntakeIT {
         });
 
         // Two deliveries at once, both past the "already imported" check before either inserts.
-        var first = CompletableFuture.supplyAsync(() -> worker.process("agent-twice", "gm-twice"));
-        var second = CompletableFuture.supplyAsync(() -> worker.process("agent-twice", "gm-twice"));
+        var first = CompletableFuture.supplyAsync(() -> worker.process("agent-twice", "gm-twice"), TASKS);
+        var second = CompletableFuture.supplyAsync(() -> worker.process("agent-twice", "gm-twice"), TASKS);
 
         assertThat(List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS)))
             .containsExactlyInAnyOrder(MailIntakeWorker.Outcome.CREATED, MailIntakeWorker.Outcome.ALREADY_IMPORTED);
@@ -165,10 +175,10 @@ class MailIntakeIT {
             return List.of();
         });
 
-        var first = CompletableFuture.supplyAsync(intake::syncAll);
+        var first = CompletableFuture.supplyAsync(intake::syncAll, TASKS);
         assertThat(searching.await(20, TimeUnit.SECONDS)).isTrue();
         // The first task holds the lock while it reads Gmail; the second finds it taken.
-        int second = CompletableFuture.supplyAsync(intake::syncAll).get(20, TimeUnit.SECONDS);
+        int second = CompletableFuture.supplyAsync(intake::syncAll, TASKS).get(20, TimeUnit.SECONDS);
         release.countDown();
 
         assertThat(second).isEqualTo(-1);

@@ -14,6 +14,8 @@ from pathlib import Path
 def main(argv):
     reports = list(Path(argv[0] if argv else "target/failsafe-reports").glob("TEST-*.xml"))
     executed = sum(int(root.attrib.get("tests", 0)) - int(root.attrib.get("skipped", 0))
+                   # Maven's own failsafe reports from this build, never outside input.
+                   # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse
                    for root in (ET.parse(path).getroot() for path in reports))
     print(f"Executed integration tests: {executed}")
     if executed == 0:

@@ -289,6 +289,8 @@ jobs:
   # Static analysis of the services, Lambdas, frontend and scripts with Semgrep's default rules. Only the
   # ERROR-severity rules run (injection, unsafe deserialisation, hardcoded credentials and similar), and any
   # finding fails the job. Rules come from the Semgrep registry; no metrics are sent.
+  # The SQLAlchemy raw-query rule is skipped: nothing here uses SQLAlchemy, and it flags psycopg's safe
+  # sql.SQL(...).format(sql.Identifier(...)) composition in the database and lake scripts.
   sast:
     runs-on: ubuntu-24.04
     container:
@@ -299,6 +301,7 @@ jobs:
         run: >-
           semgrep scan --config p/default --metrics=off
           --exclude frontend/src/api/generated --exclude '*.test.*' --exclude '**/test/**' --exclude '**/tests/**'
+          --exclude-rule python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query
           --severity ERROR --error
 
   # Infrastructure-as-code checks on every Terraform root and module with Checkov. It reports for now (soft fail):

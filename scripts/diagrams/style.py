@@ -34,6 +34,8 @@ def _load_images() -> dict[str, str]:
     images = {"google_meet": "data:image/svg+xml," + base64.b64encode(_MEET_SVG.encode()).decode()}
     if not ORIGINAL.exists():
         return images
+    # The repository's own checked-in diagram, never outside input.
+    # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse
     for cell in ET.parse(ORIGINAL).getroot().iter("mxCell"):
         for suffix, name in _ORIGINAL_IMAGES.items():
             if (cell.get("id") or "").endswith(suffix):
