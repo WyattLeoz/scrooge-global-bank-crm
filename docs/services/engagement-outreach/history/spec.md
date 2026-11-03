@@ -1350,7 +1350,38 @@ flowchart LR
 
 ### 20.3 Sequence: log an attempt (the critical write path)
 
-[![Sequence diagram: Log an attempt (the critical write path)](../../../architecture/diagrams/sequences/eo-log-an-attempt.png)](../../../architecture/diagrams/sequences/eo-log-an-attempt.svg)
+```mermaid
+sequenceDiagram
+    actor Agent
+    participant SPA as Browser SPA
+    participant API as Outreach API
+    participant UM as User Management
+    participant CM as Client Management
+    participant DB as Outreach DB
+    participant D as Outbox dispatcher
+
+    Agent->>SPA: Record "No Answer" for Rajesh
+    SPA->>API: POST /clients/{id}/attempts (Bearer, Idempotency-Key, X-Correlation-ID)
+    API->>API: Validate JWT + scope outreach/write
+    API->>UM: POST /internal/v1/authorization-checks (machine token, 250 ms timeout)
+    UM-->>API: allowed, userId, role=AGENT
+    API->>CM: POST /internal/v1/client-access-decisions RECORD_OUTREACH (250 ms)
+    CM-->>API: allowed
+    API->>DB: BEGIN; SELECT engagement_state FOR UPDATE
+    API->>DB: idempotency lookup (miss)
+    API->>DB: load history; ContactRules.check → no violations
+    API->>DB: INSERT contact_attempt; resolve callback
+    API->>DB: derive state DORMANT→UNREACHABLE; INSERT transition
+    API->>DB: recompute memberships → SUPPRESSED
+    API->>DB: INSERT domain_event + event_delivery rows; COMMIT
+    API-->>SPA: 201 {attempt, effects, summary}
+    SPA-->>Agent: Toast "Rajesh Kumar moved Dormant → Unreachable…"
+    Note over D,UM: Asynchronous, after commit
+    D->>DB: claim PENDING deliveries (SHARED_AUDIT, FOR UPDATE SKIP LOCKED)
+    D->>UM: POST /internal/v1/audit-events (encrypted, eventId as idempotency key)
+    UM-->>D: 201 / 409 duplicate (both mean delivered)
+    D->>DB: mark DELIVERED
+```
 
 Failure branches: UM or CM timeout or open circuit gives `503` before the transaction
 starts, so nothing is written (fail closed). A rule violation gives `409` before the insert.
@@ -1358,14 +1389,45 @@ An idempotency hit returns the stored `200` body.
 
 ### 20.4 Sequence: open a campaign list (the critical read path)
 
-[![Sequence diagram: Open a campaign list (the critical read path)](../../../architecture/diagrams/sequences/eo-open-campaign-list.png)](../../../architecture/diagrams/sequences/eo-open-campaign-list.svg)
+```mermaid
+sequenceDiagram
+    actor Agent
+    participant SPA as Browser SPA
+    participant API as Outreach API
+    participant UM as User Management
+    participant DB as Outreach DB
+
+    Agent->>SPA: Open "12-month FD Promo"
+    SPA->>API: GET /campaigns/{id}/queue?status=ELIGIBLE&page=0
+    API->>UM: authorization-checks (250 ms)
+    UM-->>API: allowed, AGENT
+    API->>DB: SELECT … FROM campaign_membership m JOIN client_profile_snapshot s<br/>WHERE m.owning_agent_id = :me AND m.campaign_id = :id AND m.status = 'ELIGIBLE'<br/>ORDER BY m.priority_score DESC LIMIT 20 (index ix_membership_queue)
+    DB-->>API: 20 rows (scores and reasons pre-computed)
+    API-->>SPA: 200 page
+```
 
 No live client-facts call to Client Management is on the read path; source-age guards still apply. That is the point
 of the snapshot and the membership read model (§24).
 
 ### 20.5 Sequence: nightly evaluation (timer actor)
 
-[![Sequence diagram: Nightly evaluation (timer actor)](../../../architecture/diagrams/sequences/eo-nightly-evaluation.png)](../../../architecture/diagrams/sequences/eo-nightly-evaluation.svg)
+```mermaid
+sequenceDiagram
+    actor Timer as Scheduler (every replica, 02:00 SGT)
+    participant R1 as Replica 1
+    participant R2 as Replica 2
+    participant DB as Outreach DB
+
+    Timer->>R1: trigger
+    Timer->>R2: trigger
+    R1->>DB: pg_try_advisory_lock(NIGHTLY) → true
+    R2->>DB: pg_try_advisory_lock(NIGHTLY) → false (skip)
+    R1->>DB: INSERT scheduled_job_run RUNNING
+    loop batches of 200 clients ordered by client_id
+        R1->>DB: BEGIN; load batch + histories (2 queries); derive states; recompute memberships; write transitions; update last_client_id + heartbeat; COMMIT
+    end
+    R1->>DB: status SUCCEEDED; release lock
+```
 
 If R1 dies, its DB session ends and Postgres releases the advisory lock. The next trigger
 (a 5-minute catch-up tick until 06:00 SGT) lets any replica take the lock, mark the old run

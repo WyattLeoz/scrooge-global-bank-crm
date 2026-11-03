@@ -12,13 +12,45 @@ The numbered steps in the picture follow the main sequence diagram below, "Invit
 
 Every API call first passes the shared token and authorization checks ([S0a](../solution-view.md#s0a-every-api-call)); every audited change goes through the outbox and audit pipeline ([S0b](../solution-view.md#s0b-every-audited-change)). The diagrams below show those as notes.
 
-How to read the pictures: each actor has its own colour and column, and its arrows and labels use that colour. The numbered circles are the steps explained in the table under each picture. A solid arrow is a call, a dashed arrow a reply, and an open arrowhead an event sent without waiting. A tinted IF or ELSE band is a branch, and a yellow box is a note. Click a picture for the sharp SVG; the editable Excalidraw source is beside it ([how to edit](../solution-view.md#sequence-diagrams)).
-
 User Management is both the owner of the check in S0a and a caller of it: its own `/api/**` routes run the same check in process, in `CurrentStateAuthorizationFilter`, before any controller. The frontend talks to Cognito's user-pool API directly from the browser (`USER_PASSWORD_AUTH`); it never sends a password to a CRM service, except the new password on the reset-completion route.
 
 ### Invite a user, then their first sign-in with MFA
 
-[![Sequence diagram: Invite a user, then their first sign-in with MFA](../diagrams/sequences/f1-invite-first-sign-in.png)](../diagrams/sequences/f1-invite-first-sign-in.svg)
+```mermaid
+%% id: f1-invite-first-sign-in
+sequenceDiagram
+  autonumber
+  actor Admin as Admin or Root Admin
+  actor Staff as New staff member
+  participant FE as CRM web app
+  participant Edge as Edge (CloudFront → ALB)
+  participant UM as User Management
+  participant Cognito as Cognito user pool
+  participant PT as Pre-token Lambda
+  participant Audit as Audit (S0b)
+
+  Admin->>FE: Invite user (name, email, role)
+  FE->>Edge: POST /api/v1/users + Idempotency-Key
+  Edge->>UM: Forward to User Management
+  Note over UM: token + authorization check (S0a)<br>Root Admin invites Admins, Admins invite Agents
+  UM-)Audit: USER_CREATED
+  Note over UM: One transaction: PENDING user, email reservation,<br>CREATE_USER command and audit row. Replies 202.
+  UM->>Cognito: AdminCreateUser (identity dispatcher, every 5 s)
+  Cognito-)Staff: Invitation email with temporary password
+  Note over Staff,FE: Staff enters email and temporary password
+  FE->>Cognito: InitiateAuth USER_PASSWORD_AUTH
+  Cognito-->>FE: NEW_PASSWORD_REQUIRED, then MFA_SETUP
+  Note over FE,Cognito: RespondToAuthChallenge with the new password,<br>AssociateSoftwareToken, VerifySoftwareToken
+  FE->>Cognito: RespondToAuthChallenge MFA_SETUP
+  Cognito->>PT: Pre token generation trigger adds API scopes
+  Cognito-->>FE: Access and refresh tokens
+  FE->>UM: POST /api/v1/me/onboarding-completions (via Edge)
+  UM->>Cognito: AdminGetUser: password set, TOTP active
+  UM-)Audit: USER_ONBOARDING_COMPLETED (PENDING to ACTIVE)
+  FE->>UM: First protected request, e.g. GET /api/v1/me (via Edge)
+  Note over UM: S0a check finds no session for this token family<br>and creates one
+  UM-)Audit: LOGIN_SUCCEEDED
+```
 
 | Step | What happens | Code |
 |---|---|---|
@@ -34,14 +66,40 @@ User Management is both the owner of the check in S0a and a caller of it: its ow
 | 10 | Cognito runs the V2 pre-token-generation Lambda, which adds the configured API scopes to the access token. It adds no custom claims; staff permissions stay in User Management's live check. | `terraform/modules/cognito/pre_token/index.py#handler` · `terraform/modules/cognito/main.tf#aws_lambda_function` |
 | 11 | Cognito returns the access and refresh tokens. The app keeps them in `sessionStorage`. | `frontend/src/auth/passwordSession.tsx#completeSignIn` |
 | 12 | Because this sign-in set a new password, the app completes CRM onboarding. This route is exempt from the entry check, since the user is still PENDING. | `frontend/src/api/userManagement.ts#completeOnboarding` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/OnboardingCompletionController.java#complete` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/security/CurrentStateAuthorizationFilter.java#ONBOARDING_COMPLETION_PATH` |
-| 13 | User Management reads the Cognito profile fresh: same subject as the token, enabled, password no longer temporary, TOTP active; a profile with a different subject is refused. If TOTP is registered but not active it calls `AdminSetUserMFAPreference` and reads again. If setup is otherwise incomplete it answers 409 `ONBOARDING_INCOMPLETE`. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/onboarding/OnboardingService.java#complete` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/cognito/CognitoIdentityProviderAdapter.java#findUser` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/cognito/CognitoIdentityProviderAdapter.java#activateRegisteredTotp` |
+| 13 | User Management reads the Cognito profile fresh: same subject as the token, enabled, password no longer temporary, TOTP active. If TOTP is registered but not active it calls `AdminSetUserMFAPreference` and reads again. Otherwise it answers 409 `ONBOARDING_INCOMPLETE`. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/onboarding/OnboardingService.java#complete` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/cognito/CognitoIdentityProviderAdapter.java#findUser` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/cognito/CognitoIdentityProviderAdapter.java#activateRegisteredTotp` |
 | 14 | Under a row lock the user becomes ACTIVE, audited as `USER_ONBOARDING_COMPLETED` in the same transaction. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/onboarding/OnboardingActivationService.java#activate` |
 | 15 | The next protected call opens the CRM session. On a later sign-in this is the app's own `GET /api/v1/me`; on the first sign-in it is whichever API call the first page makes. | `frontend/src/auth/passwordSession.tsx#completeSignIn` · `frontend/src/api/userManagement.ts#me` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/CurrentUserController.java#get` · `terraform/modules/internal-alb/main.tf#aws_lb_listener_rule` |
 | 16 | The entry check finds no session for the token's `origin_jti`, locks the user, checks the account is ACTIVE and not mid credential change, and creates the session with `LOGIN_SUCCEEDED` in one transaction. The audit key is per session, so concurrent first requests log in once. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/security/CurrentStateAuthorizationFilter.java#doFilterInternal` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/authorization/AuthorizationCheckService.java#establishSession` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/session/SessionLifecycleService.java#establish` |
 
 ### Disable and delete a user
 
-[![Sequence diagram: Disable and delete a user](../diagrams/sequences/f1-disable-delete-user.png)](../diagrams/sequences/f1-disable-delete-user.svg)
+```mermaid
+%% id: f1-disable-delete-user
+sequenceDiagram
+  autonumber
+  actor Admin as Admin or Root Admin
+  participant FE as CRM web app
+  participant UM as User Management
+  participant Cognito as Cognito user pool
+  participant Audit as Audit (S0b)
+  actor Target as Disabled user's browser
+
+  Note over Admin,UM: Calls pass Edge (CloudFront → ALB)
+  Admin->>FE: Disable user, or Delete user
+  FE->>UM: POST /api/v1/users/{id}/disable or DELETE /api/v1/users/{id}
+  Note over UM: token + authorization check (S0a)<br>Admins manage Agents, only Root manages Admins
+  Note over UM: One transaction: status DISABLED or DELETED,<br>every session terminated, GLOBAL_SIGN_OUT<br>then DISABLE_USER commands queued
+  UM-)Audit: USER_DISABLED or USER_DELETED, with terminated session count
+  UM-->>FE: 202 Accepted
+  Target->>UM: Next request with the old access token
+  UM-->>Target: 401 session terminated
+  UM->>Cognito: AdminUserGlobalSignOut (identity dispatcher)
+  UM->>Cognito: AdminDisableUser
+  alt Cognito call fails
+    Note over UM: Transient failures are retried by the dispatcher.<br>CRM access is already gone, because Aurora is authoritative.
+  end
+  Note over Cognito: Delete never calls AdminDeleteUser.<br>The profile stays disabled, the email stays reserved.
+```
 
 | Step | What happens | Code |
 |---|---|---|
@@ -58,7 +116,54 @@ Enable (`POST /api/v1/users/{id}/enable`) is the reverse for a DISABLED user: it
 
 ### Password reset
 
-[![Sequence diagram: Password reset](../diagrams/sequences/f1-password-reset.png)](../diagrams/sequences/f1-password-reset.svg)
+```mermaid
+%% id: f1-password-reset
+sequenceDiagram
+  autonumber
+  actor Admin as Admin or Root Admin
+  actor Staff as Staff member
+  participant FE as CRM web app
+  participant Edge as Edge (CloudFront → ALB)
+  participant UM as User Management
+  participant Cognito as Cognito user pool
+  participant Audit as Audit (S0b)
+
+  alt Admin starts the reset
+    Admin->>FE: Reset password on the user detail page
+    FE->>Edge: POST /api/v1/users/{id}/password-resets
+    Edge->>UM: Forward
+    Note over UM: token + authorization check (S0a)<br>target ACTIVE or DISABLED
+    UM-)Audit: PASSWORD_RESET_REQUESTED (actor is the admin)
+    UM-->>FE: 202 Accepted
+    UM->>Cognito: AdminResetUserPassword (identity dispatcher)
+    Cognito-)Staff: Email with a reset code
+  else Staff member forgot the password
+    Staff->>FE: Forgot password, enter email
+    FE->>Edge: POST /api/v1/password-reset-requests (no token)
+    Edge->>UM: Forward
+    Note over UM: Anonymous route, no S0a check.<br>Only ACTIVE or DISABLED, not Root Admin,<br>no credential change in progress
+    UM->>Cognito: ForgotPassword
+    UM-)Audit: PASSWORD_RESET_REQUESTED (actor is the user)
+    UM-->>FE: 202 for every email
+    Cognito-)Staff: Email with a reset code
+  end
+  Staff->>FE: Email, code and new password
+  FE->>Edge: POST /api/v1/password-reset-completions (no token)
+  Edge->>UM: Forward
+  Note over UM: Marks a PASSWORD_RESET credential transition,<br>which blocks new sessions meanwhile
+  UM->>Cognito: ConfirmForgotPassword
+  alt Code and password accepted
+    UM-)Audit: PASSWORD_RESET_COMPLETED, every session terminated
+    UM->>Cognito: AdminUserGlobalSignOut
+    UM-->>FE: 204, sign in again
+  else Wrong or expired code, or unknown email
+    UM-->>FE: 409 RESET_CODE_INVALID
+  else Password breaks the policy
+    UM-->>FE: 400 PASSWORD_POLICY_REJECTED
+  else Cognito unreachable
+    UM-->>FE: 503 IDENTITY_PROVIDER_UNAVAILABLE
+  end
+```
 
 | Step | What happens | Code |
 |---|---|---|
@@ -79,32 +184,73 @@ Enable (`POST /api/v1/users/{id}/enable`) is the reverse for a DISABLED user: it
 | 15 | Both paths end on the reset page, where the user enters email, code and new password. | `frontend/src/pages/auth/PasswordResetPages.tsx#ResetPasswordPage` · `frontend/src/api/userManagement.ts#completePasswordReset` |
 | 16 | The app posts the completion, with no token. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/PasswordResetController.java#complete` |
 | 17 | The load balancer forwards it. | `terraform/environments/dev/services.tf` |
-| 18 | In its own short transaction the service marks the user with a credential transition (an unknown or ineligible email gets the same 409 as a bad code), then calls `ConfirmForgotPassword` with no transaction open (the unknown-email 409 comes before any Cognito call). While the transition is set, new sessions and requests on existing sessions are refused. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/credential/PasswordResetCompletionService.java#complete` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/cognito/CognitoIdentityProviderAdapter.java#confirmPasswordReset` |
+| 18 | In its own short transaction the service marks the user with a credential transition (an unknown or ineligible email gets the same 409 as a bad code), then calls `ConfirmForgotPassword` with no transaction open. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/credential/PasswordResetCompletionService.java#complete` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/cognito/CognitoIdentityProviderAdapter.java#confirmPasswordReset` |
 | 19 | On success it terminates every session, clears the transition and audits `PASSWORD_RESET_COMPLETED` in one transaction. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/credential/PasswordResetCompletionService.java#ResetTransitionTransaction` |
 | 20 | It then calls `AdminUserGlobalSignOut` directly, not through the outbox. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/cognito/CognitoIdentityProviderAdapter.java#signOutEverywhere` |
 | 21 | The app sends the user back to the login page. | `frontend/src/pages/auth/PasswordResetPages.tsx#ResetPasswordPage` |
 | 22 | A bad code clears the transition and answers 409. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/Problem.java#RESET_CODE_INVALID` |
 | 23 | A rejected password clears the transition and answers 400. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/Problem.java#PASSWORD_POLICY_REJECTED` |
-| 24 | A Cognito failure answers 503. The transition stays in place, so a retry is refused with the same 409 while it does. The reconciliation command does not clear it; it only queues a new `RESET_PASSWORD` for an operator. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/Problem.java#IDENTITY_PROVIDER_UNAVAILABLE` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/credential/CredentialTransitionReconciliationService.java#reconcile` |
+| 24 | A Cognito failure answers 503. The transition stays until a later attempt or the reconciliation command clears it. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/Problem.java#IDENTITY_PROVIDER_UNAVAILABLE` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/credential/CredentialTransitionReconciliationService.java#reconcile` |
 
 ### Promote an Agent, with client handover
 
 Only the Root Admin promotes, and only an ACTIVE Agent. The Agent's clients must first move to another Agent, because an Admin owns no clients. User Management and Client Management forward the Root Admin's own token to each other for this handover.
 
-[![Sequence diagram: Promote an Agent, with client handover](../diagrams/sequences/f1-promotion-handover.png)](../diagrams/sequences/f1-promotion-handover.svg)
+```mermaid
+%% id: f1-promotion-handover
+sequenceDiagram
+  autonumber
+  actor Root as Root Admin
+  participant FE as CRM web app
+  participant UM as User Management
+  participant CM as Client Management
+  participant Audit as Audit (S0b)
+
+  Note over Root,UM: Calls pass Edge (CloudFront → ALB)
+  Root->>FE: Start promotion on the Agent's page
+  FE->>UM: POST /api/v1/users/{id}/promotion-transitions
+  Note over UM: token + authorization check (S0a)<br>Root Admin only, target is an ACTIVE Agent
+  UM-)Audit: USER_PROMOTION_STARTED
+  UM->>CM: POST /internal/v1/promotion-transitions/{tid} (Root token)
+  CM->>UM: GET /api/v1/users/{id}/promotion-transitions/current
+  UM-->>CM: Promotion intent
+  Note over CM: Root re-checked live (S0a).<br>New client assignments to the Agent are blocked.
+  CM-->>UM: Block active, remaining client count
+  UM-->>FE: 202, transition with remaining count
+  FE->>UM: GET /api/v1/users, pages of 100 (receiving Agent list)
+  UM-->>FE: User pages (the page keeps active Agents)
+  Root->>FE: Choose the receiving Agent
+  FE->>UM: POST .../promotion-transitions/{tid}/client-transfers
+  Note over UM: Saved as TRANSFERRING with an operation ID
+  UM->>CM: POST /internal/v1/promotion-transitions/{tid}/client-transfers
+  CM->>CM: Move every client to the receiver in one transaction
+  CM-->>UM: Transferred count, 0 remaining
+  UM-)Audit: USER_PROMOTION_CLIENTS_TRANSFERRED
+  FE->>UM: POST .../promotion-transitions/{tid}/complete
+  UM->>CM: GET /internal/v1/promotion-transitions/{tid}
+  CM-->>UM: Ready for promotion or not
+  alt Ready
+    UM-)Audit: USER_ROLE_CHANGED (AGENT to ADMIN)
+    UM-->>FE: 200 COMPLETED
+  else Clients remain
+    UM-->>FE: 409 PROMOTION_CONFLICT
+  else Client Management unreachable
+    UM-->>FE: 503 CLIENT_TRANSITION_UNAVAILABLE
+  end
+```
 
 | Step | What happens | Code |
 |---|---|---|
-| 1 | When the Agent's page opens, the handover panel loads the whole user directory, 100 users per page, without waiting for the handover to start. It is used later to offer receiving Agents. | `frontend/src/pages/team/useAgentDirectory.ts#useAgentDirectory` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/UserController.java#list` |
-| 2 | The directory comes back and the page keeps it. The transfer dialog lists only active Agents other than the one being promoted. | `frontend/src/pages/team/PromotionHandover.tsx#PromotionHandover` |
-| 3 | The Root Admin starts the handover from the same page. | `frontend/src/pages/team/PromotionHandover.tsx#PromotionHandover` |
-| 4 | The app posts the start with an `Idempotency-Key`. | `frontend/src/api/userManagement.ts#startPromotion` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/UserController.java#startPromotion` |
-| 5 | The service checks the permission and status, creates the transition and audits `USER_PROMOTION_STARTED` in one transaction. An open transition for the same Agent is returned instead of a second one. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/promotion/PromotionService.java#start` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/authorization/UserPermissionPolicy.java` |
-| 6 | It asks Client Management to block new assignments, forwarding the Root Admin's bearer token. Calls time out after 2 seconds. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/promotion/PromotionService.java#refresh` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/client/HttpClientTransitionAdapter.java#blockAssignments` |
-| 7 | Client Management first re-checks the Root live, then reads the promotion intent back from User Management with the same token. | `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/api/ClientPromotionController.java#block` · `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/infrastructure/promotion/DelegatedPromotionIntentAdapter.java#current` |
-| 8 | User Management returns the current transition and role. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/UserController.java#currentPromotion` |
-| 9 | With the Root and the intent confirmed (this Agent, status PENDING, BLOCKED or READY), Client Management blocks new assignments to the Agent and reports how many clients remain. | `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/domain/promotion/ClientPromotionService.java#block` |
-| 10 | User Management records the block and returns the transition. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/promotion/PromotionService.java#refresh` |
+| 1 | The Root Admin opens the Agent's page and starts the handover. | `frontend/src/pages/team/PromotionHandover.tsx#PromotionHandover` |
+| 2 | The app posts the start with an `Idempotency-Key`. | `frontend/src/api/userManagement.ts#startPromotion` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/UserController.java#startPromotion` |
+| 3 | The service checks the permission and status, creates the transition and audits `USER_PROMOTION_STARTED` in one transaction. An open transition for the same Agent is returned instead of a second one. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/promotion/PromotionService.java#start` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/authorization/UserPermissionPolicy.java` |
+| 4 | It asks Client Management to block new assignments, forwarding the Root Admin's bearer token. Calls time out after 2 seconds. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/promotion/PromotionService.java#refresh` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/client/HttpClientTransitionAdapter.java#blockAssignments` |
+| 5 | Client Management reads the promotion intent back from User Management with the same token. | `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/api/ClientPromotionController.java#block` · `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/infrastructure/promotion/DelegatedPromotionIntentAdapter.java#current` |
+| 6 | User Management returns the current transition and role. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/UserController.java#currentPromotion` |
+| 7 | Client Management re-checks the Root live, blocks new assignments to the Agent and reports how many clients remain. | `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/domain/promotion/ClientPromotionService.java#block` |
+| 8 | User Management records the block and returns the transition. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/promotion/PromotionService.java#refresh` |
+| 9 | The page loads the user directory to offer receiving Agents. | `frontend/src/pages/team/useAgentDirectory.ts#useAgentDirectory` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/UserController.java#list` |
+| 10 | The directory comes back and the page keeps active Agents only. | `frontend/src/pages/team/PromotionHandover.tsx#PromotionHandover` |
 | 11 | The Root Admin picks the receiver. | `frontend/src/pages/team/PromotionHandover.tsx#PromotionHandover` |
 | 12 | The app posts the transfer. User Management checks the receiver is an ACTIVE Agent and not the Agent being promoted, and saves the TRANSFERRING intent with a fresh operation ID before calling out. | `frontend/src/api/userManagement.ts#transferPromotionClients` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/UserController.java#transferPromotionClients` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/promotion/PromotionService.java#transferClients` |
 | 13 | It asks Client Management to move the clients. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/client/HttpClientTransitionAdapter.java#transferAssignments` |
@@ -121,11 +267,43 @@ Only the Root Admin promotes, and only an ACTIVE Agent. The Agent's clients must
 
 Cancel (`DELETE /api/v1/users/{id}/promotion-transitions/{tid}`) lifts the block in Client Management and audits `USER_PROMOTION_CANCELLED` (`services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/promotion/PromotionService.java#cancel`). Demotion (`POST /api/v1/users/{id}/demotions`) releases the completed handover, ends the user's sessions and audits `USER_ROLE_CHANGED` (`services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/user/UserDemotionService.java#demote`). Moving a single client outside a promotion is Client Management's reassignment route, part of Feature 2.
 
-Dev configuration gap: the handover's base URL comes from `CLIENT_MANAGEMENT_BASE_URL` (`services/user-management/src/main/resources/application.yml`), and `terraform/environments/dev/services.tf` does not set it for User Management. It falls back to `http://localhost:8080`, which inside the task is User Management itself, so steps 6, 13 and 18 cannot reach Client Management on dev and the handover answers 503.
+Dev configuration gap: the handover's base URL comes from `CLIENT_MANAGEMENT_BASE_URL` (`services/user-management/src/main/resources/application.yml`), and `terraform/environments/dev/services.tf` does not set it for User Management. It falls back to `http://localhost:8080`, which inside the task is User Management itself, so steps 4, 13 and 18 cannot reach Client Management on dev and the handover answers 503.
 
 ### Logout and session end
 
-[![Sequence diagram: Logout and session end](../diagrams/sequences/f1-logout-session-end.png)](../diagrams/sequences/f1-logout-session-end.svg)
+```mermaid
+%% id: f1-logout-session-end
+sequenceDiagram
+  autonumber
+  actor Staff as Staff member
+  participant FE as CRM web app
+  participant UM as User Management
+  participant DB as Aurora (user_management)
+  participant Rec as Session-end recorder (in UM)
+  participant Audit as Audit (S0b)
+
+  Note over FE,UM: Calls pass Edge (CloudFront → ALB)
+  alt Staff signs out
+    Staff->>FE: Sign out
+    FE->>UM: POST /api/v1/me/logout + Idempotency-Key
+    Note over UM: Exempt from the entry filter. The service runs<br>the S0a check itself, with no activity
+    UM->>DB: Terminate this session
+    UM-)Audit: LOGOUT_SUCCEEDED
+    UM-->>FE: 204
+    FE->>FE: Drop tokens from sessionStorage
+  else Tab closed or navigated away
+    FE-)UM: pagehide: POST /api/v1/me/session/page-hidden (keepalive)
+    UM->>DB: Set page_hidden_at on a still-valid session
+    UM-->>FE: 204, always
+    Note over UM,DB: Ends nothing. Any later request on the<br>session clears the mark, so a reload is not a close.
+  end
+  loop Every 60 s on every task
+    Rec->>DB: Claim sessions past 30 min idle or 8 h total (SKIP LOCKED)
+    Rec-)Audit: SESSION_ENDED: PAGE_CLOSED, INACTIVITY_TIMEOUT or ABSOLUTE_TIMEOUT
+  end
+  FE->>UM: Any request after a deadline
+  UM-->>FE: 401, the app signs out locally
+```
 
 | Step | What happens | Code |
 |---|---|---|
@@ -145,7 +323,41 @@ Dev configuration gap: the handover's base URL comes from `CLIENT_MANAGEMENT_BAS
 
 ### Failed sign-in from the Cognito log
 
-[![Sequence diagram: Failed sign-in from the Cognito log](../diagrams/sequences/f1-failed-sign-in.png)](../diagrams/sequences/f1-failed-sign-in.svg)
+```mermaid
+%% id: f1-failed-sign-in
+sequenceDiagram
+  autonumber
+  actor Staff as Staff member
+  participant FE as CRM web app
+  participant Cognito as Cognito user pool
+  participant Log as User-activity log (CloudWatch Logs)
+  participant Fn as sign-in-events Lambda
+  participant Q as sign-in-events queue (SQS)
+  participant UM as User Management
+  participant Audit as Audit (S0b)
+
+  Staff->>FE: Wrong password or TOTP code
+  FE->>Cognito: InitiateAuth or RespondToAuthChallenge
+  Cognito-->>FE: NotAuthorizedException or CodeMismatchException
+  Cognito-)Log: userAuthEvents record, SignIn Fail (threat protection, audit only)
+  Log-)Fn: Subscription filter: eventType SignIn and eventResponse Fail
+  Fn->>Q: SendMessage: eventId, userName, creationDate, challenges, riskDecision
+  alt SendMessage fails
+    Note over Fn: Handler raises, so the invocation is retried
+  end
+  UM->>Q: ReceiveMessage, short poll every 30 s
+  Q-->>UM: Up to 10 messages
+  alt userName is a CRM user ID
+    UM-)Audit: LOGIN_FAILED, reason code, key login-failed:eventId
+    UM->>Q: DeleteMessage
+  else No such CRM user
+    UM->>Q: DeleteMessage, nothing to record
+  else Message unreadable
+    Note over UM,Q: Left on the queue. After 5 receives it moves<br>to the dead-letter queue and the alarm fires
+  else Database unavailable
+    Note over UM,Q: Left on the queue, retried after<br>the 300 s visibility timeout
+  end
+```
 
 | Step | What happens | Code |
 |---|---|---|
@@ -179,7 +391,7 @@ All are emitted by User Management through `AuditAppendService` into its audit o
 | `PASSWORD_CHANGED` | A signed-in user changes their own password | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/credential/PasswordChangeService.java#change` |
 | `PASSWORD_RESET_REQUESTED` | An admin starts a reset, or a user asks for one | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/credential/AdminPasswordResetService.java#initiate` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/credential/PasswordResetService.java#request` |
 | `PASSWORD_RESET_COMPLETED` | Cognito accepted the reset code and new password | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/credential/PasswordResetCompletionService.java#ResetTransitionTransaction` |
-| `CREDENTIAL_TRANSITION_RECONCILIATION_REQUESTED` | An operator requests a new reset for a credential change left uncertain (the marker stays) | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/credential/CredentialTransitionReconciliationService.java#reconcile` |
+| `CREDENTIAL_TRANSITION_RECONCILIATION_REQUESTED` | An operator clears a credential change left uncertain | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/credential/CredentialTransitionReconciliationService.java#reconcile` |
 | `USER_PROFILE_UPDATED` | A user's name is changed, by themselves or an admin | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/user/UserProfileService.java#rename` |
 | `USER_EMAIL_CHANGE_REQUESTED` | An email change is requested; a code goes to the new address by SES | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/emailchange/EmailChangeRequestService.java#request` |
 | `USER_EMAIL_CHANGE_ACTIVATED` | The code is verified and Cognito takes the new email | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/emailchange/EmailChangeVerificationService.java#verify` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/emailchange/EmailChangeFinalisationService.java#succeed` |

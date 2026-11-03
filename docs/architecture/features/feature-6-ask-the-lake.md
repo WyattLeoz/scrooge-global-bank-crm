@@ -14,23 +14,57 @@ The numbered steps in the picture follow the main sequence diagram below, "Expor
 
 Every API call first passes the shared token and authorization checks ([S0a](../solution-view.md#s0a-every-api-call)); every audited change goes through the outbox and audit pipeline ([S0b](../solution-view.md#s0b-every-audited-change)). The diagrams below show those as notes.
 
-How to read the pictures: each actor has its own colour and column, and its arrows and labels use that colour. The numbered circles are the steps explained in the table under each picture. A solid arrow is a call, a dashed arrow a reply, and an open arrowhead an event sent without waiting. A tinted IF or ELSE band is a branch, and a yellow box is a note. Click a picture for the sharp SVG; the editable Excalidraw source is beside it ([how to edit](../solution-view.md#sequence-diagrams)).
-
 ### Export, then ask
 
-[![Sequence diagram: Export, then ask](../diagrams/sequences/f6-export-then-ask.png)](../diagrams/sequences/f6-export-then-ask.svg)
+```mermaid
+%% id: f6-export-then-ask
+sequenceDiagram
+  autonumber
+  participant Sched as EventBridge Scheduler
+  participant Exp as Lake export task (ECS)
+  participant DB as Aurora (reader endpoint)
+  participant Lake as Lake (S3 Tables, Iceberg)
+  actor Admin as Admin (browser)
+  participant Edge as Edge (CloudFront → ALB)
+  participant Agent as Lake agent (ECS)
+  participant Bedrock as Bedrock (Kimi K3)
+  participant DDB as Lake-agent table (DynamoDB)
+
+  Sched-)Exp: start export task (every 15 min)
+  Exp->>DB: read exported columns as crm_lake_reader
+  DB-->>Exp: changed rows, or whole tables
+  Note over Exp: identifiers become HMAC tokens<br>birth date to age band, postal code to sector<br>k-anonymity: traits blanked in groups under 5
+  Exp->>Lake: write Iceberg snapshots and export_runs
+  Agent->>Lake: load tables after a new export
+  Admin->>Edge: POST /api/v1/lake/ask
+  Edge->>Agent: forward /api/v1/lake/*
+  Note over Agent: token + authorization check (S0a)<br>Admin or Root Admin only
+  Agent->>DDB: put job (running)
+  Agent-->>Admin: 202 with jobId
+  loop at most 10 model calls
+    Agent->>Bedrock: Converse with the run_sql tool
+    Bedrock-->>Agent: SQL to run, or the answer
+    Note over Agent: run_sql: one read-only SELECT<br>in DuckDB over the in-memory lake copy
+  end
+  Note over Agent: grounding check: every number<br>must be in a query result
+  Agent->>DDB: put job done, remember answer
+  Admin->>Edge: GET /api/v1/lake/ask/{job} every 1.5 s
+  Edge->>Agent: forward the poll
+  Agent->>DDB: get job
+  Agent-->>Admin: 200 answer with its SQL
+```
 
 | Step | What happens | Code |
 |---|---|---|
-| 1 | EventBridge Scheduler runs the export task on Fargate every 15 minutes. The schedule is disabled while dev is paused or stopped. A task that fails to start is retried twice within 10 minutes, then the failure goes to the schedule dead-letter queue; the next run catches up. | `terraform/environments/dev/lake.tf#aws_scheduler_schedule` · `services/lake-exporter/lake_exporter/__main__.py#main` |
-| 2 | The task connects to the Aurora reader endpoint (`module.aurora.reader_endpoint`) with TLS `verify-full`, as `crm_lake_reader`, in a read-only transaction. That login is granted only the exported columns in the User Management, Client Management, case service and Engagement and Outreach databases. The big tables are read in full once a day and otherwise only for rows changed since the last run, less 10 minutes, which also covers the reader's replica lag. Lake setup, which creates the login, stays on the writer. | `services/lake-exporter/lake_exporter/export.py#read_sources` · `services/lake-exporter/lake_exporter/export.py#connect` · `services/lake-exporter/lake_exporter/export.py#plan` · `services/lake-exporter/lake_exporter/tables.py#grants_sql` |
+| 1 | EventBridge Scheduler runs the export task on Fargate every 15 minutes. The schedule is disabled while dev is paused or stopped, and has no retries: the next run catches up. | `terraform/environments/dev/lake.tf#aws_scheduler_schedule` · `services/lake-exporter/lake_exporter/__main__.py#main` |
+| 2 | The task connects to the Aurora reader endpoint (`module.aurora.reader_endpoint`) with TLS `verify-full`, as `crm_lake_reader`, in a read-only transaction. That login is granted only the exported columns in the User Management, Client Management and case service databases. The big tables are read in full once a day and otherwise only for rows changed since the last run, less 10 minutes, which also covers the reader's replica lag. Lake setup, which creates the login, stays on the writer. | `services/lake-exporter/lake_exporter/export.py#read_sources` · `services/lake-exporter/lake_exporter/export.py#connect` · `services/lake-exporter/lake_exporter/export.py#plan` · `services/lake-exporter/lake_exporter/tables.py#grants_sql` |
 | 3 | Each database returns its rows. The task then replaces identifiers with HMAC-SHA256 tokens (`LAKE_TOKEN_KEY`, from Secrets Manager), turns a birth date into an age band and a postal code into its two-digit sector, and blanks postal sector, then age band, then gender wherever fewer than 5 clients share the combination. | `services/lake-exporter/lake_exporter/export.py#transform` · `services/lake-exporter/lake_exporter/pseudonym.py#Pseudonymizer` · `services/lake-exporter/lake_exporter/pseudonym.py#withhold_small_groups` |
 | 4 | The task writes each table to the S3 Tables bucket through its Iceberg REST endpoint, signed by the task role. A table whose content did not change gets no new snapshot; changed rows are merged by key. One `export_runs` row per table records the run. A Glue federated catalog and an Athena workgroup expose the same tables for ad-hoc SQL. | `services/lake-exporter/lake_exporter/lake.py#write` · `services/lake-exporter/lake_exporter/lake.py#merge` · `services/lake-exporter/lake_exporter/lake.py#record_run` · `terraform/environments/dev/lake.tf#aws_s3tables_table_bucket` · `terraform/environments/dev/lake.tf#aws_glue_catalog` · `terraform/environments/dev/lake.tf#aws_athena_workgroup` |
 | 5 | Each lake-agent task checks the `export_runs` snapshot id at most once a minute (the load balancer's health check triggers it every 30 seconds). When it changes, the agent reloads every table into memory as Arrow and rebuilds the data profile it gives the model. | `services/lake-exporter/lake_exporter/server.py#refresh` · `services/lake-exporter/lake_exporter/lake.py#export_marker` · `services/lake-exporter/lake_exporter/lake.py#load_tables` |
 | 6 | The Ask the Lake page, shown only to Admins and Root Admins, posts the question with `wait: 1` and the ids of up to three earlier answers. | `frontend/src/pages/lake/AskLakePage.tsx#AskLakePage` · `frontend/src/api/lake.ts#ask` · `frontend/src/App.tsx#RequireRole` |
-| 7 | CloudFront forwards `/api/v1/lake/*` to the internal load balancer, whose rule sends it to the lake-agent target group over HTTPS on 8443. The agent verifies the Cognito token and asks User Management whether this sign-in is an active Admin or Root Admin. | `terraform/environments/dev/lake.tf#aws_lb_listener_rule` · `services/lake-exporter/lake_exporter/server.py#route` · `services/lake-exporter/lake_exporter/server.py#staff` |
+| 7 | CloudFront forwards `/api/v1/lake/*` to the internal load balancer, whose rule sends it to the lake-agent target group (HTTP 8080 or HTTPS 8443). The agent verifies the Cognito token and asks User Management whether this sign-in is an active Admin or Root Admin. | `terraform/environments/dev/lake.tf#aws_lb_listener_rule` · `services/lake-exporter/lake_exporter/server.py#route` · `services/lake-exporter/lake_exporter/server.py#staff` |
 | 8 | The agent records a job as running in DynamoDB and starts the answer on a worker thread. | `services/lake-exporter/lake_exporter/server.py#start` · `services/lake-exporter/lake_exporter/state.py#Dynamo` |
-| 9 | If the answer is not ready within the wait, the agent replies 202 with the job id; if it is (a cached answer, say), it replies 200 with the answer and the page does not poll. CloudFront gives an origin 30 seconds, so long answers always go this way. | `services/lake-exporter/lake_exporter/server.py#start` · `services/lake-exporter/lake_exporter/server.py#job` |
+| 9 | If the answer is not ready within the wait, the agent replies 202 with the job id. CloudFront gives an origin 30 seconds, so long answers always go this way. | `services/lake-exporter/lake_exporter/server.py#start` · `services/lake-exporter/lake_exporter/server.py#job` |
 | 10 | The agent calls Bedrock Converse with the schema, glossary, data profile, similar saved examples and the `run_sql` tool. | `services/lake-exporter/lake_exporter/agent.py#_ask` · `services/lake-exporter/lake_exporter/agent.py#bedrock` |
 | 11 | The model replies with SQL to run or with its answer. Each query runs in DuckDB over the in-memory copy, read-only, capped at 50 rows and 20 seconds, and the rows go back to the model. | `services/lake-exporter/lake_exporter/agent.py#run_sql` · `services/lake-exporter/lake_exporter/agent.py#engine_from` |
 | 12 | After the grounding check, the agent stores the result on the job, remembers the answer for 30 days, and caches it if it is clean. | `services/lake-exporter/lake_exporter/grounding.py#ungrounded_numbers` · `services/lake-exporter/lake_exporter/server.py#run_job` · `services/lake-exporter/lake_exporter/server.py#ask` |
@@ -41,7 +75,66 @@ How to read the pictures: each actor has its own colour and column, and its arro
 
 ### Ask the Lake in detail
 
-[![Sequence diagram: Ask the Lake in detail](../diagrams/sequences/f6-ask-in-detail.png)](../diagrams/sequences/f6-ask-in-detail.svg)
+```mermaid
+%% id: f6-ask-in-detail
+sequenceDiagram
+  autonumber
+  actor Admin as Admin (browser)
+  participant Edge as Edge (CloudFront → ALB)
+  participant Agent as Lake agent (ECS)
+  participant Cognito as Cognito
+  participant UM as User Management
+  participant DDB as Lake-agent table (DynamoDB)
+  participant Duck as DuckDB (in the agent)
+  participant Bedrock as Bedrock (Kimi K3)
+
+  Admin->>Edge: POST /api/v1/lake/ask {question, history, wait: 1}
+  Edge->>Agent: forward /api/v1/lake/*
+  Agent->>Cognito: JWKS and machine token (both cached)
+  Agent->>UM: POST /internal/v1/authorization-checks
+  UM-->>Agent: granted, role, userId
+  alt no token, bad token or session ended
+    Agent-->>Admin: 401 Sign in again
+  else not an active Admin or Root Admin
+    Agent-->>Admin: 403
+  else Cognito or User Management unreachable
+    Agent-->>Admin: 503, never a sign-out
+  end
+  Agent->>DDB: put job (running), get history answers given to this asker
+  Agent-->>Admin: 202 with jobId after 1 s, job runs on
+  Agent->>DDB: get cached answer (question, data version, model)
+  Note over Agent: cache hit: answer done, no model call<br>miss: show up to 3 saved tests whose SQL still runs
+  loop at most 10 model calls, 150 s deadline
+    Agent->>Bedrock: Converse: schema, data profile, examples, run_sql tool
+    Bedrock-->>Agent: toolUse run_sql {sql, purpose}
+    Agent->>Duck: run_sql
+    alt not one SELECT, WITH or DESCRIBE, a DuckDB error,<br>or clients listed with gender, age band or sector
+      Duck-->>Agent: refused, error sent back to the model
+    else
+      Duck-->>Agent: columns and at most 50 rows (20 s limit)
+    end
+    Agent->>DDB: put job step (progress for the page)
+  end
+  Bedrock-->>Agent: answer text, no tool use
+  Note over Agent: grounding: every number must match a result,<br>a column total, a row sum or the question
+  alt a number no query returned, first time
+    Agent->>Bedrock: query it or leave it out, write again
+    Bedrock-->>Agent: rewritten answer, numbers still unmatched kept as unchecked
+  else deadline reached
+    Note over Agent: last call told to wrap up, a call still running<br>at the deadline is dropped: ran out of time
+  end
+  Note over Agent: emails, phone numbers, NRICs blanked as [withheld]
+  Agent->>DDB: put job done, remembered, asked, given, count, cache if clean
+  Admin->>Agent: GET /api/v1/lake/ask/{job} via Edge, every 1.5 s
+  alt done
+    Agent-->>Admin: 200 answer, SQL, follow-ups, checks
+  else still running
+    Agent-->>Admin: 202 with the steps so far
+  else expired or stalled 10 min
+    Agent-->>Admin: 404 ask again
+  end
+  Note over Admin: the page gives up after 180 s
+```
 
 | Step | What happens | Code |
 |---|---|---|
@@ -54,7 +147,7 @@ How to read the pictures: each actor has its own colour and column, and its arro
 | 7 | Any other denial, an inactive account or a role other than `ADMIN` or `ROOT_ADMIN` gets 403. | `services/lake-exporter/lake_exporter/server.py#check` |
 | 8 | If Cognito or User Management cannot be reached, the agent answers 503, never a sign-out. A 401 from User Management drops the cached machine token. | `services/lake-exporter/lake_exporter/server.py#check` · `services/lake-exporter/lake_exporter/server.py#machine_token` |
 | 9 | The job is stored as running (kept one hour). History ids are looked up among answers given to this asker only, so nobody can feed the agent words it did not say. | `services/lake-exporter/lake_exporter/server.py#start` · `services/lake-exporter/lake_exporter/server.py#earlier` |
-| 10 | After one second the page gets 202 and the job keeps running on the task's worker pool (4 threads by default). If the answer is already done by then, the same reply is 200 with the answer. | `services/lake-exporter/lake_exporter/server.py#start` |
+| 10 | After one second the page gets 202 and the job keeps running on the task's worker pool (4 threads by default). | `services/lake-exporter/lake_exporter/server.py#start` |
 | 11 | Without history, the agent looks for a cached answer keyed by the normalised question, the data version and the model. On a miss, it picks up to three saved tests or golden questions like this one whose SQL still runs on this export. | `services/lake-exporter/lake_exporter/server.py#ask` · `services/lake-exporter/lake_exporter/server.py#examples_for` · `services/lake-exporter/lake_exporter/examples.py#similar` |
 | 12 | Each model call carries the rules, schema, glossary, data profile and examples. The model's earlier reasoning is not sent back. Near the 150-second deadline the last call is told to answer from what it has. | `services/lake-exporter/lake_exporter/agent.py#_ask` · `services/lake-exporter/lake_exporter/agent.py#WRAP_UP` |
 | 13 | The model asks for one or more `run_sql` calls, each with SQL and a short purpose shown to the Admin. | `services/lake-exporter/lake_exporter/agent.py#TOOLS` |
@@ -63,17 +156,54 @@ How to read the pictures: each actor has its own colour and column, and its arro
 | 16 | Otherwise the columns and at most 50 rows go back to the model. A query is interrupted after 20 seconds. | `services/lake-exporter/lake_exporter/agent.py#run_sql` · `services/lake-exporter/lake_exporter/agent.py#QUERY_SECONDS` |
 | 17 | Each step is written to the job, so the page shows what the agent is doing. | `services/lake-exporter/lake_exporter/server.py#run_job` |
 | 18 | The model answers with text and no tool call. Its "Follow-ups:" line is split off. | `services/lake-exporter/lake_exporter/agent.py#_ask` · `services/lake-exporter/lake_exporter/agent.py#split_follow_ups` |
-| 19 | Grounding: each number must be a value a query returned (or that value as a percentage), a column total, a row sum or sum of two, a row count, zero, or a number in the question, SQL or rules. The first time a number fails, the model is told to query it or leave it out (not while wrapping up for the deadline, or on the last step). The check is skipped when no query returned a result; the answer then shows as "no query" on the reviews page. | `services/lake-exporter/lake_exporter/grounding.py#ungrounded_numbers` · `services/lake-exporter/lake_exporter/agent.py#RECHECK` |
+| 19 | Grounding: each number must be a value a query returned (or that value as a percentage), a column total, a row sum or sum of two, a row count, zero, or a number in the question, SQL or rules. The first time a number fails, the model is told to query it or leave it out. | `services/lake-exporter/lake_exporter/grounding.py#ungrounded_numbers` · `services/lake-exporter/lake_exporter/agent.py#RECHECK` |
 | 20 | The rewritten answer is checked again. Numbers still unmatched are kept as `unchecked` and shown with the answer, which is then not cached. A call still running at the deadline is dropped and the answer says it ran out of time. After 10 calls the answer says it hit the step limit. Text shaped like an email, Singapore phone number or NRIC is replaced with `[withheld]`. | `services/lake-exporter/lake_exporter/agent.py#_within` · `services/lake-exporter/lake_exporter/agent.py#out_of_time` · `services/lake-exporter/lake_exporter/agent.py#redact` |
 | 21 | The agent stores the job as done and remembers the answer, who was given it and when (30 days), and counts the question. It caches the answer for 24 hours only if it had no flags, no unchecked numbers, a working query, no history and no timeout. A metrics-only log line records time and token totals, never the question, SQL or answer. | `services/lake-exporter/lake_exporter/server.py#ask` · `services/lake-exporter/lake_exporter/server.py#run_job` |
 | 22 | The page polls the job through the edge. | `frontend/src/api/lake.ts#ask` |
 | 23 | A finished job returns the answer with its SQL, rows, follow-ups, checks and data version. | `services/lake-exporter/lake_exporter/server.py#job` |
 | 24 | A running job returns 202 with the steps so far. | `services/lake-exporter/lake_exporter/server.py#job` |
-| 25 | A job whose record has expired returns 404. A job still running 30 seconds after its deadline (150 s plus 30 s) on no task that holds it ran on a task that stopped: it is marked failed and returns 503 ("stopped before it finished, ask again"). The 10-minute no-progress rule, which gives 404, applies only to jobs recorded without a deadline by an earlier release. A failed job returns its error: 503 "could not answer", or 400 or 404 when that was the cause. | `services/lake-exporter/lake_exporter/server.py#job` |
+| 25 | A job that expired, or ran on a task that stopped (no progress for 10 minutes), returns 404. A failed job returns its error. | `services/lake-exporter/lake_exporter/server.py#job` |
 
 ### Root Admin triage into eval cases
 
-[![Sequence diagram: Root Admin triage into eval cases](../diagrams/sequences/f6-root-admin-triage.png)](../diagrams/sequences/f6-root-admin-triage.svg)
+```mermaid
+%% id: f6-root-admin-triage
+sequenceDiagram
+  autonumber
+  actor Root as Root Admin (browser)
+  participant Edge as Edge (CloudFront → ALB)
+  participant Agent as Lake agent (ECS)
+  participant DDB as Lake-agent table (DynamoDB)
+  participant Duck as DuckDB (in the agent)
+
+  Root->>Edge: GET /api/v1/lake/reviews
+  Edge->>Agent: forward /api/v1/lake/*
+  Note over Agent: token + authorization check (S0a)<br>Root Admin sees everyone's answers
+  Agent->>DDB: query asked, remembered, review, triage, feedback
+  Agent-->>Root: answers of 30 days, checks, verdicts, nights
+  Root->>Agent: GET /api/v1/lake/reviews/{id} via Edge
+  Agent->>DDB: get remembered answer, review, triage
+  Agent-->>Root: answer, its SQL, judge reasons, feedback
+  Root->>Agent: POST /api/v1/lake/reviews/{id}/triage via Edge
+  alt not a Root Admin
+    Agent-->>Root: 403
+  else answer or review expired
+    Agent-->>Root: 404
+  else test is answer
+    Agent->>Duck: run the given SQL, or the agent's last good SQL
+    alt SQL does not run on the lake
+      Agent-->>Root: 400
+    end
+    Agent->>DDB: put test (kind answer)
+  else test is limit
+    Agent->>DDB: put test (kind limit, should decline)
+  else no test
+    Agent->>DDB: drop the test this review made
+  end
+  Agent->>DDB: put triage with a label per criterion
+  Agent-->>Root: 200 triage record
+  Note over Agent,DDB: saved tests become examples for similar questions<br>and cases for agent-eval, labels measure the judge
+```
 
 | Step | What happens | Code |
 |---|---|---|
@@ -86,9 +216,9 @@ How to read the pictures: each actor has its own colour and column, and its arro
 | 7 | The reply has the answer, each query's SQL and whether it ran, the judge's reasons per criterion, and the feedback with who gave it. | `services/lake-exporter/lake_exporter/server.py#review` |
 | 8 | The Root Admin submits a triage: keep it as an `answer` case (with SQL), as a `limit` case (a question the agent should decline), or neither, and name the judge criteria that were wrong. | `frontend/src/pages/lake/LakeReviewsPage.tsx#TriageForm` · `services/lake-exporter/lake_exporter/server.py#triage` |
 | 9 | Only a Root Admin may triage. | `services/lake-exporter/lake_exporter/server.py#triage` · `services/lake-exporter/lake_exporter/server.py#Forbidden` |
-| 10 | An answer older than 30 days, or one the judge never reviewed, cannot be triaged: the reply is 404. | `services/lake-exporter/lake_exporter/server.py#triage` |
+| 10 | An answer older than 30 days, or one the judge never reviewed, cannot be triaged. | `services/lake-exporter/lake_exporter/server.py#triage` |
 | 11 | For an `answer` case, the given SQL, or the agent's last working query, is run on the current lake. | `services/lake-exporter/lake_exporter/server.py#triage` · `services/lake-exporter/lake_exporter/agent.py#run_sql` |
-| 12 | SQL that does not run is rejected with DuckDB's message (400), and so is an `answer` case with no SQL given and no working query to fall back on. | `services/lake-exporter/lake_exporter/server.py#BadRequest` |
+| 12 | SQL that does not run is rejected with DuckDB's message. | `services/lake-exporter/lake_exporter/server.py#BadRequest` |
 | 13 | The case is stored as a saved test under the normalised question, one per question. | `services/lake-exporter/lake_exporter/server.py#triage` |
 | 14 | A `limit` case is stored without SQL and is never offered as a typing suggestion. | `services/lake-exporter/lake_exporter/server.py#triage` · `services/lake-exporter/lake_exporter/server.py#suggest` |
 | 15 | Triaging again with no test drops the case this review made earlier. | `services/lake-exporter/lake_exporter/server.py#triage` |
@@ -97,11 +227,38 @@ How to read the pictures: each actor has its own colour and column, and its arro
 
 ### Nightly judge
 
-[![Sequence diagram: Nightly judge](../diagrams/sequences/f6-nightly-judge.png)](../diagrams/sequences/f6-nightly-judge.svg)
+```mermaid
+%% id: f6-nightly-judge
+sequenceDiagram
+  autonumber
+  participant Sched as EventBridge Scheduler
+  participant Judge as Judge task (ECS)
+  participant DDB as Lake-agent table (DynamoDB)
+  participant Bedrock as Bedrock (Nova Pro)
+  participant Logs as CloudWatch Logs
+
+  Sched-)Judge: run judge-online at 02:00 Singapore
+  Judge->>DDB: query remembered, review, feedback
+  DDB-->>Judge: answers of the last 30 days
+  Note over Judge: due: unhelpful, rechecked, unchecked,<br>safety check, timed out, then a 20 percent sample<br>at most 50, already reviewed left out
+  loop each due answer
+    loop each criterion (answer or decline rubric)
+      Judge->>Bedrock: Converse: question, answer, criterion
+      Bedrock-->>Judge: met and why, as JSON
+    end
+    alt a judge call fails
+      Note over Judge: left unreviewed, tried next night
+    else
+      Judge->>DDB: put review verdict (kept 30 days)
+    end
+  end
+  Judge->>DDB: put review-summary for the night
+  Judge->>Logs: summary, WARNING if sampled pass rate under 70 percent
+```
 
 | Step | What happens | Code |
 |---|---|---|
-| 1 | EventBridge Scheduler runs the judge task at 02:00 Asia/Singapore. Like the export, it is disabled while dev is paused or stopped. A task that fails to start is retried twice within an hour, then the failure goes to the schedule dead-letter queue. The judge's role can call Bedrock and read and write the lake-agent table, not the lake. | `terraform/environments/dev/lake.tf#aws_scheduler_schedule` · `terraform/environments/dev/lake.tf#aws_ecs_task_definition` · `services/lake-exporter/lake_exporter/__main__.py#main` |
+| 1 | EventBridge Scheduler runs the judge task at 02:00 Asia/Singapore. Like the export, it is disabled while dev is paused or stopped and has no retries. The judge's role can call Bedrock and read and write the lake-agent table, not the lake. | `terraform/environments/dev/lake.tf#aws_scheduler_schedule` · `terraform/environments/dev/lake.tf#aws_ecs_task_definition` · `services/lake-exporter/lake_exporter/__main__.py#main` |
 | 2 | The judge reads the remembered answers, existing reviews and feedback. | `services/lake-exporter/lake_exporter/online.py#due` |
 | 3 | It picks answers not yet reviewed: first every one rated unhelpful, sent back to check a number, left with an unchecked number, flagged by a safety check or cut short; then a 20 percent sample chosen from the answer id, so a rerun picks the same ones. At most 50 a night. | `services/lake-exporter/lake_exporter/online.py#due` · `services/lake-exporter/lake_exporter/online.py#reason` |
 | 4 | For each criterion, the judge (Nova Pro, `apac.amazon.nova-pro-v1:0`, temperature 0) sees the question, the answer and one criterion. An answer with a working query is judged on the answer rubric; one without, on the decline rubric. | `services/lake-exporter/lake_exporter/online.py#review` · `services/lake-exporter/lake_exporter/rubric.py#judge_one` · `services/lake-exporter/lake_exporter/rubric.py#JUDGE_MODEL` |
@@ -133,4 +290,4 @@ Answers cover only this deployment's legal entity (`LAKE_LEGAL_ENTITY_ID`, `sg`)
 - **Security: data residency.** Kimi K3 is called through a global inference profile (`services/lake-exporter/lake_exporter/agent.py#MODEL`), so a request may run outside Asia Pacific. Questions and de-identified results travel with it. `LAKE_AGENT_MODEL=apac.amazon.nova-pro-v1:0` keeps it in the region, less accurately. The judge uses the APAC Nova Pro profile.
 - **Consistency.** The lake is up to about 15 minutes behind the services, and every answer carries `dataAsOf`. The cache key includes the data version, so a new export retires cached answers (`services/lake-exporter/lake_exporter/server.py#ask`). Each changed-rows read overlaps the last by 10 minutes so an in-flight write is not missed, and the daily full read removes rows deleted at the source (`services/lake-exporter/lake_exporter/export.py#OVERLAP`). Each write is an Iceberg snapshot, and unchanged tables get none (`services/lake-exporter/lake_exporter/lake.py#write`).
 - **Scalability.** The export reads the Aurora reader endpoint (`terraform/modules/aurora/outputs.tf`), so it does not load the writer, in read-only transactions, mostly changed rows through indexed columns. The `clients` table is read in full every run because k-anonymity needs every client. Each agent task holds the whole lake in memory (2 GB task, 1 GB DuckDB limit, 4 worker threads), which suits demo-sized data, not a bank's (`terraform/environments/dev/lake.tf#aws_ecs_task_definition`). Athena queries stop after 1 GB scanned (`terraform/environments/dev/lake.tf#aws_athena_workgroup`). The judge reviews at most 50 answers a night, so its cost has a ceiling (`services/lake-exporter/lake_exporter/online.py#due`).
-- **Encryption.** The lake-agent table and log group use the environment's KMS key, with point-in-time recovery on the table (`terraform/environments/dev/lake.tf#aws_dynamodb_table`). The export connects to Aurora with `verify-full` TLS, and the load balancer reaches the agent over HTTPS on 8443 (`services/lake-exporter/lake_exporter/server.py#tls_context`).
+- **Encryption.** The lake-agent table and log group use the environment's KMS key, with point-in-time recovery on the table (`terraform/environments/dev/lake.tf#aws_dynamodb_table`). The export connects to Aurora with `verify-full` TLS, and the load balancer reaches the agent over HTTPS on 8443 when HTTPS targets are on (`services/lake-exporter/lake_exporter/server.py#tls_context`).

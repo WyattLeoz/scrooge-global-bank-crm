@@ -269,14 +269,6 @@ jobs:
       - name: Test the sign-in events Lambda
         working-directory: lambdas/sign-in-events
         run: python3 -m unittest discover -s tests -v
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: scripts/diagrams/excalidraw/package-lock.json
-      - name: Install the sequence diagram exporter
-        working-directory: scripts/diagrams/excalidraw
-        run: npm ci --no-audit --no-fund
       - name: Check the architecture diagrams, sequence diagrams and their links
         run: python3 -m unittest discover -s scripts/diagrams/tests -v
 

@@ -1,33 +1,21 @@
-"""The sequence diagrams in the docs: check them, and render them from their Excalidraw sources.
+"""The sequence diagrams in docs/architecture: check their code references, and render them with mermaid-cli.
 
-    python3 scripts/diagrams/sequences.py                 # check only (also run by the unit tests)
-    python3 scripts/diagrams/sequences.py --render        # re-export every SVG and PNG from its .excalidraw file
-    python3 scripts/diagrams/sequences.py --check-render  # re-render in memory and fail if a file differs
+    python3 scripts/diagrams/sequences.py            # check only (also run by the unit tests)
+    python3 scripts/diagrams/sequences.py --render   # plus SVG and PNG in docs/architecture/diagrams/sequences/
 
-Each diagram is a hand-drawn Excalidraw file, ``docs/architecture/diagrams/sequences/<id>.excalidraw``, which is
-the source: open it at https://excalidraw.com, edit it and save it back. Its SVG and PNG are exported from it and
-committed beside it; a page shows the PNG (linked to the SVG): ``[![alt](.../sequences/<id>.png)](.../<id>.svg)``.
-Every step of a diagram is a numbered badge (a circle with its number in it); the table under the picture explains each step
-and cites its code as ``path/from/repo/root#symbol`` or a whole ``path``.
-
-The check fails when
-- a picture has no source, its steps are not numbered 1..n, or its SVG or PNG is missing or was exported from an
-  older version of the source (each records the SHA-256 of the file it came from);
-- the table under a picture leaves out a step, or names one the picture does not have;
-- a cited path does not exist, or the symbol is not in that file (in Java, TypeScript and Python an identifier
-  must be declared there: a class, method, function, constant or enum member, not only mentioned);
-- a diagram file is no longer shown by any page, or a page still has a Mermaid sequence diagram.
-
-Exporting needs Node.js 22 or later; ``--render`` runs ``npm ci`` in scripts/diagrams/excalidraw first.
+Each diagram is a fenced ``mermaid`` block whose first line is ``%% id: <id>``. Its code entry-point table
+cites ``path/from/repo/root#symbol`` or a whole ``path``. The check fails when a path does not exist, or when
+the symbol is not in that file; in Java, TypeScript and Python an identifier must be declared there (a class,
+method, function, constant or enum member), not only mentioned. Rendering needs Node.js; it runs
+``npx -y @mermaid-js/mermaid-cli``.
 """
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,13 +26,10 @@ from terraform_refs import reference_exists  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs/architecture"
 OUT = DOCS / "diagrams/sequences"
-TOOLS = Path(__file__).resolve().parent / "excalidraw"
-# Pages outside docs/architecture that also show sequence diagrams.
-EXTRA_PAGES = [ROOT / "docs/services/engagement-outreach/history/spec.md"]
+MERMAID_CLI = "@mermaid-js/mermaid-cli@12.2.0"
 
-_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]*?/sequences/([a-z0-9][a-z0-9-]*)\.png)\)")
-_SECTION_END = re.compile(r"^(#{1,3} |\[?!\[[^\]]*\]\([^)]*/sequences/)", re.M)
-_SOURCE_COMMENT = re.compile(r"<!-- excalidraw-sha256: ([0-9a-f]{64}) -->")
+_BLOCK = re.compile(r"```mermaid\n(.*?)```", re.S)
+_ID = re.compile(r"^%% id: ([a-z0-9][a-z0-9-]*)\s*$", re.M)
 _REFERENCE = re.compile(r"`([A-Za-z0-9_.\-/]+/[A-Za-z0-9_.\-]+\.[A-Za-z0-9]+)(?:#([^`]+))?`")
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _CODE = {".java", ".kt", ".ts", ".tsx", ".js", ".py"}
@@ -57,70 +42,21 @@ _TERRAFORM_ADDRESS = re.compile(r"^(bootstrap|foundation|security|environments/[
 class Diagram:
     id: str
     page: Path
-    alt: str
-    link: str  # the PNG's path as written in the page
-    end: int  # where the picture ends in the page's text
-
-    @property
-    def source(self) -> Path:
-        return OUT / f"{self.id}.excalidraw"
+    source: str
 
 
 def pages() -> list[Path]:
-    architecture = sorted(path for path in DOCS.rglob("*.md") if "diagrams" not in path.parts)
-    return architecture + EXTRA_PAGES
+    return sorted(path for path in DOCS.rglob("*.md") if "diagrams" not in path.parts)
 
 
 def diagrams() -> list[Diagram]:
     found = []
     for page in pages():
-        for match in _IMAGE.finditer(page.read_text()):
-            found.append(Diagram(match.group(3), page, match.group(1), match.group(2), match.end()))
+        for block in _BLOCK.findall(page.read_text()):
+            match = _ID.search(block)
+            if match:
+                found.append(Diagram(match.group(1), page, block))
     return found
-
-
-def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def recorded_in_svg(path: Path) -> str | None:
-    match = _SOURCE_COMMENT.search(path.read_text())
-    return match.group(1) if match else None
-
-
-def recorded_in_png(path: Path) -> str | None:
-    match = re.search(rb"excalidraw-sha256\0([0-9a-f]{64})", path.read_bytes())
-    return match.group(1).decode() if match else None
-
-
-def step_numbers(diagram_id: str) -> list[int]:
-    """The numbered step badges drawn in the diagram's source: ellipses whose bound text is a whole number."""
-    scene = json.loads((OUT / f"{diagram_id}.excalidraw").read_text())
-    live = [element for element in scene["elements"] if not element.get("isDeleted")]
-    badges = {element["id"] for element in live if element["type"] == "ellipse"}
-    return [int(element["text"]) for element in live if element["type"] == "text"
-            and element.get("containerId") in badges and element["text"].strip().isdigit()]
-
-
-def step_count(diagram_id: str) -> int:
-    return len(step_numbers(diagram_id))
-
-
-def table_steps(diagram: Diagram) -> set[int] | None:
-    """The step numbers in the first column of the table under the picture, or None when it has no table."""
-    after = diagram.page.read_text()[diagram.end:]
-    stop = _SECTION_END.search(after)
-    rows = [line for line in (after[:stop.start()] if stop else after).splitlines() if line.lstrip().startswith("|")]
-    numbers: set[int] = set()
-    seen = False
-    for row in rows:
-        cell = row.strip().strip("|").split("|")[0].strip()
-        if not cell or set(cell) <= set("-: ") or cell.lower() == "step":
-            continue
-        seen = True
-        for start, end in re.findall(r"(\d+)(?:\s*[–-]\s*(\d+))?", cell):
-            numbers |= set(range(int(start), int(end or start) + 1))
-    return numbers if seen else None
 
 
 def references(page: Path) -> list[tuple[str, str | None]]:
@@ -156,65 +92,19 @@ def _declared(text: str, name: str, suffix: str) -> bool:
     return any(re.search(pattern, text, flags=re.M) for pattern in patterns[suffix])
 
 
-def _shown(path: Path) -> str:
-    return str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
-
-
-def _picture_problems(diagram: Diagram) -> list[str]:
-    found = []
-    where = f"{_shown(diagram.page)}: {diagram.id}"
-    if (diagram.page.parent / diagram.link).resolve() != (OUT / f"{diagram.id}.png").resolve():
-        found.append(f"{where}: the image path {diagram.link} does not lead to {_shown(OUT)}/{diagram.id}.png")
-    if not diagram.alt.strip():
-        found.append(f"{where}: the image has no alt text")
-    if not diagram.source.is_file():
-        return found + [f"{where}: no source {_shown(diagram.source)}"]
-    try:
-        numbers = step_numbers(diagram.id)
-    except (ValueError, KeyError) as error:
-        return found + [f"{where}: {diagram.source.name} is not an Excalidraw file ({error})"]
-    if sorted(numbers) != list(range(1, len(numbers) + 1)):
-        found.append(f"{where}: the steps drawn are not numbered 1 to {len(numbers)} once each: {sorted(numbers)}")
-    digest = sha256(diagram.source)
-    svg = OUT / f"{diagram.id}.svg"
-    png = OUT / f"{diagram.id}.png"
-    hint = "run python3 scripts/diagrams/sequences.py --render"
-    for path, recorded in ((svg, recorded_in_svg), (png, recorded_in_png)):
-        if not path.is_file():
-            found.append(f"{where}: {path.name} is missing; {hint}")
-        elif recorded(path) != digest:
-            found.append(f"{where}: {path.name} was not exported from the current {diagram.source.name}; {hint}")
-    if diagram.page.is_relative_to(DOCS):
-        listed = table_steps(diagram)
-        if listed is None:
-            found.append(f"{where}: no table of steps and code under the picture")
-        else:
-            drawn = set(numbers)
-            if drawn - listed:
-                found.append(f"{where}: the table does not explain step {sorted(drawn - listed)}")
-            if listed - drawn:
-                found.append(f"{where}: the table names step {sorted(listed - drawn)}, which the picture does not have")
-    return found
-
-
 def problems() -> list[str]:
     found = []
-    shown: dict[str, Path] = {}
+    ids: dict[str, Path] = {}
     for diagram in diagrams():
-        if diagram.id in shown:
+        if diagram.id in ids:
             found.append(f"{diagram.page.relative_to(ROOT)}: diagram id {diagram.id} is also used in "
-                         f"{shown[diagram.id].relative_to(ROOT)}")
-        shown[diagram.id] = diagram.page
-        found += _picture_problems(diagram)
-    for stale in sorted(OUT.glob("*")):
-        if stale.stem not in shown and stale.suffix in (".excalidraw", ".svg", ".png"):
-            found.append(f"{stale.relative_to(ROOT)}: no page shows this diagram any more; delete it")
+                         f"{ids[diagram.id].relative_to(ROOT)}")
+        ids[diagram.id] = diagram.page
+        if not re.search(r"^\s*sequenceDiagram\s*$", diagram.source, flags=re.M):
+            found.append(f"{diagram.id}: not a sequenceDiagram")
+        if not re.search(r"^\s*autonumber\s*$", diagram.source, flags=re.M):
+            found.append(f"{diagram.id}: steps are not numbered (autonumber)")
     for page in pages():
-        if re.search(r"```mermaid\n\s*(%%[^\n]*\n\s*)*sequenceDiagram", page.read_text()):
-            found.append(f"{page.relative_to(ROOT)}: still has a Mermaid sequence diagram; draw it in Excalidraw instead")
-    for page in pages():
-        if not page.is_relative_to(DOCS):
-            continue  # the cited-code check is for the architecture pages
         for path, symbol in references(page):
             where = f"{page.relative_to(ROOT)}: `{path}{'#' + symbol if symbol else ''}`"
             target = ROOT / path
@@ -236,29 +126,39 @@ def problems() -> list[str]:
     return found
 
 
-def export(check: bool = False) -> int:
-    """Run the Node exporter over every source: write the SVGs and PNGs, or with check=True only compare them."""
-    if not (TOOLS / "node_modules").is_dir():
-        subprocess.run(["npm", "ci", "--no-audit", "--no-fund"], cwd=TOOLS, check=True)
-    command = ["node", "export.mjs", str(OUT)] + (["--check"] if check else [])
-    return subprocess.run(command, cwd=TOOLS).returncode
+def render(diagram: Diagram, out: Path = OUT) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    # The default theme: "neutral" draws notes white on grey and hides text that overflows them.
+    config = '{"theme": "default", "sequence": {"showSequenceNumbers": true}}'
+    with tempfile.TemporaryDirectory() as scratch:
+        source = Path(scratch) / f"{diagram.id}.mmd"
+        source.write_text(diagram.source)
+        settings = Path(scratch) / "config.json"
+        settings.write_text(config)
+        for suffix, extra in ((".svg", []), (".png", ["--scale", "2"])):
+            subprocess.run(["npx", "-y", MERMAID_CLI, "--input", str(source), "--output",
+                            str(out / f"{diagram.id}{suffix}"), "--configFile", str(settings),
+                            "--backgroundColor", "white", *extra], check=True, capture_output=True)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--render", action="store_true", help="export every SVG and PNG from its .excalidraw file")
-    parser.add_argument("--check-render", action="store_true",
-                        help="render each source again and fail when the committed SVG differs")
+    parser.add_argument("--render", action="store_true", help="render each diagram to SVG and PNG")
     arguments = parser.parse_args()
-    if arguments.render and export() != 0:
-        return 1
     found = problems()
     if found:
         print("\n".join(found), file=sys.stderr)
         return 1
-    print(f"{len(diagrams())} sequence diagrams; every code reference exists and every picture is current")
-    if arguments.check_render and export(check=True) != 0:
-        return 1
+    every = diagrams()
+    print(f"{len(every)} sequence diagrams; every code reference exists")
+    if arguments.render:
+        for diagram in every:
+            render(diagram)
+            print(f"rendered {diagram.id}")
+        known = {diagram.id for diagram in every}
+        for stale in sorted(OUT.glob("*")):
+            if stale.stem not in known:
+                print(f"no longer in the docs, remove it: {stale.relative_to(ROOT)}", file=sys.stderr)
     return 0
 
 

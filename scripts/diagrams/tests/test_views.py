@@ -7,7 +7,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import feature_views  # noqa: E402
-import sequences  # noqa: E402
 import solution_model  # noqa: E402
 import system_views  # noqa: E402
 from diagram import Group, Node, effective_gate, outside_parent, overlapping_nodes, resolve, to_drawio  # noqa: E402
@@ -40,6 +39,18 @@ def step_numbers(label: str) -> set[int]:
         if re.fullmatch(r"\d+", part.split(" ")[0] if part else ""):
             found.add(int(part.split(" ")[0]))
     return found
+
+
+def mermaid_messages(page: Path, diagram_id: str) -> int:
+    """How many numbered messages the page's sequence diagram ``diagram_id`` has."""
+    text = page.read_text()
+    blocks = re.findall(r"```mermaid\n(.*?)```", text, flags=re.S)
+    for block in blocks:
+        if re.search(rf"^%% id: {re.escape(diagram_id)}\s*$", block, flags=re.M):
+            return sum(1 for line in block.splitlines()
+                       if re.match(r"^\s*[^%\s][^:]*?(-->>|->>|--\)|-\)|--x|-x|-->|->)[^:]*:", line)
+                       and not re.match(r"^\s*(Note|note)\b", line))
+    raise AssertionError(f"{page.name} has no sequence diagram {diagram_id}")
 
 
 class ViewsTest(unittest.TestCase):
@@ -97,7 +108,7 @@ class ViewsTest(unittest.TestCase):
             with self.subTest(view=canvas.name):
                 page = FEATURES / canvas.page
                 self.assertTrue(page.exists(), page)
-                self.assertEqual(canvas.step_count, sequences.step_count(canvas.sequence))
+                self.assertEqual(canvas.step_count, mermaid_messages(page, canvas.sequence))
                 on_arrows = set().union(*(step_numbers(edge.label) for edge in canvas.edges))
                 self.assertLessEqual(on_arrows, set(range(1, canvas.step_count + 1)))
                 missing = set(range(1, canvas.step_count + 1)) - on_arrows
