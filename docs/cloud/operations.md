@@ -53,6 +53,8 @@ Transactions reach Client Management as files in the bucket `scrooge-crm-dev-<ac
 | Bank file producer (`files.py --once` on the simulator image), with the simulator only | a minute after each 15-minute window closes (UTC) | `/ecs/scrooge-crm-dev/core-banking-simulator` (`files/`) |
 | Transaction import | every 5 minutes | `/ecs/scrooge-crm-dev/transaction-import` (`import/`) |
 
+If a schedule cannot start its task (no Fargate capacity, a throttle, an image that will not pull), EventBridge Scheduler retries twice, within 4 minutes for the import and 10 for the producer, then puts a message naming the schedule and the error on `scrooge-crm-dev-schedule-dlq`, and the alarm `scrooge-crm-dev-schedule-dead-letter` fires. The lake export and judge schedules use the same queue. A run that started and then failed is not retried; it shows in the task's log group, and the next run picks up its work.
+
 The demo seed delivers its six months of history the same way. For each Agent with demo clients that have no imported history yet, it puts one file, `inbound/demo-history_<agent>_<yyyy-MM-dd>.csv`, with the Agent's last 12 hex digits and the UTC date. The next import run, within 5 minutes, moves it through `processing/` to `processed/`, and it appears on the **Import runs** page. The seed does not upload again while a history file waits in `inbound/` or `processing/`. A seed run without `BANK_FILES_BUCKET` is a configuration error and fails.
 
 | Prefix | Holds | Kept |
@@ -79,7 +81,15 @@ Admins see the result on the **Import runs** page. Your role needs `s3:PutObject
 
 The Cognito user pool is on the Plus tier with threat protection in audit-only mode: it records each sign-in's outcome but never blocks one. Cognito delivers those events to the log group `/aws/vendedlogs/cognito/scrooge-crm-dev/user-activity` (30 days, dev KMS key). A subscription filter passes failed sign-ins (`eventType` `SignIn`, `eventResponse` `Fail`) to the Lambda `scrooge-crm-dev-sign-in-events` ([sign-in-events.tf](../../terraform/environments/dev/sign-in-events.tf)), which puts each on the queue `scrooge-crm-dev-sign-in-events`. User Management reads that queue and writes the audit record. Messages that fail five times go to `scrooge-crm-dev-sign-in-events-dlq`.
 
-If failed sign-ins are missing from the audit log, check in order: the user-activity log group has the event; the Lambda's log `/aws/lambda/scrooge-crm-dev-sign-in-events` has no errors; the queue and its DLQ are empty. The alarms `scrooge-crm-dev-sign-in-events-errors` and `scrooge-crm-dev-sign-in-events-dead-letter` fire on the last two.
+CloudWatch Logs invokes the Lambda asynchronously. Lambda retries a failed batch twice within an hour, then puts the invocation record, with the batch, on `scrooge-crm-dev-sign-in-events-failed` (main KMS key, 14 days). The record holds the raw Cognito events, IP address and device included, so read it only to find the cause. To replay a batch once the cause is fixed, invoke the function with the record's `requestPayload`; do not redrive the queue into the sign-in queue, whose consumer expects a different message.
+
+If failed sign-ins are missing from the audit log, check in order: the user-activity log group has the event; the Lambda's log `/aws/lambda/scrooge-crm-dev-sign-in-events` has no errors; the failed-batch queue, the sign-in queue and its DLQ are empty. The alarms `scrooge-crm-dev-sign-in-events-errors`, `scrooge-crm-dev-sign-in-events-failed` and `scrooge-crm-dev-sign-in-events-dead-letter` fire on those.
+
+## Web application firewall
+
+CloudFront's web ACL `scrooge-crm-dev` (us-east-1, [api-edge](../../terraform/modules/api-edge/main.tf)) applies, in order: AWS's IP reputation list, the common rule set (with the 8 KB body-size rule only counting, as uploads are larger), known bad inputs, SQL injection (blocking in the query, path, headers and cookies; the two body rules `SQLi_BODY` and `SQLiExtendedPatterns_BODY` only count, because multipart uploads such as onboarding documents and transcripts can contain bytes that look like SQL), and a limit of 2,000 requests per IP in 5 minutes. A blocked request gets CloudFront's 403.
+
+Blocked and counted requests are logged to `aws-waf-logs-scrooge-crm-dev` in us-east-1 for 30 days; allowed requests are not. The `Authorization` and `Cookie` headers are redacted before WAF writes the record. To see why a request was blocked, query that log group in us-east-1 for `terminatingRuleId`. Counted matches are logged too. To tighten later, query the log group for `SQLi_BODY` and `SQLiExtendedPatterns_BODY` matches (in `nonTerminatingMatchingRules`); once they show only attacks, remove the rule from `count_only` in the module so it blocks. If a rule blocks real traffic, add it to `count_only` the same way.
 
 ## Gmail intake queue
 
@@ -99,6 +109,24 @@ The runner chooses the Terraform input `alb_target_protocol` from what is runnin
 
 The first deploy after this change applies in `http` mode, rolls out the new tasks, applies `attach`, waits for the services and applies `https`. Later deploys apply once. To check, run `aws elbv2 describe-target-health --target-group-arn <arn>` on a `crmt-*` group and expect `healthy` targets. A later release removes the HTTP target groups and the ALB's rules to 8080.
 
+## Alarms, dashboard and Bedrock budget
+
+Every alarm, and the Bedrock budget, sends to the SNS topic `scrooge-crm-dev-alarms` ([observability.tf](../../terraform/environments/dev/observability.tf)). Set the Terraform input `alarm_email` to subscribe an address; AWS emails it a link to confirm, and nothing arrives until it is clicked. Without the input, the alarms still change state in CloudWatch but nobody is told. The dev workflow does not pass `alarm_email` yet.
+
+| Alarm | Fires when |
+| --- | --- |
+| `scrooge-crm-dev-alb-load-balancer-5xx`, `scrooge-crm-dev-alb-target-5xx` | More than 10 5xx responses in 5 minutes, from the internal ALB or from the services |
+| `scrooge-crm-dev-alb-latency` | p95 response time above 2 s for 3 minutes |
+| `scrooge-crm-dev-aurora-cpu` | Aurora CPU above 80% for 15 minutes |
+| `scrooge-crm-dev-aurora-replica-lag` | A reader more than 2 s behind the writer for 3 minutes |
+| `scrooge-crm-dev-document-*-dead-letter` | Any message in a document queue's DLQ |
+
+The audit pipeline, sign-in events and unhealthy-target alarms above are in the same file. The CloudWatch dashboard `scrooge-crm-dev` ([dashboard.tf](../../terraform/environments/dev/dashboard.tf)) shows ALB requests, server errors and response time; running tasks, CPU and memory per service; Aurora capacity, CPU, connections and reader lag; the audit queue's oldest message, the dead-letter queues and Lambda errors; and the transaction import log, plus the lake export and agent logs with the lake on.
+
+The AWS Budgets budget `scrooge-crm-dev-bedrock` counts this account's Amazon Bedrock cost each month against `bedrock_monthly_budget` (USD 100) and alerts at 50% and 80% of actual spend. Budgets updates cost data a few times a day, so an alert can trail the spend by hours. It warns only; it does not stop calls.
+
+Each service scales on CPU (60%), memory (70%) and ALB requests per task (600 a minute); the lake agent scales the same way between 2 and 4 tasks once it is started.
+
 ## Failed deployments
 
 1. Find the failed stage in Actions. Check CloudWatch logs for one-off tasks and ECS deployment events for rollout failures.
@@ -117,7 +145,7 @@ If Agents can't send the notetaker, check the `vexa` and `notetaker-transcriptio
 
 ## Teardown and retention
 
-Destroy removes dev data and identities; Aurora has no final snapshot and disposable buckets may be emptied. Review the destroy plan and arrange required backups first.
+Destroy removes dev data and identities; Aurora has no final snapshot, disposable buckets may be emptied, and both AWS Backup vaults are deleted with their recovery points (`backup_force_destroy`). Review the destroy plan and arrange required backups first. Backups and restores are in [disaster recovery](disaster-recovery.md).
 
 Bootstrap, foundation and security survive dev destruction. Foundation/security teardown requires the matching **destroy-plan**, review and **destroy** with `destroy-foundation` or `destroy-security` on `main`.
 

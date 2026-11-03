@@ -6,6 +6,7 @@ import com.scrooge.crm.clientmanagement.domain.importing.ImportPageProcessor;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRunLifecycleService;
 import com.scrooge.crm.clientmanagement.domain.shared.LegalEntityContext;
 import com.scrooge.crm.clientmanagement.domain.transaction.TransactionImportService;
+import com.scrooge.crm.clientmanagement.infrastructure.cache.TransactionPageCacheConfig;
 import com.scrooge.crm.clientmanagement.infrastructure.bankfiles.BankFileImportService;
 import com.scrooge.crm.clientmanagement.infrastructure.bankfiles.BankFileProperties;
 import com.scrooge.crm.clientmanagement.infrastructure.bankfiles.BankFileStoreConfig;
@@ -70,7 +71,8 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
     ImportRunLifecycleService.class,
     ImportAuditRecorder.class,
     TransactionImportService.class,
-    JacksonSanitizedJson.class
+    JacksonSanitizedJson.class,
+    TransactionPageCacheConfig.class
 })
 public class CoreBankingImportApplication {
 

@@ -1,6 +1,7 @@
 package com.scrooge.crm.clientmanagement.infrastructure.bankfiles;
 
 import com.scrooge.crm.clientmanagement.domain.importing.ImportFailure;
+import com.scrooge.crm.clientmanagement.domain.transaction.TransactionPageCache;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportPageProcessor;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRun;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRunLifecycleService;
@@ -85,6 +86,8 @@ import org.springframework.transaction.annotation.Transactional;
     matchIfMissing = true)
 public class BankFileImportService implements TransactionImportRunner {
 
+    private final TransactionPageCache transactionPages;
+
     private static final Logger log = LoggerFactory.getLogger(BankFileImportService.class);
 
     private final BankFileStore store;
@@ -114,8 +117,10 @@ public class BankFileImportService implements TransactionImportRunner {
         BankFileProperties properties,
         SanitizedJson json,
         Clock clock,
-        MeterRegistry meterRegistry
+        MeterRegistry meterRegistry,
+        TransactionPageCache transactionPages
     ) {
+        this.transactionPages = transactionPages;
         this.store = store;
         this.lifecycle = lifecycle;
         this.processor = processor;
@@ -135,9 +140,14 @@ public class BankFileImportService implements TransactionImportRunner {
         this.emptyInboxCounter = meterRegistry.counter("crm.import.inbox.empty");
     }
 
+    /** Imports, then clears the cached transaction pages, which may now be missing new lines. */
     @Override
     public ImportInvocation runImport() {
-        return importFiles();
+        try {
+            return importFiles();
+        } finally {
+            transactionPages.invalidateAll();
+        }
     }
 
     /**

@@ -63,7 +63,7 @@ class CoreBankingImportServiceTest {
 
     private final CoreBankingImportService service = new CoreBankingImportService(
         pageSource, checkpoints, pageProcessor, lifecycle, lock, new LegalEntityContext(ENTITY),
-        properties(), Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry());
+        properties(), Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(), com.scrooge.crm.clientmanagement.domain.transaction.TransactionPageCache.none());
 
     private final UUID runId = UUID.randomUUID();
 
@@ -168,7 +168,7 @@ class CoreBankingImportServiceTest {
         stubPageChainEndless();
         CoreBankingImportService bounded = new CoreBankingImportService(
             pageSource, checkpoints, pageProcessor, lifecycle, lock, new LegalEntityContext(ENTITY),
-            properties(2), Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry());
+            properties(2), Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(), com.scrooge.crm.clientmanagement.domain.transaction.TransactionPageCache.none());
 
         ImportRunSummary summary = bounded.importChanges().orElseThrow();
 
@@ -186,7 +186,7 @@ class CoreBankingImportServiceTest {
         stubPage("cursor-1", null, false, 1, 0);
         CoreBankingImportService bounded = new CoreBankingImportService(
             pageSource, checkpoints, pageProcessor, lifecycle, lock, new LegalEntityContext(ENTITY),
-            properties(1), Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry());
+            properties(1), Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(), com.scrooge.crm.clientmanagement.domain.transaction.TransactionPageCache.none());
 
         ImportRunSummary first = bounded.importChanges().orElseThrow();
 

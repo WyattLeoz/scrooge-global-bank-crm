@@ -102,6 +102,30 @@ public class BankTransaction {
     }
 
     /**
+     * A transaction already stored, as the transaction page cache gives it back. Never for a new
+     * record: it keeps the given identifier and is not persisted.
+     */
+    public static BankTransaction restore(
+        UUID transactionId,
+        String sourceSystem,
+        String bankTransactionId,
+        UUID clientId,
+        UUID accountId,
+        String legalEntityId,
+        TransactionType type,
+        BigDecimal amount,
+        String currency,
+        Instant occurredAt,
+        TransactionStatus status,
+        Instant sourceUpdatedAt,
+        Instant importedAt
+    ) {
+        Objects.requireNonNull(transactionId, "transaction ID is required");
+        return new BankTransaction(transactionId, sourceSystem, bankTransactionId, clientId, accountId,
+            legalEntityId, type, amount, currency, occurredAt, status, sourceUpdatedAt, importedAt);
+    }
+
+    /**
      * Creates a new transaction with a CRM-generated UUID from an already-validated source record.
      */
     public static BankTransaction create(SourceTransaction source, String legalEntityId, Instant importedAt) {

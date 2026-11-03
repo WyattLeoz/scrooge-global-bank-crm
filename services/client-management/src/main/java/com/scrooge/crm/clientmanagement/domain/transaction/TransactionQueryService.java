@@ -12,8 +12,11 @@ import com.scrooge.crm.clientmanagement.domain.security.ClientAccessDecision;
 import com.scrooge.crm.clientmanagement.domain.security.ClientAccountAccessEvaluator;
 import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import com.scrooge.crm.clientmanagement.domain.shared.LegalEntityContext;
+import com.scrooge.crm.clientmanagement.domain.shared.ReplicaReads;
 import java.time.Clock;
 import java.util.UUID;
+import java.util.function.Supplier;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +34,15 @@ import org.springframework.transaction.annotation.Transactional;
  * query. A resolved read whose client access is denied records independent denial evidence; a read
  * whose account or transaction cannot be resolved in this deployment records a resource-scoped
  * denial. Authorization-dependency failures are recorded by the security filter.
+ *
+ * <p>
+ * The access check and the audit record use the writer. Only the page of transactions is read from the
+ * Aurora reader ({@link ReplicaReads}), so a list may miss a transaction imported in the last few
+ * seconds. A single transaction's detail is read from the writer.
+ *
+ * <p>
+ * Pages are cached ({@link TransactionPageCache}) only after the access check has passed, and that check
+ * runs on every request, cached page or not; every read is audited either way.
  */
 @Service
 public class TransactionQueryService {
@@ -44,6 +56,8 @@ public class TransactionQueryService {
     private final AuthorizationAuditRecorder authorizationAudit;
     private final LegalEntityContext legalEntity;
     private final Clock clock;
+    private final ReplicaReads replica;
+    private final TransactionPageCache pages;
 
     public TransactionQueryService(
         BankTransactionRepository transactions,
@@ -52,7 +66,9 @@ public class TransactionQueryService {
         TransactionReadAuditRecorder readAudit,
         AuthorizationAuditRecorder authorizationAudit,
         LegalEntityContext legalEntity,
-        Clock clock
+        Clock clock,
+        ReplicaReads replica,
+        TransactionPageCache pages
     ) {
         this.transactions = transactions;
         this.accounts = accounts;
@@ -61,6 +77,8 @@ public class TransactionQueryService {
         this.authorizationAudit = authorizationAudit;
         this.legalEntity = legalEntity;
         this.clock = clock;
+        this.replica = replica;
+        this.pages = pages;
     }
 
     @Transactional
@@ -79,14 +97,14 @@ public class TransactionQueryService {
                 CLIENT_UNAVAILABLE, clientId, null, null, correlationId));
             throw DomainException.transactionInaccessible();
         }
-        var result = transactions.findAll(
-            TransactionHistorySpecification.forClient(clientId, legalEntity.id(), filter),
-            sort.toPageable(page, size)
-        );
+        var result = cachedPage(TransactionPageKey.client(legalEntity.id(), clientId, filter, sort, page, size),
+            () -> transactions.findAll(
+                TransactionHistorySpecification.forClient(clientId, legalEntity.id(), filter),
+                sort.toPageable(page, size)));
         readAudit.record(new TransactionReadIntent(actorReference(actor),
             TransactionReadAction.TRANSACTIONS_LISTED, TransactionReadAuditOutcome.SUCCEEDED,
             null, clientId, null, null, correlationId));
-        return TransactionPageResult.from(result, page, size);
+        return result;
     }
 
     @Transactional
@@ -115,14 +133,14 @@ public class TransactionQueryService {
                 CLIENT_UNAVAILABLE, clientId, accountId, null, correlationId));
             throw DomainException.transactionInaccessible();
         }
-        var result = transactions.findAll(
-            TransactionHistorySpecification.forAccount(accountId, clientId, legalEntity.id(), filter),
-            sort.toPageable(page, size)
-        );
+        var result = cachedPage(TransactionPageKey.account(legalEntity.id(), accountId, filter, sort, page, size),
+            () -> transactions.findAll(
+                TransactionHistorySpecification.forAccount(accountId, clientId, legalEntity.id(), filter),
+                sort.toPageable(page, size)));
         readAudit.record(new TransactionReadIntent(actorReference(actor),
             TransactionReadAction.TRANSACTIONS_LISTED, TransactionReadAuditOutcome.SUCCEEDED,
             null, clientId, accountId, null, correlationId));
-        return TransactionPageResult.from(result, page, size);
+        return result;
     }
 
     @Transactional
@@ -149,6 +167,15 @@ public class TransactionQueryService {
             TransactionReadAction.TRANSACTION_READ, TransactionReadAuditOutcome.SUCCEEDED,
             null, transaction.clientId(), transaction.accountId(), transactionId, correlationId));
         return transaction;
+    }
+
+    /** Call only after the access check: a cached page is returned to whoever reaches this point. */
+    private TransactionPageResult cachedPage(TransactionPageKey key, Supplier<Page<BankTransaction>> query) {
+        return pages.get(key).orElseGet(() -> {
+            TransactionPageResult page = TransactionPageResult.from(replica.read(query), key.page(), key.size());
+            pages.put(key, page);
+            return page;
+        });
     }
 
     private boolean authorize(UUID clientId, Actor actor, ClientAccessAction action) {

@@ -10,15 +10,15 @@ locals {
   transaction_import = local.bank_files
   # The image's unpacked layout, started at the importer rather than the web application.
   transaction_import_command = ["java", "-cp", "/app/BOOT-INF/classes:/app/BOOT-INF/lib/*", "com.scrooge.crm.importer.CoreBankingImportApplication"]
-  transaction_import_environment = {
+  transaction_import_environment = merge(local.valkey_environment, {
     SPRING_DATASOURCE_URL                      = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_management?${local.jdbc_tls}"
     SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE = "3"
-    CRM_LEGAL_ENTITY_ID                        = "sg"
+    CRM_LEGAL_ENTITY_ID                        = var.legal_entity_id
     CRM_TRANSACTION_IMPORT_SOURCE              = "files"
     CRM_BANK_FILES_STORE                       = "s3"
     CRM_BANK_FILES_BUCKET                      = local.bank_files_bucket
     AWS_REGION                                 = var.aws_region
-  }
+  })
   transaction_import_secrets = {
     SPRING_DATASOURCE_USERNAME = "${aws_secretsmanager_secret.runtime["transaction-import-db"].arn}:username::"
     SPRING_DATASOURCE_PASSWORD = "${aws_secretsmanager_secret.runtime["transaction-import-db"].arn}:password::"
@@ -145,7 +145,12 @@ resource "aws_scheduler_schedule" "transaction_import" {
     }
 
     retry_policy {
-      maximum_retry_attempts = 0
+      maximum_retry_attempts       = 2
+      maximum_event_age_in_seconds = local.schedule_max_event_age["transaction-import"]
+    }
+
+    dead_letter_config {
+      arn = aws_sqs_queue.schedule_dead_letter.arn
     }
   }
 }

@@ -65,6 +65,19 @@ logging:
     org.hibernate.orm.jdbc.error: OFF
 
 crm:
+  # Aurora reader endpoint for transaction lists and client search; empty reads everything from the writer.
+  datasource:
+    reader:
+      url: ${DB_READER_URL:}
+  # Valkey (ElastiCache) for transaction history pages; a blank host turns the cache off.
+  cache:
+    valkey:
+      host: ${CRM_VALKEY_HOST:}
+      port: ${CRM_VALKEY_PORT:6379}
+      tls: ${CRM_VALKEY_TLS:false}
+      ttl: ${CRM_VALKEY_TTL:60s}
+      timeout: ${CRM_VALKEY_TIMEOUT:200ms}
+      retry-after: ${CRM_VALKEY_RETRY_AFTER:30s}
   crypto:
     key-id: ${CRM_CRYPTO_KEY_ID}
     secret-key: ${CRM_CRYPTO_SECRET_KEY}

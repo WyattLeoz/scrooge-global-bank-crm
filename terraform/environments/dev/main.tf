@@ -30,8 +30,13 @@ module "network" {
   source             = "../../modules/network"
   nat_enabled        = !var.paused
   availability_zones = var.availability_zones
-  name_prefix        = local.name
-  tags               = local.tags
+  # Stable offsets by name, so a rebuild in another region gets the same CIDR layout.
+  availability_zone_offsets = { for index, zone in sort(var.availability_zones) : zone => index }
+  # Bedrock calls (Case Desk, the lake agent) go through PrivateLink, not NAT. None while paused: nothing runs.
+  interface_endpoints               = var.paused ? [] : concat(["bedrock-runtime"], var.enable_interface_endpoints ? local.optional_interface_endpoints : [])
+  endpoint_client_security_group_id = aws_security_group.application.id
+  name_prefix                       = local.name
+  tags                              = local.tags
 }
 
 module "aurora" {
@@ -44,10 +49,17 @@ module "aurora" {
   engine_version                = var.aurora_engine_version
   min_capacity                  = var.paused ? 0 : 0.5
   availability_zones            = sort(var.availability_zones)
+  backup_retention_period       = var.aurora_backup_retention_days
+  deletion_protection           = var.aurora_deletion_protection
+  skip_final_snapshot           = !var.aurora_final_snapshot
+  snapshot_identifier           = var.aurora_restore_snapshot
+  # Paused dev removes any reader Aurora Auto Scaling added.
+  max_readers = var.paused ? 1 : var.aurora_max_readers
 }
 
 module "valkey" {
-  # Nothing reads the cache yet; it is removed while dev is paused.
+  # Client Management caches transaction history pages here (CRM_VALKEY_HOST); removed while dev is paused,
+  # when nothing runs to use it.
   count                         = var.paused ? 0 : 1
   source                        = "../../modules/valkey"
   name                          = local.name
@@ -69,14 +81,15 @@ module "cognito" {
   kms_key_arn  = aws_kms_key.main.arn
 }
 
+# Keyed by name so the audit queue keeps its state address; the unused notifications queue was removed.
 module "queue" {
   source                     = "../../modules/sqs"
-  for_each                   = toset(["notifications", "audit"])
+  for_each                   = toset(["audit"])
   name                       = "${local.name}-${each.key}"
-  kms_key_arn                = each.key == "audit" ? aws_kms_key.main.arn : null
-  eventbridge_rule_arns      = each.key == "audit" ? [aws_cloudwatch_event_rule.audit.arn] : []
-  source_account_id          = each.key == "audit" ? data.aws_caller_identity.current.account_id : null
-  visibility_timeout_seconds = each.key == "audit" ? 600 : 300
+  kms_key_arn                = aws_kms_key.main.arn
+  eventbridge_rule_arns      = [aws_cloudwatch_event_rule.audit.arn]
+  source_account_id          = data.aws_caller_identity.current.account_id
+  visibility_timeout_seconds = 600
 }
 
 module "internal_alb" {
@@ -121,10 +134,12 @@ module "service" {
   security_group_ids   = [aws_security_group.application.id]
   target_group_arn     = module.internal_alb.http_target_groups[each.key].arn
   tls_target_group_arn = module.internal_alb.tls_target_groups[each.key].arn
-  target_protocol      = var.alb_target_protocol
-  start_services       = var.start_services
-  image                = "${data.aws_ecr_repository.service[each.key].repository_url}:${lookup(var.service_image_tags, each.key, "unpublished")}"
-  environment          = merge(local.common_environment, local.service_environment[each.key])
+  # Request-count scaling follows the target group the listener sends this service's traffic to.
+  request_count_resource_label = "${module.internal_alb.arn_suffix}/${module.internal_alb.target_groups[each.key].arn_suffix}"
+  target_protocol              = var.alb_target_protocol
+  start_services               = var.start_services
+  image                        = "${data.aws_ecr_repository.service[each.key].repository_url}:${lookup(var.service_image_tags, each.key, "unpublished")}"
+  environment                  = merge(local.common_environment, local.service_environment[each.key])
   secrets = concat([for field, name in local.database_environment[each.key] : {
     name = name, valueFrom = "${aws_secretsmanager_secret.database["${each.key}/app"].arn}:${field}::"
   }], [for name, arn in local.extra_secrets[each.key] : { name = name, valueFrom = arn }])

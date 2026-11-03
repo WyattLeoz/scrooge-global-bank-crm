@@ -19,7 +19,7 @@ resource "aws_vpc_security_group_ingress_rule" "cache" {
 
 resource "aws_elasticache_replication_group" "main" {
   replication_group_id        = var.name
-  description                 = "Multi-AZ dev Valkey; application integration is deferred"
+  description                 = "Multi-AZ dev Valkey for the transaction page cache"
   engine                      = "valkey"
   engine_version              = "8.0"
   node_type                   = "cache.t4g.micro"

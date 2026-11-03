@@ -200,7 +200,7 @@ resource "aws_ecs_task_definition" "seed_demo" {
     environment = concat([
       { name = "DB_HOST", value = module.aurora.endpoint },
       { name = "DB_SSLMODE", value = "verify-full" },
-      { name = "LEGAL_ENTITY_ID", value = "sg" },
+      { name = "LEGAL_ENTITY_ID", value = var.legal_entity_id },
       { name = "AWS_REGION", value = var.aws_region },
       # The key ID Client Management stores beside each ciphertext (CRM_CRYPTO_KEY_ID).
       { name = "CRYPTO_KEY_ID", value = local.service_environment["client-management"].CRM_CRYPTO_KEY_ID },

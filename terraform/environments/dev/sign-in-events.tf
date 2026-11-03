@@ -31,7 +31,7 @@ resource "aws_iam_role_policy" "sign_in_events" {
   role = aws_iam_role.sign_in_events.id
   policy = jsonencode({
     Version = "2012-10-17", Statement = [
-      { Effect = "Allow", Action = ["sqs:SendMessage"], Resource = [module.sign_in_queue.queue.arn] },
+      { Effect = "Allow", Action = ["sqs:SendMessage"], Resource = [module.sign_in_queue.queue.arn, aws_sqs_queue.sign_in_events_failed.arn] },
       # Sending to a queue encrypted with the main key.
       { Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = [aws_kms_key.main.arn] },
     ]
@@ -65,6 +65,42 @@ resource "aws_lambda_function" "sign_in_events" {
     aws_iam_role_policy_attachment.sign_in_events_logs,
     aws_cloudwatch_log_group.sign_in_events,
   ]
+}
+
+# CloudWatch Logs invokes the function asynchronously. Lambda retries a failed batch twice within an hour,
+# then sends the invocation record, with the batch of log events, here, so a failed batch is kept rather than
+# lost. The record carries the raw Cognito events (IP address and device included), so the queue uses the main
+# key and keeps them 14 days, less than the log group's 30. It is not redriven to the sign-in queue: replay
+# a batch by fixing the cause and invoking the function with the record's requestPayload.
+resource "aws_sqs_queue" "sign_in_events_failed" {
+  name                      = "${local.name}-sign-in-events-failed"
+  message_retention_seconds = 1209600
+  receive_wait_time_seconds = 20
+  kms_master_key_id         = aws_kms_key.main.arn
+}
+
+resource "aws_sqs_queue_policy" "sign_in_events_failed" {
+  queue_url = aws_sqs_queue.sign_in_events_failed.url
+  policy = jsonencode({
+    Version = "2012-10-17", Statement = [{
+      Sid       = "DenyInsecureTransport", Effect = "Deny", Principal = "*", Action = "sqs:*"
+      Resource  = aws_sqs_queue.sign_in_events_failed.arn
+      Condition = { Bool = { "aws:SecureTransport" = "false" } }
+    }]
+  })
+}
+
+resource "aws_lambda_function_event_invoke_config" "sign_in_events" {
+  function_name                = aws_lambda_function.sign_in_events.function_name
+  maximum_retry_attempts       = 2
+  maximum_event_age_in_seconds = 3600
+  destination_config {
+    on_failure {
+      destination = aws_sqs_queue.sign_in_events_failed.arn
+    }
+  }
+
+  depends_on = [aws_iam_role_policy.sign_in_events]
 }
 
 resource "aws_lambda_permission" "sign_in_events" {

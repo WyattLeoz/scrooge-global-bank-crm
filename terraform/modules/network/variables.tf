@@ -40,3 +40,19 @@ variable "nat_enabled" {
   type        = bool
   default     = true
 }
+
+variable "interface_endpoints" {
+  description = "AWS services (the part after com.amazonaws.<region>.) to reach through interface endpoints in the application subnets."
+  type        = list(string)
+  default     = []
+}
+
+variable "endpoint_client_security_group_id" {
+  description = "Security group allowed to reach the interface endpoints on 443. Required when interface_endpoints is not empty."
+  type        = string
+  default     = null
+  validation {
+    condition     = length(var.interface_endpoints) == 0 || var.endpoint_client_security_group_id != null
+    error_message = "Interface endpoints need the security group of the tasks that call them."
+  }
+}

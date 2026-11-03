@@ -10,23 +10,89 @@ variable "aurora_engine_version" {
 }
 
 variable "availability_zones" {
-  description = "The two AZs for the shared environment."
+  description = "The two AZs for the environment, in aws_region. Their sorted order sets the subnet CIDRs."
   type        = list(string)
   default     = ["ap-southeast-1a", "ap-southeast-1b"]
   validation {
-    condition     = length(var.availability_zones) == 2 && toset(var.availability_zones) == toset(["ap-southeast-1a", "ap-southeast-1b"])
-    error_message = "The reviewed dev architecture uses Singapore AZs a and b."
+    condition     = length(distinct(var.availability_zones)) == 2 && length(var.availability_zones) == 2 && alltrue([for zone in var.availability_zones : startswith(zone, var.aws_region)])
+    error_message = "Use two distinct AZs in aws_region."
   }
 }
 
 variable "aws_region" {
-  description = "Primary workload region."
+  description = "Workload region. Singapore normally; Sydney only to rebuild after a Singapore outage (docs/cloud/disaster-recovery.md)."
   type        = string
   default     = "ap-southeast-1"
   validation {
-    condition     = var.aws_region == "ap-southeast-1"
-    error_message = "The reviewed dev environment is Singapore only."
+    condition     = contains(["ap-southeast-1", "ap-southeast-2"], var.aws_region)
+    error_message = "The environment runs in Singapore, or in Sydney for a disaster-recovery rebuild."
   }
+}
+
+variable "aurora_backup_retention_days" {
+  description = "Days of Aurora automated backups; point-in-time restore reaches back this far."
+  type        = number
+  default     = 7
+  validation {
+    condition     = var.aurora_backup_retention_days >= 7 && var.aurora_backup_retention_days <= 35
+    error_message = "Keep 7 to 35 days of Aurora backups."
+  }
+}
+
+variable "aurora_deletion_protection" {
+  description = "Refuse to delete the Aurora cluster. Off in dev, so destroy works; on for production."
+  type        = bool
+  default     = false
+}
+
+variable "audit_deletion_protection" {
+  description = "Refuse to delete the audit table. Off in dev, so destroy works; on for production."
+  type        = bool
+  default     = false
+}
+
+variable "aurora_final_snapshot" {
+  description = "Take a final snapshot when the Aurora cluster is deleted. Off in dev; a second destroy would clash with the first snapshot's name."
+  type        = bool
+  default     = false
+}
+
+variable "aurora_max_readers" {
+  description = "Most Aurora readers while dev runs, counting the fixed one; Aurora Auto Scaling adds up to this many on reader CPU. Paused dev keeps one."
+  type        = number
+  default     = 2
+  validation {
+    condition     = var.aurora_max_readers >= 1 && var.aurora_max_readers <= 15
+    error_message = "An Aurora cluster has 1 to 15 readers."
+  }
+}
+
+variable "aurora_restore_snapshot" {
+  description = "Aurora cluster snapshot ARN to create the cluster from, for a restore; null in normal runs. Only read when the cluster is created or replaced."
+  type        = string
+  default     = null
+}
+
+variable "enable_cross_region_backup" {
+  description = "Copy each AWS Backup recovery point to a vault in backup_region, for a rebuild after a regional outage."
+  type        = bool
+  default     = true
+}
+
+variable "backup_region" {
+  description = "Region the backup copies go to."
+  type        = string
+  default     = "ap-southeast-2"
+  validation {
+    condition     = var.backup_region != var.aws_region
+    error_message = "Backup copies must go to a different region."
+  }
+}
+
+variable "backup_force_destroy" {
+  description = "Let destroy delete the backup vaults with their recovery points. True in dev, so destroy works; false for production."
+  type        = bool
+  default     = true
 }
 
 variable "enable_lake" {
@@ -45,6 +111,32 @@ variable "enable_notetaker" {
   description = "Run Client Memory's AI notetaker: Vexa Lite on an EC2 host, which joins Google Meet calls, and the transcription service that sends its audio to Amazon Transcribe in this region. Costs about USD 140 a month while on, plus Transcribe per minute."
   type        = bool
   default     = false
+}
+
+variable "enable_interface_endpoints" {
+  description = "Also reach ECR, Secrets Manager, CloudWatch Logs, SQS and STS through interface endpoints (about USD 115 a month more while dev runs). The Bedrock endpoint is always on while dev runs."
+  type        = bool
+  default     = false
+}
+
+variable "alarm_email" {
+  description = "Email address that receives every alarm and the Bedrock budget alerts; it must confirm the subscription once. Null sends them nowhere but the SNS topic."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.alarm_email == null || can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alarm_email))
+    error_message = "alarm_email must be an email address."
+  }
+}
+
+variable "bedrock_monthly_budget" {
+  description = "Monthly Bedrock spend (USD) that the budget alerts measure against, at 50% and 80%."
+  type        = number
+  default     = 100
+  validation {
+    condition     = var.bedrock_monthly_budget > 0
+    error_message = "The Bedrock budget must be above zero."
+  }
 }
 
 variable "enable_case_gmail" {
@@ -151,5 +243,15 @@ variable "core_banking_base_url" {
   validation {
     condition     = can(regex("^https://[^/?#]+/?$", var.core_banking_base_url))
     error_message = "core_banking_base_url must be an HTTPS origin with no path, as Client Management requires."
+  }
+}
+
+variable "legal_entity_id" {
+  description = "The bank entity the CRM serves, stored with every client, account and transaction, and part of each NRIC's encryption context. Set once: changing it on an existing environment hides the data stored under the old one."
+  type        = string
+  default     = "sg"
+  validation {
+    condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9-]{0,63}$", var.legal_entity_id))
+    error_message = "legal_entity_id is 1 to 64 letters, digits or hyphens, starting with a letter or digit (the database columns hold 64)."
   }
 }

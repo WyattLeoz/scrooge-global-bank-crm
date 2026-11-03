@@ -1,6 +1,7 @@
 package com.scrooge.crm.clientmanagement.infrastructure.corebanking;
 
 import com.scrooge.crm.clientmanagement.domain.importing.CoreBankingException;
+import com.scrooge.crm.clientmanagement.domain.transaction.TransactionPageCache;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportCheckpoint;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportCheckpointRepository;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportFailure;
@@ -56,6 +57,8 @@ import org.springframework.transaction.annotation.Transactional;
 @ConditionalOnProperty(name = TransactionImportSource.PROPERTY, havingValue = TransactionImportSource.API)
 public class CoreBankingImportService implements TransactionImportRunner {
 
+    private final TransactionPageCache transactionPages;
+
     private static final Logger log = LoggerFactory.getLogger(CoreBankingImportService.class);
 
     private final SourceChangePort pageSource;
@@ -80,8 +83,10 @@ public class CoreBankingImportService implements TransactionImportRunner {
         LegalEntityContext legalEntity,
         CoreBankingProperties properties,
         Clock clock,
-        MeterRegistry meterRegistry
+        MeterRegistry meterRegistry,
+        TransactionPageCache transactionPages
     ) {
+        this.transactionPages = transactionPages;
         this.pageSource = pageSource;
         this.checkpoints = checkpoints;
         this.pageProcessor = pageProcessor;
@@ -114,10 +119,15 @@ public class CoreBankingImportService implements TransactionImportRunner {
         }
     }
 
+    /** Imports, then clears the cached transaction pages, which may now be missing new changes. */
     @Override
     public ImportInvocation runImport() {
-        return importChanges().map(summary -> ImportInvocation.of(List.of(summary)))
-            .orElseGet(ImportInvocation::lockHeld);
+        try {
+            return importChanges().map(summary -> ImportInvocation.of(List.of(summary)))
+                .orElseGet(ImportInvocation::lockHeld);
+        } finally {
+            transactionPages.invalidateAll();
+        }
     }
 
     private ImportRunSummary run(String sourceSystem) {

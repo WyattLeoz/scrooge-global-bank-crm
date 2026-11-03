@@ -21,6 +21,8 @@ IMPLEMENTED = ("user-management", "client-management", "client-request-case-mana
 STATUS = "/scrooge-crm-dev/status"
 RELEASE = "/scrooge-crm-dev/release"
 CLUSTER = "scrooge-crm-dev"
+AURORA_CLUSTER = "scrooge-crm-dev-aurora"
+SCALED_READER_PREFIX = "application-autoscaling-"
 ALB_TLS_PORT = 8443
 
 
@@ -62,6 +64,27 @@ def apply(variables, destroy=False):
             arguments.append("-destroy")
         terraform(*arguments, variables=variables)
         terraform("apply", "-input=false", plan)
+
+
+def remove_scaled_readers(rds, cluster=AURORA_CLUSTER):
+    """Delete the readers Aurora Auto Scaling added. Terraform does not know them, and RDS refuses to
+    delete a cluster that still has instances, so destroy removes them first."""
+    try:
+        members = rds.describe_db_clusters(DBClusterIdentifier=cluster)["DBClusters"][0]["DBClusterMembers"]
+    except rds.exceptions.DBClusterNotFoundFault:
+        return []
+    scaled = [member["DBInstanceIdentifier"] for member in members
+              if member["DBInstanceIdentifier"].startswith(SCALED_READER_PREFIX)]
+    for identifier in scaled:
+        print(f"Deleting reader {identifier}, added by Aurora Auto Scaling", flush=True)
+        try:
+            rds.delete_db_instance(DBInstanceIdentifier=identifier)
+        except rds.exceptions.InvalidDBInstanceStateFault:
+            pass  # Already being deleted, for example by a scale-in.
+    for identifier in scaled:
+        rds.get_waiter("db_instance_deleted").wait(DBInstanceIdentifier=identifier,
+                                                   WaiterConfig={"Delay": 30, "MaxAttempts": 60})
+    return scaled
 
 
 def start_task(ecs, deployment, task_definition):
@@ -457,6 +480,7 @@ def main():
         if args.operation == "destroy-plan":
             terraform("plan", "-destroy", "-input=false", "-no-color", variables=variables)
         else:
+            remove_scaled_readers(session.client("rds"))
             apply(variables, destroy=True)
         return 0
     if not re.fullmatch(r"[0-9a-f]{40}", args.revision):

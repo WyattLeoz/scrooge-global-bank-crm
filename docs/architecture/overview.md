@@ -21,6 +21,7 @@ Engagement & Outreach owns contact history and callbacks. It reads client owners
 - **Browser to CloudFront:** HTTPS only.
 - **CloudFront to the internal load balancer:** plain HTTP inside the VPC. CloudFront reaches the load balancer through a private VPC origin, never the public internet. HTTPS on this hop needs a publicly trusted certificate for a domain the project owns; it has only the `cloudfront.net` address, so this is a known limit.
 - **Internal load balancer to the services:** HTTPS on port 8443. User Management, Client Management, the case service and Engagement & Outreach open it when `CRM_ALB_TLS_PORT` is set, and the lake agent when `TLS_PORT` is set. Each container makes a new EC P-256 key and self-signed certificate when it starts (the Java images' `docker/alb-tls.sh` with `keytool`; the lake agent in Python), so no key is ever in an image or in git. The load balancer does not check target certificates, so self-signed is enough: this hop is encrypted, but the load balancer does not authenticate the target. It offers at most TLS 1.2 to targets, and the services accept TLS 1.2 and 1.3. Port 8080 stays plain HTTP for service-to-service calls through Cloud Map, and for local runs, where the TLS port is off.
+- **Services to Bedrock:** HTTPS through a `bedrock-runtime` interface endpoint (PrivateLink) in both application subnets, with private DNS, so Case Desk's and the lake agent's model calls never leave the VPC through NAT. Its security group takes 443 from the application tasks only. The document reader Lambda runs outside the VPC and calls Bedrock's public endpoint. `enable_interface_endpoints` adds ECR, Secrets Manager, CloudWatch Logs, SQS and STS endpoints; they are off on dev for cost.
 - **Services to Aurora:** TLS with `sslmode=verify-full`. Each image carries Amazon's RDS root certificates for ap-southeast-1, pinned by checksum, and checks the server's certificate and name. Aurora PostgreSQL 17 refuses unencrypted connections by default (`rds.force_ssl = 1`), and Terraform rejects an older engine version. Vexa, a third-party image, encrypts its connection without verifying the certificate.
 
 ## Tokens between services
@@ -30,6 +31,17 @@ Every service checks every request's Cognito access token itself: signature, iss
 - **Machine token plus the asserted user.** Client Management, Outreach, Smart Case Desk and the Ask the Lake agent each call User Management's authorization check with their own client-credentials token and send only the user's `sub`, `origin_jti` and `auth_time`. The user's token is never forwarded there.
 - **Delegated.** Where the receiving service must judge the real user, the staff member's own token is forwarded: Case Desk to Client Management (client lists, profile, accounts, transactions), and User Management and Client Management to each other for Root's promotion handover. Client Management accepts only a staff token on its promotion routes and re-checks the Root live.
 - **Known limits.** Tokens travel over plain HTTP inside the VPC from CloudFront to the load balancer and on service-to-service calls through Cloud Map (see above), the Vexa bot reaches the notetaker transcription service with a shared static token, and staff sign in with `USER_PASSWORD_AUTH` over HTTPS rather than SRP.
+
+## Consistency
+
+Each service's writes and the audit record of a change commit in one transaction (the outbox), so a change and its audit always agree. Some reads trade freshness for capacity:
+
+| Read | Source | Freshness | Why it is acceptable |
+| --- | --- | --- | --- |
+| Opening a client, an account or a transaction; every write; every access check | Aurora writer | Immediate | Decisions and edits must see the latest data. |
+| Client search and transaction lists (Client Management) | Aurora reader endpoint (`DB_READER_URL`) | Usually under a second behind, at most a few seconds | Lists are browsed, not acted on; opening the client reads the writer. Imported transactions already arrive in 5-minute batches. Aurora Auto Scaling adds readers when reader CPU passes 70%, so heavy list traffic does not slow writes. |
+| Transaction history pages (Client Management) | Valkey, filled from the reader | Cleared after every import; a page read from a lagging reader just after an import can stay up to 60 s | Access is checked and the read audited on every request before the cache is used. |
+| Central audit log (User Management) | DynamoDB, fed from each service's outbox through EventBridge and SQS | Seconds behind | Records are never lost (outbox, retries, DLQ) and appear once delivered. |
 
 ## Access and ownership
 

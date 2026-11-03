@@ -79,21 +79,6 @@ moved {
 }
 
 moved {
-  from = aws_sqs_queue.dead_letter["notifications"]
-  to   = module.queue["notifications"].aws_sqs_queue.dead_letter
-}
-
-moved {
-  from = aws_sqs_queue.main["notifications"]
-  to   = module.queue["notifications"].aws_sqs_queue.main
-}
-
-moved {
-  from = aws_sqs_queue_redrive_allow_policy.main["notifications"]
-  to   = module.queue["notifications"].aws_sqs_queue_redrive_allow_policy.main
-}
-
-moved {
   from = aws_sqs_queue.dead_letter["audit"]
   to   = module.queue["audit"].aws_sqs_queue.dead_letter
 }

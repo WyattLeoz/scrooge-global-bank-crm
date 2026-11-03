@@ -31,3 +31,8 @@ output "deployment" {
   }
 
 }
+
+output "aurora_endpoints" {
+  description = "Aurora writer endpoint, and the reader endpoint that spreads connections over every reader."
+  value       = { writer = module.aurora.endpoint, reader = module.aurora.reader_endpoint }
+}

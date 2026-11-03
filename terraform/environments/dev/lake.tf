@@ -262,7 +262,12 @@ resource "aws_scheduler_schedule" "lake_export" {
     }
 
     retry_policy {
-      maximum_retry_attempts = 0
+      maximum_retry_attempts       = 2
+      maximum_event_age_in_seconds = local.schedule_max_event_age["lake-export"]
+    }
+
+    dead_letter_config {
+      arn = aws_sqs_queue.schedule_dead_letter.arn
     }
 
   }
@@ -466,6 +471,46 @@ resource "aws_ecs_service" "lake_agent" {
   depends_on = [aws_lb_listener_rule.lake_agent, aws_iam_role_policy.lake_agent]
 }
 
+# Like the CRM services: 2 to 4 tasks on CPU, memory and requests per task. Terraform keeps the service's
+# desired count at 2 (0 when stopped), so an apply during a scale-out resets it until scaling acts again.
+# Scaling in stops a task with its in-memory ask jobs (server.py); those Admins ask again.
+locals {
+  lake_agent_running = var.start_services && !var.paused
+  lake_agent_scaling = {
+    cpu      = { metric = "ECSServiceAverageCPUUtilization", target = 60, label = null }
+    memory   = { metric = "ECSServiceAverageMemoryUtilization", target = 70, label = null }
+    requests = { metric = "ALBRequestCountPerTarget", target = 300, label = "requests" }
+  }
+}
+
+resource "aws_appautoscaling_target" "lake_agent" {
+  for_each           = local.lake
+  min_capacity       = local.lake_agent_running ? 2 : 0
+  max_capacity       = local.lake_agent_running ? 4 : 0
+  resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.lake_agent["enabled"].name}"
+  scalable_dimension = "ecs:service:DesiredCount"
+  service_namespace  = "ecs"
+}
+
+resource "aws_appautoscaling_policy" "lake_agent" {
+  for_each           = var.enable_lake ? local.lake_agent_scaling : {}
+  name               = "${local.name}-lake-agent-${each.key}"
+  policy_type        = "TargetTrackingScaling"
+  resource_id        = aws_appautoscaling_target.lake_agent["enabled"].resource_id
+  scalable_dimension = aws_appautoscaling_target.lake_agent["enabled"].scalable_dimension
+  service_namespace  = aws_appautoscaling_target.lake_agent["enabled"].service_namespace
+  target_tracking_scaling_policy_configuration {
+    target_value       = each.value.target
+    scale_in_cooldown  = 300
+    scale_out_cooldown = 60
+    predefined_metric_specification {
+      predefined_metric_type = each.value.metric
+      # The target group the listener sends the agent's traffic to.
+      resource_label = each.value.label == null ? null : "${module.internal_alb.arn_suffix}/${var.alb_target_protocol == "https" ? aws_lb_target_group.lake_agent_tls["enabled"].arn_suffix : aws_lb_target_group.lake_agent["enabled"].arn_suffix}"
+    }
+  }
+}
+
 # The online judge (python -m lake_exporter judge-online): each night it reviews a sample of the answers
 # Admins were given, with a Bedrock model, and keeps its verdicts in the agent's table for the reviews page.
 resource "aws_iam_role" "lake_judge" {
@@ -549,7 +594,12 @@ resource "aws_scheduler_schedule" "lake_judge" {
     }
 
     retry_policy {
-      maximum_retry_attempts = 0
+      maximum_retry_attempts       = 2
+      maximum_event_age_in_seconds = local.schedule_max_event_age["lake-judge"]
+    }
+
+    dead_letter_config {
+      arn = aws_sqs_queue.schedule_dead_letter.arn
     }
 
   }

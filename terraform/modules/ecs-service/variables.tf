@@ -91,3 +91,14 @@ variable "aws_region" {
   description = "Aws region."
   type        = string
 }
+
+variable "request_count_resource_label" {
+  description = "ALB metric label <load balancer ARN suffix>/<target group ARN suffix> of the target group that receives this service's traffic, for request-count scaling."
+  type        = string
+}
+
+variable "requests_per_target" {
+  description = "Load balancer requests per task per minute that request-count scaling keeps each task near."
+  type        = number
+  default     = 600
+}

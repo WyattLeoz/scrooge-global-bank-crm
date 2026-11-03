@@ -747,6 +747,11 @@ run "failed_sign_ins_come_from_cognitos_log" {
     override_during = plan
     values          = { arn = "arn:aws:lambda:ap-southeast-1:123456789012:function:scrooge-crm-dev-sign-in-events" }
   }
+  override_resource {
+    target          = aws_sqs_queue.sign_in_events_failed
+    override_during = plan
+    values          = { arn = "arn:aws:sqs:ap-southeast-1:123456789012:scrooge-crm-dev-sign-in-events-failed" }
+  }
   assert {
     condition     = module.cognito.threat_protection == { tier = "PLUS", mode = "AUDIT" }
     error_message = "The pool is on the Plus plan with threat protection in audit-only mode, which never blocks a sign-in."
@@ -774,10 +779,10 @@ run "failed_sign_ins_come_from_cognitos_log" {
   }
   assert {
     condition = jsondecode(aws_iam_role_policy.sign_in_events.policy).Statement == [
-      { Effect = "Allow", Action = ["sqs:SendMessage"], Resource = ["arn:aws:sqs:ap-southeast-1:123456789012:scrooge-crm-dev-sign-in-events"] },
+      { Effect = "Allow", Action = ["sqs:SendMessage"], Resource = ["arn:aws:sqs:ap-southeast-1:123456789012:scrooge-crm-dev-sign-in-events", "arn:aws:sqs:ap-southeast-1:123456789012:scrooge-crm-dev-sign-in-events-failed"] },
       { Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = ["arn:aws:kms:ap-southeast-1:123456789012:key/main"] },
     ]
-    error_message = "The Lambda may only send to the sign-in events queue."
+    error_message = "The Lambda may only send to the sign-in events queue and, through Lambda's on-failure destination, its failed-batch queue."
   }
   assert {
     condition     = module.sign_in_queue.kms_key_arn == "arn:aws:kms:ap-southeast-1:123456789012:key/main" && module.sign_in_queue.dead_letter.name == "scrooge-crm-dev-sign-in-events-dlq" && aws_cloudwatch_metric_alarm.sign_in_events_dead_letter.dimensions.QueueName == "scrooge-crm-dev-sign-in-events-dlq"
@@ -863,24 +868,25 @@ run "ecs_service_maps_8443_and_attaches_by_mode" {
     source = "../../modules/ecs-service"
   }
   variables {
-    name_prefix          = "crm-test"
-    service_name         = "client-management"
-    task_policy_json     = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
-    trust_policy_json    = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
-    execution_role_arn   = "arn:aws:iam::123456789012:role/execution"
-    namespace_id         = "ns-1"
-    cluster              = { id = "arn:aws:ecs:ap-southeast-1:123456789012:cluster/test", name = "test" }
-    subnet_ids           = ["subnet-1"]
-    security_group_ids   = ["sg-app"]
-    target_group_arn     = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/http/1"
-    tls_target_group_arn = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/tls/1"
-    target_protocol      = "attach"
-    start_services       = false
-    image                = "example/image:tag"
-    environment          = { SERVER_PORT = "8080" }
-    secrets              = []
-    log_group_name       = "/ecs/test"
-    aws_region           = "ap-southeast-1"
+    name_prefix                  = "crm-test"
+    service_name                 = "client-management"
+    task_policy_json             = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
+    trust_policy_json            = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
+    execution_role_arn           = "arn:aws:iam::123456789012:role/execution"
+    namespace_id                 = "ns-1"
+    cluster                      = { id = "arn:aws:ecs:ap-southeast-1:123456789012:cluster/test", name = "test" }
+    subnet_ids                   = ["subnet-1"]
+    security_group_ids           = ["sg-app"]
+    target_group_arn             = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/http/1"
+    tls_target_group_arn         = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/tls/1"
+    target_protocol              = "attach"
+    request_count_resource_label = "app/internal/1/targetgroup/http/1"
+    start_services               = false
+    image                        = "example/image:tag"
+    environment                  = { SERVER_PORT = "8080" }
+    secrets                      = []
+    log_group_name               = "/ecs/test"
+    aws_region                   = "ap-southeast-1"
   }
   assert {
     condition = (jsondecode(output.container_definitions)[0].portMappings == [{ containerPort = 8080, protocol = "tcp" }, { containerPort = 8443, protocol = "tcp" }]

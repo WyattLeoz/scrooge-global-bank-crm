@@ -19,6 +19,7 @@ import com.scrooge.crm.clientmanagement.domain.security.ClientOperationAuthoriza
 import com.scrooge.crm.clientmanagement.domain.shared.DependencyUnavailableException;
 import com.scrooge.crm.clientmanagement.domain.shared.DomainException;
 import com.scrooge.crm.clientmanagement.domain.shared.PayloadEncryptionPort;
+import com.scrooge.crm.clientmanagement.domain.shared.ReplicaReads;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -54,6 +55,7 @@ public class ClientService {
     private final Clock clock;
     private final ZoneId calendarZone;
     private final NricProtectionPort nricProtection;
+    private final ReplicaReads replica;
 
     public ClientService(
         ClientRepository clients,
@@ -69,7 +71,8 @@ public class ClientService {
         Clock clock,
         ZoneId calendarZone,
         AssignmentGuardPort assignmentGuards,
-        NricProtectionPort nricProtection
+        NricProtectionPort nricProtection,
+        ReplicaReads replica
     ) {
         this.clients = clients;
         this.assignmentGuards = assignmentGuards;
@@ -85,6 +88,7 @@ public class ClientService {
         this.clock = clock;
         this.calendarZone = calendarZone;
         this.nricProtection = nricProtection;
+        this.replica = replica;
     }
 
     @Transactional
@@ -200,7 +204,10 @@ public class ClientService {
         return client;
     }
 
-    @Transactional(readOnly = true)
+    /**
+     * Searches on the Aurora reader ({@link ReplicaReads}): a client created or changed in the last few
+     * seconds may not be listed yet. Opening a client reads the writer.
+     */
     public Page<Client> searchClients(Actor actor, ClientSearchCriteria criteria, Pageable pageable) {
         if (actor == null) {
             throw new IllegalArgumentException("Actor is required");
@@ -213,7 +220,7 @@ public class ClientService {
             actor.isAdministrator() ? (criteria.owningAgentId() == null ? null : criteria.owningAgentId().toString()) : actor.userId().toString(),
             criteria
         );
-        return clients.findAll(spec, pageable);
+        return replica.read(() -> clients.findAll(spec, pageable));
     }
 
     @Transactional(readOnly = true)

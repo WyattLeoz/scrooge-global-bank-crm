@@ -136,12 +136,60 @@ resource "aws_s3_bucket_policy" "frontend" {
   policy = data.aws_iam_policy_document.frontend.json
 }
 
+locals {
+  # AWS managed rule groups, by priority, besides the common rule set below. About 1,100 WCUs with it and the
+  # rate rule, inside the 1,500 a web ACL includes in its price.
+  managed_rule_groups = {
+    ip-reputation    = { priority = 5, name = "AWSManagedRulesAmazonIpReputationList", count_only = [] }
+    known-bad-inputs = { priority = 12, name = "AWSManagedRulesKnownBadInputsRuleSet", count_only = [] }
+    # The body rules only count, so multipart uploads (onboarding documents, transcripts) whose bytes look like
+    # SQL are not blocked; matches are still logged. Once the logs show no false positives, remove them from
+    # count_only to block. Query, path, header and cookie SQL injection is blocked.
+    sql-injection = { priority = 14, name = "AWSManagedRulesSQLiRuleSet", count_only = ["SQLi_BODY", "SQLiExtendedPatterns_BODY"] }
+  }
+}
+
 resource "aws_wafv2_web_acl" "main" {
   provider = aws.edge
   name     = var.name
   scope    = "CLOUDFRONT"
   default_action {
     allow {
+    }
+  }
+
+  dynamic "rule" {
+    for_each = local.managed_rule_groups
+    content {
+      name     = rule.key
+      priority = rule.value.priority
+      override_action {
+        none {
+        }
+      }
+
+      statement {
+        managed_rule_group_statement {
+          name        = rule.value.name
+          vendor_name = "AWS"
+          dynamic "rule_action_override" {
+            for_each = rule.value.count_only
+            content {
+              name = rule_action_override.value
+              action_to_use {
+                count {
+                }
+              }
+            }
+          }
+        }
+      }
+
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${var.name}-${rule.key}"
+        sampled_requests_enabled   = false
+      }
     }
   }
 
@@ -208,4 +256,49 @@ resource "aws_wafv2_web_acl" "main" {
     sampled_requests_enabled   = false
   }
 
+}
+
+# Requests the web ACL blocked or counted, for 30 days. The log group is in us-east-1 with the web ACL, as
+# CloudFront-scope logging requires, and its name must start with aws-waf-logs-. Allowed requests are not
+# logged. Sign-in tokens and cookies are redacted before WAF writes the record.
+resource "aws_cloudwatch_log_group" "waf" {
+  provider          = aws.edge
+  name              = "aws-waf-logs-${var.name}"
+  retention_in_days = 30
+}
+
+resource "aws_wafv2_web_acl_logging_configuration" "main" {
+  provider                = aws.edge
+  resource_arn            = aws_wafv2_web_acl.main.arn
+  log_destination_configs = [aws_cloudwatch_log_group.waf.arn]
+  dynamic "redacted_fields" {
+    for_each = local.waf_redacted_headers
+    content {
+      single_header {
+        name = redacted_fields.value
+      }
+    }
+  }
+
+  logging_filter {
+    default_behavior = "DROP"
+    filter {
+      behavior    = "KEEP"
+      requirement = "MEETS_ANY"
+      condition {
+        action_condition {
+          action = "BLOCK"
+        }
+      }
+      condition {
+        action_condition {
+          action = "COUNT"
+        }
+      }
+    }
+  }
+}
+
+locals {
+  waf_redacted_headers = ["authorization", "cookie"]
 }

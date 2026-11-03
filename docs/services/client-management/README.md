@@ -90,6 +90,28 @@ Serverless v2 PostgreSQL cluster. Flyway migrations live under
 `src/main/resources/db/migration/client-management/`. Soft deletion everywhere;
 instants stored `TIMESTAMPTZ` in UTC.
 
+Transaction lists (client and account history) and client search read the
+Aurora reader endpoint (`DB_READER_URL`) in a read-only transaction of their
+own, through a second, read-only connection pool. Everything else uses the
+writer (`DB_URL`): every write, opening one client, one transaction's detail,
+the ownership check before a list, and the audit record of the read. The reader
+lags the writer by up to a few seconds, so a client or transaction written that
+recently may be missing from a list until the next load; see the
+[consistency table](../../architecture/overview.md#consistency). Without
+`DB_READER_URL` (local runs, tests) everything reads the writer.
+
+Pages of transaction history are cached in Valkey (ElastiCache, `CRM_VALKEY_HOST`,
+TLS on dev) for 60 seconds. The cache is filled only after the request's access
+check, which runs on every request, cached page or not, and every read is still
+audited. A page is keyed by what it shows (client or account, filters, sort,
+page), so a page reaches only callers allowed to read that client. The importer
+clears the cache after every run, the only time transactions change, by moving
+the cache to a new generation. Cached pages hold transaction amounts; Valkey is
+private to the application subnets and encrypted at rest and in transit. Any
+Valkey failure is logged by type only, and pages come from Aurora; the cache is
+skipped for 30 seconds before it is tried again. Without `CRM_VALKEY_HOST` there
+is no cache.
+
 ## Guides
 
 - [Setup](setup.md)

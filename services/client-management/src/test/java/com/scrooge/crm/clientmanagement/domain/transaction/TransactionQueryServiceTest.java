@@ -64,7 +64,8 @@ class TransactionQueryServiceTest {
 
     private final TransactionQueryService service = new TransactionQueryService(
         transactions, accounts, clients, readAudit, authorizationAudit,
-        new LegalEntityContext(ENTITY), Clock.fixed(NOW, ZoneOffset.UTC)
+        new LegalEntityContext(ENTITY), Clock.fixed(NOW, ZoneOffset.UTC),
+        com.scrooge.crm.clientmanagement.domain.shared.ReplicaReads.direct(), TransactionPageCache.none()
     );
 
     private final Actor agent = new Actor("agent-123", "refresh-family-123", NOW.minusSeconds(60),

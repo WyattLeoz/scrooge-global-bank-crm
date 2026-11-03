@@ -8,7 +8,7 @@ Python 3.13 Lambda behind a CloudWatch Logs subscription filter on the Cognito u
  "riskDecision": "PASS"}
 ```
 
-`creationDate` is converted to ISO-8601 UTC (Cognito writes it as `Wed Jul 17 17:25:55 UTC 2024`; the record's `eventTimestamp` is the fallback). IP address, device, location, user sub and client ID are dropped; they stay only in the log group. A failed send raises, so Lambda retries the invocation; User Management deduplicates on `eventId`.
+`creationDate` is converted to ISO-8601 UTC (Cognito writes it as `Wed Jul 17 17:25:55 UTC 2024`; the record's `eventTimestamp` is the fallback). IP address, device, location, user sub and client ID are dropped; they stay only in the log group. A failed send raises, so Lambda retries the invocation (twice, within an hour); a batch that still fails goes to the `sign-in-events-failed` queue, Lambda's on-failure destination ([operations](../../docs/cloud/operations.md#failed-sign-ins)). User Management deduplicates on `eventId`, so a replayed batch records each event once.
 
 Handler: `sign_in_events.handler.handler`. Tests: `python3 -m unittest discover -s tests -v` from this directory.
 

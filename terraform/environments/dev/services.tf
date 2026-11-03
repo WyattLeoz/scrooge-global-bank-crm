@@ -191,7 +191,7 @@ locals {
       CRM_OUTREACH_USER_MANAGEMENT_BASE_URL          = "http://user-management.crm.local:8080"
       CRM_OUTREACH_CLIENT_MANAGEMENT_BASE_URL        = "http://client-management.crm.local:8080"
       CRM_OUTREACH_ALLOWED_PRIVATE_HTTP_ORIGINS      = "http://user-management.crm.local:8080,http://client-management.crm.local:8080"
-      CRM_OUTREACH_LEGAL_ENTITY_ID                   = "sg"
+      CRM_OUTREACH_LEGAL_ENTITY_ID                   = var.legal_entity_id
       CRM_OUTREACH_AUDIT_KEY_ID                      = "dev-v1"
       CRM_OUTREACH_DEMO_SEED                         = "false"
     }
@@ -221,7 +221,7 @@ locals {
       COGNITO_OUTREACH_SERVICE_CLIENT_ID    = module.cognito.machine_client_ids["outreach-service"]
       COGNITO_CASE_SERVICE_CLIENT_ID        = module.cognito.machine_client_ids["case-service"]
       COGNITO_LAKE_AGENT_CLIENT_ID          = module.cognito.machine_client_ids["lake-agent"]
-      LEGAL_ENTITY_ID                       = "sg"
+      LEGAL_ENTITY_ID                       = var.legal_entity_id
       VERIFICATION_SECRET_ID                = aws_secretsmanager_secret.runtime["verification"].arn
       ROOT_BOOTSTRAP_EMAIL_SECRET_ID        = data.aws_secretsmanager_secret.operator["root-email"].arn
       IDENTITY_DISPATCHER_ENABLED           = "true"
@@ -231,21 +231,23 @@ locals {
       CRM_SIGNIN_EVENTS_QUEUE_URL = module.sign_in_queue.queue.url
     })
 
-    client-management = {
+    client-management = merge(local.valkey_environment, {
       SPRING_PROFILES_ACTIVE               = "aws"
       CRM_CLIENT_AUDIT_EVENTBRIDGE_ENABLED = "true"
       DB_URL                               = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_management?${local.jdbc_tls}"
-      CRM_CRYPTO_KEY_ID                    = "dev-v1"
-      CRM_COGNITO_ISSUER_URI               = local.issuer
-      CRM_COGNITO_JWK_SET_URI              = "${local.issuer}/.well-known/jwks.json"
-      CRM_COGNITO_ALLOWED_CLIENT_IDS       = module.cognito.human_client.id
-      CRM_COGNITO_OUTREACH_CLIENT_ID       = module.cognito.machine_client_ids["outreach-service"]
-      CRM_USER_MANAGEMENT_BASE_URL         = "http://user-management.crm.local:8080"
-      CRM_LEGAL_ENTITY_ID                  = "sg"
-      CRM_USER_MANAGEMENT_CLIENT_ID        = module.cognito.machine_client_ids["client-service"]
-      CRM_COGNITO_TOKEN_URI                = local.token_endpoint
-      CRM_EMAIL_DISPATCHER_ENABLED         = "false"
-      CRM_SES_REGION                       = var.aws_region
+      # Transaction lists and client search read here (eventually consistent); everything else uses DB_URL.
+      DB_READER_URL                  = "jdbc:postgresql://${module.aurora.reader_endpoint}:5432/client_management?${local.jdbc_tls}"
+      CRM_CRYPTO_KEY_ID              = "dev-v1"
+      CRM_COGNITO_ISSUER_URI         = local.issuer
+      CRM_COGNITO_JWK_SET_URI        = "${local.issuer}/.well-known/jwks.json"
+      CRM_COGNITO_ALLOWED_CLIENT_IDS = module.cognito.human_client.id
+      CRM_COGNITO_OUTREACH_CLIENT_ID = module.cognito.machine_client_ids["outreach-service"]
+      CRM_USER_MANAGEMENT_BASE_URL   = "http://user-management.crm.local:8080"
+      CRM_LEGAL_ENTITY_ID            = var.legal_entity_id
+      CRM_USER_MANAGEMENT_CLIENT_ID  = module.cognito.machine_client_ids["client-service"]
+      CRM_COGNITO_TOKEN_URI          = local.token_endpoint
+      CRM_EMAIL_DISPATCHER_ENABLED   = "false"
+      CRM_SES_REGION                 = var.aws_region
       # The service defaults to the bare names of the former Account service; dev tokens carry the
       # client-management resource server's scopes, as the frontend's hosted sign-in requests them.
       CRM_COGNITO_SCOPE_ACCOUNTS_READ   = "client-management/accounts.read"
@@ -257,7 +259,7 @@ locals {
       CRM_ONBOARDING_BUCKET             = aws_s3_bucket.documents.bucket
       CRM_ONBOARDING_READS_QUEUE_URL    = module.document_queue["document-reads"].queue.url
       CRM_ONBOARDING_READINGS_QUEUE_URL = module.document_queue["client-onboarding-readings"].queue.url
-    }
+    })
 
     client-request-case-management = merge({
       SERVER_PORT = "8080"
@@ -292,7 +294,7 @@ locals {
       CRM_AUDIT_PUBLISHING_ENABLED     = "true"
       CRM_AUDIT_EVENT_BUS_NAME         = aws_cloudwatch_event_bus.main.name
       CRM_AUDIT_EVENT_BUS_REGION       = var.aws_region
-      CRM_AUDIT_LEGAL_ENTITY_ID        = "sg"
+      CRM_AUDIT_LEGAL_ENTITY_ID        = var.legal_entity_id
       }, var.enable_case_gmail ? {
       # Gmail intake: new emails are queued here and sorted into cases by a worker (case-intake.tf).
       CRM_GMAIL_INTAKE_QUEUE_URL = module.case_intake_queue[0].queue.url

@@ -30,6 +30,16 @@ locals {
   # Every database connection checks Aurora's certificate against the RDS CA bundle each image
   # carries, so a connection cannot be redirected to an impostor. Aurora 17 already refuses
   # unencrypted connections (rds.force_ssl defaults to 1 from version 17).
+  # With enable_interface_endpoints, image pulls, secrets, logs, queues and token exchanges skip NAT too.
+  optional_interface_endpoints = ["ecr.api", "ecr.dkr", "secretsmanager", "logs", "sqs", "sts"]
+
+  # The transaction page cache: Client Management reads and fills it, the importer clears it after each run.
+  # Empty while paused (no Valkey), which turns the cache off.
+  valkey_environment = {
+    CRM_VALKEY_HOST = try(module.valkey[0].primary_endpoint, "")
+    CRM_VALKEY_TLS  = "true"
+  }
+
   database_ca_bundle = "/etc/ssl/certs/rds-ap-southeast-1-bundle.pem"
   jdbc_tls           = "sslmode=verify-full&sslrootcert=${local.database_ca_bundle}"
 

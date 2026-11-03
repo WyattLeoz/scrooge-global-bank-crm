@@ -110,18 +110,34 @@ resource "aws_appautoscaling_target" "service" {
   }
 }
 
-resource "aws_appautoscaling_policy" "cpu" {
-  name               = "${var.name_prefix}-${var.service_name}-cpu"
+# Three target-tracking policies: ECS scales out when any one asks for more tasks, and in only when all allow it.
+locals {
+  scaling_policies = {
+    cpu      = { metric = "ECSServiceAverageCPUUtilization", target = 60, label = null }
+    memory   = { metric = "ECSServiceAverageMemoryUtilization", target = 70, label = null }
+    requests = { metric = "ALBRequestCountPerTarget", target = var.requests_per_target, label = var.request_count_resource_label }
+  }
+}
+
+resource "aws_appautoscaling_policy" "service" {
+  for_each           = local.scaling_policies
+  name               = "${var.name_prefix}-${var.service_name}-${each.key}"
   policy_type        = "TargetTrackingScaling"
   resource_id        = aws_appautoscaling_target.service.resource_id
   scalable_dimension = aws_appautoscaling_target.service.scalable_dimension
   service_namespace  = aws_appautoscaling_target.service.service_namespace
   target_tracking_scaling_policy_configuration {
-    target_value       = 60
+    target_value       = each.value.target
     scale_in_cooldown  = 300
     scale_out_cooldown = 60
     predefined_metric_specification {
-      predefined_metric_type = "ECSServiceAverageCPUUtilization"
+      predefined_metric_type = each.value.metric
+      resource_label         = each.value.label
     }
   }
+}
+
+moved {
+  from = aws_appautoscaling_policy.cpu
+  to   = aws_appautoscaling_policy.service["cpu"]
 }

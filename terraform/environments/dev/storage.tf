@@ -57,10 +57,11 @@ resource "aws_kms_key" "main" {
   policy                  = data.aws_iam_policy_document.kms.json
 }
 
-# Private object storage.
+# Private object storage: the frontend artifacts CloudFront serves. Keyed by name so the bucket keeps its
+# state address; the unused engagement-models bucket was removed (force_destroy empties it).
 
 resource "aws_s3_bucket" "private" {
-  for_each      = toset(["frontend", "engagement-models"])
+  for_each      = toset(["frontend"])
   bucket        = "${local.name}-${data.aws_caller_identity.current.account_id}-${each.key}"
   force_destroy = true
 }
@@ -97,11 +98,10 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "private" {
   bucket   = each.value.id
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm     = each.key == "frontend" ? "AES256" : "aws:kms"
-      kms_master_key_id = each.key == "frontend" ? null : aws_kms_key.main.arn
+      sse_algorithm = "AES256"
     }
 
-    bucket_key_enabled = each.key != "frontend"
+    bucket_key_enabled = false
   }
 
 }
@@ -161,6 +161,28 @@ resource "aws_dynamodb_table" "audit" {
     enabled = true
   }
 
+  deletion_protection_enabled = var.audit_deletion_protection
+}
+
+# Audit records are append-only: nobody, whatever their IAM policy, may change or delete one. The writers only
+# PutItem (with a condition, so a record is never overwritten), GetItem and Query. PartiQL updates and deletes are
+# denied too. Restores (PITR, AWS Backup) make a new table without this policy; see the disaster-recovery page.
+resource "aws_dynamodb_resource_policy" "audit" {
+  resource_arn = aws_dynamodb_table.audit.arn
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "AuditRecordsAreAppendOnly"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = local.audit_denied_actions
+      Resource  = aws_dynamodb_table.audit.arn
+    }]
+  })
+}
+
+locals {
+  audit_denied_actions = ["dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:BatchWriteItem", "dynamodb:PartiQLUpdate", "dynamodb:PartiQLDelete"]
 }
 
 # Runtime secret metadata. Values are populated outside Terraform, except the machine client secrets below.
@@ -200,7 +222,7 @@ resource "aws_secretsmanager_secret_version" "machine" {
 # database login has none: the seed task writes it, and runs fail until then.
 resource "aws_secretsmanager_secret_version" "simulator" {
   for_each = var.enable_transaction_simulator ? {
-    core-banking-roster = jsonencode({ legalEntityId = "sg", accounts = [] })
+    core-banking-roster = jsonencode({ legalEntityId = var.legal_entity_id, accounts = [] })
   } : {}
   secret_id     = aws_secretsmanager_secret.runtime[each.key].id
   secret_string = each.value

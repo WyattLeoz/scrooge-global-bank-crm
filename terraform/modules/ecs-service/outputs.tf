@@ -24,3 +24,11 @@ output "load_balancers" {
   description = "Target groups and container ports the service registers its tasks with."
   value       = [for item in aws_ecs_service.main.load_balancer : { target_group_arn = item.target_group_arn, container_port = item.container_port }]
 }
+
+output "scaling_policies" {
+  description = "Target-tracking policies by name, with their metric and target."
+  value = { for name, policy in aws_appautoscaling_policy.service : name => {
+    metric = one(one(policy.target_tracking_scaling_policy_configuration).predefined_metric_specification).predefined_metric_type
+    target = one(policy.target_tracking_scaling_policy_configuration).target_value
+  } }
+}

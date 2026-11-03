@@ -416,7 +416,7 @@ class BankFileImportServiceTest {
             root.toString(), SOURCE, ENTITY, 1_000_000L, 100_000, 4096, 20, chunkSize, maxAttempts);
         return new BankFileImportService(store, lifecycle, processor, runs, lock, new LegalEntityContext(ENTITY),
             properties, new JacksonSanitizedJson(new ObjectMapper()), Clock.fixed(NOW, ZoneOffset.UTC),
-            new SimpleMeterRegistry());
+            new SimpleMeterRegistry(), com.scrooge.crm.clientmanagement.domain.transaction.TransactionPageCache.none());
     }
 
     private void drop(String name, String content) throws IOException {

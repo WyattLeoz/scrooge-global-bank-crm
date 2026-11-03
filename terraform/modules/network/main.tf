@@ -117,6 +117,36 @@ resource "aws_vpc_endpoint" "s3" {
   route_table_ids   = [for table in aws_route_table.application : table.id]
 }
 
+# Interface endpoints (AWS PrivateLink): calls to these services stay inside the VPC instead of leaving
+# through NAT, with private DNS so the SDKs' default hostnames resolve to the endpoint.
+resource "aws_security_group" "endpoints" {
+  count       = length(var.interface_endpoints) > 0 ? 1 : 0
+  name        = "${var.name_prefix}-endpoints"
+  description = "AWS service interface endpoints, HTTPS from the application tasks only"
+  vpc_id      = aws_vpc.main.id
+  tags        = merge(var.tags, { Name = "${var.name_prefix}-endpoints" })
+}
+
+resource "aws_vpc_security_group_ingress_rule" "endpoints" {
+  count                        = length(var.interface_endpoints) > 0 ? 1 : 0
+  security_group_id            = aws_security_group.endpoints[0].id
+  referenced_security_group_id = var.endpoint_client_security_group_id
+  ip_protocol                  = "tcp"
+  from_port                    = 443
+  to_port                      = 443
+}
+
+resource "aws_vpc_endpoint" "interface" {
+  for_each            = toset(var.interface_endpoints)
+  vpc_id              = aws_vpc.main.id
+  service_name        = "com.amazonaws.${data.aws_region.current.region}.${each.key}"
+  vpc_endpoint_type   = "Interface"
+  subnet_ids          = values(aws_subnet.application)[*].id
+  security_group_ids  = [aws_security_group.endpoints[0].id]
+  private_dns_enabled = true
+  tags                = merge(var.tags, { Name = "${var.name_prefix}-${each.key}" })
+}
+
 # Preserve the original first-AZ resources when upgrading the Singapore dev VPC.
 moved {
   from = aws_eip.nat

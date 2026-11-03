@@ -307,6 +307,40 @@ class DeliverySafetyTests(unittest.TestCase):
         session.return_value.client.return_value.put_parameter.assert_not_called()
 
 
+class ScaledReaderTests(unittest.TestCase):
+    def rds(self, members):
+        rds = MagicMock()
+        rds.exceptions.DBClusterNotFoundFault = type("DBClusterNotFoundFault", (Exception,), {})
+        rds.exceptions.InvalidDBInstanceStateFault = type("InvalidDBInstanceStateFault", (Exception,), {})
+        rds.describe_db_clusters.return_value = {"DBClusters": [{"DBClusterMembers": [
+            {"DBInstanceIdentifier": name} for name in members]}]}
+        return rds
+
+    def test_only_readers_added_by_auto_scaling_are_deleted(self):
+        rds = self.rds(["scrooge-crm-dev-writer", "scrooge-crm-dev-reader", "application-autoscaling-1a2b"])
+        self.assertEqual(environment.remove_scaled_readers(rds), ["application-autoscaling-1a2b"])
+        rds.delete_db_instance.assert_called_once_with(DBInstanceIdentifier="application-autoscaling-1a2b")
+        rds.get_waiter.return_value.wait.assert_called_once()
+
+    def test_an_absent_cluster_needs_nothing(self):
+        rds = self.rds([])
+        rds.describe_db_clusters.side_effect = rds.exceptions.DBClusterNotFoundFault()
+        self.assertEqual(environment.remove_scaled_readers(rds), [])
+        rds.delete_db_instance.assert_not_called()
+
+    @patch.object(environment, "apply")
+    @patch.object(environment, "terraform")
+    @patch.object(environment, "read_parameter", return_value=None)
+    @patch.object(environment.boto3, "Session")
+    def test_destroy_removes_scaled_readers_before_terraform(self, session, parameter, terraform, apply):
+        order = []
+        with patch.object(environment, "remove_scaled_readers", side_effect=lambda rds: order.append("readers")), \
+                patch("sys.argv", ["environment.py", "destroy", "--confirm", "destroy-dev"]):
+            apply.side_effect = lambda variables, destroy=False: order.append(f"apply destroy={destroy}")
+            self.assertEqual(environment.main(), 0)
+        self.assertEqual(order, ["readers", "apply destroy=True"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -93,7 +93,8 @@ class ClientServiceTest {
         clock,
         SG_ZONE,
         mock(com.scrooge.crm.clientmanagement.domain.promotion.AssignmentGuardPort.class),
-        nricProtection
+        nricProtection,
+        com.scrooge.crm.clientmanagement.domain.shared.ReplicaReads.direct()
     );
     @BeforeEach
     void setupMocks() {

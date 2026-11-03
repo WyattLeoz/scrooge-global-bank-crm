@@ -81,7 +81,7 @@ class ClientConsolidationCharacterizationTest {
 
     private final ClientService service = new ClientService(clients, audits, notifications, encryption, profilePolicy,
         regionPolicy, authorization, reservationService, activeAccountQuery, auditAccess, clock, SG_ZONE, mock(com.scrooge.crm.clientmanagement.domain.promotion.AssignmentGuardPort.class),
-        new FakeNricProtection());
+        new FakeNricProtection(), com.scrooge.crm.clientmanagement.domain.shared.ReplicaReads.direct());
 
     @BeforeEach
     void encryptIdentity() {

@@ -256,7 +256,12 @@ resource "aws_scheduler_schedule" "bank_file_producer" {
     }
 
     retry_policy {
-      maximum_retry_attempts = 0
+      maximum_retry_attempts       = 2
+      maximum_event_age_in_seconds = local.schedule_max_event_age["bank-file-producer"]
+    }
+
+    dead_letter_config {
+      arn = aws_sqs_queue.schedule_dead_letter.arn
     }
   }
 }
