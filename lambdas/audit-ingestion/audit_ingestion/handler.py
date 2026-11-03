@@ -20,6 +20,7 @@ SOURCE_SERVICES = {
     "crm.client-management": "CLIENT_MANAGEMENT",
     "crm.client-request-case-management": "CLIENT_REQUEST_CASE_MANAGEMENT",
     "crm.engagement-outreach": "ENGAGEMENT_OUTREACH",
+    "crm.lake-exporter": "LAKE_EXPORTER",
 }
 OUTCOMES = {"SUCCEEDED", "DENIED", "FAILED", "PARTIALLY_SUCCESSFUL"}
 ACTION = re.compile(r"^[A-Z][A-Z0-9_]{2,79}$")
@@ -27,6 +28,12 @@ REASON = re.compile(r"^[A-Z][A-Z0-9_]{1,79}$")
 # Where an action came from when that is not the actor alone, such as AI_PROPOSED for a
 # case an Agent opened from an AI proposal. Optional, and absent from older events.
 ORIGIN = re.compile(r"^[A-Z][A-Z0-9_]{1,39}$")
+# Optional facts about an action that are neither identifiers nor personal data, such as the lake's
+# data version, the tables a question read and its row counts. Values are whole numbers, true/false,
+# or short codes with no spaces, so a sentence (a question's text, a note) cannot be carried.
+DETAIL_KEY = re.compile(r"^[a-z][A-Za-z0-9]{0,31}$")
+DETAIL_TEXT = re.compile(r"^[A-Za-z0-9_.:+,-]{1,200}$")
+MAX_DETAILS = 12
 ALLOWED_DETAIL_FIELDS = {
     "schemaVersion",
     "eventId",
@@ -44,6 +51,7 @@ ALLOWED_DETAIL_FIELDS = {
     "reasonCode",
     "origin",
     "occurredAt",
+    "details",
     "contentDigest",
 }
 
@@ -125,6 +133,7 @@ def _item_from(envelope: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("invalid origin")
 
     occurred_at = _instant(detail.get("occurredAt"))
+    details = _details(detail.get("details"))
     canonical = {
         "schemaVersion": 1,
         "eventId": event_id,
@@ -143,9 +152,11 @@ def _item_from(envelope: dict[str, Any]) -> dict[str, Any]:
         "reasonCode": reason_code,
         "occurredAt": occurred_at,
     }
-    # Only when present, so the digest of every event without one is unchanged.
+    # Each optional field joins the digest only when present, so the digest of every event without it is unchanged.
     if origin is not None:
         canonical["origin"] = origin
+    if details is not None:
+        canonical["details"] = details
     digest = hashlib.sha256(
         json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     ).hexdigest()
@@ -178,6 +189,7 @@ def _item_from(envelope: dict[str, Any]) -> dict[str, Any]:
         "case_id": case_id,
         "reason_code": reason_code,
         "origin": origin,
+        "details": details,
     }
     item.update({key: value for key, value in optional.items() if value is not None})
 
@@ -215,6 +227,25 @@ def _append(item: dict[str, Any]) -> None:
                 if all(existing.get(key) == item[key] for key in metadata):
                     return
         raise ValueError("event ID already contains different audit content")
+
+
+def _details(value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not value or len(value) > MAX_DETAILS:
+        raise ValueError("details must be an object of 1 to 12 entries")
+    for key, item in value.items():
+        if not isinstance(key, str) or DETAIL_KEY.fullmatch(key) is None:
+            raise ValueError("invalid details key")
+        if isinstance(item, bool):
+            continue
+        if isinstance(item, int):
+            if not 0 <= item <= 10**15:
+                raise ValueError("details numbers are whole and not negative")
+            continue
+        if not isinstance(item, str) or DETAIL_TEXT.fullmatch(item) is None:
+            raise ValueError("details values are numbers, true/false or short codes")
+    return dict(value)
 
 
 def _uuid(detail: dict[str, Any], field: str, required: bool = False) -> str | None:

@@ -2058,6 +2058,24 @@ function lakeReply(question: string) {
       followUps: ['How much money do those duplicate charges add up to?', 'Which agent owns each of these clients?'],
     };
   }
+  if (/(oldest|longest)/.test(q) && /(dispute|case)/.test(q)) {
+    return {
+      answer:
+        'The two disputes open longest are **CASE-2026-1001** (21 days) and CASE-2026-1004 (17 days), both still waiting on the client.',
+      queries: [
+        {
+          sql: "SELECT case_number, date_diff('day', created_at, now()) AS days_open FROM cases WHERE category = 'TRANSACTION_DISPUTE' AND status NOT IN ('COMPLETED','REJECTED') ORDER BY created_at LIMIT 2",
+          columns: ['case_number', 'days_open'],
+          rows: [
+            ['CASE-2026-1001', 21],
+            ['CASE-2026-1004', 17],
+          ],
+          error: null,
+        },
+      ],
+      followUps: ['How many cases are open in each category right now?'],
+    };
+  }
   return {
     answer:
       'Open and closed cases by category:\n\n| Category | Open | Closed | Median days to close |\n|---|---|---|---|\n| GENERAL_ENQUIRY | 3 | 1 | 1.2 |\n| PERSONAL_DETAILS_CHANGE | 1 | 2 | 5.6 |\n| TRANSACTION_DISPUTE | 4 | 8 | 4.2 |\n\nDisputes are the bulk of the work: 12 of 19 cases, closing in about 4 days.',

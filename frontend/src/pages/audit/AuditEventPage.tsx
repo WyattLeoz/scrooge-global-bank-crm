@@ -65,6 +65,7 @@ export function AuditEventPage() {
     ['Case', id(e.caseId ?? null)],
     ['Correlation ID', id(e.correlationId)],
   ];
+  const details = Object.entries(e.details ?? {});
 
   return (
     <>
@@ -85,6 +86,19 @@ export function AuditEventPage() {
             ))}
           </dl>
         </Card>
+        {details.length > 0 && (
+          <Card>
+            <h2 className="border-b border-line px-5 py-3 text-sm font-semibold text-ink">Details</h2>
+            <dl className="divide-y divide-line-subtle">
+              {details.map(([label, value]) => (
+                <div key={label} className="flex items-center justify-between gap-4 px-5 py-3 text-[13px]">
+                  <dt className="shrink-0 text-ink-secondary">{label}</dt>
+                  <dd className="min-w-0 break-all text-right font-mono text-xs text-ink">{String(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          </Card>
+        )}
         {isClientRecord && !noRecord && (
           <Card>
             <h2 className="border-b border-line px-5 py-3 text-sm font-semibold text-ink">Client audit log entry</h2>

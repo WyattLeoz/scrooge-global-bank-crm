@@ -161,12 +161,47 @@ class TwoCopies(unittest.TestCase):
             second.job(job)
         self.assertIn("no data yet", str(raised.exception))
 
-    def test_a_question_left_running_by_a_copy_that_stopped_expires(self):
+    def test_a_question_left_running_by_an_earlier_release_with_no_deadline_expires(self):
         converse, _ = scripted()
         second = self.copy(converse)
         self.table.put("job", "orphan", {"status": "running", "steps": [], "at": time.time() - server.JOB_STALE - 1}, 60)
         with self.assertRaises(server.NotFound):
             second.job("orphan")
+
+    def test_a_question_left_by_a_copy_that_stopped_is_reported_failed_once_past_its_deadline(self):
+        converse, _ = scripted()
+        second = self.copy(converse)
+        sent = []
+        second.audit.record = lambda *args, **kwargs: sent.append(args)
+        left = {"status": "running", "owner": "gone:1:abcd", "asker": "local-admin", "steps": [{"kind": "query", "text": "Counting"}]}
+        self.table.put("job", "orphan", {**left, "deadline": time.time() + 60, "at": time.time()}, 60)
+        self.assertEqual(second.job("orphan")[0], 202)  # still within its deadline: the owner may yet answer
+        self.table.put("job", "orphan", {**left, "deadline": time.time() - 1, "at": time.time() - 200}, 60)
+        for _ in range(2):  # reported failed, and stays failed, whichever copy is asked
+            with self.assertRaises(server.Unavailable) as raised:
+                second.job("orphan")
+            self.assertIn("stopped before it finished. Ask again.", str(raised.exception))
+        self.assertEqual(self.table.get("job", "orphan")["status"], "failed")
+        self.assertEqual([(action, actor, outcome, reason) for action, actor, _, outcome, reason, _ in sent],
+                         [("LAKE_QUESTION_ASKED", "local-admin", "FAILED", "COPY_STOPPED")])
+
+    def test_a_question_this_copy_is_still_answering_is_not_taken_for_a_stopped_one(self):
+        release = threading.Event()
+
+        def slow(**request):
+            release.wait(5)
+            return {"output": {"message": {"role": "assistant", "content": [{"text": "Done."}]}}}
+
+        first = self.copy(slow, LAKE_ASK_WAIT="0.1")
+        status, body = first.start("Slow question?", [], asker=("local-admin", "ADMIN"))
+        self.assertEqual(status, 202)
+        kept = self.table.get("job", body["jobId"])
+        self.assertEqual((kept["owner"], kept["asker"]), (first.copy, "local-admin"))
+        self.table.put("job", body["jobId"], {**kept, "deadline": time.time() - 1}, 60)
+        self.assertEqual(first.job(body["jobId"])[0], 202)
+        release.set()
+        first.jobs.get_item(body["jobId"]).result(timeout=5)
+        self.assertEqual(first.job(body["jobId"])[0], 200)
 
 
 if __name__ == "__main__":

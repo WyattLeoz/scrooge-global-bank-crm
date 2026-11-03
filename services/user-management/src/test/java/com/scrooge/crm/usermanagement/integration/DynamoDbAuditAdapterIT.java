@@ -15,6 +15,7 @@ import com.scrooge.crm.usermanagement.domain.audit.AuditPayload;
 import com.scrooge.crm.usermanagement.domain.audit.AuditPort;
 import com.scrooge.crm.usermanagement.domain.audit.AuditReadPort;
 import com.scrooge.crm.usermanagement.domain.audit.AuditReadRecord;
+import com.scrooge.crm.usermanagement.domain.audit.AuditSourceService;
 import com.scrooge.crm.usermanagement.domain.audit.CanonicalAuditEvent;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.infrastructure.config.AuditProperties;
@@ -273,6 +274,39 @@ class DynamoDbAuditAdapterIT {
         assertThat(Arrays.stream(AuditReadRecord.class.getRecordComponents()).map(component -> component.getName()))
                 .doesNotContain("payload", "contentDigest", "deliveryStatus", "retryCount");
         assertThat(storedItem(event.eventId())).containsKeys("payload", "content_digest");
+    }
+
+    @Test
+    void readsALakeEventWithItsDetailsAsTheIngestionLambdaWritesIt() {
+        UUID eventId = UUID.randomUUID();
+        dynamoDb.putItem(put -> put.tableName(TABLE).item(Map.ofEntries(
+                Map.entry("event_id", AttributeValue.fromS(eventId.toString())),
+                Map.entry("schema_version", AttributeValue.fromN("1")),
+                Map.entry("idempotency_key", AttributeValue.fromS("lake-question:abc123")),
+                Map.entry("source_service", AttributeValue.fromS("LAKE_EXPORTER")),
+                Map.entry("legal_entity_id", AttributeValue.fromS("sg")),
+                Map.entry("action", AttributeValue.fromS("LAKE_QUESTION_ASKED")),
+                Map.entry("outcome", AttributeValue.fromS("SUCCEEDED")),
+                Map.entry("actor_id", AttributeValue.fromS(UUID.randomUUID().toString())),
+                Map.entry("occurred_at", AttributeValue.fromS("2026-11-03T02:00:00.000000000Z")),
+                Map.entry("audit_list_partition", AttributeValue.fromS("ALL")),
+                Map.entry("audit_list_sort", AttributeValue.fromS("2026-11-03T02:00:00.000000000Z#" + eventId)),
+                Map.entry("correlation_id", AttributeValue.fromS("abc123")),
+                Map.entry("payload_kind", AttributeValue.fromS("NONE")),
+                Map.entry("content_digest", AttributeValue.fromS("0".repeat(64))),
+                Map.entry("details", AttributeValue.fromM(Map.of(
+                        "answerId", AttributeValue.fromS("abc123"),
+                        "tables", AttributeValue.fromS("cases,clients"),
+                        "rows", AttributeValue.fromN("14"),
+                        "cached", AttributeValue.fromBool(false)))))));
+
+        AuditReadRecord record = auditReadPort.findById(eventId).orElseThrow();
+
+        assertThat(record.sourceService()).isEqualTo(AuditSourceService.LAKE_EXPORTER);
+        assertThat(record.action()).isEqualTo("LAKE_QUESTION_ASKED");
+        assertThat(record.details()).containsExactly(
+                Map.entry("answerId", "abc123"), Map.entry("cached", false), Map.entry("rows", 14L),
+                Map.entry("tables", "cases,clients"));
     }
 
     @Test

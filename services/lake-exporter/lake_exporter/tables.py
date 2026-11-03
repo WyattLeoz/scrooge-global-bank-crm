@@ -17,6 +17,7 @@ from .pseudonym import Pseudonymizer, age_band, postal_sector
 USER_MANAGEMENT = "user_management"
 CLIENT_MANAGEMENT = "client_management"
 CASES = "client_request_case_management"
+OUTREACH = "engagement_outreach"
 
 TIMESTAMP = pa.timestamp("us", tz="UTC")
 MONEY = pa.decimal128(19, 4)
@@ -152,7 +153,8 @@ TABLES = [
                 ("verification_status", pa.string()), ("created_at", TIMESTAMP), ("updated_at", TIMESTAMP),
                 ("verified_at", TIMESTAMP), ("deleted_at", TIMESTAMP)),
         _clients, "Clients without names or contact details: age band and postal sector instead. Gender, age band or "
-                  "postal sector is blank where fewer than 5 clients share the combination."),
+                  "postal sector is blank where fewer than 5 clients share the combination. Deleted clients are left out, "
+                  "with their accounts and transactions; their cases stay, with no client."),
     LakeTable("accounts", CLIENT_MANAGEMENT,
         {"client_management.bank_account": ("account_id", "client_id", "account_type", "account_status", "opening_date",
                                             "initial_deposit", "currency", "branch_id", "created_at", "deleted_at")},
@@ -262,6 +264,30 @@ TABLES.append(LakeTable("reply_drafts", CASES,
     key=("draft",),
     changed="SELECT id, case_id, agent_id, generated_by, model, fallback, warning_count, drafted_at, reply_message_id, sent_at, "
             "changed_percent FROM client_request.reply_draft_use WHERE drafted_at > %(since)s OR sent_at > %(since)s ORDER BY id"))
+
+def _outreach_attempts(row, ctx):
+    return {"attempt": ctx.tokens.token("outreach-attempt", row["attempt_id"]), "client": ctx.tokens.token("client", row["client_id"]),
+            "agent": ctx.agent(row["agent_id"]), "legal_entity_id": row["legal_entity_id"], "direction": row["direction"],
+            "channel": row["channel"], "purpose": row["purpose"], "outcome": row["outcome"], "occurred_at": row["occurred_at"]}
+
+
+# Contact attempts Agents logged in Engagement & Outreach: how and when a client was contacted and how it went, never
+# the notes, call length or callback time.
+TABLES.append(LakeTable("outreach_attempts", OUTREACH,
+    {"engagement_outreach.contact_attempt": ("attempt_id", "client_id", "agent_id", "legal_entity_id", "direction", "channel",
+                                             "purpose", "outcome", "occurred_at", "recorded_at")},
+    # recorded_at is read only to find the attempts logged since the last run; the lake does not keep it.
+    "SELECT attempt_id, client_id, agent_id, legal_entity_id, direction, channel, purpose, outcome, occurred_at, recorded_at "
+    "FROM engagement_outreach.contact_attempt ORDER BY attempt_id",
+    _schema(("attempt", pa.string()), ("client", pa.string()), ("agent", pa.string()), ("legal_entity_id", pa.string()),
+            ("direction", pa.string()), ("channel", pa.string()), ("purpose", pa.string()), ("outcome", pa.string()),
+            ("occurred_at", TIMESTAMP)),
+    _outreach_attempts, "Each contact attempt an Agent logged with a client: direction (OUTBOUND or INBOUND), channel, "
+                        "purpose and outcome, and when it happened, never the notes or call length.",
+    # An attempt is written once, when it is logged (recorded_at), and never changed.
+    key=("attempt",),
+    changed="SELECT attempt_id, client_id, agent_id, legal_entity_id, direction, channel, purpose, outcome, occurred_at, recorded_at "
+            "FROM engagement_outreach.contact_attempt WHERE recorded_at > %(since)s ORDER BY attempt_id"))
 
 READER_ROLE = "crm_lake_reader"
 

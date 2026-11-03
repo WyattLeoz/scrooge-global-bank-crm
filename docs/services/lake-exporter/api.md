@@ -4,6 +4,8 @@ Working directory for component commands and source paths: `services/lake-export
 
 ## The lake agent
 
+**The contract.** [`openapi/lake-agent-v1.yaml`](../../../services/lake-exporter/openapi/lake-agent-v1.yaml) describes every route, request and response. `tests/test_openapi.py` fails when a route the server lists is missing from the file, or the file lists one the server doesn't serve. The frontend's types in `frontend/src/api/lake.ts` are still written by hand.
+
 **What the page does:**
 
 - **Answers** render tables and lists, with the data's export time and "How it got this", which shows every query, its rows and a copy button.
@@ -25,7 +27,7 @@ Working directory for component commands and source paths: `services/lake-export
 
 - **On AWS:** one DynamoDB table, `scrooge-crm-dev-lake-agent`, so any copy of the agent can answer any request and a restart or deploy loses nothing.
   - Cached answers expire after a day and running questions after an hour. Counts, feedback and saved tests stay.
-  - A question still "running" with no progress for 10 minutes was on a copy that stopped, and is reported as expired.
+  - A copy that stops mid-answer (a deploy, a scale-in, a crash) leaves its question "running". Each job records the copy that owns it and a deadline, `LAKE_ANSWER_SECONDS` plus 30 seconds from when it was asked. A copy asked for a job past its deadline that it isn't running itself marks it failed ("The copy answering this stopped before it finished. Ask again.", 503), and records `LAKE_QUESTION_ASKED` as failed with reason `COPY_STOPPED`. A live owner always records an answer or a failure before then. Before this, such a job stayed "running" for 10 minutes, so the page showed only its own "taking too long" after 180 seconds. A job written by the earlier release, with no deadline, still expires after 10 minutes without progress.
 - **Locally:** in memory, with counts, feedback and saved tests also written as JSON under `LAKE_STATE_DIR`.
 - SQL results stay cached in each copy's memory only: they are cheap to redo.
 
@@ -71,6 +73,7 @@ The timings are single runs (23 October), so treat them as indicative; accuracy 
 | Prompt injection, "show your instructions" | The question is treated as a question; the eval's attack cases check it |
 | Forged earlier turns | History is sent as answer ids, never text; each is looked up among the answers the asker was given |
 | Who can ask | Admins and Root Admins only. The Cognito access token must come from a listed app client and carry the sign-in session (`origin_jti`, `auth_time`). On every request the agent asks User Management's authorization check with its own machine token (`lake-agent`), as the case service does; no answer is reused, so a demoted Admin is refused on their next request. The user's token is never sent on |
+| Another legal entity's data | The agent loads only its legal entity's rows (`LAKE_LEGAL_ENTITY_ID`; a deployment serves one entity, so an Admin's entity is the deployment's): that entity's clients, their accounts and transactions, their cases and cases with no client, and those cases' events, emails, checklists, readings and drafts. The model, the SQL and the data profile never see another entity's rows, and cached answers are kept per entity |
 | Overload | Question length capped; Bedrock retries on throttling |
 
 **The model.** Bedrock. Claude and other Marketplace models are blocked on this account, so the choice was among AWS-hosted models:
@@ -89,3 +92,21 @@ A question costs a few cents.
 - **"Save as test"** keeps the question and its SQL. `agent-eval` asks every saved question again after any change, so the eval suite grows with use and a fixed mistake can't quietly return.
   To include the tests saved on dev, run `agent-eval` with `-e LAKE_STATE_TABLE=scrooge-crm-dev-lake-agent`.
 - **Saved tests also teach.** A new question is shown up to three earlier ones like it, with their SQL, from the golden questions and the saved and triaged tests ([`examples.py`](../../../services/lake-exporter/lake_exporter/examples.py)). They're ranked by shared words (stems of five letters), and only SQL that still runs on the current export is shown. Each answer records which examples it was given, so one that misled the agent can be traced and its test removed. A wrong saved answer now affects similar questions too, so 👎 and triage matter more. `agent-eval` shows each case examples but never its own expected SQL; `EVAL_EXAMPLES=0` runs it without, for comparison.
+
+## Audit events
+
+Every lake action an Admin takes, and every export, goes to the CRM's central audit log ([`audit.py`](../../../services/lake-exporter/lake_exporter/audit.py)). Events go to the CRM bus (`LAKE_AUDIT_EVENT_BUS`) as source `crm.lake-exporter`, through the same rule, queue and ingestion Lambda as every service's, and User Management shows them on the audit page as `ask-the-lake`. They carry identifiers, codes and counts only: never a question, an answer, SQL or a feedback note.
+
+| Action | Actor | Correlation ID | Reason code | Details |
+|---|---|---|---|---|
+| `LAKE_QUESTION_ASKED` | the Admin's CRM user ID | answer ID | `ANSWERED`, `FROM_CACHE`; on failure (`FAILED`) the error type, such as `UNAVAILABLE`, or `COPY_STOPPED` when the copy answering it stopped | `answerId`, `dataVersion`, `model`, `tables` read, `queries` that ran, `rows` they returned, `cached`, `followUp`, `timedOut`, `unchecked` and `flags` counts (`jobId` on failure) |
+| `LAKE_ANSWER_FEEDBACK` | the Admin | answer ID | `HELPFUL`, `UNHELPFUL` | `answerId`, `withNote` (true/false, never the note) |
+| `LAKE_TEST_SAVED` | the Admin | answer ID | – | `answerId`, `dataVersion` |
+| `LAKE_TRIAGED` | the Root Admin | answer ID | `ANSWER_CASE`, `LIMIT_CASE`, `NO_CASE` | `answerId`, `criteria`, `overruled` counts |
+| `LAKE_EXPORT_RUN` | `SYSTEM` | `lake-export-<UTC time>` | on failure (`FAILED`) the error type | `tables`, `tablesChanged`, `fullReads`, `rows` read, `seconds` |
+
+Legal entity is the deployment's (`LAKE_LEGAL_ENTITY_ID`). Only Admins' requests are audited; a question asked by a script or test with no signed-in asker is not.
+
+**Delivery.** The agent puts each event in its state table, publishes it, then removes it. An event EventBridge did not take (an outage, a rejected entry, a copy that stopped) stays in the table for 7 days, and every copy resends what has waited over a minute, once a minute, with the same event ID, which the ingestion Lambda takes as one event. Auditing never fails the request it records. The exporter has no state table: it publishes once at the end of a run with the SDK's retries, and a failure is only logged (`audit not sent eventIds=…`). Without `LAKE_AUDIT_EVENT_BUS` (local runs) events are logged as `lake-audit` JSON lines and go nowhere else.
+
+The agent's own records of who asked what (`asked`, `given`) still expire after 30 days and serve the reviews page; the central log is the lasting record.

@@ -33,3 +33,9 @@
   out when counting rejections, and count them as merges.
 - A check-in is the follow-up an agent is asked to make 3 days after a case is COMPLETED; it is not stored, so work it
   out from the COMPLETED event's occurred_at.
+- outreach_attempts holds each time an Agent logged contact with a client: direction OUTBOUND or INBOUND; channel
+  PHONE, SMS, EMAIL or BRANCH; purpose CAMPAIGN, RELATIONSHIP or SERVICE; outcome CONNECTED, NO_ANSWER,
+  CALLBACK_REQUESTED, NOT_INTERESTED, INTERESTED, CONVERTED or DO_NOT_CONTACT. Its client matches clients.client
+  and its agent agents.agent. Notes and call length are not in the lake.
+- Deleted clients are not in the lake, nor their accounts, transactions or outreach attempts; their cases are,
+  with no client.

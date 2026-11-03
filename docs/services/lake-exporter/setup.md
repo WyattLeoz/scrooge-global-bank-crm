@@ -51,14 +51,14 @@ docker run --rm --env-file /tmp/aws.env -v "$PWD/services/lake-exporter/.lake-lo
 
 | Variable | Use |
 |---|---|
-| `LAKE_DB_HOST`, `LAKE_DB_PORT`, `LAKE_DB_USER`, `LAKE_DB_PASSWORD`, `LAKE_DB_SSLMODE` | The read-only exporter login (`require` TLS by default; dev sets `verify-full` against the RDS root certificates in the image) |
+| `LAKE_DB_HOST`, `LAKE_DB_PORT`, `LAKE_DB_USER`, `LAKE_DB_PASSWORD`, `LAKE_DB_SSLMODE` | The read-only exporter login (`require` TLS by default; dev sets `verify-full` against the RDS root certificates in the image). On dev the host is Aurora's reader endpoint |
 | `LAKE_TOKEN_KEY` | At least 32 characters; on dev it lives in Secrets Manager. Changing it changes every token |
 | `LAKE_FULL_REFRESH_HOURS` | How often the big tables are read whole (24); between those runs only changed rows are read |
 | `LAKE_MIN_GROUP` | Fewest clients that may share a gender, age band and postal sector (default 5) |
 | `LAKE_DIR` | Local catalog and data folder (default `lake-data`) |
 | `LAKE_TABLE_BUCKET_ARN` | Use this S3 Tables bucket, signing requests with the task's AWS role (dev) |
 | `LAKE_CATALOG_URI`, `LAKE_CATALOG_WAREHOUSE`, `LAKE_CATALOG_TOKEN` | Or any other Iceberg REST catalog that takes a token |
-| `LAKE_READER_SECRET_ARN`, `LAKE_TOKEN_KEY_SECRET_ARN`, `DB_HOST`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` | `setup`: the secrets it fills and the Aurora administrator it uses |
+| `LAKE_READER_SECRET_ARN`, `LAKE_TOKEN_KEY_SECRET_ARN`, `DB_HOST`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` | `setup`: the secrets it fills and the Aurora administrator it uses; `DB_HOST` is the writer endpoint, since setup creates the login |
 | `VERIFY_DB_*` | `verify`: a login that can read everything, to look for personal details in the lake |
 | `PORT`, `LAKE_AGENT_MODEL`, `LAKE_ASK_WAIT`, `LAKE_AGENT_WORKERS`, `LAKE_STATE_TABLE`, `LAKE_STATE_DIR`, `LAKE_GLOSSARY_FILE`, `LAKE_AGENT_KEEP_REASONING`, `LAKE_ANSWER_SECONDS` | `serve`: port (8090), model, seconds before a job id is returned (20), parallel questions (4), the DynamoDB table for what the agent keeps (or, without one, the local folder), an alternative glossary, and `1` to send the model its earlier reasoning again on later calls; by default it is left out, which halved input tokens (`agent-eval` reads it too), and the seconds within which every answer comes back (150; the page gives up at 180) |
 | `EVAL_RUNS`, `EVAL_ONLY`, `EVAL_WORKERS`, `EVAL_EXAMPLES`, `EVAL_REPORT_DIR`, `LAKE_JUDGE_MODEL` | `agent-eval`: runs per case (2), only cases whose key starts with this (e.g. `possible-`), questions asked at once (4), whether cases are shown similar earlier questions (1; `0` for without), and where to save answers; `agent-rubric`: the judge model (Nova Pro) |

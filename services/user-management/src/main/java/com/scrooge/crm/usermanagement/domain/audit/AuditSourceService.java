@@ -10,14 +10,16 @@ public enum AuditSourceService {
     CLIENT_MANAGEMENT,
     ACCOUNT_MANAGEMENT,
     CLIENT_REQUEST_CASE_MANAGEMENT,
-    ENGAGEMENT_OUTREACH;
+    ENGAGEMENT_OUTREACH,
+    /** The lake exporter and its Ask the lake agent: questions, feedback, saved tests, triage and export runs. */
+    LAKE_EXPORTER;
 
     public static AuditSourceService from(CallingService caller) {
         return switch (caller) {
             case OUTREACH_SERVICE -> ENGAGEMENT_OUTREACH;
             case CLIENT_SERVICE -> CLIENT_MANAGEMENT;
             case ACCOUNT_SERVICE -> ACCOUNT_MANAGEMENT;
-            // Case Desk audits through EventBridge, and the lake agent writes no audit.
+            // Case Desk and the lake agent audit through EventBridge, never through this endpoint.
             case TRANSACTION_SERVICE, CASE_SERVICE, LAKE_AGENT -> throw new ProblemException(Problem.FORBIDDEN);
         };
     }

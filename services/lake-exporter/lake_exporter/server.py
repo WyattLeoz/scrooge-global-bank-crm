@@ -47,7 +47,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import agent, examples, golden, lake, online, state
+from . import agent, audit, examples, golden, lake, online, state
 from .examples import normalise
 
 PREFIX = "/api/v1/lake"
@@ -65,7 +65,9 @@ STARTERS = [
 ANSWER_TTL = 24 * 3600  # a cached answer; a new export retires it sooner
 REMEMBERED_TTL = 30 * 24 * 3600  # what feedback, "Save as test" and the nightly judge need from an answer, and who asked
 JOB_TTL = 3600
-JOB_STALE = 600  # a running question with no progress for this long was on a copy that stopped
+JOB_STALE = 600  # a job recorded without a deadline (by an earlier release) and no progress for this long is gone
+JOB_GRACE = 30  # after its deadline, a job still running on no copy that holds it was on a copy that stopped
+STOPPED = "The copy answering this stopped before it finished. Ask again."
 
 
 class Lru(OrderedDict):
@@ -101,10 +103,14 @@ def tidiest(current, new):
 
 
 class Lake:
-    """The lake's tables in memory, reloaded when a newer export appears (checked at most once a minute)."""
+    """The lake's tables in memory, as this deployment's legal entity may see them (lake.for_entity), reloaded when a
+    newer export appears (checked at most once a minute)."""
 
     def __init__(self, env):
         self.env = env
+        # Admins see their legal entity's rows only. A deployment serves one entity, so an Admin's entity is the
+        # deployment's (as User Management records it on their audit events).
+        self.entity = env.get("LAKE_LEGAL_ENTITY_ID", "sg")
         self.lock = threading.Lock()
         self.tables, self.version, self.marker, self.checked = {}, "", None, float("-inf")
         self.profile = ""  # what the agent is told the data looks like, rebuilt with each export
@@ -126,7 +132,7 @@ class Lake:
                 catalog = self.catalog = self.catalog or lake.open_catalog(self.env)
                 marker = lake.export_marker(catalog)
                 if force or marker != self.marker:
-                    tables = lake.load_tables(catalog)
+                    tables = lake.for_entity(lake.load_tables(catalog), self.entity)
                     self.tables, self.marker = tables, marker
                     loaded = agent.engine_from(tables)
                     self.version, self.profile = agent.freshness(loaded), agent.data_profile(loaded)
@@ -152,6 +158,7 @@ class App:
         self.converse = converse or agent.bedrock(env.get("AWS_REGION", "ap-southeast-1"))
         self.lake = Lake(env)
         self.state = state.open_state(env)
+        self.audit = audit.Audit(env, self.state)
         self.sql = Lru(2000)  # data version + SQL -> rows, for this copy only
         self.example_runs = Lru(500)  # data version + an example's SQL -> whether it still runs
         self.listed = {}  # kind -> (when read, its records): suggestions read counts and tests at most every 30 s
@@ -159,6 +166,7 @@ class App:
         # Answers can take a minute; CloudFront gives an origin 30 seconds. Long ones finish in the
         # background and the page fetches them by job id, from whichever copy it reaches.
         self.jobs = Lru(500)  # job id -> future, for jobs this copy is running
+        self.copy = f"{socket.gethostname()}:{os.getpid()}:{secrets.token_hex(4)}"  # which copy owns a job, for the log
         self.pool = ThreadPoolExecutor(max_workers=int(env.get("LAKE_AGENT_WORKERS", "4")))
         self.wait = float(env.get("LAKE_ASK_WAIT", "20"))
 
@@ -166,8 +174,11 @@ class App:
         """Answer within the wait if possible; otherwise a job id to fetch it with later, and its steps so far.
         `wait` (seconds, up to LAKE_ASK_WAIT) lets the page come back quickly to show progress."""
         job = secrets.token_urlsafe(12)
-        self.state.put("job", job, {"status": "running", "steps": [], "at": time.time()}, JOB_TTL)
-        future = self.pool.submit(self.run_job, job, question, history, asker)
+        # The copy answers within self.deadline, so a job still running well after it was on a copy that stopped.
+        running = {"status": "running", "owner": self.copy, "deadline": time.time() + self.deadline + JOB_GRACE,
+                   "asker": asker[0] if asker else None}
+        self.state.put("job", job, {**running, "steps": [], "at": time.time()}, JOB_TTL)
+        future = self.pool.submit(self.run_job, job, question, history, asker, running)
         self.jobs.put(job, future)
         timeout = self.wait if wait is None else max(0.0, min(float(wait), self.wait))
         try:
@@ -175,18 +186,21 @@ class App:
         except FutureTimeout:
             return self.job(job)
 
-    def run_job(self, job, question, history, asker=None):
+    def run_job(self, job, question, history, asker=None, running=None):
         """Answers and records how it went, so another copy can report it."""
         steps = []
+        running = running or {"status": "running"}
 
         def step(item):
             steps.append(item)
-            self.state.put("job", job, {"status": "running", "steps": steps, "at": time.time()}, JOB_TTL)
+            self.state.put("job", job, {**running, "steps": steps, "at": time.time()}, JOB_TTL)
 
         try:
             result = self.ask(question, history, step, asker)
         except Exception as error:
             known = isinstance(error, (BadRequest, NotFound, Unavailable))
+            if asker:
+                self.audit.record("LAKE_QUESTION_ASKED", asker[0], job, "FAILED", audit.reason(error), {"jobId": job})
             self.state.put("job", job, {"status": "failed", "error": type(error).__name__ if known else "Unavailable",
                                         "title": str(error) if known else "The lake agent could not answer. Try again shortly."}, JOB_TTL)
             raise
@@ -203,8 +217,16 @@ class App:
         if future is not None and future.done():
             return 200, future.result()
         found = self.state.get("job", job)
-        if found is None or (found["status"] == "running" and time.time() - found["at"] > JOB_STALE):
+        if found is None or ("deadline" not in found and found["status"] == "running" and time.time() - found["at"] > JOB_STALE):
             raise NotFound("That question has expired; ask again.")
+        if found["status"] == "running" and future is None and time.time() > found["deadline"]:
+            # Past its deadline and not running here: the copy that owned it stopped (a deploy, a scale-in, a crash),
+            # since a live one would have recorded an answer or a failure by now. Say so once, for every copy.
+            print(f"job orphaned owner={found.get('owner', 'unknown')}", flush=True)
+            if asker := found.get("asker"):
+                self.audit.record("LAKE_QUESTION_ASKED", asker, job, "FAILED", "COPY_STOPPED", {"jobId": job})
+            found = {"status": "failed", "error": "Unavailable", "title": STOPPED}
+            self.state.put("job", job, found, JOB_TTL)
         if found["status"] == "running":
             return 202, {"jobId": job, "status": "running", "steps": found["steps"]}
         if found["status"] == "failed":
@@ -250,7 +272,7 @@ class App:
         version = self.lake.version
         if not self.lake.tables:
             raise Unavailable("The lake has no data yet: the first export runs within 15 minutes of starting.")
-        key = hashlib.sha256(json.dumps([normalise(question), version, self.model]).encode()).hexdigest()
+        key = hashlib.sha256(json.dumps([normalise(question), version, self.model, self.lake.entity]).encode()).hexdigest()
         cached = None if history else self.state.get("answer", key)
         if cached:
             result = dict(cached, cached=True)
@@ -300,10 +322,22 @@ class App:
                 "cached": result["cached"]}, REMEMBERED_TTL)
             # Looked up directly when a follow-up names this answer as history.
             self.state.put("given", f"{result['id']}#{asker[0]}", {"question": question}, REMEMBERED_TTL)
+            self.audit_question(asker, result, bool(history))
         counted = self.state.get("count", normalise(question))
         self.state.add("count", normalise(question), {"question": tidiest(counted and counted["question"], question)})
         self.listed.pop("count", None)
         return result
+
+    def audit_question(self, asker, result, follow_up):
+        """Who was given which answer, on which data, from which tables: never the question, answer or SQL."""
+        ran = [q for q in result["queries"] if not q["error"]]
+        tables = sorted({name for q in ran for name in agent.tables_in(q["sql"])})
+        self.audit.record("LAKE_QUESTION_ASKED", asker[0], result["id"], reason_code="FROM_CACHE" if result["cached"] else "ANSWERED",
+                          details={"answerId": result["id"], "dataVersion": result["dataAsOf"], "model": result["model"],
+                                   "tables": ",".join(tables) or None, "queries": len(ran), "rows": sum(len(q["rows"]) for q in ran),
+                                   "cached": bool(result["cached"]), "followUp": follow_up,
+                                   "timedOut": bool(result.get("timedOut")), "unchecked": len(result.get("unchecked") or []),
+                                   "flags": len(result.get("flags") or [])})
 
     def examples_for(self, question, duck, version):
         """Earlier questions like this one with SQL that still runs on this export (examples.similar)."""
@@ -366,6 +400,8 @@ class App:
         self.state.put("feedback", f"{at.isoformat()}#{answer_id}", {
             "id": answer_id, "question": saved["question"], "helpful": bool(helpful), "note": (note or "")[:1000],
             "by": who, "at": at, "answer": saved["answer"], "sql": saved["sql"]})
+        self.audit.record("LAKE_ANSWER_FEEDBACK", who, answer_id, reason_code="HELPFUL" if helpful else "UNHELPFUL",
+                          details={"answerId": answer_id, "withNote": bool((note or "").strip())})
 
     def save_test(self, answer_id, who):
         saved = self.state.get("remembered", answer_id)
@@ -377,6 +413,7 @@ class App:
         self.state.put("test", normalise(saved["question"]), {"question": saved["question"], "sql": saved["goodSql"][-1], "by": who,
                                                               "at": datetime.now(timezone.utc), "dataAsOf": saved["dataAsOf"]})
         self.listed.pop("test", None)
+        self.audit.record("LAKE_TEST_SAVED", who, answer_id, details={"answerId": answer_id, "dataVersion": saved["dataAsOf"]})
 
     def reviews(self, asker, by=None):
         """Answers given in the last 30 days, newest first, with how each went. An Admin sees the ones they
@@ -489,6 +526,8 @@ class App:
                   "labels": [{"criterion": c["name"], "judge": c["met"], "met": c["met"] != (c["name"] in overruled)}
                              for c in verdict["criteria"]]}
         self.state.put("triage", answer_id, record)
+        self.audit.record("LAKE_TRIAGED", who, answer_id, reason_code={"answer": "ANSWER_CASE", "limit": "LIMIT_CASE"}.get(test, "NO_CASE"),
+                          details={"answerId": answer_id, "criteria": len(names), "overruled": len(record["overruled"])})
         return record
 
 
@@ -786,6 +825,8 @@ def serve(env, converse=None):
     app = App(env, converse)
     port = int(env.get("PORT", "8090"))
     server = ThreadingHTTPServer(("0.0.0.0", port), handler(app))
+    # Audit events EventBridge did not take at the time are sent again every minute.
+    threading.Thread(target=app.audit.sweep_forever, name="lake-audit-resend", daemon=True).start()
     if env.get("TLS_PORT"):
         secure = TLSServer(("0.0.0.0", int(env["TLS_PORT"])), handler(app), tls_context())
         threading.Thread(target=secure.serve_forever, name="lake-agent-tls", daemon=True).start()

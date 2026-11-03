@@ -81,6 +81,24 @@ def envelope(**overrides):
     }
 
 
+def lake_envelope(**overrides):
+    detail = {
+        "schemaVersion": 1,
+        "eventId": "6f0c1d1e-3b8a-4f57-9a43-0c2e7d1b5a90",
+        "idempotencyKey": "lake-question:abc123",
+        "legalEntityId": "sg",
+        "correlationId": "abc123",
+        "actorId": "3f2b8c1e-7a44-4c1d-9e0f-1a2b3c4d5e6f",
+        "action": "LAKE_QUESTION_ASKED",
+        "outcome": "SUCCEEDED",
+        "occurredAt": "2026-11-03T02:00:00Z",
+        "details": {"answerId": "abc123", "dataVersion": "2026-11-03T01:45:00Z", "tables": "cases,clients",
+                    "queries": 2, "rows": 14, "cached": False},
+    }
+    detail.update(overrides)
+    return {"detail-type": "CRM Audit Event", "source": "crm.lake-exporter", "detail": detail}
+
+
 class HandlerTest(unittest.TestCase):
     def setUp(self):
         self.table = FakeTable()
@@ -176,6 +194,45 @@ class HandlerTest(unittest.TestCase):
         self.table.items[item["event_id"]] = legacy
         handler._append(item)
         self.assertEqual(legacy, self.table.items[item["event_id"]])
+
+    def test_accepts_the_lake_with_its_details(self):
+        message = lake_envelope()
+        result = handler.handler({"Records": [{"messageId": "one", "body": json.dumps(message)}]}, None)
+
+        self.assertEqual({"batchItemFailures": []}, result)
+        item = next(iter(self.table.items.values()))
+        self.assertEqual("LAKE_EXPORTER", item["source_service"])
+        self.assertEqual("LAKE_QUESTION_ASKED", item["action"])
+        self.assertEqual(message["detail"]["details"], item["details"])
+        self.assertNotIn("source_resource_partition", item)
+
+    def test_details_are_covered_by_the_digest(self):
+        message = lake_envelope()
+        item = handler._item_from(message)
+        message["detail"]["contentDigest"] = item["content_digest"]
+        self.assertEqual(item, handler._item_from(message))
+        message["detail"]["details"]["rows"] = 99
+        with self.assertRaises(ValueError):
+            handler._item_from(message)
+
+    def test_an_event_without_details_keeps_the_digest_it_had_before_details_existed(self):
+        item = handler._item_from(envelope())
+        self.assertNotIn("details", item)
+        self.assertEqual("e70bd00c80ca649e3440f4a4b73618308e1887f8af2183f498dd5e0d98a77623", item["content_digest"])
+
+    def test_details_cannot_carry_a_sentence(self):
+        for details in (
+            {"question": "How many cases are open?"},
+            {"note": "client called twice"},
+            {"Rows": 3},
+            {"rows": -1},
+            {"rows": 1.5},
+            {"tables": ["cases"]},
+            {},
+            {f"k{n}": n for n in range(13)},
+        ):
+            with self.subTest(details=details), self.assertRaises(ValueError):
+                handler._item_from(lake_envelope(details=details))
 
     def test_rejects_payload_fields_without_retrying_valid_siblings(self):
         unsafe = envelope(payload={"message": "customer content"})

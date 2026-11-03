@@ -275,6 +275,11 @@ run "lake_is_opt_in" {
 
 run "lake_exports_on_a_schedule_once_started" {
   command = plan
+  override_resource {
+    target          = module.aurora.aws_rds_cluster.main
+    override_during = plan
+    values          = { endpoint = "writer.example", reader_endpoint = "reader.example", master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:rds", kms_key_id = "k", secret_status = "active" }] }
+  }
   variables {
     enable_lake     = true
     start_services  = true
@@ -306,6 +311,18 @@ run "lake_exports_on_a_schedule_once_started" {
   assert {
     condition     = aws_scheduler_schedule.lake_judge["enabled"].state == "ENABLED" && aws_scheduler_schedule.lake_judge["enabled"].schedule_expression == "cron(0 2 * * ? *)" && aws_scheduler_schedule.lake_judge["enabled"].schedule_expression_timezone == "Asia/Singapore"
     error_message = "A started environment with the lake runs the online judge at 2am Singapore time."
+  }
+  assert {
+    condition     = local.lake_audit_environment == [{ name = "LAKE_AUDIT_EVENT_BUS", value = "scrooge-crm-dev-events" }, { name = "LAKE_LEGAL_ENTITY_ID", value = "sg" }]
+    error_message = "The lake agent and the exporter send their audit events to the CRM bus, for the deployment's legal entity."
+  }
+  assert {
+    condition     = local.lake_audit_statement.Action == ["events:PutEvents"] && local.lake_audit_statement.Condition.StringEquals["events:source"] == "crm.lake-exporter" && local.lake_audit_statement.Condition.StringEquals["events:detail-type"] == "CRM Audit Event"
+    error_message = "The lake may put only audit events on the bus, and only as crm.lake-exporter."
+  }
+  assert {
+    condition     = local.lake_database_hosts == { setup = "writer.example", export = "reader.example" }
+    error_message = "The scheduled export reads from the Aurora reader endpoint; the setup task, which makes the login, uses the writer."
   }
 }
 

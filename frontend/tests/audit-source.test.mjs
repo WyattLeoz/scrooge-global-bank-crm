@@ -9,6 +9,7 @@ for (const [source, label] of Object.entries({
   CLIENT_MANAGEMENT: 'client-management',
   ACCOUNT_MANAGEMENT: 'account-management',
   ENGAGEMENT_OUTREACH: 'engagement-outreach',
+  LAKE_EXPORTER: 'ask-the-lake',
 })) {
   test(`shared audit service chip labels ${source}`, () => {
     const html = renderToStaticMarkup(createElement(ServiceChip, { service: source }));

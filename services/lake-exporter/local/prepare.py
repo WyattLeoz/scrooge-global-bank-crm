@@ -1,6 +1,6 @@
 """Source databases for a local lake run, built the way dev builds them. Local only: run.sh calls it.
 
-  provision  create the three service databases and their logins (scripts/db/provision.py)
+  provision  create the four service databases and their logins (scripts/db/provision.py)
   seed       demo staff, clients, accounts, transactions and cases (scripts/db/seed_demo.py), a few
              weeks of case history, and the exporter's read-only login with its column grants
   change     what happens between two exports: a new transaction and a case closed
@@ -23,7 +23,7 @@ from lake_exporter.tables import READER_ROLE  # noqa: E402
 
 STATE = Path("/state")
 SERVICES = {"user_management": "user_management", "client_management": "client_management",
-            "client_request_case_management": "client_request"}
+            "client_request_case_management": "client_request", "engagement_outreach": "engagement_outreach"}
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
 # Four Agents and one Admin. Agent 4 has not signed in yet, so has no Cognito subject and no cases.
 STAFF = [(uuid.uuid5(seed_demo.NAMESPACE, f"local-staff-{n}"), f"local-sub-{n}" if n != 4 else None, "AGENT" if n else "ADMIN")
@@ -61,11 +61,35 @@ def seed():
                 (crm_id, sub, f"Staff{str(crm_id)[:4]}", f"staff-{crm_id}@example.com", f"staff-{crm_id}@example.com", role))
     agents = [(str(crm_id), sub) for crm_id, sub, role in STAFF if role == "AGENT"]
     with seed_demo.connect("client_management") as connection:
-        print(f"Demo clients for {seed_demo.seed(connection, [a for a, _ in agents], 'sg', NOW)} Agents")
+        # Throwaway NRIC keys: the lake never reads NRICs, and the seed now stores them as Client Management does.
+        keys = seed_demo.NricKeys(os.urandom(32), os.urandom(32), "local-v1")
+        added, _, _ = seed_demo.seed(connection, [a for a, _ in agents], 'sg', NOW, keys)
+        print(f"Demo clients: {added}")
     with seed_demo.connect("client_request_case_management") as connection:
         print(f"Demo cases: {seed_demo.seed_cases(connection, agents, NOW)}")
         history(connection)
+    outreach()
     reader_login()
+
+
+def outreach():
+    """A few weeks of contact attempts with the demo clients, as Agents log them on the Follow-ups board."""
+    rng = random.Random(11)
+    with seed_demo.connect("client_management") as connection:
+        clients = connection.execute("SELECT client_id, owning_agent_id FROM client_management.client WHERE deleted_at IS NULL "
+                                     "ORDER BY client_id").fetchall()
+    with seed_demo.connect("engagement_outreach") as connection:
+        for n, (client_id, agent) in enumerate(clients):
+            for _ in range(rng.randint(0, 3)):
+                at = NOW - timedelta(days=rng.randint(0, 40), hours=rng.randint(0, 9))
+                channel = rng.choice(["PHONE", "SMS", "EMAIL", "BRANCH"])
+                outcome = rng.choice(["CONNECTED", "INTERESTED", "NOT_INTERESTED"] + ([] if channel == "BRANCH" else ["NO_ANSWER"]))
+                connection.execute(
+                    "INSERT INTO engagement_outreach.contact_attempt (attempt_id, client_id, agent_id, legal_entity_id, direction, channel, "
+                    "purpose, outcome, notes, occurred_at, recorded_at, recorded_by, idempotency_key, source) VALUES (%s, %s, %s, 'sg', "
+                    "'OUTBOUND', %s, 'RELATIONSHIP', %s, 'Talked about their savings.', %s, %s, %s, %s, 'AGENT')",
+                    (uuid.uuid4(), client_id, agent, channel, outcome, at, at, agent, f"local-{uuid.uuid4()}"))
+    print(f"Contact attempts for {len(clients)} clients")
 
 
 def history(connection):
@@ -133,7 +157,12 @@ def change():
             "INSERT INTO client_request.reply_draft_use (id, case_id, agent_id, generated_by, model, fallback, warning_count, draft_text, "
             "drafted_at) VALUES (%s, %s, %s, 'model', 'apac.amazon.nova-lite-v1:0', NULL, 1, 'Dear client, we are looking into it.', %s)",
             (uuid.uuid4(), case_id, agent, NOW))
-    print("Added one transaction, rejected one case and recorded one Draft reply use")
+    with seed_demo.connect("engagement_outreach") as connection:
+        connection.execute(
+            "INSERT INTO engagement_outreach.contact_attempt (attempt_id, client_id, agent_id, legal_entity_id, direction, channel, purpose, "
+            "outcome, occurred_at, recorded_at, recorded_by, idempotency_key, source) VALUES (%s, %s, 'local-agent', 'sg', 'OUTBOUND', 'PHONE', "
+            "'SERVICE', 'CONNECTED', %s, %s, 'local-agent', %s, 'AGENT')", (uuid.uuid4(), client, NOW, NOW, f"local-{uuid.uuid4()}"))
+    print("Added one transaction, rejected one case, recorded one Draft reply use and logged one contact attempt")
 
 
 if __name__ == "__main__":

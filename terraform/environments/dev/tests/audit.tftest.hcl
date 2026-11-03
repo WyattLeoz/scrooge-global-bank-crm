@@ -77,4 +77,12 @@ run "durable_audit_pipeline" {
     )
     error_message = "Every business service must publish its outbox directly to EventBridge."
   }
+
+  assert {
+    condition = alltrue([
+      for source in ["crm.user-management", "crm.client-management", "crm.client-request-case-management", "crm.engagement-outreach", "crm.lake-exporter"] :
+      contains(jsondecode(aws_cloudwatch_event_rule.audit.event_pattern).source, source)
+    ])
+    error_message = "The audit rule must route every audited source, the lake included, to ingestion."
+  }
 }

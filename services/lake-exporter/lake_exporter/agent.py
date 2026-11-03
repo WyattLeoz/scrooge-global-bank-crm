@@ -252,12 +252,17 @@ def data_profile(duck):
     return "\n".join(lines) or "(no data yet)"
 
 
+def tables_in(sql):
+    """The lake tables a query reads, in the order it names them."""
+    names = {t.name for t in TABLES} | {"export_runs"}
+    return [n.lower() for n in dict.fromkeys(re.findall(r"(?i)\b(?:from|join)\s+([a-z_]+)", sql)) if n.lower() in names]
+
+
 def describe_step(sql, purpose):
     """A short label for a query: the model's own purpose, or the lake tables it reads."""
     if purpose and purpose.strip():
         return " ".join(purpose.split())[:80]
-    names = {t.name for t in TABLES} | {"export_runs"}
-    used = [n for n in dict.fromkeys(re.findall(r"(?i)\b(?:from|join)\s+([a-z_]+)", sql)) if n.lower() in names]
+    used = tables_in(sql)
     return "Looking at " + ", ".join(used) if used else "Running a query"
 
 

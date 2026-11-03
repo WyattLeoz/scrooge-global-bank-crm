@@ -5,6 +5,19 @@
 
 locals {
   lake = var.enable_lake ? { enabled = true } : {}
+  # The export only reads, so it reads from the reader endpoint and leaves the writer to the services. It sees
+  # writes up to replica lag later, which its 10-minute overlap covers. Setup makes the login, so it needs the writer.
+  lake_database_hosts = { setup = module.aurora.endpoint, export = module.aurora.reader_endpoint }
+  # The agent and the exporter record their actions in the central audit log (lake_exporter/audit.py).
+  lake_audit_environment = [
+    { name = "LAKE_AUDIT_EVENT_BUS", value = aws_cloudwatch_event_bus.main.name },
+    { name = "LAKE_LEGAL_ENTITY_ID", value = "sg" },
+  ]
+  # As the lake and nothing else.
+  lake_audit_statement = {
+    Effect    = "Allow", Action = ["events:PutEvents"], Resource = [aws_cloudwatch_event_bus.main.arn]
+    Condition = { StringEquals = { "events:source" = "crm.lake-exporter", "events:detail-type" = "CRM Audit Event" } }
+  }
 }
 
 data "aws_ecr_repository" "lake" {
@@ -88,7 +101,7 @@ resource "aws_cloudwatch_log_group" "lake" {
   kms_key_id        = aws_kms_key.main.arn
 }
 
-# The exporter's own role: tables in the lake bucket, nothing else.
+# The exporter's own role: tables in the lake bucket and its audit events, nothing else.
 resource "aws_iam_role" "lake_export" {
   for_each           = local.lake
   name               = "${local.name}-lake-export"
@@ -107,7 +120,9 @@ resource "aws_iam_role_policy" "lake_export" {
         "s3tables:UpdateTableMetadataLocation", "s3tables:GetTableData", "s3tables:PutTableData"
       ]
       Resource = [aws_s3tables_table_bucket.lake["enabled"].arn, "${aws_s3tables_table_bucket.lake["enabled"].arn}/table/*"]
-    }]
+      },
+      local.lake_audit_statement, # one LAKE_EXPORT_RUN per run
+    ]
   })
 }
 
@@ -157,7 +172,7 @@ resource "aws_ecs_task_definition" "lake_setup" {
     command   = ["setup"]
     environment = [
       { name = "AWS_REGION", value = var.aws_region },
-      { name = "DB_HOST", value = module.aurora.endpoint },
+      { name = "DB_HOST", value = local.lake_database_hosts.setup },
       { name = "DB_SSLMODE", value = "verify-full" },
       { name = "LAKE_READER_SECRET_ARN", value = aws_secretsmanager_secret.lake["reader"].arn },
       { name = "LAKE_TOKEN_KEY_SECRET_ARN", value = aws_secretsmanager_secret.lake["token-key"].arn },
@@ -187,12 +202,12 @@ resource "aws_ecs_task_definition" "lake_export" {
     image     = "${data.aws_ecr_repository.lake["enabled"].repository_url}:${lookup(var.service_image_tags, "lake-exporter", "unpublished")}"
     essential = true
     command   = ["export"]
-    environment = [
+    environment = concat([
       { name = "AWS_REGION", value = var.aws_region },
-      { name = "LAKE_DB_HOST", value = module.aurora.endpoint },
+      { name = "LAKE_DB_HOST", value = local.lake_database_hosts.export },
       { name = "LAKE_DB_SSLMODE", value = "verify-full" },
       { name = "LAKE_TABLE_BUCKET_ARN", value = aws_s3tables_table_bucket.lake["enabled"].arn },
-    ]
+    ], local.lake_audit_environment)
     secrets = [
       { name = "LAKE_DB_USER", valueFrom = "${aws_secretsmanager_secret.lake["reader"].arn}:username::" },
       { name = "LAKE_DB_PASSWORD", valueFrom = "${aws_secretsmanager_secret.lake["reader"].arn}:password::" },
@@ -367,7 +382,7 @@ resource "aws_lb_listener_rule" "lake_agent" {
   }
 }
 
-# Reads the lake, asks Bedrock and keeps its own table; nothing else.
+# Reads the lake, asks Bedrock, keeps its own table and sends its audit events; nothing else.
 resource "aws_iam_role" "lake_agent" {
   for_each           = local.lake
   name               = "${local.name}-lake-agent"
@@ -398,6 +413,7 @@ resource "aws_iam_role_policy" "lake_agent" {
       {
         Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = [aws_kms_key.main.arn]
       },
+      local.lake_audit_statement, # questions, feedback, saved tests and triage
     ]
   })
 }
@@ -417,7 +433,7 @@ resource "aws_ecs_task_definition" "lake_agent" {
     essential    = true
     command      = ["serve"]
     portMappings = [{ containerPort = 8080, protocol = "tcp" }, { containerPort = 8443, protocol = "tcp" }]
-    environment = [
+    environment = concat([
       { name = "PORT", value = "8080" },
       { name = "TLS_PORT", value = "8443" },
       { name = "AWS_REGION", value = var.aws_region },
@@ -428,7 +444,7 @@ resource "aws_ecs_task_definition" "lake_agent" {
       { name = "COGNITO_CLIENT_IDS", value = module.cognito.human_client.id },
       { name = "COGNITO_TOKEN_URI", value = local.token_endpoint },
       { name = "LAKE_MACHINE_CLIENT_ID", value = module.cognito.machine_client_ids["lake-agent"] },
-    ]
+    ], local.lake_audit_environment)
     secrets = [
       { name = "LAKE_MACHINE_CLIENT_SECRET", valueFrom = "${aws_secretsmanager_secret_version.machine["lake-machine"].arn}:client_secret::" },
     ]

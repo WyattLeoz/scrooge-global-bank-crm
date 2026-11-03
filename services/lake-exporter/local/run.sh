@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The whole lake locally, nothing leaves this machine: a throwaway Postgres with the three service
+# The whole lake locally, nothing leaves this machine: a throwaway Postgres with the four service
 # databases migrated and seeded as on dev, the exporter on its read-only login, then verify, a
 # change, a second export and verify again. The lake is kept in services/lake-exporter/.lake-local
 # afterwards for queries (see the README). KEEP=1 also keeps Postgres running.
@@ -54,7 +54,7 @@ step "Service databases and logins"
 admin provision
 
 step "Migrations, as the dev migration task runs them"
-for service in user-management client-management client-request-case-management; do
+for service in user-management client-management client-request-case-management engagement-outreach; do
   database=${service//-/_}
   schema=$([ "$service" = client-request-case-management ] && echo client_request || echo "$database")
   # Redgate publishes the Flyway image for amd64 only; Docker emulates it on Apple silicon.
@@ -76,6 +76,7 @@ for probe in "client_management:SELECT first_name FROM client_management.client 
              "client_request_case_management:SELECT body_text FROM client_request.case_message LIMIT 1" \
              "client_request_case_management:SELECT draft_text FROM client_request.reply_draft_use LIMIT 1" \
              "client_request_case_management:SELECT extraction_json FROM client_request.attachment_reading LIMIT 1" \
+             "engagement_outreach:SELECT notes FROM engagement_outreach.contact_attempt LIMIT 1" \
              "client_request_case_management:INSERT INTO client_request.case_flag VALUES (gen_random_uuid(), gen_random_uuid(), 'x', now())"; do
   if docker exec -e PGPASSWORD="$reader_password" "$PG" psql -h localhost -U crm_lake_reader -d "${probe%%:*}" -qAt -c "${probe#*:}" >/dev/null 2>&1; then
     echo "ALLOWED, which it must not be: ${probe#*:}"; exit 1

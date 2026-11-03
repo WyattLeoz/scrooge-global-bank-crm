@@ -121,6 +121,7 @@ public class EventBridgeAuditAdapter implements AuditPort, CanonicalAuditStorePo
             case CLIENT_MANAGEMENT, ACCOUNT_MANAGEMENT -> "crm.client-management";
             case CLIENT_REQUEST_CASE_MANAGEMENT -> "crm.client-request-case-management";
             case ENGAGEMENT_OUTREACH -> "crm.engagement-outreach";
+            case LAKE_EXPORTER -> "crm.lake-exporter";
         };
     }
 

@@ -114,6 +114,24 @@ def merge(catalog, name, schema, rows, key):
     return Written(name, len(rows), bool(result.rows_updated or result.rows_inserted), full=False)
 
 
+def forget_clients(catalog, name, schema, clients, key, unlink=False):
+    """Removes the rows of these client tokens from a table, or with `unlink` keeps them with no client. Nothing is
+    written when no row has one. Returns how many rows changed."""
+    from pyiceberg.expressions import In
+
+    table = catalog.load_table((NAMESPACE, name))
+    found = table.scan(row_filter=In("client", list(clients))).to_arrow()
+    if not found.num_rows:
+        return 0
+    if unlink:
+        kept = [dict(row, client=None, **({"client_linked": False} if "client_linked" in row else {}))
+                for row in found.select(schema.names).cast(schema).to_pylist()]
+        table.upsert(pa.Table.from_pylist(kept, schema=schema), join_cols=list(key))
+    else:
+        table.delete(delete_filter=In("client", list(clients)))
+    return found.num_rows
+
+
 def missing_columns(catalog, name, schema):
     """True when the lake table is absent or lacks a column of its definition: only a full read fills it."""
     try:
@@ -183,6 +201,35 @@ def load_tables(catalog, snapshot_ids=None):
         snapshot = (snapshot_ids or {}).get(name)
         tables[name] = (table.scan(snapshot_id=snapshot) if snapshot else table.scan()).to_arrow()
     return tables
+
+
+# Tables whose rows belong to a case, and through it to the case's client.
+CASE_TABLES = ("case_events", "case_messages", "case_requirements", "document_readings", "reply_drafts")
+
+
+def for_entity(tables, entity):
+    """The lake as one legal entity's Admins may see it: its clients, their accounts, transactions and outreach
+    attempts, their cases
+    and cases with no client (which belong to the deployment, and a deployment serves one entity), and those cases'
+    events, emails, checklists, readings and drafts. Staff and the export log are the deployment's own and stay."""
+    import pyarrow.compute as pc
+
+    scoped = dict(tables)
+    if "clients" not in tables:
+        return scoped
+    scoped["clients"] = tables["clients"].filter(pc.equal(tables["clients"]["legal_entity_id"], entity))
+    clients = scoped["clients"]["client"].combine_chunks()
+    for name in ("accounts", "transactions", "outreach_attempts"):
+        if name in tables:
+            scoped[name] = tables[name].filter(pc.is_in(tables[name]["client"], value_set=clients))
+    if "cases" in tables:
+        cases = tables["cases"]
+        scoped["cases"] = cases.filter(pc.or_kleene(pc.is_null(cases["client"]), pc.is_in(cases["client"], value_set=clients)))
+        kept = scoped["cases"]["case"].combine_chunks()
+        for name in CASE_TABLES:
+            if name in tables:
+                scoped[name] = tables[name].filter(pc.is_in(tables[name]["case"], value_set=kept))
+    return scoped
 
 
 def engine_over(tables):

@@ -5,13 +5,14 @@ rows changed since the last run began, less a few minutes in case a write was st
 merged in by key. The daily full read also removes rows deleted at the source, which a changed-rows read
 cannot see. A table whose definition gained a column is read in full at once.
 """
+import time
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import psycopg
 from psycopg.rows import dict_row
 
-from . import lake
+from . import audit, lake
 from .pseudonym import Pseudonymizer, withhold_small_groups
 
 from .tables import TABLES, Context
@@ -58,13 +59,31 @@ def read_sources(env, since=None):
     return raw, began
 
 
+def forgotten(raw, key):
+    """The tokens of clients deleted at the source. Clients are read whole every run, so this is every one."""
+    tokens = Pseudonymizer(key)
+    return {tokens.token("client", row["client_id"]) for row in raw["clients"] if row["deleted_at"] is not None}
+
+
 def transform(raw, key, today, min_group=MIN_GROUP):
+    """Lake rows per table. A client deleted at the source is left out, and with it their accounts and transactions;
+    their cases stay, with no client, as the case service still has them."""
     tokens = Pseudonymizer(key)
     agent_ids = {str(row["cognito_sub"]): str(row["id"]) for row in raw["agents"] if row["cognito_sub"]}
     context = Context(tokens, agent_ids, today)
+    gone = forgotten(raw, key)
     rows = {table.name: [table.transform(row, context) for row in raw[table.name]] for table in TABLES}
+    for table in TABLES:
+        if table.name == "cases":
+            rows["cases"] = [unlink(row, gone) for row in rows["cases"]]
+        elif "client" in table.schema.names:  # the clients themselves, their accounts and transactions
+            rows[table.name] = [row for row in rows[table.name] if row["client"] not in gone]
     withhold_small_groups(rows["clients"], min_group)
     return rows
+
+
+def unlink(case, gone):
+    return dict(case, client=None, client_linked=False) if case["client"] in gone else case
 
 
 def run(env, now=None, read=read_sources):
@@ -80,5 +99,30 @@ def run(env, now=None, read=read_sources):
         else:
             done = lake.merge(catalog, table.name, table.schema, rows[table.name], table.key)
         written.append(replace(done, full=since[table.name] is None, read_until=began[table.name]))
+    # A run that read a table's changes only leaves the rows of a client deleted since in it: remove them now, not at
+    # the next daily full read.
+    gone = forgotten(raw, env["LAKE_TOKEN_KEY"])
+    for table in TABLES:
+        if since[table.name] is not None and "client" in table.schema.names and gone:
+            lake.forget_clients(catalog, table.name, table.schema, gone, table.key, unlink=table.name == "cases")
     lake.record_run(catalog, written, now)
+    return written
+
+
+def audited_run(env, record=None, now=None, read=read_sources):
+    """run(), then one LAKE_EXPORT_RUN in the central audit log by the system: how many tables were read, written and
+    read whole, the rows read and the seconds taken, or the failure's type. Never a value from the data."""
+    now = now or datetime.now(timezone.utc)
+    record = record or audit.Audit(env)
+    run_id = f"lake-export-{now:%Y%m%dT%H%M%SZ}"
+    started = time.monotonic()
+    try:
+        written = run(env, now, read)
+    except Exception as error:
+        record.record("LAKE_EXPORT_RUN", audit.SYSTEM, run_id, "FAILED", audit.reason(error),
+                      {"seconds": round(time.monotonic() - started)})
+        raise
+    record.record("LAKE_EXPORT_RUN", audit.SYSTEM, run_id, details={
+        "tables": len(written), "tablesChanged": sum(w.changed for w in written), "fullReads": sum(w.full for w in written),
+        "rows": sum(w.rows for w in written), "seconds": round(time.monotonic() - started)})
     return written

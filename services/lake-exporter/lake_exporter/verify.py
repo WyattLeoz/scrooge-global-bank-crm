@@ -1,4 +1,5 @@
-"""Does the lake tell the truth? The same questions, asked of the source databases and of the lake.
+"""Does the lake tell the truth? The same questions, asked of the source databases and of the lake. Deleted
+clients, their accounts and their transactions are left out of the lake, so the source side leaves them out too.
 
 The source side needs a login that can read everything (VERIFY_DB_*), because the last check looks
 for clients' names, emails, phone numbers and addresses in the lake, and the exporter's own login
@@ -13,7 +14,7 @@ from psycopg.rows import tuple_row
 
 from . import lake
 from .export import connect
-from .tables import CASES, CLIENT_MANAGEMENT, USER_MANAGEMENT
+from .tables import CASES, CLIENT_MANAGEMENT, OUTREACH, USER_MANAGEMENT
 
 OPEN_DISPUTE = "category = 'TRANSACTION_DISPUTE' AND status NOT IN ('COMPLETED', 'REJECTED')"
 
@@ -61,14 +62,15 @@ def checks(sources, duck):
     clients, cases, users = sources[CLIENT_MANAGEMENT], sources[CASES], sources[USER_MANAGEMENT]
     q = lambda sql: duck.execute(sql).fetchall()
     yield ("Clients by lifecycle and verification",
-           _rows(clients, "SELECT lifecycle, verification_status, count(*) FROM client_management.client GROUP BY 1, 2"),
+           _rows(clients, "SELECT lifecycle, verification_status, count(*) FROM client_management.client WHERE deleted_at IS NULL GROUP BY 1, 2"),
            q("SELECT lifecycle, verification_status, count(*) FROM clients GROUP BY 1, 2"))
     yield ("Accounts by type and status, with opening deposits",
-           _rows(clients, "SELECT account_type, account_status, count(*), sum(initial_deposit) FROM client_management.bank_account GROUP BY 1, 2"),
+           _rows(clients, "SELECT account_type, account_status, count(*), sum(initial_deposit) FROM client_management.bank_account WHERE client_id IN (SELECT client_id FROM client_management.client WHERE deleted_at IS NULL) "
+                  "GROUP BY 1, 2"),
            q("SELECT account_type, account_status, count(*), sum(initial_deposit) FROM accounts GROUP BY 1, 2"))
     yield ("Transactions per month and status: count and total",
            _rows(clients, "SELECT extract(year FROM occurred_at)::int, extract(month FROM occurred_at)::int, status, count(*), "
-                          "sum(amount) FROM client_management.bank_transaction GROUP BY 1, 2, 3"),
+                          "sum(amount) FROM client_management.bank_transaction WHERE client_id IN (SELECT client_id FROM client_management.client WHERE deleted_at IS NULL) GROUP BY 1, 2, 3"),
            q("SELECT year(occurred_at), month(occurred_at), status, count(*), sum(amount) FROM transactions GROUP BY 1, 2, 3"))
     yield ("Disputes opened per week",
            _rows(cases, "SELECT date_trunc('week', created_at)::date, count(*) FROM client_request.request_case "
@@ -88,9 +90,14 @@ def checks(sources, duck):
     # databases, so these only match if tokenisation is consistent.
     disputed = [r[0] for r in _rows(cases, f"SELECT client_ref FROM client_request.request_case WHERE {OPEN_DISPUTE}") if _is_uuid(r[0])]
     yield ("Transactions of clients with an open dispute: count and total",
-           _rows(clients, "SELECT count(*), sum(amount) FROM client_management.bank_transaction WHERE client_id = ANY(%s::uuid[])",
+           _rows(clients, "SELECT count(*), sum(amount) FROM client_management.bank_transaction WHERE client_id = ANY(%s::uuid[]) AND client_id IN (SELECT client_id FROM client_management.client WHERE deleted_at IS NULL)",
                  ([str(d).strip() for d in disputed],)),
            q(f"SELECT count(*), sum(amount) FROM transactions WHERE client IN (SELECT client FROM cases WHERE {OPEN_DISPUTE})"))
+    live = [str(r[0]) for r in _rows(clients, "SELECT client_id FROM client_management.client WHERE deleted_at IS NULL")]
+    yield ("Outreach attempts by channel and outcome",
+           _rows(sources[OUTREACH], "SELECT channel, outcome, count(*) FROM engagement_outreach.contact_attempt "
+                                    "WHERE client_id = ANY(%s::uuid[]) GROUP BY 1, 2", (live,)),
+           q("SELECT channel, outcome, count(*) FROM outreach_attempts GROUP BY 1, 2"))
     roles = {}
     for user_id, sub, role in _rows(users, "SELECT id, cognito_sub, role FROM user_management.crm_user"):
         roles[str(user_id)] = role
@@ -137,7 +144,7 @@ def personal_details(sources, duck):
 
 
 def run(env):
-    sources = {db: connect(db, env, prefix="VERIFY_DB") for db in (USER_MANAGEMENT, CLIENT_MANAGEMENT, CASES)}
+    sources = {db: connect(db, env, prefix="VERIFY_DB") for db in (USER_MANAGEMENT, CLIENT_MANAGEMENT, CASES, OUTREACH)}
     try:
         duck = lake.query_engine(lake.open_catalog(env))
         outcomes = [Outcome(question, normalise(src), normalise(lk)) for question, src, lk in checks(sources, duck)]

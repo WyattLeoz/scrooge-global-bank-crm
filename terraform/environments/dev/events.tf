@@ -12,6 +12,7 @@ resource "aws_cloudwatch_event_rule" "audit" {
       "crm.client-management",
       "crm.client-request-case-management",
       "crm.engagement-outreach",
+      "crm.lake-exporter",
     ]
     detail-type = ["CRM Audit Event"]
   })

@@ -56,6 +56,9 @@ ALLOWED_READS = {
     "reply_drafts": {"client_request.reply_draft_use": {"agent_id", "case_id", "changed_percent", "drafted_at", "fallback",
                                                         "generated_by", "id", "model", "reply_message_id", "sent_at",
                                                         "warning_count"}},
+    "outreach_attempts": {"engagement_outreach.contact_attempt": {"agent_id", "attempt_id", "channel", "client_id", "direction",
+                                                                  "legal_entity_id", "occurred_at", "outcome", "purpose",
+                                                                  "recorded_at"}},
 }
 
 
@@ -90,6 +93,9 @@ def raw_rows():
         "reply_drafts": [{"id": uuid.uuid4(), "case_id": case_id, "agent_id": SUB, "generated_by": "model", "model": "nova-lite",
                           "fallback": None, "warning_count": 1, "drafted_at": at, "reply_message_id": message_id, "sent_at": at,
                           "changed_percent": 12}],
+        "outreach_attempts": [{"attempt_id": uuid.uuid4(), "client_id": CLIENT, "agent_id": str(AGENT), "legal_entity_id": "sg",
+                               "direction": "OUTBOUND", "channel": "PHONE", "purpose": "RELATIONSHIP", "outcome": "CONNECTED",
+                               "occurred_at": at, "recorded_at": at}],
     }
 
 
@@ -176,7 +182,7 @@ class Tables(unittest.TestCase):
 
     def test_the_reader_is_granted_columns_not_whole_tables(self):
         grants = grants_sql()
-        self.assertEqual(set(grants), {"user_management", "client_management", "client_request_case_management"})
+        self.assertEqual(set(grants), {"user_management", "client_management", "client_request_case_management", "engagement_outreach"})
         client_grant = next(line for line in grants["client_management"] if "client_management.client " in line)
         self.assertIn("GRANT SELECT (client_id,", client_grant)
         self.assertNotIn("first_name", client_grant)
@@ -273,7 +279,8 @@ class ChangedRows(unittest.TestCase):
     def read(self, env, since):
         """The source databases: whole tables, or only rows stamped after `since`."""
         self.asked.append(dict(since))
-        stamp = {"transactions": "imported_at", "cases": "updated_at", "case_events": "occurred_at", "document_readings": "read_at"}
+        stamp = {"transactions": "imported_at", "cases": "updated_at", "case_events": "occurred_at", "document_readings": "read_at",
+                 "outreach_attempts": "recorded_at"}
         raw = {}
         for name, rows in self.source.items():
             if since.get(name) is None:
@@ -332,6 +339,46 @@ class ChangedRows(unittest.TestCase):
         daily = self.export(NOW + timedelta(hours=25))
         self.assertTrue(all(w.full for w in daily.values()))
         self.assertEqual(self.lake_rows("SELECT count(*) FROM transactions"), [(0,)])
+
+    def test_a_client_deleted_at_the_source_is_missing_from_the_next_export(self):
+        self.export(NOW)
+        client = Pseudonymizer(KEY).token("client", CLIENT)
+        self.assertEqual(self.lake_rows("SELECT count(*) FROM transactions"), [(1,)])
+        later = NOW + timedelta(minutes=15)
+        self.source["clients"][0] = dict(self.source["clients"][0], deleted_at=later, updated_at=later)
+        second = self.export(later + timedelta(minutes=1))
+        self.assertFalse(second["transactions"].full)  # a changed-rows run, not the daily full read
+        for table in ("clients", "accounts", "transactions", "outreach_attempts"):
+            self.assertEqual(self.lake_rows(f"SELECT count(*) FROM {table}"), [(0,)], table)
+        # The case stays, as the case service still has it, but no longer names the client.
+        self.assertEqual(self.lake_rows("SELECT case_number, client, client_linked FROM cases"), [("CASE-2026-1001", None, False)])
+        token_columns = [(t.name, c) for t in TABLES for c in t.schema.names if t.schema.field(c).type == pa.string()]
+        for table, column in token_columns:
+            self.assertEqual(self.lake_rows(f'SELECT count(*) FROM {table} WHERE "{column}" = \'{client}\''), [(0,)], (table, column))
+        # Nothing more to remove, so the next run writes nothing.
+        snapshots = {name: len(lake.snapshots(lake.open_catalog(self.env), name)) for name in ("transactions", "cases")}
+        third = self.export(later + timedelta(minutes=16))
+        self.assertFalse(third["transactions"].changed or third["cases"].changed)
+        self.assertEqual({name: len(lake.snapshots(lake.open_catalog(self.env), name)) for name in snapshots}, snapshots)
+
+    def test_outreach_attempts_arrive_with_tokens_and_codes_only(self):
+        self.export(NOW)
+        later = NOW + timedelta(minutes=15)
+        self.source["outreach_attempts"].append(dict(self.source["outreach_attempts"][0], attempt_id=uuid.uuid4(), channel="EMAIL",
+                                                     outcome="NO_ANSWER", occurred_at=later, recorded_at=later))
+        second = self.export(later + timedelta(minutes=1))
+        # The new attempt, and the first again because it was logged within the overlap.
+        self.assertEqual((second["outreach_attempts"].full, second["outreach_attempts"].rows), (False, 2))
+        tokens = Pseudonymizer(KEY)
+        self.assertEqual(self.lake_rows("SELECT client, agent, channel, outcome FROM outreach_attempts ORDER BY channel"),
+                         [(tokens.token("client", CLIENT), tokens.token("agent", AGENT), "EMAIL", "NO_ANSWER"),
+                          (tokens.token("client", CLIENT), tokens.token("agent", AGENT), "PHONE", "CONNECTED")])
+
+    def test_a_deleted_client_is_left_out_of_a_full_read_too(self):
+        self.source["clients"][0] = dict(self.source["clients"][0], deleted_at=NOW)
+        rows = transform(self.source, KEY, NOW.date())
+        self.assertEqual((rows["clients"], rows["accounts"], rows["transactions"]), ([], [], []))
+        self.assertEqual((rows["cases"][0]["client"], rows["cases"][0]["client_linked"]), (None, False))
 
     def test_a_table_missing_a_column_of_its_definition_is_read_whole(self):
         self.export(NOW)

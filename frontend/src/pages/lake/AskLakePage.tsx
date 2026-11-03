@@ -24,6 +24,7 @@ import { Card } from '@/components/ui/Card';
 import { ErrorPanel, Notice } from '@/components/ui/misc';
 import { useToast } from '@/components/ui/Toast';
 import { useDebounced } from '@/lib/useDebounced';
+import { CaseLinks } from './caseLinks';
 
 /** Questions to start from before anyone has asked anything. */
 const STARTERS = [
@@ -417,7 +418,7 @@ function ResultTable({ columns, rows, more }: { columns: string[]; rows: unknown
             <tr key={r} className="border-b border-line-subtle last:border-0">
               {row.map((value, c) => (
                 <td key={c} className="px-2 py-1 font-mono text-ink">
-                  {value === null ? '–' : String(value)}
+                  {value === null ? '–' : <CaseLinks text={String(value)} />}
                 </td>
               ))}
             </tr>
@@ -514,14 +515,16 @@ function Inline({ text }: { text: string }) {
       {parts.map((part, n) =>
         part.startsWith('**') ? (
           <strong key={n} className="font-semibold text-ink">
-            {part.slice(2, -2)}
+            <CaseLinks text={part.slice(2, -2)} />
           </strong>
         ) : part.startsWith('`') ? (
           <code key={n} className="rounded bg-slate-100 px-1 font-mono text-[12px] text-ink">
-            {part.slice(1, -1)}
+            <CaseLinks text={part.slice(1, -1)} />
           </code>
         ) : (
-          <span key={n}>{part}</span>
+          <span key={n}>
+            <CaseLinks text={part} />
+          </span>
         ),
       )}
     </>

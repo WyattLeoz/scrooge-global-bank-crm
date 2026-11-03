@@ -30,6 +30,19 @@ test('an Admin asks the lake, sees how the answer was found, and follows up', as
   await expect(page.getByText(/will not be reused/)).toBeVisible();
 });
 
+test('case numbers in an answer link to their cases', async ({ page }) => {
+  await signIn(page, users.admin);
+  await page.goto('/app/lake');
+  const box = page.getByRole('combobox', { name: 'Question for the lake' });
+  await box.fill('Which disputes have been open longest?');
+  await box.press('Enter');
+
+  const log = page.getByRole('log', { name: 'Conversation' });
+  await expect(log.getByRole('link', { name: 'CASE-2026-1001' }).first()).toHaveAttribute('href', '/app/cases/CASE-2026-1001');
+  await log.getByText(/How it got this: 1 query/).click();
+  await expect(log.getByRole('cell', { name: 'CASE-2026-1004' }).getByRole('link')).toHaveAttribute('href', '/app/cases/CASE-2026-1004');
+});
+
 test('an Agent cannot open the lake', async ({ page }) => {
   await signIn(page, users.agent);
   await expect(page.getByRole('link', { name: 'Ask the Lake' })).toHaveCount(0);

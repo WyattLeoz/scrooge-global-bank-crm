@@ -8,6 +8,7 @@ import com.scrooge.crm.usermanagement.domain.audit.AuditSourceService;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
@@ -51,6 +52,19 @@ class AuditEventResponseTest {
 
         assertThat(response.origin()).isEqualTo("AI_PROPOSED");
         assertThat(response.caseId()).isEqualTo(caseId);
+    }
+
+    @Test
+    void aLakeEventKeepsItsDetailsAndOtherEventsHaveNone() {
+        var lake = AuditEventResponse.from(new AuditReadRecord(UUID.randomUUID(), AuditSourceService.LAKE_EXPORTER, "sg",
+                UUID.randomUUID().toString(), null, null, null, null, null, "LAKE_QUESTION_ASKED", AuditOutcome.SUCCEEDED,
+                null, AT, "abc123", null, Map.of("rows", 14L, "answerId", "abc123")));
+        var user = AuditEventResponse.from(new AuditReadRecord(UUID.randomUUID(), AuditSourceService.USER_MANAGEMENT,
+                "SG", "SYSTEM", null, null, null, "USER_CREATED", AuditOutcome.SUCCEEDED, null, AT, "c1"));
+
+        assertThat(lake.sourceService()).isEqualTo("LAKE_EXPORTER");
+        assertThat(lake.details()).containsExactly(Map.entry("answerId", "abc123"), Map.entry("rows", 14L));
+        assertThat(user.details()).isEmpty();
     }
 
     @Test

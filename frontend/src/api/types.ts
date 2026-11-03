@@ -63,6 +63,8 @@ export interface AuditEvent {
   correlationId: string;
   /** Where the action came from when the actor alone does not say, such as AI_PROPOSED. */
   origin?: string | null;
+  /** Non-personal facts some sources record with the action, such as the lake's data version and row counts. */
+  details?: Record<string, string | number | boolean>;
 }
 
 export interface AuditEventPage {

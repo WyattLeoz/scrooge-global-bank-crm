@@ -203,6 +203,13 @@ public record CanonicalAuditEvent(
                     throw new IllegalArgumentException("Client Management events cannot identify Account resources");
                 }
             }
+            case LAKE_EXPORTER -> {
+                // The lake publishes straight to EventBridge; it identifies no client, account or transaction.
+                if (!action.startsWith("LAKE_") || !(payload instanceof CanonicalAuditPayload.None)
+                        || clientId != null || accountId != null || transactionId != null) {
+                    throw new IllegalArgumentException("invalid lake audit action, resource or payload");
+                }
+            }
             case CLIENT_REQUEST_CASE_MANAGEMENT -> {
                 if (!action.startsWith("CASE_") || !(payload instanceof CanonicalAuditPayload.None)
                         || accountId != null || transactionId != null) {

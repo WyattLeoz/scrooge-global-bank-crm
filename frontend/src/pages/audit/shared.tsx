@@ -10,6 +10,7 @@ const serviceLabel: Record<SourceService, string> = {
   ACCOUNT_MANAGEMENT: 'account-management',
   CLIENT_REQUEST_CASE_MANAGEMENT: 'case-management',
   ENGAGEMENT_OUTREACH: 'engagement-outreach',
+  LAKE_EXPORTER: 'ask-the-lake',
 };
 
 export function ServiceChip({ service }: { service: SourceService }) {

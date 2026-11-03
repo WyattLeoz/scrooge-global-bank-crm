@@ -448,6 +448,19 @@ function seedAudit(): AuditEvent[] {
     occurredAt: iso(0, 8, 37),
   });
 
+  push({
+    sourceService: 'LAKE_EXPORTER',
+    actorId: ids.root,
+    userId: null,
+    clientId: null,
+    accountId: null,
+    action: 'LAKE_QUESTION_ASKED',
+    outcome: 'SUCCEEDED',
+    reasonCode: 'ANSWERED',
+    occurredAt: iso(0, 9, 5),
+    details: { answerId: 'lake-0', dataVersion: '2026-10-22T08:00:00Z', tables: 'cases', queries: 1, rows: 6, cached: false },
+  });
+
   return events.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
 }
 

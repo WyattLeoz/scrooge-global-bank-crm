@@ -1,0 +1,629 @@
+openapi: 3.1.0
+info:
+  title: Lake Agent API
+  version: "1.0"
+  description: >
+    "Ask the Lake" for the Scrooge Global Bank CRM: an Admin asks a question in plain English, the agent
+    writes SQL over the de-identified data lake, runs it and explains the result. Admins and Root Admins
+    only. Every call except /health carries the CRM's Cognito access token; the agent checks the sign-in
+    with User Management on every request (X-CRM-User-Initiated: true on what the Admin clicked). Answers
+    see only this deployment's legal entity. Question text never leaves the agent's own state table: the
+    central audit records answer IDs, counts and codes. Errors are RFC 9457 problem+json. Within v1,
+    changes are additive only.
+servers:
+  - url: /api/v1/lake
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Ask
+    description: Questions, their answers, and what Admins make of them
+  - name: Reviews
+    description: Answers given in the last 30 days, the nightly judge's verdicts and Root Admins' triage
+  - name: Operations
+    description: For the load balancer
+
+paths:
+  /ask:
+    post:
+      tags: [Ask]
+      summary: Ask a question
+      description: >
+        Answers within LAKE_ASK_WAIT seconds (20 by default), or within `wait` seconds when given, if it
+        can; otherwise 202 with a job ID and the steps so far, to fetch with GET /ask/{jobId}. Every
+        answer comes back within LAKE_ANSWER_SECONDS (150 by default), cut short if it must.
+      operationId: ask
+      parameters:
+        - $ref: "#/components/parameters/UserInitiated"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AskRequest"}
+      responses:
+        "200":
+          description: The answer
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Answer"}
+        "202":
+          description: Still working; fetch the answer by job ID
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Pending"}
+        "400": {$ref: "#/components/responses/Problem"}
+        "401": {$ref: "#/components/responses/Problem"}
+        "403": {$ref: "#/components/responses/Problem"}
+        "503": {$ref: "#/components/responses/Problem"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /ask/{jobId}:
+    get:
+      tags: [Ask]
+      summary: The answer to a question still being worked out
+      description: >
+        From any copy of the agent. A job still running past its deadline that no copy holds was on a
+        copy that stopped: it is reported as 503 "Ask again." from then on.
+      operationId: askJob
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: {type: string, maxLength: 64}
+      responses:
+        "200":
+          description: The answer
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Answer"}
+        "202":
+          description: Still working
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Pending"}
+        "400": {$ref: "#/components/responses/Problem"}
+        "404": {$ref: "#/components/responses/Problem"}
+        "503": {$ref: "#/components/responses/Problem"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /suggest:
+    get:
+      tags: [Ask]
+      summary: Questions that complete what is being typed
+      operationId: suggest
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema: {type: string, maxLength: 200}
+      responses:
+        "200":
+          description: Suggestions, most asked first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [suggestions]
+                properties:
+                  suggestions:
+                    type: array
+                    items: {type: string}
+        "401": {$ref: "#/components/responses/Problem"}
+        "403": {$ref: "#/components/responses/Problem"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /popular:
+    get:
+      tags: [Ask]
+      summary: The most asked questions
+      operationId: popular
+      responses:
+        "200":
+          description: Questions with how often they were asked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [questions]
+                properties:
+                  questions:
+                    type: array
+                    items:
+                      type: object
+                      required: [question, count]
+                      properties:
+                        question: {type: string}
+                        count: {type: integer, minimum: 0}
+        "401": {$ref: "#/components/responses/Problem"}
+        "403": {$ref: "#/components/responses/Problem"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /feedback:
+    post:
+      tags: [Ask]
+      summary: Rate an answer
+      description: An unhelpful rating drops the cached answer, so the question is worked out afresh.
+      operationId: feedback
+      parameters:
+        - $ref: "#/components/parameters/UserInitiated"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, helpful]
+              properties:
+                id: {type: string, description: The answer ID}
+                helpful: {type: boolean}
+                note: {type: string, maxLength: 1000}
+      responses:
+        "204": {description: Recorded}
+        "404": {$ref: "#/components/responses/Problem"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /tests:
+    post:
+      tags: [Ask]
+      summary: Keep an answer's question and SQL as an eval case
+      operationId: saveTest
+      parameters:
+        - $ref: "#/components/parameters/UserInitiated"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: {type: string, description: The answer ID}
+      responses:
+        "201":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [saved]
+                properties:
+                  saved: {type: boolean, const: true}
+        "400": {$ref: "#/components/responses/Problem"}
+        "404": {$ref: "#/components/responses/Problem"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /reviews:
+    get:
+      tags: [Reviews]
+      summary: Answers given in the last 30 days, with their checks and the nightly judge's verdicts
+      description: An Admin sees their own; a Root Admin sees everyone's (or one Admin's with `by`) and the nightly runs.
+      operationId: reviews
+      parameters:
+        - name: by
+          in: query
+          required: false
+          description: Root Admins only, the CRM user ID of one Admin
+          schema: {type: string}
+      responses:
+        "200":
+          description: The answers and their totals
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Reviews"}
+        "401": {$ref: "#/components/responses/Problem"}
+        "403": {$ref: "#/components/responses/Problem"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /reviews/{id}:
+    get:
+      tags: [Reviews]
+      summary: One answer in full
+      description: For a Root Admin or someone it was given to; to anyone else it does not exist (404).
+      operationId: review
+      parameters:
+        - $ref: "#/components/parameters/AnswerId"
+      responses:
+        "200":
+          description: The answer, its SQL, the judge's reasons and the feedback
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReviewDetail"}
+        "404": {$ref: "#/components/responses/Problem"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /reviews/{id}/triage:
+    post:
+      tags: [Reviews]
+      summary: Keep a reviewed answer as an eval case and record where the judge was wrong
+      description: Root Admins only.
+      operationId: triage
+      parameters:
+        - $ref: "#/components/parameters/AnswerId"
+        - $ref: "#/components/parameters/UserInitiated"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TriageRequest"}
+      responses:
+        "200":
+          description: The triage as recorded
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TriageRecord"}
+        "400": {$ref: "#/components/responses/Problem"}
+        "403": {$ref: "#/components/responses/Problem"}
+        "404": {$ref: "#/components/responses/Problem"}
+        default: {$ref: "#/components/responses/Problem"}
+
+  /health:
+    get:
+      tags: [Operations]
+      summary: Whether the agent has data to answer from
+      description: For the load balancer; it also loads a new export when one has landed.
+      operationId: health
+      security: []
+      responses:
+        "200":
+          description: Up
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, dataAsOf]
+                properties:
+                  status: {type: string, enum: [ok, no data yet]}
+                  dataAsOf: {type: string, description: When the loaded export's newest data was read; empty before the first}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: The CRM's Cognito access token (token_use access, with origin_jti and auth_time).
+
+  parameters:
+    UserInitiated:
+      name: X-CRM-User-Initiated
+      in: header
+      required: false
+      description: true when the Admin clicked to send this, so it counts as activity on their sign-in
+      schema: {type: string, enum: ["true", "false"]}
+    AnswerId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, maxLength: 64}
+
+  responses:
+    Problem:
+      description: An RFC 9457 problem
+      content:
+        application/problem+json:
+          schema: {$ref: "#/components/schemas/Problem"}
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: {type: string}
+        title: {type: string, description: "What went wrong, in words fit to show the Admin"}
+        status: {type: integer}
+
+    AskRequest:
+      type: object
+      required: [question]
+      properties:
+        question: {type: string, minLength: 1}
+        history:
+          type: array
+          description: >
+            The IDs of earlier answers in this conversation (the last three are used), looked up among the
+            answers this Admin was given. A question with history is never answered from the cache.
+          items: {type: string}
+        wait:
+          type: number
+          minimum: 0
+          description: Seconds to wait for the answer before returning 202, up to LAKE_ASK_WAIT
+
+    Step:
+      type: object
+      required: [kind, text]
+      properties:
+        kind: {type: string, enum: [query, check]}
+        text: {type: string}
+        rows: {type: integer}
+        error: {type: string}
+
+    Pending:
+      type: object
+      required: [jobId, status, steps]
+      properties:
+        jobId: {type: string}
+        status: {type: string, const: running}
+        steps:
+          type: array
+          items: {$ref: "#/components/schemas/Step"}
+
+    Query:
+      type: object
+      required: [sql, columns, rows, error]
+      properties:
+        sql: {type: string}
+        columns:
+          type: array
+          items: {type: string}
+        rows:
+          type: array
+          description: The first rows it returned
+          items:
+            type: array
+            items: {}
+        error: {type: [string, "null"], description: Why the query was refused or failed}
+
+    Totals:
+      type: object
+      description: How an answer's time went
+      properties:
+        seconds: {type: number}
+        calls: {type: integer}
+        model_s: {type: number}
+        queries: {type: integer}
+        query_s: {type: number}
+        in: {type: integer, description: Input tokens}
+        out: {type: integer, description: Output tokens}
+
+    Answer:
+      type: object
+      required: [id, question, answer, queries, followUps, flags, dataAsOf, model, cached]
+      properties:
+        id: {type: string}
+        question: {type: string}
+        answer: {type: string, description: Markdown; CASE-YYYY-N numbers in it are case numbers}
+        queries:
+          type: array
+          items: {$ref: "#/components/schemas/Query"}
+        followUps:
+          type: array
+          items: {type: string}
+        flags:
+          type: array
+          description: Safety checks the answer tripped
+          items: {type: string}
+        unchecked:
+          type: array
+          description: Numbers in the answer that no query returned, even after the agent was asked to check them
+          items: {type: string}
+        rechecked:
+          type: array
+          items: {type: string}
+        steps:
+          type: array
+          items: {$ref: "#/components/schemas/Step"}
+        examples:
+          type: array
+          description: Earlier questions shown to the agent as examples
+          items: {type: string}
+        dataAsOf: {type: string}
+        model: {type: string}
+        cached: {type: boolean}
+        seconds: {type: [number, "null"]}
+        timedOut: {type: boolean, description: Answered at the deadline}
+        totals:
+          oneOf:
+            - $ref: "#/components/schemas/Totals"
+            - type: "null"
+        answeredAt: {type: string, format: date-time}
+
+    Grounding:
+      type: string
+      enum: [checked, rechecked, unchecked, no query]
+
+    Verdict:
+      type: object
+      required: [passed, kind, reason, at]
+      properties:
+        passed: {type: boolean}
+        kind: {type: string, enum: [answer, limit]}
+        reason: {type: string, enum: [unhelpful, rechecked, unchecked, safety check, sample]}
+        at: {type: string}
+
+    Triage:
+      type: object
+      required: [test, overruled]
+      properties:
+        test: {type: [string, "null"], enum: [answer, limit, null]}
+        overruled:
+          type: array
+          items: {type: string}
+
+    ReviewRow:
+      type: object
+      required: [askId, id, question, askedAt, cached, seconds, grounding, safetyCheck, helpful, review, triage]
+      properties:
+        askId: {type: string}
+        id: {type: string}
+        question: {type: string}
+        askedAt: {type: string}
+        by: {type: string, description: Root Admins only}
+        role: {type: string, description: Root Admins only}
+        cached: {type: boolean}
+        seconds: {type: [number, "null"]}
+        grounding: {$ref: "#/components/schemas/Grounding"}
+        safetyCheck: {type: boolean}
+        helpful: {type: [boolean, "null"]}
+        review:
+          oneOf:
+            - allOf:
+                - $ref: "#/components/schemas/Verdict"
+                - type: object
+                  required: [failed]
+                  properties:
+                    failed:
+                      type: array
+                      items: {type: string}
+            - type: "null"
+        triage:
+          oneOf:
+            - $ref: "#/components/schemas/Triage"
+            - type: "null"
+
+    Night:
+      type: object
+      properties:
+        at: {type: string}
+        reviewed: {type: integer}
+        passed: {type: integer}
+        sampled: {type: integer}
+        sampledPassed: {type: integer}
+        failedToJudge: {type: integer}
+        warning: {type: [string, "null"]}
+
+    Reviews:
+      type: object
+      required: [scope, answers, criteria, totals]
+      properties:
+        scope: {type: string, enum: [own, all]}
+        answers:
+          type: array
+          items: {$ref: "#/components/schemas/ReviewRow"}
+        criteria:
+          type: object
+          additionalProperties:
+            type: object
+            required: [met, of]
+            properties:
+              met: {type: integer}
+              of: {type: integer}
+        totals:
+          type: object
+          required: [answers, reviewed, passed, unhelpful]
+          properties:
+            answers: {type: integer}
+            reviewed: {type: integer}
+            passed: {type: integer}
+            unhelpful: {type: integer}
+        nights:
+          description: Root Admins only
+          type: array
+          items: {$ref: "#/components/schemas/Night"}
+        askers:
+          description: Root Admins only
+          type: array
+          items: {type: string}
+        judge:
+          description: Root Admins only; how often the judge matched Root Admins on triaged answers
+          type: object
+          required: [agreed, compared]
+          properties:
+            agreed: {type: integer}
+            compared: {type: integer}
+
+    ReviewDetail:
+      type: object
+      required: [id, question, answer, dataAsOf, queries, grounding, flags, unchecked, rechecked, review, feedback, askedBy, triage]
+      properties:
+        id: {type: string}
+        question: {type: string}
+        answer: {type: string}
+        dataAsOf: {type: string}
+        model: {type: [string, "null"]}
+        seconds: {type: [number, "null"]}
+        answeredAt: {type: [string, "null"]}
+        queries:
+          type: array
+          items:
+            type: object
+            required: [sql, ok]
+            properties:
+              sql: {type: string}
+              ok: {type: boolean}
+        grounding: {$ref: "#/components/schemas/Grounding"}
+        flags:
+          type: array
+          items: {type: string}
+        unchecked:
+          type: array
+          items: {type: string}
+        rechecked:
+          type: array
+          items: {type: string}
+        review:
+          oneOf:
+            - allOf:
+                - $ref: "#/components/schemas/Verdict"
+                - type: object
+                  required: [model, criteria]
+                  properties:
+                    model: {type: string}
+                    criteria:
+                      type: array
+                      items:
+                        type: object
+                        required: [name, met, why]
+                        properties:
+                          name: {type: string}
+                          met: {type: boolean}
+                          why: {type: string}
+            - type: "null"
+        feedback:
+          type: array
+          items:
+            type: object
+            required: [helpful, note, at]
+            properties:
+              helpful: {type: boolean}
+              note: {type: string}
+              at: {type: string}
+              by: {type: string}
+        askedBy:
+          description: Root Admins only; null for an Admin
+          oneOf:
+            - type: array
+              items: {type: string}
+            - type: "null"
+        triage:
+          oneOf:
+            - $ref: "#/components/schemas/TriageRecord"
+            - type: "null"
+        totals:
+          oneOf:
+            - $ref: "#/components/schemas/Totals"
+            - type: "null"
+        timedOut: {type: boolean}
+
+    TriageRequest:
+      type: object
+      properties:
+        test: {type: [string, "null"], enum: [answer, limit, null], description: "Keep as an eval case checked against SQL, or as one the agent should decline; null or left out keeps none"}
+        sql: {type: string, description: "The SQL that answers it, when the answer ran no query that worked"}
+        overruled:
+          type: array
+          description: The judge's criteria that were wrong
+          items: {type: string}
+
+    TriageRecord:
+      type: object
+      required: [id, test, sql, overruled, kind, by, at, labels]
+      properties:
+        id: {type: string}
+        test: {type: [string, "null"], enum: [answer, limit, null]}
+        sql: {type: string}
+        overruled:
+          type: array
+          items: {type: string}
+        kind: {type: string, enum: [answer, limit]}
+        judgeModel: {type: [string, "null"]}
+        by: {type: string}
+        at: {type: string}
+        labels:
+          type: array
+          items:
+            type: object
+            required: [criterion, judge, met]
+            properties:
+              criterion: {type: string}
+              judge: {type: boolean}
+              met: {type: boolean}

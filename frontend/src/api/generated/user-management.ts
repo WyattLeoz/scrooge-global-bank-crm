@@ -761,7 +761,7 @@ export interface components {
             /** Format: uuid */
             eventId: string;
             /** @enum {string} */
-            sourceService: "USER_MANAGEMENT" | "CLIENT_MANAGEMENT" | "ACCOUNT_MANAGEMENT" | "CLIENT_REQUEST_CASE_MANAGEMENT" | "ENGAGEMENT_OUTREACH";
+            sourceService: "USER_MANAGEMENT" | "CLIENT_MANAGEMENT" | "ACCOUNT_MANAGEMENT" | "CLIENT_REQUEST_CASE_MANAGEMENT" | "ENGAGEMENT_OUTREACH" | "LAKE_EXPORTER";
             legalEntityId: string;
             actorId: string;
             /** Format: uuid */
@@ -783,6 +783,10 @@ export interface components {
             correlationId: string;
             /** @description Where the action came from when the actor alone does not say, such as AI_PROPOSED for a case an Agent opened from an AI proposal, or AI_MODEL and STANDARD_REPLY for a reply draft. Null for most events. */
             origin?: string | null;
+            /** @description Non-personal facts recorded with the action, such as the lake's data version, the tables a question read and its row counts. Whole numbers, true/false or short codes without spaces; never question text, notes or values of a person's details. Empty for most events. */
+            details?: {
+                [key: string]: number | boolean | string;
+            };
         };
         AuditEventPage: {
             items: components["schemas"]["AuditEventResponse"][];

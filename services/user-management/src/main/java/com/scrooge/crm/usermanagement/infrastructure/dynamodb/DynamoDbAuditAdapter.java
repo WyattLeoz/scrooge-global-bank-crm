@@ -13,6 +13,7 @@ import com.scrooge.crm.usermanagement.domain.audit.CanonicalAuditPayload;
 import com.scrooge.crm.usermanagement.domain.audit.CanonicalAuditStorePort;
 import com.scrooge.crm.usermanagement.infrastructure.config.AuditProperties;
 import com.scrooge.crm.usermanagement.infrastructure.config.SharedAuditOwnerProperties;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -24,6 +25,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -82,6 +84,8 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
     static final String CASE_ID = "case_id";
     // Written by the audit-ingestion Lambda for Case Desk events that say where they came from, such as AI_PROPOSED.
     static final String ORIGIN = "origin";
+    // Written by the audit-ingestion Lambda for sources that record non-personal facts, such as the lake.
+    static final String DETAILS = "details";
     static final String REASON_CODE = "reason_code";
     static final String OCCURRED_AT = "occurred_at";
     static final String CORRELATION_ID = "correlation_id";
@@ -326,7 +330,27 @@ public class DynamoDbAuditAdapter implements AuditPort, AuditReadPort, Canonical
                 item.containsKey(REASON_CODE) ? item.get(REASON_CODE).s() : null,
                 Instant.parse(item.get(OCCURRED_AT).s()),
                 item.get(CORRELATION_ID).s(),
-                item.containsKey(ORIGIN) ? item.get(ORIGIN).s() : null);
+                item.containsKey(ORIGIN) ? item.get(ORIGIN).s() : null,
+                details(item));
+    }
+
+    /** Numbers, true/false and short codes, as the Lambda accepts them; anything else is left out. */
+    private static Map<String, Object> details(Map<String, AttributeValue> item) {
+        AttributeValue stored = item.get(DETAILS);
+        if (stored == null || !stored.hasM()) {
+            return Map.of();
+        }
+        Map<String, Object> details = new TreeMap<>();
+        stored.m().forEach((key, value) -> {
+            if (value.n() != null) {
+                details.put(key, new BigDecimal(value.n()).longValueExact());
+            } else if (value.bool() != null) {
+                details.put(key, value.bool());
+            } else if (value.s() != null) {
+                details.put(key, value.s());
+            }
+        });
+        return details;
     }
 
     private static UUID optionalUuid(Map<String, AttributeValue> item, String name) {
