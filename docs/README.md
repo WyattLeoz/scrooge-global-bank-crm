@@ -7,7 +7,7 @@
 - [Cloud setup](cloud/setup.md): prepare AWS/GitHub and start the shared environment.
 - [Cloud operations](cloud/operations.md): deploy, pause, resume, troubleshoot and tear down.
 - [Disaster recovery](cloud/disaster-recovery.md): RTO/RPO per failure, backups and restore steps.
-- [End-to-end test](https://github.com/cs301-itsa/project-2026-27T1-G1-T6/issues/161): a manual pass through every feature on dev, as a GitHub issue. For a new round, copy its body into a new issue; its pictures are Excalidraw files in [architecture/diagrams/e2e-issue/](architecture/diagrams/e2e-issue/).
+- [End-to-end test](https://github.com/cs301-itsa/project-2026-27T1-G1-T6/issues/161): a manual pass through every feature on dev, as a GitHub issue. For a new round, copy its body into a new issue.
 
 ## Components
 

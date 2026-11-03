@@ -2,20 +2,76 @@
 // tinted bands. Used to start a diagram from an outline; the .excalidraw file is the source after that.
 //
 // outline = { title, actors: [{ id, label, group? }], items: [...] } where an item is one of
-//   { msg: [from, to, text], dashed?, open?, badge? }    a numbered step; dashed = reply, open = asynchronous.
-//                                                        With outline.numbered === false only a message with a
-//                                                        badge (its own label, such as "I1") gets a circle.
+//   { msg: [from, to, text], dashed?, open? }            a numbered step; dashed = reply, open = asynchronous
 //   { note: [actor, ...] | { left: actor } | { right: actor }, text }
 //   { frame: "alt"|"opt"|"loop"|"par", branches: [{ label, items: [...] }] }
 //   { group: "label" } on an actor draws a backdrop behind the actors that share it
-import { measure } from "./text.mjs";
-import { createScene, SIZE, LINE, PALETTE, NOTE, INK } from "./scene.mjs";
+import { generateNKeysBetween } from "fractional-indexing";
+import { measure, WRAP } from "./text.mjs";
 
-export { SIZE, PALETTE };
+const FONT = 5; // Excalifont
+const LINE = 1.25;
+export const SIZE = { label: 19, note: 17, actor: 19, tag: 17, step: 15, title: 28 };
+
+// stroke, dark text, light fill. One per actor, in the order they appear.
+export const PALETTE = [
+  ["#1971c2", "#1864ab", "#d0ebff"], ["#9c36b5", "#862e9c", "#f3d9fa"], ["#0c8599", "#0b7285", "#c5f6fa"],
+  ["#e8590c", "#c2410c", "#ffe8cc"], ["#2f9e44", "#2b8a3e", "#d3f9d8"], ["#c2255c", "#a61e4d", "#ffdeeb"],
+  ["#3b5bdb", "#364fc7", "#dbe4ff"], ["#495057", "#343a40", "#e9ecef"], ["#5c940d", "#4a7c0b", "#e9fac8"],
+];
+const NOTE = { fill: "#fff3bf", stroke: "#d4a017", text: "#4a3b00" };
 const TINTS = { alt: ["#e7f5ff", "#fff0f6", "#ebfbee", "#f3f0ff"], opt: ["#ebfbee"], loop: ["#f3f0ff"], par: ["#e6fcf5", "#fff4e6"] };
+const INK = "#1e1e1e";
+
+function hash(text) {
+  let h = 2166136261;
+  for (const ch of text) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
+  return (h >>> 0) % 2000000000 + 1;
+}
 
 export function buildScene(outline) {
-  const { elements, add, nextId, textLines, textProps, freeText, boxed, finish } = createScene();
+  const elements = [];
+  let counter = 0;
+  const add = (type, id, props) => {
+    const element = {
+      id, type, x: 0, y: 0, width: 0, height: 0, angle: 0, strokeColor: INK, backgroundColor: "transparent",
+      fillStyle: "solid", strokeWidth: 2, strokeStyle: "solid", roughness: 1, opacity: 100, groupIds: [],
+      frameId: null, index: null, roundness: null, seed: hash(id), version: 1, versionNonce: hash(id + "n"),
+      isDeleted: false, boundElements: null, updated: 1, link: null, locked: false, ...props,
+    };
+    elements.push(element);
+    return element;
+  };
+  const nextId = (kind) => `${kind}-${++counter}`;
+
+  const textLines = (text, size, width) => {
+    const lines = [];
+    for (const paragraph of text.split("\n")) lines.push(...WRAP(paragraph, size, width));
+    return lines;
+  };
+  const textProps = (lines, size, color, align, extra = {}) => {
+    const text = lines.join("\n");
+    const width = Math.max(...lines.map((line) => measure(line, size)));
+    return { text, originalText: text, fontSize: size, fontFamily: FONT, textAlign: align, verticalAlign: "top",
+      containerId: null, lineHeight: LINE, autoResize: true, strokeColor: color, width, height: lines.length * size * LINE, ...extra };
+  };
+  // Free text: x is the left edge, or the centre when align is "center".
+  const freeText = (text, x, y, size, color, align = "left", maxWidth = 1e9, extra = {}) => {
+    const lines = textLines(text, size, maxWidth);
+    const props = textProps(lines, size, color, align, extra);
+    const left = align === "center" ? x - props.width / 2 : align === "right" ? x - props.width : x;
+    return add("text", nextId("text"), { ...props, x: left, y });
+  };
+  // A shape with its text bound inside it, so editing and moving them stays together.
+  const boxed = (lines, size, color, x, y, width, height, shape) => {
+    const id = nextId("box");
+    const box = add("rectangle", id, { x, y, width, height, roundness: { type: 3 }, ...shape });
+    const props = textProps(lines, size, color, "center");
+    const text = add("text", nextId("text"), { ...props, x: x + (width - props.width) / 2, y: y + (height - props.height) / 2,
+      verticalAlign: "middle", containerId: id, width: props.width });
+    box.boundElements = [{ type: "text", id: text.id }];
+    return box;
+  };
 
   const actors = outline.actors.map((actor, index) => ({ ...actor, colour: PALETTE[index % PALETTE.length] }));
   const byId = Object.fromEntries(actors.map((actor) => [actor.id, actor]));
@@ -84,7 +140,6 @@ export function buildScene(outline) {
   };
 
   let step = 0;
-  let messages = 0;
   const plan = (items, depth) => {
     const rows = [];
     for (const item of items) {
@@ -92,8 +147,7 @@ export function buildScene(outline) {
         const lines = labelOf(item);
         const self = item.msg[0] === item.msg[1];
         const labelHeight = lines.length * SIZE.label * LINE;
-        messages += 1;
-        rows.push({ item, kind: "msg", lines, self, n: item.badge ?? (outline.numbered === false ? null : ++step), height: self ? Math.max(labelHeight + 22, 44) + 18 : labelHeight + 26 + 24 });
+        rows.push({ item, kind: "msg", lines, self, n: ++step, height: self ? Math.max(labelHeight + 22, 44) + 18 : labelHeight + 26 + 24 });
       } else if (item.note) {
         const box = noteBox(item);
         rows.push({ item, kind: "note", box, height: box.height + 16 });
@@ -199,7 +253,7 @@ export function buildScene(outline) {
         strokeColor: stroke, strokeStyle: style, startArrowhead: null, endArrowhead: head, startBinding: null, endBinding: null,
         elbowed: false, lastCommittedPoint: null, groupIds: [group], roundness: { type: 2 } });
       const label = freeText(text, x1 + 54, lineY - labelHeight / 2, SIZE.label, ink, "left", colW - 70, { groupIds: [group] });
-      if (row.n != null) badge(x1 + bubble + 4, lineY - drop / 2, row.n, stroke, group);
+      badge(x1 + bubble + 4, lineY - drop / 2, row.n, stroke, group);
       void label;
     } else {
       const end = x2 - dir * 3;
@@ -208,7 +262,7 @@ export function buildScene(outline) {
         startBinding: null, endBinding: null, elbowed: false, lastCommittedPoint: null, groupIds: [group], roundness: null });
       const mid = (x1 + x2) / 2;
       freeText(text, mid, lineY - 18 - labelHeight, SIZE.label, ink, "center", messageWidth(row.item), { groupIds: [group] });
-      if (row.n != null) badge(x1 + dir * (bubble + 6), lineY, row.n, stroke, group);
+      badge(x1 + dir * (bubble + 6), lineY, row.n, stroke, group);
     }
     return arrow;
   };
@@ -232,7 +286,13 @@ export function buildScene(outline) {
   });
   for (const thing of things) thing();
   let total = bottom;
-  if (messages > 8) { headers(bottom); total = bottom + headerHeight; }
+  if (step > 8) { headers(bottom); total = bottom + headerHeight; }
 
-  return { scene: finish(), width, height: total + 30 };
+  const keys = generateNKeysBetween(null, null, elements.length);
+  elements.forEach((element, index) => { element.index = keys[index]; });
+  return {
+    scene: { type: "excalidraw", version: 2, source: "https://excalidraw.com", elements,
+      appState: { gridSize: null, viewBackgroundColor: "#ffffff" }, files: {} },
+    width, height: total + 30,
+  };
 }

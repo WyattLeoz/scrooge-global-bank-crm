@@ -284,13 +284,6 @@ To change a diagram:
 
 To add a diagram, draw it in Excalidraw, or start from an outline: `node scaffold.mjs outline.json <id>.excalidraw`
 in `scripts/diagrams/excalidraw` lays out actors, numbered steps, branches and notes (the outline format is
-described at the top of `sequence.mjs`), or boxes and labelled arrows (`flow.mjs`), and the result is then edited by
-hand. Add the picture to a page as
+described at the top of `sequence.mjs`) and the result is then edited by hand. Add the picture to a page as
 `[![Sequence diagram: <title>](../diagrams/sequences/<id>.png)](../diagrams/sequences/<id>.svg)`, with a table of
 `Step | What happens | Code` under it.
-
-The five pictures in the [end-to-end test issue](https://github.com/cs301-itsa/project-2026-27T1-G1-T6/issues/161) (the
-day's route, how the Google pieces fit together, the Meet notetaker, the bank file flow and the verification link) are
-drawn the same way and kept in [diagrams/e2e-issue/](diagrams/e2e-issue/). No page shows them: the issue links to their
-PNGs on `main`. They are checked only for a current SVG and PNG, and are exported by the same `--render`. A new round's
-issue can reuse them.
