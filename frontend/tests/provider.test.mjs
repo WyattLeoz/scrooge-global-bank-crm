@@ -139,6 +139,7 @@ test('completeSignIn exchanges the code, keeps tokens in memory and consumes the
 
   const result = await provider.completeSignIn(callback);
   assert.equal(result.returnTo, '/app/clients');
+  assert.equal(result.silent, false);
   assert.equal(provider.isAuthenticated(), true);
   assert.equal(provider.accessToken(), 'access-1');
   // The transaction is single-use.

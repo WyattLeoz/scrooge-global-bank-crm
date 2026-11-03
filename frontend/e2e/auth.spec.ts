@@ -1,4 +1,14 @@
+import type { Page } from '@playwright/test';
 import { expect, signIn, submitCredentials, test, users } from './fixtures';
+
+/** Signs in from the sign-in page already open, keeping whatever return path it holds. */
+async function completeSignIn(page: Page, email: string) {
+  await page.getByLabel('Work email').fill(email);
+  await page.getByLabel('Password').fill('demo-password');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel('Six-digit code').fill('123456');
+  await page.getByRole('button', { name: 'Verify' }).click();
+}
 
 test.describe('sign-in', () => {
   test('active user signs in with password and TOTP, then signs out', async ({ page }) => {
@@ -31,6 +41,25 @@ test.describe('sign-in', () => {
     await page.getByLabel('Six-digit code').fill('123456');
     await page.getByRole('button', { name: 'Verify' }).click();
     await expect(page).toHaveURL(/\/app\/clients$/);
+  });
+
+  test('a saved page the next role cannot open is not where it lands', async ({ page }) => {
+    await page.goto('/app/follow-ups');
+    await expect(page).toHaveURL(/\/login/);
+    await completeSignIn(page, users.admin);
+    await expect(page).toHaveURL(/\/app$/);
+    await expect(page.getByText('This area is not available to your role')).toHaveCount(0);
+  });
+
+  test('after an Agent signs out of Follow-ups, an Admin signing in lands on the overview', async ({ page }) => {
+    await signIn(page, users.agent);
+    await page.goto('/app/follow-ups');
+    await page.getByRole('button', { name: 'Log out' }).click();
+    await expect(page.getByText('You have signed out')).toBeVisible();
+
+    await completeSignIn(page, users.admin);
+    await expect(page).toHaveURL(/\/app$/);
+    await expect(page.getByText('This area is not available to your role')).toHaveCount(0);
   });
 
   test('pending user onboards by setting a password and enrolling TOTP', async ({ page }) => {

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const roleLabel = { ROOT_ADMIN: 'Root Admin', ADMIN: 'Admin', AGENT: 'Agent' } as const;
 
-async function signedIn(page: Page, role: 'ROOT_ADMIN' | 'ADMIN' | 'AGENT') {
+async function signedIn(page: Page, role: 'ROOT_ADMIN' | 'ADMIN' | 'AGENT', returnTo = '/app') {
   let clientRequests = 0;
   let profileStatus = 200;
   let providerRequests = 0;
@@ -56,15 +56,17 @@ async function signedIn(page: Page, role: 'ROOT_ADMIN' | 'ADMIN' | 'AGENT') {
   // The Agent's reminders sit under /clients too; added later, so this route wins over the client list above.
   await page.route('**/api/v1/clients/reminders**', (route) => route.fulfill({ json: { notes: [], states: [] } }));
   await page.goto('/sign-in');
-  await page.evaluate(() =>
-    sessionStorage.setItem(
-      'crm.pkce.role-routing',
-      JSON.stringify({
-        verifier: 'synthetic-verifier',
-        returnTo: '/app',
-        createdAt: Date.now(),
-      }),
-    ),
+  await page.evaluate(
+    (path) =>
+      sessionStorage.setItem(
+        'crm.pkce.role-routing',
+        JSON.stringify({
+          verifier: 'synthetic-verifier',
+          returnTo: path,
+          createdAt: Date.now(),
+        }),
+      ),
+    returnTo,
   );
   await page.goto('/sign-in/callback?code=synthetic-code&state=role-routing');
   // Every role lands on its own overview; the role line proves the authoritative profile was used.
@@ -114,6 +116,27 @@ for (const role of ['ROOT_ADMIN', 'ADMIN'] as const) {
     expect(state.providerRequests()).toBe(1);
   });
 }
+
+test('an Admin whose saved return path is Agent-only Follow-ups lands on their overview', async ({ page }) => {
+  // The helper's checks prove the landing: the overview URL and the Admin workspace line.
+  await signedIn(page, 'ADMIN', '/app/follow-ups');
+  await expect(page.getByRole('heading', { name: 'This area is not available to your role', exact: true })).toHaveCount(0);
+});
+
+test('signing out leaves no return path for the next person to sign in', async ({ page }) => {
+  await signedIn(page, 'AGENT');
+  await page.goto('/app/follow-ups');
+  await expect(page).toHaveURL(/\/app\/follow-ups$/);
+  await page.route('https://provider.example.test/logout**', (route) =>
+    route.fulfill({ status: 302, headers: { location: new URL('/signed-out', page.url()).toString() } }),
+  );
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await expect(page).toHaveURL(/\/signed-out$/);
+  // Back from the signed-out page reopens sign-in, which must not hold the Agent's page.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/sign-in$/);
+  expect(await page.evaluate(() => history.state?.usr?.returnTo ?? null)).toBeNull();
+});
 
 test('Agent opening Team after a full navigation is told the area is not available', async ({ page }) => {
   const state = await signedIn(page, 'AGENT');

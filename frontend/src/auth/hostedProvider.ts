@@ -92,7 +92,7 @@ export interface AuthProvider {
   /** Creates a PKCE transaction and returns the provider authorize URL to navigate to. */
   beginSignIn(returnTo: string, options?: { reauthenticate?: boolean; silent?: boolean }): Promise<{ authorizeUrl: string }>;
   /** Validates and consumes a callback, exchanging the code for tokens. Returns the saved return path. */
-  completeSignIn(callbackUrl: string): Promise<{ returnTo: string }>;
+  completeSignIn(callbackUrl: string): Promise<{ returnTo: string; silent: boolean }>;
   accessToken(): string | null;
   isAuthenticated(): boolean;
   /** Exchanges the refresh token for a fresh access token. Preserves the original auth time. */
@@ -300,7 +300,7 @@ export function createCognitoProvider(deps: CognitoProviderDeps): AuthProvider {
         }),
       );
       storeTokenResponse(payload, null);
-      return { returnTo: transaction.returnTo };
+      return { returnTo: transaction.returnTo, silent: transaction.silent === true };
     },
 
     accessToken() {

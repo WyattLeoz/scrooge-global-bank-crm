@@ -4,6 +4,7 @@ import { ApiError, configureTransport, newId, onSessionInvalid, setAccessToken }
 import { userManagement, type UserResponse, type UserRole } from '@/api/user-management';
 import { createCognitoProvider, cognitoProviderConfig, ProviderError, type AuthProvider } from '@/auth/hostedProvider';
 import { describeError } from '@/lib/errors';
+import { returnPathFor } from '@/lib/routeAccess';
 import type { RuntimeConfig } from '@/runtime-config';
 
 // The hosted-login session boundary. It is driven by the real provider adapter and the
@@ -65,6 +66,8 @@ export interface SessionContextValue {
   signInAvailable: boolean;
   /** True when the last sign-out could not be confirmed with the server (local access was still cleared). */
   signOutUnconfirmed: boolean;
+  /** True after this tab signed out, until the next sign-in. The next person keeps no return path. */
+  signedOut: boolean;
   /** Starts provider sign-in and navigates the browser to the provider. */
   beginSignIn: (returnTo: string, options?: { reauthenticate?: boolean }) => Promise<void>;
   /** Completes a provider callback and loads the authoritative profile. Returns the saved return path. */
@@ -104,6 +107,7 @@ export function SessionProvider({ config, children }: { config: RuntimeConfig; c
   const [error, setError] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<UserResponse | null>(null);
   const [signOutUnconfirmed, setSignOutUnconfirmed] = useState(false);
+  const [signedOut, setSignedOut] = useState(false);
   const restoring = useRef(false);
 
   configureTransport(config);
@@ -332,11 +336,13 @@ export function SessionProvider({ config, children }: { config: RuntimeConfig; c
     async (callbackUrl: string) => {
       if (!provider) throw new Error('Sign-in is not configured for this environment.');
       rememberSession(false);
+      setSignedOut(false);
       setStatus('authenticating');
       setError(null);
       let returnTo: string;
+      let silent: boolean;
       try {
-        ({ returnTo } = await provider.completeSignIn(callbackUrl));
+        ({ returnTo, silent } = await provider.completeSignIn(callbackUrl));
       } catch (err) {
         if (err instanceof ProviderError && err.code === 'login-required') {
           await clearUserState();
@@ -346,8 +352,9 @@ export function SessionProvider({ config, children }: { config: RuntimeConfig; c
       }
       setAccessToken(provider.accessToken());
       setSignOutUnconfirmed(false);
+      let me: UserResponse;
       try {
-        await loadCurrentUser();
+        me = await loadCurrentUser();
       } catch (err) {
         if (!(err instanceof ApiError) || (err.status !== 403 && err.status !== 401)) throw err;
         const recovery = await checkMfaRecovery();
@@ -370,7 +377,9 @@ export function SessionProvider({ config, children }: { config: RuntimeConfig; c
         return { returnTo: '/onboarding' };
       }
       channel?.postMessage({ type: 'session-changed' });
-      return { returnTo };
+      // A silent resume reopens the page this user just loaded, where a role refusal explains itself. An
+      // interactive sign-in's saved path may be a page of whoever signed out last in this browser.
+      return { returnTo: silent ? returnTo : returnPathFor(me.role, returnTo) };
     },
     [provider, loadCurrentUser, channel, queryClient, clearUserState, checkMfaRecovery, enterCredentialTransition],
   );
@@ -406,6 +415,7 @@ export function SessionProvider({ config, children }: { config: RuntimeConfig; c
     const logoutUrl = provider?.providerLogoutUrl();
     await clearUserState();
     setSignOutUnconfirmed(unconfirmed);
+    setSignedOut(true);
     setStatus('anonymous');
     channel?.postMessage({ type: 'signed-out' });
     if (logoutUrl) globalThis.location?.assign(logoutUrl);
@@ -418,6 +428,7 @@ export function SessionProvider({ config, children }: { config: RuntimeConfig; c
       currentUser,
       signInAvailable: provider !== null,
       signOutUnconfirmed,
+      signedOut,
       beginSignIn,
       completeSignIn,
       completeOnboarding,
@@ -433,6 +444,7 @@ export function SessionProvider({ config, children }: { config: RuntimeConfig; c
       currentUser,
       provider,
       signOutUnconfirmed,
+      signedOut,
       beginSignIn,
       completeSignIn,
       completeOnboarding,

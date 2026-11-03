@@ -9,6 +9,7 @@ import { TopBar } from '@/components/layout/TopBarSlot';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { roleLabel } from '@/lib/format';
+import { APP_ROUTE_ROLES } from '@/lib/routeAccess';
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
 import { ForgotPasswordPage, ResetPasswordPage } from '@/pages/auth/PasswordResetPages';
 const OverviewPage = lazy(() => import('@/pages/OverviewPage').then((module) => ({ default: module.OverviewPage })));
@@ -74,6 +75,7 @@ interface RouteSession {
   currentUser?: { role: UserRole } | null;
   error?: string | null;
   retrySession?: () => void;
+  signedOut?: boolean;
   beginSignIn?: (returnTo: string, options?: { reauthenticate?: boolean }) => Promise<void>;
 }
 
@@ -129,10 +131,12 @@ function ProviderStartupState({ session }: { session: RouteSession }) {
 function RequireSession({ children }: { children: ReactNode }) {
   const session: RouteSession = useSession();
   const location = useLocation();
+  // A deliberate sign-out keeps no return path: the next person to sign in starts at home.
+  const returnState = session.signedOut ? undefined : { returnTo: `${location.pathname}${location.search}` };
   if (usesProviderSession(session)) {
     if (session.status === 'authenticated') return <>{children}</>;
     if (session.status === 'anonymous') {
-      return <Navigate to="/sign-in" state={{ returnTo: `${location.pathname}${location.search}` }} replace />;
+      return <Navigate to="/sign-in" state={returnState} replace />;
     }
     if (session.status === 'expired') {
       return <Navigate to="/sign-in" state={{ reauthenticate: true, sessionEnded: true }} replace />;
@@ -152,13 +156,13 @@ function RequireSession({ children }: { children: ReactNode }) {
     );
   }
   if (state.status === 'signedOut') {
-    return <Navigate to="/login" replace state={{ from: location.pathname, reason: state.reason }} />;
+    return <Navigate to="/login" replace state={{ from: session.signedOut ? undefined : location.pathname, reason: state.reason }} />;
   }
   return <>{children}</>;
 }
 
 /** Explains an unavailable capability instead of exposing a dead control. */
-function RequireRole({ roles, children }: { roles: UserRole[]; children: ReactNode }) {
+function RequireRole({ roles, children }: { roles: readonly UserRole[]; children: ReactNode }) {
   const session: RouteSession = useSession();
   const user = usesProviderSession(session) ? session.currentUser : session.user;
   if (user && roles.includes(user.role)) return <>{children}</>;
@@ -185,10 +189,6 @@ function RequireRole({ roles, children }: { roles: UserRole[]; children: ReactNo
 function StaffWorkspace({ agentPage, adminPage }: { agentPage: ReactNode; adminPage: ReactNode }) {
   return useSession().user?.role === 'AGENT' ? agentPage : adminPage;
 }
-
-const agent: UserRole[] = ['AGENT'];
-const clientReaders: UserRole[] = ['AGENT', 'ADMIN', 'ROOT_ADMIN'];
-const admin: UserRole[] = ['ADMIN', 'ROOT_ADMIN'];
 
 export function App() {
   return (
@@ -227,7 +227,7 @@ export function App() {
           <Route
             path="calendar"
             element={
-              <RequireRole roles={agent}>
+              <RequireRole roles={APP_ROUTE_ROLES['calendar']}>
                 <CalendarPage />
               </RequireRole>
             }
@@ -235,7 +235,7 @@ export function App() {
           <Route
             path="cases/inbox"
             element={
-              <RequireRole roles={clientReaders}>
+              <RequireRole roles={APP_ROUTE_ROLES['cases/inbox']}>
                 <StaffWorkspace agentPage={<CaseInboxPage />} adminPage={<AdminCaseInboxPage />} />
               </RequireRole>
             }
@@ -243,7 +243,7 @@ export function App() {
           <Route
             path="cases/new"
             element={
-              <RequireRole roles={agent}>
+              <RequireRole roles={APP_ROUTE_ROLES['cases/new']}>
                 <NewCasePage />
               </RequireRole>
             }
@@ -251,7 +251,7 @@ export function App() {
           <Route
             path="cases/priority-rules"
             element={
-              <RequireRole roles={agent}>
+              <RequireRole roles={APP_ROUTE_ROLES['cases/priority-rules']}>
                 <PriorityRulesPage />
               </RequireRole>
             }
@@ -259,7 +259,7 @@ export function App() {
           <Route
             path="cases/:caseId"
             element={
-              <RequireRole roles={clientReaders}>
+              <RequireRole roles={APP_ROUTE_ROLES['cases/:caseId']}>
                 <StaffWorkspace agentPage={<CaseWorkPage />} adminPage={<AdminCaseDetailPage />} />
               </RequireRole>
             }
@@ -267,7 +267,7 @@ export function App() {
           <Route
             path="clients"
             element={
-              <RequireRole roles={clientReaders}>
+              <RequireRole roles={APP_ROUTE_ROLES['clients']}>
                 <ClientRegistryPage />
               </RequireRole>
             }
@@ -275,7 +275,7 @@ export function App() {
           <Route
             path="clients/transfers"
             element={
-              <RequireRole roles={admin}>
+              <RequireRole roles={APP_ROUTE_ROLES['clients/transfers']}>
                 <ClientTransferPage />
               </RequireRole>
             }
@@ -283,7 +283,7 @@ export function App() {
           <Route
             path="clients/new"
             element={
-              <RequireRole roles={agent}>
+              <RequireRole roles={APP_ROUTE_ROLES['clients/new']}>
                 <ClientFormPage />
               </RequireRole>
             }
@@ -291,7 +291,7 @@ export function App() {
           <Route
             path="clients/:clientId"
             element={
-              <RequireRole roles={clientReaders}>
+              <RequireRole roles={APP_ROUTE_ROLES['clients/:clientId']}>
                 <ClientDetailPage />
               </RequireRole>
             }
@@ -299,7 +299,7 @@ export function App() {
           <Route
             path="clients/:clientId/edit"
             element={
-              <RequireRole roles={agent}>
+              <RequireRole roles={APP_ROUTE_ROLES['clients/:clientId/edit']}>
                 <ClientFormPage />
               </RequireRole>
             }
@@ -307,7 +307,7 @@ export function App() {
           <Route
             path="clients/:clientId/accounts/new"
             element={
-              <RequireRole roles={agent}>
+              <RequireRole roles={APP_ROUTE_ROLES['clients/:clientId/accounts/new']}>
                 <OpenAccountPage />
               </RequireRole>
             }
@@ -316,7 +316,7 @@ export function App() {
           <Route
             path="accounts/:accountId"
             element={
-              <RequireRole roles={clientReaders}>
+              <RequireRole roles={APP_ROUTE_ROLES['accounts/:accountId']}>
                 <AccountDetailPage />
               </RequireRole>
             }
@@ -324,7 +324,7 @@ export function App() {
           <Route
             path="team"
             element={
-              <RequireRole roles={admin}>
+              <RequireRole roles={APP_ROUTE_ROLES['team']}>
                 <TeamDirectoryPage />
               </RequireRole>
             }
@@ -332,7 +332,7 @@ export function App() {
           <Route
             path="lake"
             element={
-              <RequireRole roles={admin}>
+              <RequireRole roles={APP_ROUTE_ROLES['lake']}>
                 <AskLakePage />
               </RequireRole>
             }
@@ -340,7 +340,7 @@ export function App() {
           <Route
             path="lake/reviews"
             element={
-              <RequireRole roles={admin}>
+              <RequireRole roles={APP_ROUTE_ROLES['lake/reviews']}>
                 <LakeReviewsPage />
               </RequireRole>
             }
@@ -348,7 +348,7 @@ export function App() {
           <Route
             path="team/invite"
             element={
-              <RequireRole roles={admin}>
+              <RequireRole roles={APP_ROUTE_ROLES['team/invite']}>
                 <InviteUserPage />
               </RequireRole>
             }
@@ -356,7 +356,7 @@ export function App() {
           <Route
             path="team/:userId"
             element={
-              <RequireRole roles={admin}>
+              <RequireRole roles={APP_ROUTE_ROLES['team/:userId']}>
                 <UserDetailPage />
               </RequireRole>
             }
@@ -364,7 +364,7 @@ export function App() {
           <Route
             path="audit"
             element={
-              <RequireRole roles={admin}>
+              <RequireRole roles={APP_ROUTE_ROLES['audit']}>
                 <AuditLogPage />
               </RequireRole>
             }
@@ -372,7 +372,7 @@ export function App() {
           <Route
             path="audit/:eventId"
             element={
-              <RequireRole roles={admin}>
+              <RequireRole roles={APP_ROUTE_ROLES['audit/:eventId']}>
                 <AuditEventPage />
               </RequireRole>
             }
@@ -380,7 +380,7 @@ export function App() {
           <Route
             path="import-runs"
             element={
-              <RequireRole roles={admin}>
+              <RequireRole roles={APP_ROUTE_ROLES['import-runs']}>
                 <ImportRunsPage />
               </RequireRole>
             }
@@ -388,7 +388,7 @@ export function App() {
           <Route
             path="import-runs/:runId"
             element={
-              <RequireRole roles={admin}>
+              <RequireRole roles={APP_ROUTE_ROLES['import-runs/:runId']}>
                 <ImportRunPage />
               </RequireRole>
             }
@@ -396,7 +396,7 @@ export function App() {
           <Route
             path="transactions/:transactionId"
             element={
-              <RequireRole roles={clientReaders}>
+              <RequireRole roles={APP_ROUTE_ROLES['transactions/:transactionId']}>
                 <TransactionDetailPage />
               </RequireRole>
             }
@@ -404,7 +404,7 @@ export function App() {
           <Route
             path="follow-ups"
             element={
-              <RequireRole roles={agent}>
+              <RequireRole roles={APP_ROUTE_ROLES['follow-ups']}>
                 <FollowUpsPage />
               </RequireRole>
             }
@@ -414,7 +414,7 @@ export function App() {
           <Route
             path="profile/connected-apps"
             element={
-              <RequireRole roles={agent}>
+              <RequireRole roles={APP_ROUTE_ROLES['profile/connected-apps']}>
                 <ConnectedAppsPage />
               </RequireRole>
             }

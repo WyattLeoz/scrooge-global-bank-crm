@@ -58,6 +58,7 @@ function PasswordSessionBridge({ children }: { children: ReactNode }) {
       error: null,
       signInAvailable: false,
       signOutUnconfirmed: false,
+      signedOut: session.state.status === 'signedOut' && session.state.reason === 'logout',
       beginSignIn: async () => unsupportedFlow(),
       completeSignIn,
       completeOnboarding: async () => {

@@ -10,6 +10,7 @@ import { useSession, type SignOutReason } from '@/auth/session';
 import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/Field';
 import { ErrorPanel, Notice } from '@/components/ui/misc';
+import { HOME_PATH, returnPathFor } from '@/lib/routeAccess';
 import { AuthLayout } from './AuthLayout';
 
 const reasonText: Record<SignOutReason, string> = {
@@ -44,7 +45,9 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  if (state.status === 'signedIn') return <Navigate to={routeState.from ?? '/app'} replace />;
+  // Sign-in lands here too, once the session holds the user. The saved path may be a page of whoever
+  // signed out last in this browser, so it is followed only when this user's role can open it.
+  if (state.status === 'signedIn') return <Navigate to={returnPathFor(state.user.role, routeState.from ?? HOME_PATH)} replace />;
 
   async function advance(run: () => Promise<AuthStep>) {
     setBusy(true);
@@ -58,8 +61,6 @@ export function LoginPage() {
           setStep({ kind: 'credentials' });
           setPassword('');
           navigate('/login', { replace: true, state: { reason: 'mfa-recovered' } });
-        } else {
-          navigate(routeState.from ?? '/app', { replace: true });
         }
       } else {
         setStep(next);
