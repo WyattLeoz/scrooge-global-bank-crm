@@ -28,8 +28,7 @@ import java.util.regex.Pattern;
  * <p>
  * Each data line is then checked by itself. A line with a quote, the wrong number of fields, or over
  * the line length limit is rejected as {@code MALFORMED_LINE}; v1 has no quoting, since no field needs
- * a comma. A well-formed line goes through {@link SourceRecordValidator}, the same rules as the JSON
- * change stream. A rejected line keeps its line number; no value from it is kept.
+ * a comma. A well-formed line goes through {@link SourceRecordValidator}. A rejected line keeps its line number; no value from it is kept.
  */
 public final class BankFileParser {
 

@@ -14,7 +14,6 @@ locals {
     SPRING_DATASOURCE_URL                      = "jdbc:postgresql://${module.aurora.endpoint}:5432/client_management?${local.jdbc_tls}"
     SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE = "3"
     CRM_LEGAL_ENTITY_ID                        = var.legal_entity_id
-    CRM_TRANSACTION_IMPORT_SOURCE              = "files"
     CRM_BANK_FILES_STORE                       = "s3"
     CRM_BANK_FILES_BUCKET                      = local.bank_files_bucket
     AWS_REGION                                 = var.aws_region

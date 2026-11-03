@@ -344,7 +344,7 @@ class BankFileImportServiceTest {
         UUID runId = lifecycle.startFile(SOURCE, ENTITY, "a.csv", "inbound/a.csv", 10, NOW.minusSeconds(600));
         Path claimed = Files.createDirectories(root.resolve("processing").resolve(runId.toString())).resolve("a.csv");
         Files.writeString(claimed, file(record(1)));
-        UUID orphan = lifecycle.start(SOURCE, ENTITY, null, NOW.minusSeconds(900));
+        UUID orphan = lifecycle.start(SOURCE, ENTITY, NOW.minusSeconds(900));
 
         ImportInvocation invocation = service.importFiles();
 

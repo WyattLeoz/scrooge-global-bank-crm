@@ -35,7 +35,7 @@ class ImportRetentionServiceTest {
 
     @Test
     void deletesExpiredRunsAndRejectionsOnly() {
-        ImportRun expiredRun = new ImportRun("CORE-BANK", "SG-TEST-ENTITY", null, NOW.minus(ImportRun.RETENTION));
+        ImportRun expiredRun = new ImportRun("CORE-BANK", "SG-TEST-ENTITY", NOW.minus(ImportRun.RETENTION));
         ImportRejection expiredRejection = new ImportRejection(expiredRun.runId(), "CORE-BANK", "SG-TEST-ENTITY",
             "BTX-1", TransactionRejectionReason.INVALID_MONEY.name(), "invalid", null,
             NOW.minus(ImportRejection.RETENTION));

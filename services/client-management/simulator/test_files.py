@@ -75,14 +75,14 @@ class BankFileProducerTest(unittest.TestCase):
             self.assertEqual(len(line.split(",")), 10)
             self.assertNotIn('"', line)
 
-    def test_rows_are_the_live_feeds_transactions(self):
+    def test_rows_are_the_feeds_transactions_for_the_windows_slots(self):
         feed = self.feed()
         lines = self.lines(render(feed, feed.roster.current(), NINE))[1:-2]
-        live = LiveFeed(Roster(path=self.roster_path), clock=lambda: NINE + WINDOW_SECONDS)
-        page = live.page(f"live-{NINE // 30}-0", 500)
-        self.assertFalse(page["hasMore"])
-        self.assertEqual(len(lines), len(page["items"]))
-        for line, item in zip(lines, page["items"]):
+        live = LiveFeed(Roster(path=self.roster_path))
+        roster = live.roster.current()
+        items = [item for slot in range(NINE // 30, (NINE + WINDOW_SECONDS) // 30) for item in live.events(slot, roster)]
+        self.assertEqual(len(lines), len(items))
+        for line, item in zip(lines, items):
             row = line.split(",")
             self.assertTrue(row[0].startswith("SIM-"))
             self.assertEqual(row[0], item["bankTransactionId"])

@@ -32,12 +32,6 @@ public class ImportRun {
     @Column(name = "legal_entity_id", nullable = false, updatable = false, length = 64)
     private String legalEntityId;
 
-    @Column(name = "cursor_before", length = 512)
-    private String cursorBefore;
-
-    @Column(name = "cursor_after", length = 512)
-    private String cursorAfter;
-
     @Column(name = "started_at", nullable = false, updatable = false)
     private Instant startedAt;
 
@@ -97,7 +91,7 @@ public class ImportRun {
     protected ImportRun() {
     }
 
-    public ImportRun(String sourceSystem, String legalEntityId, String cursorBefore, Instant startedAt) {
+    public ImportRun(String sourceSystem, String legalEntityId, Instant startedAt) {
         if (sourceSystem == null || sourceSystem.isBlank()) {
             throw new IllegalArgumentException("source system is required");
         }
@@ -110,7 +104,6 @@ public class ImportRun {
         this.runId = UUID.randomUUID();
         this.sourceSystem = sourceSystem;
         this.legalEntityId = legalEntityId;
-        this.cursorBefore = cursorBefore;
         this.startedAt = startedAt;
         this.status = ImportRunStatus.RUNNING;
         this.expiresAt = startedAt.plus(RETENTION);
@@ -128,7 +121,7 @@ public class ImportRun {
         if (sizeBytes < 0) {
             throw new IllegalArgumentException("file size must not be negative");
         }
-        ImportRun run = new ImportRun(sourceSystem, legalEntityId, null, startedAt);
+        ImportRun run = new ImportRun(sourceSystem, legalEntityId, startedAt);
         run.fileName = fileName.length() > MAX_FILE_NAME_LENGTH ? fileName.substring(0, MAX_FILE_NAME_LENGTH) : fileName;
         run.fileObjectKey = objectKey;
         run.fileSizeBytes = sizeBytes;
@@ -151,14 +144,7 @@ public class ImportRun {
         }
     }
 
-    public void recordPage(int processed, int accepted, int rejected, String cursorAfter) {
-        this.processedCount += processed;
-        this.acceptedCount += accepted;
-        this.rejectedCount += rejected;
-        this.cursorAfter = cursorAfter;
-    }
-
-    /** Adds one committed bank file chunk's counts; a file run has no cursor. */
+    /** Adds one committed bank file chunk's counts. */
     public void recordChunk(int processed, int accepted, int rejected) {
         this.processedCount += processed;
         this.acceptedCount += accepted;
@@ -201,14 +187,6 @@ public class ImportRun {
         return legalEntityId;
     }
 
-    public String cursorBefore() {
-        return cursorBefore;
-    }
-
-    public String cursorAfter() {
-        return cursorAfter;
-    }
-
     public Instant startedAt() {
         return startedAt;
     }
@@ -237,7 +215,10 @@ public class ImportRun {
         return expiresAt;
     }
 
-    /** The bank file this run imported, or empty for a change-stream run or a failed listing. */
+    /**
+     * The bank file this run imported, or empty for a failed listing or a run of the retired JSON
+     * change stream, which may still be within retention.
+     */
     public Optional<FileDetails> file() {
         return fileName == null
             ? Optional.empty()

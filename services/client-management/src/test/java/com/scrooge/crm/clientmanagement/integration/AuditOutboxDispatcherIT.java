@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -221,7 +222,7 @@ class AuditOutboxDispatcherIT {
             new PhoneNumber("+6581234567"),
             new PostalAddress("10 Orchard Rd", "Singapore", "Singapore", "Singapore", "238888")
         );
-        Client client = Client.create(clientId, LEGAL_ENTITY_ID, AGENT_ID, profile, NOW);
+        Client client = TestClients.create(clientId, LEGAL_ENTITY_ID, AGENT_ID, profile, NOW);
         clientRepository.saveAndFlush(client);
 
         AuditEvent event = sampleEvent(UUID.randomUUID());

@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -112,7 +113,7 @@ class PromotionOwnershipTransferIT {
                 new EmailAddress("client-" + index + "-" + owner + "@example.test"),
                 new PhoneNumber("+659" + String.format("%07d", PHONE_SEQUENCE.incrementAndGet())),
                 new PostalAddress("1 Test Road", "Singapore", "Singapore", "Singapore", "123456"));
-        Client client = Client.create(ClientId.generate(), ENTITY, owner.toString(), profile, Instant.now());
+        Client client = TestClients.create(ClientId.generate(), ENTITY, owner.toString(), profile, Instant.now());
         if (lifecycle == ClientLifecycle.ACTIVE) {
             client.verify(ACTOR.toString(), Instant.now());
         }

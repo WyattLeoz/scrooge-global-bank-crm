@@ -178,15 +178,16 @@ class AdminAuditAndImportApiIT {
     @Test
     void anAdminSeesImportRunsWithWhyTheyFailedAndWhatTheyRejected() {
         Instant started = Instant.now().minusSeconds(60);
-        ImportRun failed = new ImportRun(SOURCE, ENTITY, null, started);
-        failed.recordPage(4, 0, 4, "cursor-1");
+        // Failed on a change-stream page, which only runs of the retired JSON import have.
+        ImportRun failed = new ImportRun(SOURCE, ENTITY, started);
+        failed.recordChunk(4, 0, 4);
         failed.complete(ImportRunStatus.FAILED, started.plusSeconds(5));
         failed.recordFailure(new ImportFailure(ImportFailure.Stage.SAVE, "INTERNAL_FAILURE",
-            "IllegalStateException at ImportPageProcessor.commitPage:88", 1));
+            "IllegalStateException at ImportPageProcessor.commitPage:88", 1, null));
         failed = runs.saveAndFlush(failed);
         rejections.saveAndFlush(new ImportRejection(failed.runId(), SOURCE, ENTITY, "SIM-1-7",
             "INVALID_MONEY", "amount is not a decimal", null, started.plusSeconds(1)));
-        ImportRun elsewhere = runs.saveAndFlush(new ImportRun(SOURCE, "OTHER-ENTITY", null, started));
+        ImportRun elsewhere = runs.saveAndFlush(new ImportRun(SOURCE, "OTHER-ENTITY", started));
 
         var list = mvc.get().uri("/api/v1/import-runs?size=100").with(auth("admin-user", READ)).exchange();
         assertThat(list).hasStatusOk();
@@ -285,10 +286,19 @@ class AdminAuditAndImportApiIT {
             .isEqualTo("same SHA-256 as run " + imported.runId());
         assertThat(skippedRun).bodyJson().extractingPath("$.failure.lineNumber").isNull();
 
-        // A JSON stream run has no file.
-        ImportRun stream = runs.saveAndFlush(new ImportRun(SOURCE, ENTITY, null, started));
-        assertThat(mvc.get().uri("/api/v1/import-runs/{id}", stream.runId()).with(auth("admin-user", READ))
-            .exchange()).bodyJson().extractingPath("$.file").isNull();
+        // A run of the retired JSON change stream, as the previous release wrote it, still reads: it
+        // has cursors and no file.
+        UUID stream = UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO import_run (run_id, source_system, legal_entity_id, cursor_before, cursor_after, started_at,
+                completed_at, status, processed_count, accepted_count, rejected_count, expires_at)
+            VALUES (?, ?, ?, 'live-1-0', 'live-2-0', ?, ?, 'SUCCEEDED', 1, 1, 0, ?)
+            """, stream, SOURCE, ENTITY, java.sql.Timestamp.from(started),
+            java.sql.Timestamp.from(started.plusSeconds(1)), java.sql.Timestamp.from(started.plus(ImportRun.RETENTION)));
+        var streamRun = mvc.get().uri("/api/v1/import-runs/{id}", stream).with(auth("admin-user", READ)).exchange();
+        assertThat(streamRun).hasStatusOk();
+        assertThat(streamRun).bodyJson().extractingPath("$.status").asString().isEqualTo("SUCCEEDED");
+        assertThat(streamRun).bodyJson().extractingPath("$.file").isNull();
     }
 
     private UUID eventId(UUID clientId, String action) {

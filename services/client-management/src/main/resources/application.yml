@@ -113,10 +113,6 @@ crm:
     failure-rate-percent: ${CRM_CIRCUIT_BREAKER_FAILURE_RATE_PERCENT:50}
     open-for: ${CRM_CIRCUIT_BREAKER_OPEN_FOR:30s}
     half-open-calls: ${CRM_CIRCUIT_BREAKER_HALF_OPEN_CALLS:3}
-  # Where transactions are imported from: bank files (the default) or, for one more release, the JSON
-  # change stream over HTTP (api). Only the chosen source's beans and settings are built.
-  transaction-import:
-    source: ${CRM_TRANSACTION_IMPORT_SOURCE:files}
   # Bank transaction files. The store is an S3 bucket (s3) or a local directory holding inbound/,
   # processing/, processed/ and failed/ (directory); only the chosen one's location is required, and
   # only when an import starts. The source system and legal entity say whose files these are.
@@ -133,21 +129,6 @@ crm:
     max-files-per-run: ${CRM_BANK_FILES_MAX_FILES_PER_RUN:20}
     chunk-size: ${CRM_BANK_FILES_CHUNK_SIZE:500}
     max-attempts: ${CRM_BANK_FILES_MAX_ATTEMPTS:3}
-  # Core-banking change stream, used only when the import source is api. The base URL, legal entity,
-  # source system, and page bounds come from trusted deployment configuration and are never supplied
-  # by a request. The OAuth machine credentials live in the Spring OAuth2 client registration
-  # (Secrets Manager at runtime).
-  core-banking:
-    base-url: ${CRM_CORE_BANKING_BASE_URL}
-    timeout: ${CRM_CORE_BANKING_TIMEOUT:5s}
-    legal-entity-id: ${CRM_LEGAL_ENTITY_ID}
-    source-system: ${CRM_CORE_BANKING_SOURCE_SYSTEM:CORE-BANK}
-    page-size: ${CRM_CORE_BANKING_PAGE_SIZE:100}
-    max-page-size: ${CRM_CORE_BANKING_MAX_PAGE_SIZE:500}
-    # Hard per-invocation page bound so one run cannot exceed the Lambda/ECS execution budget while
-    # the source keeps reporting more pages. Progress persists through the checkpoint; the next
-    # hourly invocation resumes from the last committed cursor.
-    max-pages-per-run: ${CRM_CORE_BANKING_MAX_PAGES_PER_RUN:200}
   # The EventBridge bus is deployment-owned and therefore has no application default.
   client.business-events:
     bus-name: ${CRM_EVENTBRIDGE_BUS_NAME}
@@ -192,7 +173,7 @@ crm:
       max-delivery-attempts: ${CRM_TRANSACTION_READ_AUDIT_MAX_DELIVERY_ATTEMPTS:3}
       backoff-base: ${CRM_TRANSACTION_READ_AUDIT_BACKOFF_BASE:1s}
       batch-size: ${CRM_TRANSACTION_READ_AUDIT_BATCH_SIZE:50}
-  # Import lifecycle and cursor maintenance audit dispatch. Enabled by default and delivered through
+  # Import run audit dispatch. Enabled by default and delivered through
   # Client Management's existing User Management audit identity, independently of transaction-read,
   # account, and client audit.
   client.import-audit:

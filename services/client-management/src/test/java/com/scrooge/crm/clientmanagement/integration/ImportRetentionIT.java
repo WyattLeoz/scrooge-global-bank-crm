@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.scrooge.crm.clientmanagement.domain.account.Account;
@@ -14,8 +15,6 @@ import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditAction;
 import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditOutbox;
 import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditOutboxRepository;
 import com.scrooge.crm.clientmanagement.domain.audit.ImportAuditOutcome;
-import com.scrooge.crm.clientmanagement.domain.importing.ImportCheckpoint;
-import com.scrooge.crm.clientmanagement.domain.importing.ImportCheckpointRepository;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRejection;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRejectionRepository;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRetentionService;
@@ -39,7 +38,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * Docker-backed proof that the 30-day retention sweep deletes only expired operational import data.
- * Transactions, the import checkpoint, and the import audit outbox survive the purge.
+ * Transactions and the import audit outbox survive the purge.
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -54,7 +53,6 @@ class ImportRetentionIT {
     private final AccountRepository accounts;
     private final ImportRunRepository runs;
     private final ImportRejectionRepository rejections;
-    private final ImportCheckpointRepository checkpoints;
     private final ImportAuditOutboxRepository importAudits;
     private final ImportRetentionService retentionService;
     private final JdbcTemplate jdbc;
@@ -65,7 +63,6 @@ class ImportRetentionIT {
         AccountRepository accounts,
         ImportRunRepository runs,
         ImportRejectionRepository rejections,
-        ImportCheckpointRepository checkpoints,
         ImportAuditOutboxRepository importAudits,
         ImportRetentionService retentionService,
         JdbcTemplate jdbc
@@ -74,7 +71,6 @@ class ImportRetentionIT {
         this.accounts = accounts;
         this.runs = runs;
         this.rejections = rejections;
-        this.checkpoints = checkpoints;
         this.importAudits = importAudits;
         this.retentionService = retentionService;
         this.jdbc = jdbc;
@@ -87,14 +83,13 @@ class ImportRetentionIT {
 
         // An expired run (> 30 days old) with an expired rejection.
         Instant old = Instant.now().minus(Duration.ofDays(31));
-        ImportRun expiredRun = runs.saveAndFlush(new ImportRun(SOURCE, ENTITY, null, old));
+        ImportRun expiredRun = runs.saveAndFlush(new ImportRun(SOURCE, ENTITY, old));
         ImportRejection expiredRejection = rejections.saveAndFlush(new ImportRejection(
             expiredRun.runId(), SOURCE, ENTITY, "BTX-OLD", TransactionRejectionReason.INVALID_MONEY.name(),
             "invalid", null, old));
 
-        // A committed transaction, a checkpoint, and an import audit event must survive.
+        // A committed transaction and an import audit event must survive.
         insertTransaction(clientId, accountId, "BTX-KEEP");
-        checkpoints.saveAndFlush(new ImportCheckpoint(SOURCE, ENTITY, Instant.now()));
         ImportAuditOutbox audit = importAudits.saveAndFlush(new ImportAuditOutbox(UUID.randomUUID(),
             "retention-op-1", "corr-1", "SYSTEM", expiredRun.runId(), ImportAuditAction.TRANSACTION_IMPORT_RUN,
             ImportAuditOutcome.SUCCEEDED, null, old));
@@ -104,11 +99,10 @@ class ImportRetentionIT {
         assertThat(purged).isGreaterThanOrEqualTo(1);
         assertThat(runs.findById(expiredRun.runId())).isEmpty();
         assertThat(rejections.findById(expiredRejection.rejectionId())).isEmpty();
-        // Preserved: transaction history, resume state, and immutable audit intent.
+        // Preserved: transaction history and immutable audit intent.
         assertThat(jdbc.queryForObject(
             "SELECT count(*) FROM bank_transaction WHERE bank_transaction_id = 'BTX-KEEP'", Long.class))
             .isEqualTo(1L);
-        assertThat(checkpoints.findBySourceSystemAndLegalEntityId(SOURCE, ENTITY)).isPresent();
         assertThat(importAudits.findById(audit.eventId())).isPresent();
     }
 
@@ -127,7 +121,7 @@ class ImportRetentionIT {
             new EmailAddress("jane.tan." + UUID.randomUUID() + "@example.com"),
             new PhoneNumber(uniquePhone()),
             new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983"));
-        clients.saveAndFlush(Client.create(new ClientId(clientId), ENTITY, UUID.randomUUID().toString(), profile,
+        clients.saveAndFlush(TestClients.create(new ClientId(clientId), ENTITY, UUID.randomUUID().toString(), profile,
             Instant.now()));
         return clientId;
     }

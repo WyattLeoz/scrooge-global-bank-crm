@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -349,7 +350,7 @@ class ClientSearchIT {
             new PhoneNumber(phone),
             new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
         );
-        Client client = Client.create(new ClientId(clientId), legalEntityId, owningAgentId, profile, createdAt);
+        Client client = TestClients.create(new ClientId(clientId), legalEntityId, owningAgentId, profile, createdAt);
         clients.saveAndFlush(client);
 
         if (lifecycle == ClientLifecycle.DELETED) {

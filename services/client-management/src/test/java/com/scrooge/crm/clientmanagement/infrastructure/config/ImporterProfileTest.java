@@ -50,14 +50,9 @@ class ImporterProfileTest {
     }
 
     @Test
-    void declaresOnlyTheCoreBankingOAuthRegistration() throws IOException {
-        assertThat(property("spring.security.oauth2.client.registration.core-banking-changes.provider"))
-            .isEqualTo("core-banking");
-        assertThat(property("spring.security.oauth2.client.provider.core-banking.token-uri"))
-            // Only the api source registers this client; the default lets a files-mode task start without it.
-            .isEqualTo("${CRM_CORE_BANKING_TOKEN_URI:http://127.0.0.1:1/oauth/token}");
-        assertThat(property("spring.security.oauth2.client.registration.user-management.client-id"))
-            .isNull();
+    void declaresNoOAuthRegistrationBecauseTheImportCallsNoService() throws IOException {
+        assertThat(property("spring.security.oauth2.client.registration.core-banking-changes.provider")).isNull();
+        assertThat(property("spring.security.oauth2.client.registration.user-management.client-id")).isNull();
     }
 
     private Object property(String name) throws IOException {

@@ -110,17 +110,11 @@ The SDK's own retries inside one call (botocore's in Python) count as one call, 
 
 ## Load balancer to service HTTPS
 
-The internal ALB reaches each service over HTTPS on port 8443, using a self-signed certificate the task makes when it starts. Only the ALB's security group may reach 8443. The CRM services' target groups check readiness every 10 seconds with a 5-second timeout; two passes make a new task healthy (about 20 seconds) and three failures make it unhealthy. CloudFront still reaches the ALB over HTTP inside AWS. Each service has two target groups: the HTTP one on 8080 (`crm-*`, or `lake-*` for the lake agent) and the HTTPS one on 8443 (`crmt-*`, or `laket-*`). The listener rules forward to both by weight, and only one has weight.
+The internal ALB reaches each service over HTTPS on port 8443, using a self-signed certificate the task makes when it starts. Only the ALB's security group may reach 8443. The CRM services' target groups check readiness every 10 seconds with a 5-second timeout; two passes make a new task healthy (about 20 seconds) and three failures make it unhealthy. CloudFront still reaches the ALB over HTTP inside AWS. Each service registers with one target group, the HTTPS one (`crmt-*`, or `laket-*` for the lake agent), and its listener rules forward there alone. Port 8080 serves only service-to-service calls through Cloud Map. To check, run `aws elbv2 describe-target-health --target-group-arn <arn>` on a `crmt-*` group and expect `healthy` targets.
 
-The runner chooses the Terraform input `alb_target_protocol` from what is running, so it never sends traffic to a task that does not yet listen on 8443:
+Before it applies, every Start, Deploy, Pause and Resume checks that each ECS service, the lake agent included, has a load balancer on 8443 (a paused one too). If one does not, dev never finished the switch to HTTPS that #175's runner made, and the runner stops without applying: the rules would otherwise forward that service's traffic to a group with no targets. Apply a revision from #175 up to the commit before the HTTP path was removed first, then retry. A new environment has no services, so Start passes.
 
-| Mode | When | Traffic |
-| --- | --- | --- |
-| `http` | Running tasks do not map 8443 | HTTP target groups only; services not attached to the HTTPS ones |
-| `attach` | Tasks map 8443 but are not yet attached | Services attached to both; traffic still HTTP |
-| `https` | Every service is attached on 8443, or dev has no ECS services yet | HTTPS target groups |
-
-The first deploy after this change applies in `http` mode, rolls out the new tasks, applies `attach`, waits for the services and applies `https`. Later deploys apply once. To check, run `aws elbv2 describe-target-health --target-group-arn <arn>` on a `crmt-*` group and expect `healthy` targets. A later release removes the HTTP target groups and the ALB's rules to 8080.
+The HTTP target groups (`crm-*`, `lake-*`) and the security group rules that let the ALB reach 8080 are retired but still exist: the release that moved the rules and services to HTTPS could not delete them in the same apply, because Terraform deletes a removed resource before it updates the ones that referenced it, and the ALB refuses to delete a target group a rule still forwards to. Keeping the 8080 rules for that release also lets the tasks the rollout has not replaced yet keep passing their health checks in the old groups. The next release deletes them.
 
 ## Alarms, dashboard and Bedrock budget
 

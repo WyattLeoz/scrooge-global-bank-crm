@@ -476,7 +476,7 @@ run "bank_files_feed_the_scheduled_import" {
   }
   assert {
     condition = alltrue([
-      local.transaction_import_environment.CRM_TRANSACTION_IMPORT_SOURCE == "files", local.transaction_import_environment.CRM_BANK_FILES_STORE == "s3",
+      local.transaction_import_environment.CRM_BANK_FILES_STORE == "s3",
       local.transaction_import_environment.CRM_BANK_FILES_BUCKET == "scrooge-crm-dev-123456789012-bank-files", local.transaction_import_environment.AWS_REGION == "ap-southeast-1",
       length([for name in keys(local.transaction_import_environment) : name if startswith(name, "CRM_CORE_BANKING_")]) == 0,
       toset(keys(local.transaction_import_secrets)) == toset(["SPRING_DATASOURCE_USERNAME", "SPRING_DATASOURCE_PASSWORD"]),
@@ -866,6 +866,11 @@ run "alb_reaches_services_over_https" {
     override_during = plan
     values          = { id = "sg-app" }
   }
+  override_resource {
+    target          = module.internal_alb.aws_lb_target_group.service_tls
+    override_during = plan
+    values          = { arn = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/crmt/1" }
+  }
   assert {
     condition = (aws_vpc_security_group_ingress_rule.load_balancer_tls.from_port == 8443 && aws_vpc_security_group_ingress_rule.load_balancer_tls.to_port == 8443
       && aws_vpc_security_group_ingress_rule.load_balancer_tls.referenced_security_group_id == "sg-alb" && aws_vpc_security_group_ingress_rule.load_balancer_tls.security_group_id == "sg-app"
@@ -874,47 +879,39 @@ run "alb_reaches_services_over_https" {
     error_message = "Only the ALB may reach the services on 8443; Cloud Map callers stay on 8080."
   }
   assert {
-    condition     = alltrue([for service in module.service : [for item in service.load_balancers : item.container_port] == [8080, 8443]]) && output.deployment.alb_target_protocol == "https" && module.internal_alb.target_weights == { http = 0, https = 1 }
-    error_message = "A new environment registers each service with both groups and sends traffic over HTTPS."
+    condition = length(module.service) == 4 && alltrue([for service in module.service : service.load_balancers == [
+      { target_group_arn = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/crmt/1", container_port = 8443 }
+    ]])
+    error_message = "Each service registers its tasks with its HTTPS group on 8443 only."
   }
 }
 
-run "alb_stays_on_http_until_tasks_listen_on_8443" {
+run "lake_agent_is_reached_over_https" {
   command = plan
   variables {
-    alb_target_protocol = "http"
-    enable_lake         = true
+    enable_lake = true
   }
-  assert {
-    condition     = alltrue([for service in module.service : [for item in service.load_balancers : item.container_port] == [8080]]) && module.internal_alb.target_weights == { http = 1, https = 0 }
-    error_message = "In http mode the services register with the HTTP group only, because their running tasks may not map 8443 yet."
-  }
-  assert {
-    condition     = [for item in aws_ecs_service.lake_agent["enabled"].load_balancer : item.container_port] == [8080]
-    error_message = "The lake agent follows the same mode."
-  }
-}
-
-run "lake_agent_has_its_https_group" {
-  command = plan
-  variables {
-    alb_target_protocol = "attach"
-    enable_lake         = true
+  override_resource {
+    target          = aws_lb_target_group.lake_agent_tls
+    override_during = plan
+    values          = { arn = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/laket/1" }
   }
   assert {
     condition = (aws_lb_target_group.lake_agent_tls["enabled"].protocol == "HTTPS" && aws_lb_target_group.lake_agent_tls["enabled"].port == 8443
       && one(aws_lb_target_group.lake_agent_tls["enabled"].health_check).protocol == "HTTPS"
-      && one(aws_lb_target_group.lake_agent_tls["enabled"].health_check).path == "/api/v1/lake/health"
-    && aws_lb_target_group.lake_agent["enabled"].port == 8080)
-    error_message = "The lake agent has an HTTPS:8443 group with HTTPS health checks on its health path, beside the HTTP one."
+    && one(aws_lb_target_group.lake_agent_tls["enabled"].health_check).path == "/api/v1/lake/health")
+    error_message = "The lake agent has an HTTPS:8443 group with HTTPS health checks on its health path."
   }
   assert {
-    condition     = toset([for item in aws_ecs_service.lake_agent["enabled"].load_balancer : item.container_port]) == toset([8080, 8443]) && aws_lb_listener_rule.lake_agent["enabled"].priority == 45
-    error_message = "Once attaching, the lake agent registers with both groups."
+    condition = ([for item in aws_ecs_service.lake_agent["enabled"].load_balancer : { arn = item.target_group_arn, port = item.container_port }] == [
+      { arn = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/laket/1", port = 8443 }]
+      && [for group in one(one(aws_lb_listener_rule.lake_agent["enabled"].action).forward).target_group : group.arn] == ["arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/laket/1"]
+    && aws_lb_listener_rule.lake_agent["enabled"].priority == 45)
+    error_message = "The lake agent registers with its HTTPS group only, and its rule forwards there alone."
   }
 }
 
-run "ecs_service_maps_8443_and_attaches_by_mode" {
+run "ecs_service_maps_8443_and_registers_on_it" {
   command = plan
   module {
     source = "../../modules/ecs-service"
@@ -929,10 +926,8 @@ run "ecs_service_maps_8443_and_attaches_by_mode" {
     cluster                      = { id = "arn:aws:ecs:ap-southeast-1:123456789012:cluster/test", name = "test" }
     subnet_ids                   = ["subnet-1"]
     security_group_ids           = ["sg-app"]
-    target_group_arn             = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/http/1"
-    tls_target_group_arn         = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/tls/1"
-    target_protocol              = "attach"
-    request_count_resource_label = "app/internal/1/targetgroup/http/1"
+    target_group_arn             = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/tls/1"
+    request_count_resource_label = "app/internal/1/targetgroup/tls/1"
     start_services               = false
     image                        = "example/image:tag"
     environment                  = { SERVER_PORT = "8080" }
@@ -947,9 +942,8 @@ run "ecs_service_maps_8443_and_attaches_by_mode" {
   }
   assert {
     condition = output.load_balancers == [
-      { target_group_arn = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/http/1", container_port = 8080 },
       { target_group_arn = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/tls/1", container_port = 8443 },
     ]
-    error_message = "Attaching registers the tasks with the HTTP group on 8080 and the HTTPS group on 8443."
+    error_message = "The service registers its tasks with the HTTPS group on 8443 only; 8080 stays for Cloud Map callers."
   }
 }

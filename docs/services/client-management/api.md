@@ -130,9 +130,8 @@ One invocation takes the import lock, recovers anything a dead runner left in
 3. A file with the SHA-256 of one already imported is `SKIPPED` (`DUPLICATE_FILE`)
    and writes nothing. A different file reusing an imported name fails
    (`FILE_NAME_REUSED`).
-4. Each data line is checked by itself with the same record rules as the change
-   stream. A bad line is rejected with its line number and the column at fault;
-   the others are imported. Lines are saved in chunks of
+4. Each data line is checked by itself. A bad line is rejected with its line
+   number and the column at fault; the others are imported. Lines are saved in chunks of
    `CRM_BANK_FILES_CHUNK_SIZE` (500); each chunk commits its transactions,
    rejections, counts and `TransactionsImported` event together.
 5. The run completes and the file is filed away.
@@ -178,12 +177,11 @@ locations only; no value from a file is kept or logged. A store that cannot be
 listed is one `FAILED` run with no file. An empty inbox records nothing. The task
 exits 1 when any run in it `FAILED`; `SKIPPED` does not fail it.
 
-`crm.transaction-import.source` (`CRM_TRANSACTION_IMPORT_SOURCE`) chooses the
-source: `files` (the default) or `api`, the transitional HTTP change stream from the
-simulator's `GET /transactions/changes` (cursor pages, OAuth 2.0 client
-credentials), which keeps its own checkpoint, page stages and categories such as
-`MALFORMED_ENVELOPE`. In `files` mode neither the web service nor the importer needs
-any `CRM_CORE_BANKING_*` setting. The bank file settings are:
+Bank files are the only source. The transitional JSON change stream
+(`CRM_TRANSACTION_IMPORT_SOURCE=api`), its cursor checkpoint and the
+`POST /internal/v1/import-maintenance/cursor` reset were removed in the release
+after the file import; the variable is now ignored. Neither the web service nor the
+importer needs a core-banking URL or OAuth identity. The settings are:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -205,9 +203,10 @@ GET /api/v1/import-runs/{runId}/rejections?page=0&size=50
 
 Newest runs first, each with its status, times, processed/accepted/rejected counts,
 its bank file (`file`: name, size, SHA-256, recognised format and the trailer's
-record count; null for a change-stream run) and, when it stopped early or was
-skipped, its failure (stage, category, detail, and `lineNumber` for a file or
-`pageIndex` for the change stream; either may be null). Rejections list each
+record count; null when the store could not be listed) and, when it stopped early
+or was skipped, its failure (stage, category, detail, and `lineNumber`, which may be
+null). Runs of the retired change stream stay readable until they are purged: they
+have no `file`, and their failure may carry the `pageIndex` it stopped on. Rejections list each
 rejected record's source key, reason, `lineNumber` and `fieldName`, ordered by line,
 those without a line last. The object key in the store is never shown. Admins and
 Root Admins in the legal entity only: Agents get `403`, and a run in another entity

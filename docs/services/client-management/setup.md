@@ -6,7 +6,7 @@ Working directory for component commands and source paths: `services/client-mana
 
 Requires Java 25, Maven 3.9+, and PostgreSQL 18 (18.6). The ECS task definition injects production secrets from Secrets Manager at task launch; the local profile contains synthetic local-only credentials.
 
-The local profile imports the ignored `.env` file. Copy `.env.example` to `.env`, then configure the PostgreSQL connection, host port, application port, timeouts, deployment region, Cognito issuer, JWKS URI, allowed frontend app-client ID, User Management and synthetic core-banking base/token URLs and machine client credentials (the local profile still registers that OAuth client; they are read only with `CRM_TRANSACTION_IMPORT_SOURCE=api`), the bank file directory, payload-encryption key ID and key, NRIC/FIN index key (`CRM_NRIC_INDEX_KEY`: Base64 of 32 random bytes, separate from the encryption key), and trusted legal-entity ID there. Compose reads the same `.env` automatically, so the database container and application share credentials without tracked secrets. `DB_URL` must use the same host port as `DB_HOST_PORT`. The committed example contains synthetic values only; production secrets must come from the deployment secret mechanism rather than an `.env` file.
+The local profile imports the ignored `.env` file. Copy `.env.example` to `.env`, then configure the PostgreSQL connection, host port, application port, timeouts, deployment region, Cognito issuer, JWKS URI, allowed frontend app-client ID, User Management base/token URLs and machine client credentials, the bank file directory and source system, payload-encryption key ID and key, NRIC/FIN index key (`CRM_NRIC_INDEX_KEY`: Base64 of 32 random bytes, separate from the encryption key), and trusted legal-entity ID there. Compose reads the same `.env` automatically, so the database container and application share credentials without tracked secrets. `DB_URL` must use the same host port as `DB_HOST_PORT`. The committed example contains synthetic values only; production secrets must come from the deployment secret mechanism rather than an `.env` file.
 
 ```powershell
 docker compose up -d postgres
@@ -27,7 +27,7 @@ mkdir -p target/local-bank-files/inbound
 cp demo/transaction-scenarios/07-empty.csv target/local-bank-files/inbound/
 ```
 
-The local console's `POST /local-validation/v1/import-runs` runs one import with the `local-console` profile, which defaults the folder to `target/local-bank-files`. `bash bootstrap-transactions.sh` imports the 12 demo transactions into an existing local account without any of this; see [transaction scenarios](transaction-scenarios.md). Files the importer has finished with are under `processed/` or `failed/`, the latter with a `.result.json` saying why. Set `CRM_TRANSACTION_IMPORT_SOURCE=api` to read the HTTP simulator instead, with the `CRM_CORE_BANKING_*` settings.
+The local console's `POST /local-validation/v1/import-runs` runs one import with the `local-console` profile, which defaults the folder to `target/local-bank-files`. `bash bootstrap-transactions.sh` imports the 12 demo transactions into an existing local account without any of this; see [transaction scenarios](transaction-scenarios.md). Files the importer has finished with are under `processed/` or `failed/`, the latter with a `.result.json` saying why.
 
 ### Onboarding link URL
 

@@ -1,9 +1,9 @@
-"""Synthetic bank file producer: one CSV of the live feed's transactions per closed 15-minute window.
+"""Synthetic bank file producer: one CSV of the feed's transactions per closed 15-minute window.
 
 Each run writes the most recent closed window as inbound/transactions_<start>.csv, plus up to 8 earlier
-windows it has not produced yet, so a short pause leaves no gap. The rows are LiveFeed.events, so the
-bankTransactionIds are the same SIM-<slot>-<n> the HTTP feed serves and a window already imported over
-HTTP is replayed, not duplicated. Nothing is ever overwritten.
+windows it has not produced yet, so a short pause leaves no gap. The rows are LiveFeed.events, with
+bankTransactionIds SIM-<slot>-<n>, so a window that is written again is replayed by the importer, not
+duplicated. Nothing is ever overwritten.
 
 The importer moves files out of inbound/, so the producer cannot tell from inbound/ alone whether a
 window was sent. It keeps a ledger instead: produced/<name> (the file's SHA-256), created only if absent

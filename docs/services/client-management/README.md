@@ -9,7 +9,7 @@ The Spring Boot application keeps API, domain and infrastructure code together a
 - **Owner of:** client profiles, lifecycle, verification state, assigned-agent
   ownership; bank-account records and lifecycle; read-only transaction history
   imported from the bank's transaction files; transaction-import runs (one per
-  file), checkpoints, and rejected-record evidence; client, account, and transaction
+  file) and rejected-record evidence; client, account, and transaction
   access decisions; Agents' notes and pinned facts about each client; audit and
   notification outboxes.
 - Other services — and the frontend gateway — read Client, Account, and
@@ -19,11 +19,10 @@ The Spring Boot application keeps API, domain and infrastructure code together a
   Management ingestion logic. It is a worker, not a second owner of transaction
   data. It reads CSV files from the bank file store (`inbound/` in an S3 bucket in
   dev, a local directory otherwise), imports each as its own run, and files it
-  under `processed/` or `failed/`; the HTTP change stream remains selectable with
-  `CRM_TRANSACTION_IMPORT_SOURCE=api` while it is retired. In dev a scheduled ECS
-  task runs it every 5 minutes, logging in as `crm_client_importer`, whose grants
-  cover only the import tables; the local transaction bootstrap runs it once. The
-  in-service timer (`CRM_IMPORT_TRIGGER_ENABLED`) is off in deployments. See
+  under `processed/` or `failed/`. In dev a scheduled ECS task runs it every 5
+  minutes, logging in as `crm_client_importer`, whose grants cover only the import
+  tables; the local transaction bootstrap runs it once. The in-service timer
+  (`CRM_IMPORT_TRIGGER_ENABLED`) is off in deployments. See
   [transaction import](api.md#transaction-import).
 - One import runs at a time per source and legal entity. A run first takes a
   PostgreSQL advisory lock; a run that can't take it skips without recording a run,
@@ -65,7 +64,7 @@ Every new client has a Singapore NRIC or FIN. It identifies the client and match
 - **Uniqueness:** one client per number in a legal entity, soft-deleted clients included, as for email and phone. A second one gets `409` "a client with this NRIC/FIN already exists in this legal entity". The unique index from V34 catches races.
 - **What leaves the service:** requests send `nric`, which is required on create and optional on update (absent means unchanged). Responses carry only `nricMasked` (`*****567D`, or null when none is recorded). Errors never repeat the value, `Nric.toString()` is the mask, and audit records hold the mask under "NRIC/FIN". A change is audited even when the last four characters stay the same. The lake exporter's column grants leave the NRIC columns out.
 - **What masking achieves:** it limits what a screen shows, and that's all. The mask and a date of birth narrow the number to a handful of candidates, and an Agent who opens the uploaded card sees it in full.
-- **Clients created before V33** have no number and show "Not recorded". The owning Agent adds it on the next edit; until then the document check below is "can't tell".
+- **Clients created before V33** had no number. V39 adds `ck_client_live_nric`, so every live client must have one: the migration stops with a count while any is missing, and the owning Agent records it (or the client is deleted) before it deploys. A soft-deleted client may have none.
 - **Legal basis:** PDPC's *Advisory Guidelines on the PDPA for NRIC and other National Identification Numbers* allow collecting an NRIC number where the law requires it. MAS Notice 626 requires a bank to identify its customers, including their identification number, and to keep those records after the relationship ends. PDPC and CSA have also told organisations to stop using full or partial NRIC numbers to authenticate people by 31 December 2026. This service uses the number only to identify and match.
 
 ## Onboarding document checks

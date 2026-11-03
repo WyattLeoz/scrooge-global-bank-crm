@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -205,6 +206,6 @@ class ClientPersistenceIT {
             new PhoneNumber(phone),
             postalAddress
         );
-        return Client.create(clientId, entity, agent, profile, Instant.parse("2026-09-15T00:00:00Z"));
+        return TestClients.create(clientId, entity, agent, profile, Instant.parse("2026-09-15T00:00:00Z"));
     }
 }

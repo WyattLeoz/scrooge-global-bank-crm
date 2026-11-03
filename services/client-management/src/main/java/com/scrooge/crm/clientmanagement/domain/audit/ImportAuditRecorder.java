@@ -9,9 +9,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Records sanitized import audit intent durably before the caller returns. Import lifecycle and
- * cursor reset/rewind evidence is captured here; the stored record carries no token, secret,
- * amount, description, or raw source payload.
+ * Records sanitized import audit intent durably before the caller returns. Import run start and
+ * completion evidence is captured here; the stored record carries no token, secret, amount,
+ * description, or raw source payload.
  */
 @Service
 public class ImportAuditRecorder {
@@ -42,15 +42,6 @@ public class ImportAuditRecorder {
         return record(new ImportAuditOutbox(UUID.randomUUID(), "import-run:" + runId + ":completed",
             correlationId, "SYSTEM", runId, ImportAuditAction.TRANSACTION_IMPORT_COMPLETED,
             toOutcome(status), reasonCategory, clock.instant(), sanitizedPayload));
-    }
-
-    /** Records an accepted or rejected cursor reset/rewind operation, always with its reason. */
-    @Transactional
-    public UUID recordCursorReset(String operationId, String correlationId, String actorId,
-        ImportAuditOutcome outcome, String reasonCategory, String sanitizedPayload) {
-        return record(new ImportAuditOutbox(UUID.randomUUID(), operationId, correlationId, actorId, null,
-            ImportAuditAction.TRANSACTION_IMPORT_CURSOR_RESET, outcome, reasonCategory, clock.instant(),
-            sanitizedPayload));
     }
 
     private UUID record(ImportAuditOutbox event) {

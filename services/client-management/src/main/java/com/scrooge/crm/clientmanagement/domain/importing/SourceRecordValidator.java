@@ -14,9 +14,8 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * The field rules every imported transaction record passes, whichever importer read it: the JSON
- * change stream and the bank CSV file reject a record for the same reasons. Field values arrive as
- * text, exactly as the source wrote them; a {@code null} or blank value is missing.
+ * The field rules every imported transaction record passes. Field values arrive as text, exactly as
+ * the bank file wrote them; a {@code null} or blank value is missing.
  *
  * <p>
  * A record that passes becomes a {@link SourceTransaction}. One that does not becomes a

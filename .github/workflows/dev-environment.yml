@@ -73,5 +73,4 @@ jobs:
           SIMULATOR: ${{ inputs.enable_transaction_simulator }}
           NOTETAKER: ${{ inputs.enable_notetaker }}
           LEGAL_ENTITY_ID: ${{ vars.LEGAL_ENTITY_ID || 'sg' }}
-          CORE_BANKING_BASE_URL: ${{ vars.CORE_BANKING_BASE_URL }}
         run: python3 scripts/deploy/infrastructure.py

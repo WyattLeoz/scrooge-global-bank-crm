@@ -80,7 +80,6 @@ public final class LocalValidationDtos {
         int processed,
         int accepted,
         int rejected,
-        String committedCursor,
         String startedAt,
         String completedAt
     ) {

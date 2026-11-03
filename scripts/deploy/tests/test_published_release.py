@@ -91,7 +91,7 @@ class PublishedManifestTests(unittest.TestCase):
 
 class ResumeLatestTests(unittest.TestCase):
     saved = dict(artifacts(), gmail=True, lake=True, transaction_simulator=True,
-                 outreach_sync=True, legal_entity="sg", core_banking_url="https://bank.example.test")
+                 outreach_sync=True, legal_entity="sg")
 
     def run_resume(self, latest, failure=None):
         events = []

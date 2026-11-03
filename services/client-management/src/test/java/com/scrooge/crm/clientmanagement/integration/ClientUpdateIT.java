@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -256,7 +257,7 @@ class ClientUpdateIT {
             new PhoneNumber("+6582345678"),
             new PostalAddress("20 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018984")
         );
-        Client c2 = Client.create(new ClientId(client2), LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), profile2, Instant.parse("2026-09-18T10:00:00Z"));
+        Client c2 = TestClients.create(new ClientId(client2), LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), profile2, Instant.parse("2026-09-18T10:00:00Z"));
         clients.saveAndFlush(c2);
 
         // Try updating client2's email to client1's email ("jane.tan@example.com")
@@ -304,7 +305,7 @@ class ClientUpdateIT {
             new PhoneNumber("+6582345678"),
             new PostalAddress("20 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018984")
         );
-        Client c2 = Client.create(new ClientId(client2), LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), profile2, Instant.parse("2026-09-18T10:00:00Z"));
+        Client c2 = TestClients.create(new ClientId(client2), LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), profile2, Instant.parse("2026-09-18T10:00:00Z"));
         clients.saveAndFlush(c2);
 
         // Try updating client2's phone to client1's phone ("+6581234567")
@@ -569,7 +570,7 @@ class ClientUpdateIT {
             new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
         );
         Instant now = Instant.parse("2026-09-18T10:00:00Z");
-        Client client = Client.create(new ClientId(clientId), legalEntityId, owningAgentId, profile, now);
+        Client client = TestClients.create(new ClientId(clientId), legalEntityId, owningAgentId, profile, now);
         client = clients.saveAndFlush(client);
         if (lifecycle == ClientLifecycle.DELETED) {
             jdbc.update("UPDATE client SET lifecycle = 'DELETED', deleted_at = NOW() WHERE client_id = ?", clientId);

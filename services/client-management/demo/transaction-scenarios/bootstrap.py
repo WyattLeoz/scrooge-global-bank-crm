@@ -160,7 +160,6 @@ def main():
             'SPRING_DATASOURCE_URL': values['DB_URL'],
             'SPRING_DATASOURCE_USERNAME': values['DB_USERNAME'],
             'SPRING_DATASOURCE_PASSWORD': values['DB_PASSWORD'],
-            'CRM_TRANSACTION_IMPORT_SOURCE': 'files',
             'CRM_BANK_FILES_STORE': 'directory',
             'CRM_BANK_FILES_DIRECTORY': str(bank_files),
             'CRM_CORE_BANKING_SOURCE_SYSTEM': source,

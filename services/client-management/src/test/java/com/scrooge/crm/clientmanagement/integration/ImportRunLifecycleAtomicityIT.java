@@ -41,7 +41,7 @@ class ImportRunLifecycleAtomicityIT {
         doThrow(new IllegalStateException("audit unavailable")).when(audits)
             .recordRunStarted(any(), any(), any(), any());
 
-        assertThatThrownBy(() -> lifecycle.start("CORE-BANK", "SG-TEST-ENTITY", null, STARTED))
+        assertThatThrownBy(() -> lifecycle.start("CORE-BANK", "SG-TEST-ENTITY", STARTED))
             .isInstanceOf(IllegalStateException.class);
 
         assertThat(runs.count()).isEqualTo(before);
@@ -49,7 +49,7 @@ class ImportRunLifecycleAtomicityIT {
 
     @Test
     void completionRollsBackWhenItsAuditCannotBePersisted() {
-        ImportRun run = runs.saveAndFlush(new ImportRun("CORE-BANK", "SG-TEST-ENTITY", null, STARTED));
+        ImportRun run = runs.saveAndFlush(new ImportRun("CORE-BANK", "SG-TEST-ENTITY", STARTED));
         doThrow(new IllegalStateException("audit unavailable")).when(audits)
             .recordRunOutcome(any(), any(), any(), any(), any());
         var evidence = new ImportRunLifecycleService.CompletionEvidence(STARTED, STARTED.plusSeconds(5),

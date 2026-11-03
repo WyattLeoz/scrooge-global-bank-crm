@@ -117,22 +117,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/internal/v1/import-maintenance/cursor": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["resetCursor"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/internal/v1/client-lifecycle-reservations": {
         parameters: {
             query?: never;
@@ -1052,11 +1036,6 @@ export interface components {
             transferredCount?: number;
             /** Format: uuid */
             operationId?: string;
-        };
-        ImportCursorResetRequest: {
-            sourceSystem: string;
-            targetCursor?: string;
-            reason: string;
         };
         /** @description Request payload for acquiring a client lifecycle reservation during account creation */
         AcquireReservationRequest: {
@@ -2520,28 +2499,6 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
-            };
-        };
-    };
-    resetCursor: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ImportCursorResetRequest"];
-            };
-        };
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };

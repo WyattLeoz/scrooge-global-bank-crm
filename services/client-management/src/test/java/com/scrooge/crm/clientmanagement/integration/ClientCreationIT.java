@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -269,7 +270,7 @@ class ClientCreationIT {
     @Test
     void sameEmailInDifferentLegalEntityAllowed() {
         // Pre-populate another legal entity with the same email
-        Client otherEntityClient = Client.create(
+        Client otherEntityClient = TestClients.create(
             ClientId.generate(),
             "OTHER-LEGAL-ENTITY",
             AGENT_USER_ID.toString(),

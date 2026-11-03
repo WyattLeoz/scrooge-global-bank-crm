@@ -23,6 +23,7 @@ RELEASE = "/scrooge-crm-dev/release"
 CLUSTER = "scrooge-crm-dev"
 AURORA_CLUSTER = "scrooge-crm-dev-aurora"
 SCALED_READER_PREFIX = "application-autoscaling-"
+LAKE_AGENT = "lake-agent"
 ALB_TLS_PORT = 8443
 
 
@@ -43,7 +44,6 @@ def read_parameter(ssm, name):
 
 def release_variables(release):
     return dict(legal_entity_id=release.get("legal_entity", "sg"),
-                core_banking_base_url=release.get("core_banking_url", "https://core-banking-unconfigured.invalid"),
                 service_image_tags=release["images"],
                 migration_image_tags=release.get("migrations", release["images"]),
                 simulator_image_tag=release.get("simulator", release["tools"]),
@@ -176,51 +176,28 @@ def ensure_runtime_keys(ecs, deployment):
         run_task(ecs, deployment, task)
 
 
-def maps_tls_port(ecs, task_definition):
-    definition = ecs.describe_task_definition(taskDefinition=task_definition)["taskDefinition"]
-    return any(mapping.get("containerPort") == ALB_TLS_PORT
-               for container in definition.get("containerDefinitions", []) for mapping in container.get("portMappings", []))
+def require_https_targets(ecs, cluster=CLUSTER, names=(*IMPLEMENTED, LAKE_AGENT)):
+    """Refuse to apply while any service still lacks its HTTPS:8443 load balancer.
 
-
-def alb_mode(ecs, cluster=CLUSTER, names=IMPLEMENTED):
-    """Where the internal ALB may send traffic now, from what ECS is running (alb_target_protocol).
-
-    https: there are no services yet, or every one is already registered with its HTTPS:8443 group.
-    attach: every service's running task definition maps 8443, so ECS accepts the HTTPS group.
-    http: otherwise; adding a load balancer whose port the running tasks lack would be refused.
+    The listener rules forward only to the HTTPS target groups. A service that never finished the switch
+    (#175's runner attached the HTTPS groups after rolling out tasks that listen on 8443) has no targets
+    there, so applying would send its traffic to an empty group. A new environment has no services yet.
     """
     try:
         found = ecs.describe_services(cluster=cluster, services=list(names)).get("services", [])
     except ClientError as error:
         if error.response.get("Error", {}).get("Code") == "ClusterNotFoundException":
-            return "https"
+            return
         raise
-    services = [service for service in found if service.get("status") == "ACTIVE"]
-    if not services:
-        return "https"
-    if all(any(item.get("containerPort") == ALB_TLS_PORT for item in service.get("loadBalancers", []))
-           for service in services):
-        return "https"
-    if all(maps_tls_port(ecs, service["taskDefinition"]) for service in services):
-        return "attach"
-    return "http"
-
-
-def finish_alb_rollout(ecs, deployment, variables):
-    """After the services run tasks that listen on 8443: register them with the HTTPS groups, wait until
-    they are healthy there, then move the listener rules. One apply each, so no request meets a group
-    with no healthy targets. Nothing to do once the mode is https."""
-    mode = variables.get("alb_target_protocol", "https")
-    if mode == "https":
-        return
-    print(f"ALB target mode: {mode} -> attach -> https", flush=True)
-    variables["alb_target_protocol"] = "attach"
-    apply(variables)
-    wait_services(ecs, deployment)
-    check_lake_agent(ecs, deployment)
-    variables["alb_target_protocol"] = "https"
-    apply(variables)
-    print("ALB target mode: https", flush=True)
+    missing = sorted(service["serviceName"] for service in found if service.get("status") == "ACTIVE" and not any(
+        item.get("containerPort") == ALB_TLS_PORT for item in service.get("loadBalancers", [])))
+    if missing:
+        raise RuntimeError(
+            f"Dev never finished the switch to HTTPS: {', '.join(missing)} still have no load balancer on port "
+            f"{ALB_TLS_PORT}. This release forwards the load balancer only to the HTTPS target groups, so applying it "
+            "would send their traffic to groups with no targets, so it was not applied. First apply a revision from #175 "
+            "up to the commit before this change (for example through test/terraform-test); its runner attaches the "
+            "HTTPS groups. Then run this again.")
 
 
 def wait_services(ecs, deployment):
@@ -344,7 +321,7 @@ def pause(ssm, ecs, previous):
         ecs.get_waiter("services_stable").wait(cluster=deployment["cluster"], services=deployment["services"],
                                                WaiterConfig={"Delay": 15, "MaxAttempts": 100})
     ssm.put_parameter(Name=STATUS, Value="pausing", Type="String", Overwrite=True)
-    variables.update(paused=True, start_services=False, alb_target_protocol=alb_mode(ecs))
+    variables.update(paused=True, start_services=False)
     apply(variables)
     ssm.put_parameter(Name=STATUS, Value="paused", Type="String", Overwrite=True)
     print(f"Paused: {deployment['website']} keeps its accounts and data. Run operation=resume to bring it back.")
@@ -383,7 +360,7 @@ def resume(ssm, ecs, previous, session):
     variables = release_variables(selected)
     ssm.put_parameter(Name="/scrooge-crm-dev/previous-release", Value=previous, Type="String", Overwrite=True)
     ssm.put_parameter(Name=STATUS, Value="resuming", Type="String", Overwrite=True)
-    variables.update(paused=False, start_services=False, alb_target_protocol=alb_mode(ecs))
+    variables.update(paused=False, start_services=False)
     apply(variables)
     deployment = json.loads(terraform("output", "-json", "deployment", capture=True))
     ensure_runtime_keys(ecs, deployment)
@@ -396,7 +373,6 @@ def resume(ssm, ecs, previous, session):
     variables["start_services"] = True
     apply(variables)
     rollout_services(ecs, deployment, restore_minimum=True)
-    finish_alb_rollout(ecs, deployment, variables)
     check_lake_agent(ecs, deployment)
     check_notetaker(ecs, deployment)
     publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, selected["frontend"])
@@ -455,6 +431,7 @@ def main():
         expected = "running" if args.operation == "pause" else "paused"
         if status != expected or not previous:
             raise RuntimeError(f"Dev is {status!r}; {args.operation} needs it to be {expected!r}.")
+        require_https_targets(ecs)
         terraform("init", "-input=false")
         if args.operation == "pause":
             pause(ssm, ecs, previous)
@@ -491,8 +468,7 @@ def main():
         variables = dict(enable_case_gmail=args.enable_gmail, enable_lake=args.enable_lake,
                          enable_transaction_simulator=args.enable_transaction_simulator,
                          enable_notetaker=args.enable_notetaker,
-                         legal_entity_id=os.environ.get("LEGAL_ENTITY_ID") or "sg",
-                         core_banking_base_url=os.environ.get("CORE_BANKING_BASE_URL") or "https://core-banking-unconfigured.invalid")
+                         legal_entity_id=os.environ.get("LEGAL_ENTITY_ID") or "sg")
     release = artifact_versions(args.revision)
     images = {name: release["images"][name] for name in IMPLEMENTED}
     if variables.get("enable_lake", False):
@@ -503,8 +479,6 @@ def main():
                      tools_image_tag=release["tools"], simulator_image_tag=release["simulator"],
                      frontend_revision=release["frontend"])
     variables["start_services"] = args.operation == "deploy" or status == "running"
-    variables["alb_target_protocol"] = alb_mode(ecs)
-    print(f"ALB target mode: {variables['alb_target_protocol']}", flush=True)
     if args.operation == "plan":
         terraform("plan", "-input=false", "-no-color", variables=variables)
         return 0
@@ -521,6 +495,7 @@ def main():
         if not any("AWSCURRENT" in stages for stages in metadata.get("VersionIdsToStages", {}).values()):
             raise RuntimeError(f"Populate operator/{name} through Secrets Manager before Start")
     variables["start_services"] = args.operation == "deploy"
+    require_https_targets(ecs)
     if status is not None:
         ssm.put_parameter(Name=STATUS, Value="deploying" if args.operation == "deploy" else "provisioning", Type="String", Overwrite=True)
     apply(variables)
@@ -547,7 +522,6 @@ def main():
         apply(variables)
     # Preserve live autoscaled capacity on deploy; Start explicitly restores the minimum.
     rollout_services(ecs, deployment, restore_minimum=args.operation == "start")
-    finish_alb_rollout(ecs, deployment, variables)
     check_lake_agent(ecs, deployment)
     check_notetaker(ecs, deployment)
     publish_frontend(session.client("s3"), session.client("cloudfront"), deployment, release["frontend"])

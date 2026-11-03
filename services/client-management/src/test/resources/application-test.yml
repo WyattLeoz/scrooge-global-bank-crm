@@ -28,13 +28,6 @@ crm:
     directory: ${java.io.tmpdir}/crm-bank-files-it
     legal-entity-id: SG-TEST-ENTITY
     source-system: CORE-BANK
-  core-banking:
-    base-url: http://127.0.0.1:1
-    timeout: 5s
-    legal-entity-id: SG-TEST-ENTITY
-    source-system: CORE-BANK
-    page-size: 100
-    max-page-size: 500
   client.business-events:
     bus-name: test-business-events
     region: us-east-1
@@ -108,17 +101,8 @@ spring:
             client-authentication-method: client_secret_basic
             authorization-grant-type: client_credentials
             scope: user-management/audit-events.write,user-management/audit-events.read
-          core-banking-changes:
-            provider: core-banking
-            client-id: client-management-import-machine
-            client-secret: synthetic-test-secret
-            client-authentication-method: client_secret_basic
-            authorization-grant-type: client_credentials
-            scope: core-banking/transactions.read
         provider:
           user-management-cognito:
-            token-uri: http://127.0.0.1:1/oauth2/token
-          core-banking:
             token-uri: http://127.0.0.1:1/oauth2/token
 
 springdoc:

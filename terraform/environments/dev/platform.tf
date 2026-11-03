@@ -32,6 +32,8 @@ resource "aws_vpc_security_group_ingress_rule" "internal" {
   ip_protocol                  = "tcp"
 }
 
+# Retired: the ALB now reaches the services on 8443 only. Deleted in the next release with the HTTP
+# target groups, as tasks the rollout has not yet replaced stay registered there (internal-alb).
 resource "aws_vpc_security_group_ingress_rule" "load_balancer" {
   security_group_id            = aws_security_group.application.id
   referenced_security_group_id = module.internal_alb.security_group_id

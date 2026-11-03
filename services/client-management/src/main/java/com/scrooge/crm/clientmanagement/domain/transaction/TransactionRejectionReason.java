@@ -1,8 +1,9 @@
 package com.scrooge.crm.clientmanagement.domain.transaction;
 
 /**
- * Stable record-level rejection categories for imported transactions. Envelope-level failures are
- * handled separately and never advance a cursor.
+ * Stable record-level rejection categories for imported transactions. Stored rejections keep the
+ * name, so a value is never removed while rejections may hold it. File-level failures are
+ * {@code BankFileFailureCategory} instead.
  */
 public enum TransactionRejectionReason {
     UNKNOWN_CLIENT,

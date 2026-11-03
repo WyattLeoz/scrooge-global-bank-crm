@@ -27,9 +27,10 @@ public class ImportRunLifecycleService {
         this.json = json;
     }
 
+    /** Starts a run with no file, for a file store that could not be listed. */
     @Transactional
-    public UUID start(String sourceSystem, String legalEntityId, String cursor, Instant startedAt) {
-        ImportRun run = runs.save(new ImportRun(sourceSystem, legalEntityId, cursor, startedAt));
+    public UUID start(String sourceSystem, String legalEntityId, Instant startedAt) {
+        ImportRun run = runs.save(new ImportRun(sourceSystem, legalEntityId, startedAt));
         audits.recordRunStarted(run.runId(), "import:" + run.runId(), startedAt,
             json.write(new StartEvidence(startedAt)));
         return run.runId();

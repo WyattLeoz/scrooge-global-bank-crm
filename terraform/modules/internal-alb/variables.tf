@@ -33,14 +33,3 @@ variable "additional_routes" {
   type        = map(object({ service = string, priority = number, paths = list(string) }))
   default     = {}
 }
-
-
-variable "target_protocol" {
-  description = "Where the listener rules send traffic: http (the HTTP:8080 groups), attach (still HTTP, while services also register with the HTTPS groups) or https (the HTTPS:8443 groups)."
-  type        = string
-  default     = "https"
-  validation {
-    condition     = contains(["http", "attach", "https"], var.target_protocol)
-    error_message = "target_protocol must be http, attach or https."
-  }
-}

@@ -42,10 +42,11 @@ class ClientNricMigrationCompatibilityIT {
         UUID before = previousReleaseInsertsClient(jdbc, "before@example.com", "+6581000001", at);
         UUID document = previousReleaseInsertsDocument(jdbc, before, at);
 
-        configuration.target("latest").load().migrate();
+        // Up to V34 only: V39 needs an NRIC/FIN on every live client (ClientNricRequiredMigrationIT).
+        configuration.target("34").load().migrate();
 
         assertThat(jdbc.queryForObject("SELECT max(version::int) FROM flyway_schema_history WHERE version IS NOT NULL",
-            Integer.class)).isGreaterThanOrEqualTo(34);
+            Integer.class)).isEqualTo(34);
         assertThat(jdbc.queryForMap("SELECT nric_ciphertext, nric_key_id, nric_hmac, nric_last4 FROM client WHERE client_id = ?",
             before)).containsEntry("nric_ciphertext", null).containsEntry("nric_hmac", null).containsEntry("nric_last4", null);
         assertThat(jdbc.queryForMap("""

@@ -327,6 +327,8 @@ resource "aws_dynamodb_table" "lake_agent" {
 
 }
 
+# Retired HTTP:8080 group, deleted in the next release with the CRM services' ones (internal-alb explains
+# why not in this one).
 resource "aws_lb_target_group" "lake_agent" {
   for_each             = local.lake
   name_prefix          = "lake-"
@@ -341,8 +343,7 @@ resource "aws_lb_target_group" "lake_agent" {
   }
 }
 
-# HTTPS to the agent on 8443, with the certificate it makes at start (TLS_PORT). Weighted like the CRM
-# services' rules (internal-alb), so both groups stay associated and alb_target_protocol picks one.
+# HTTPS to the agent on 8443, with the certificate it makes at start (TLS_PORT).
 resource "aws_lb_target_group" "lake_agent_tls" {
   for_each             = local.lake
   name_prefix          = "laket-"
@@ -364,14 +365,10 @@ resource "aws_lb_listener_rule" "lake_agent" {
   priority     = 45
   action {
     type = "forward"
+    # One group in a forward block, like the CRM services' rules (internal-alb).
     forward {
       target_group {
-        arn    = aws_lb_target_group.lake_agent["enabled"].arn
-        weight = module.internal_alb.target_weights.http
-      }
-      target_group {
-        arn    = aws_lb_target_group.lake_agent_tls["enabled"].arn
-        weight = module.internal_alb.target_weights.https
+        arn = aws_lb_target_group.lake_agent_tls["enabled"].arn
       }
     }
   }
@@ -474,15 +471,10 @@ resource "aws_ecs_service" "lake_agent" {
     subnets          = module.network.application_subnet_ids
     security_groups  = [aws_security_group.application.id]
   }
-  # Terraform owns this task definition, so its 8443 mapping and the HTTPS group arrive in one update.
-  dynamic "load_balancer" {
-    for_each = concat([{ arn = aws_lb_target_group.lake_agent["enabled"].arn, port = 8080 }],
-    var.alb_target_protocol == "http" ? [] : [{ arn = aws_lb_target_group.lake_agent_tls["enabled"].arn, port = 8443 }])
-    content {
-      target_group_arn = load_balancer.value.arn
-      container_name   = "lake-agent"
-      container_port   = load_balancer.value.port
-    }
+  load_balancer {
+    target_group_arn = aws_lb_target_group.lake_agent_tls["enabled"].arn
+    container_name   = "lake-agent"
+    container_port   = 8443
   }
   depends_on = [aws_lb_listener_rule.lake_agent, aws_iam_role_policy.lake_agent]
 }
@@ -522,7 +514,7 @@ resource "aws_appautoscaling_policy" "lake_agent" {
     predefined_metric_specification {
       predefined_metric_type = each.value.metric
       # The target group the listener sends the agent's traffic to.
-      resource_label = each.value.label == null ? null : "${module.internal_alb.arn_suffix}/${var.alb_target_protocol == "https" ? aws_lb_target_group.lake_agent_tls["enabled"].arn_suffix : aws_lb_target_group.lake_agent["enabled"].arn_suffix}"
+      resource_label = each.value.label == null ? null : "${module.internal_alb.arn_suffix}/${aws_lb_target_group.lake_agent_tls["enabled"].arn_suffix}"
     }
   }
 }

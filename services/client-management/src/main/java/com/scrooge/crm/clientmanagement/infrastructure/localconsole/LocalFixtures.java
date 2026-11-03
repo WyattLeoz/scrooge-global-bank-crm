@@ -11,8 +11,8 @@ import java.util.UUID;
  * and the seeder (which inserts the rows) read from here, so the reported identifiers can never
  * drift from the seeded ones.
  *
- * <p>The client and account identifiers match {@code simulator/pages.json} so the core-banking
- * import resolves ownership against seeded records. Seeded transactions use a distinct source
+ * <p>The client and account identifiers match the bank files in {@code demo/transaction-scenarios/}
+ * so the import resolves ownership against seeded records. Seeded transactions use a distinct source
  * system so they do not collide with the simulator's import idempotency key.
  */
 public final class LocalFixtures {

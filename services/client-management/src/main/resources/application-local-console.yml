@@ -16,18 +16,17 @@ spring:
   security:
     oauth2:
       client:
-        # The simulator's client-credentials identity; used only by the on-demand import trigger.
+        # Never used: local adapters replace User Management in this profile. UserManagementConfig
+        # still needs a client registration repository, so one inert registration keeps it starting.
         registration:
-          core-banking-changes:
-            provider: core-banking
-            client-id: ${CRM_CORE_BANKING_CLIENT_ID:demo-client}
-            client-secret: ${CRM_CORE_BANKING_CLIENT_SECRET:demo-secret}
-            client-authentication-method: client_secret_basic
+          user-management:
+            provider: local-console-unused
+            client-id: local-console
+            client-secret: local-console-unused
             authorization-grant-type: client_credentials
-            scope: core-banking/transactions.read
         provider:
-          core-banking:
-            token-uri: ${CRM_CORE_BANKING_TOKEN_URI:http://localhost:8089/oauth/token}
+          local-console-unused:
+            token-uri: http://127.0.0.1:1/oauth2/token
 
 server:
   port: ${SERVER_PORT:8080}
@@ -37,20 +36,15 @@ crm:
   onboarding:
     provider: ${CRM_ONBOARDING_PROVIDER:local}
     portal-url: ${CRM_ONBOARDING_PORTAL_URL:http://localhost:5173/onboard/verify}
-  # One legal entity for the local deployment; fixtures and the simulator both use SG-TEST-ENTITY.
+  # One legal entity for the local deployment; fixtures and the demo bank files both use SG-TEST-ENTITY.
   user-management:
     base-url: ${CRM_USER_MANAGEMENT_BASE_URL:http://localhost:8081}
     legal-entity-id: ${CRM_LEGAL_ENTITY_ID:SG-TEST-ENTITY}
-  # The on-demand import reads bank files dropped into <directory>/inbound/; set
-  # CRM_TRANSACTION_IMPORT_SOURCE=api to read the HTTP simulator instead.
+  # The on-demand import reads bank files dropped into <directory>/inbound/.
   bank-files:
     store: ${CRM_BANK_FILES_STORE:directory}
     directory: ${CRM_BANK_FILES_DIRECTORY:target/local-bank-files}
     legal-entity-id: ${CRM_LEGAL_ENTITY_ID:SG-TEST-ENTITY}
-  core-banking:
-    base-url: ${CRM_CORE_BANKING_BASE_URL:http://localhost:8089}
-    legal-entity-id: ${CRM_LEGAL_ENTITY_ID:SG-TEST-ENTITY}
-    source-system: ${CRM_CORE_BANKING_SOURCE_SYSTEM:CORE-BANK}
   crypto:
     key-id: ${CRM_CRYPTO_KEY_ID:local-console-key}
     # Base64 of a fixed 32-byte demo key ("0123456789abcdef0123456789abcdef"); local only.

@@ -22,7 +22,6 @@ import com.scrooge.crm.clientmanagement.domain.importing.bankfile.ClaimedBankFil
 import com.scrooge.crm.clientmanagement.domain.importing.bankfile.ParsedBankFile;
 import com.scrooge.crm.clientmanagement.domain.shared.LegalEntityContext;
 import com.scrooge.crm.clientmanagement.domain.shared.SanitizedJson;
-import com.scrooge.crm.clientmanagement.infrastructure.config.TransactionImportSource;
 import com.scrooge.crm.clientmanagement.infrastructure.corebanking.ImportFailureDescription;
 import com.scrooge.crm.clientmanagement.infrastructure.corebanking.ImportInvocation;
 import com.scrooge.crm.clientmanagement.infrastructure.corebanking.ImportRunLock;
@@ -45,7 +44,6 @@ import java.util.TreeMap;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -82,8 +80,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Lazy
-@ConditionalOnProperty(name = TransactionImportSource.PROPERTY, havingValue = TransactionImportSource.FILES,
-    matchIfMissing = true)
 public class BankFileImportService implements TransactionImportRunner {
 
     private final TransactionPageCache transactionPages;
@@ -288,7 +284,7 @@ public class BankFileImportService implements TransactionImportRunner {
         } else {
             log.info("Import run {} completed {} as {}", runId, fileName, status);
         }
-        return new ImportRunSummary(runId, status, outcome.processed, outcome.accepted, outcome.rejected, null);
+        return new ImportRunSummary(runId, status, outcome.processed, outcome.accepted, outcome.rejected);
     }
 
     /**
@@ -378,7 +374,7 @@ public class BankFileImportService implements TransactionImportRunner {
     /** A listing or recovery the store refused: one failed run with no file, so the outage is on record. */
     private ImportRunSummary recordUnreachable(BankFileSourceException unreachable) {
         Instant startedAt = clock.instant();
-        UUID runId = lifecycle.start(properties.sourceSystem(), legalEntity.id(), null, startedAt);
+        UUID runId = lifecycle.start(properties.sourceSystem(), legalEntity.id(), startedAt);
         return complete(runId, null, startedAt, Outcome.stopped(ImportFailure.Stage.FETCH,
             unreachable.category().name(), unreachable.getMessage(), null));
     }

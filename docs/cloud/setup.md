@@ -7,7 +7,7 @@ Use this guide for initial setup of the repository's shared AWS environment in `
 - Access to the project AWS account and this GitHub repository's Actions workflows.
 - The repository variable `AWS_TERRAFORM_ROLE`, with OIDC trust for the selected repository/branch and permissions for the target roots. Workflows use this role; they do not use local credentials.
 - For local Terraform administration: Terraform 1.14 or later, the AWS CLI and an authenticated project profile. CI uses Terraform 1.14.0 and committed provider lockfiles.
-- Repository variables `LEGAL_ENTITY_ID` (defaults to `sg`; the Terraform input `legal_entity_id`, 1 to 64 letters, digits or hyphens, set once because existing data is stored under it) and `CORE_BANKING_BASE_URL` when using an external transaction source.
+- Repository variables `LEGAL_ENTITY_ID` (defaults to `sg`; the Terraform input `legal_entity_id`, 1 to 64 letters, digits or hyphens, set once because existing data is stored under it).
 
 ## Terraform layout
 

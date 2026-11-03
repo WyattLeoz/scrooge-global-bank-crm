@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -287,7 +288,7 @@ class ClientDeletionIT {
             new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
         );
         Instant now = Instant.parse("2026-09-18T10:00:00Z");
-        Client client = Client.create(new ClientId(clientId), legalEntityId, owningAgentId, profile, now);
+        Client client = TestClients.create(new ClientId(clientId), legalEntityId, owningAgentId, profile, now);
         client = clients.saveAndFlush(client);
         if (lifecycle == ClientLifecycle.DELETED) {
             jdbc.update("UPDATE client SET lifecycle = 'DELETED', deleted_at = NOW() WHERE client_id = ?", clientId);

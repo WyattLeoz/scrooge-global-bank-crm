@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.scrooge.crm.clientmanagement.domain.client.Client;
@@ -148,7 +149,7 @@ class OutreachClientAccessDecisionIT {
         ClientProfile profile = new ClientProfile(PersonName.of("Decisionfirst", "firstName"),
                 PersonName.of("Decisionlast", "lastName"), LocalDate.of(1990, 1, 1), Gender.FEMALE,
                 new EmailAddress(email), new PhoneNumber(phone), address);
-        return clients.saveAndFlush(Client.create(ClientId.generate(), ENTITY, agent, profile,
+        return clients.saveAndFlush(TestClients.create(ClientId.generate(), ENTITY, agent, profile,
                 Instant.parse("2026-09-15T20:00:00Z")));
     }
 }

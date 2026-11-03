@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.scrooge.crm.clientmanagement.domain.account.Account;
@@ -120,7 +121,7 @@ class BankFileChunkAtomicityIT {
             new PersonName("Chunk"), new PersonName("Owner"), LocalDate.of(1990, 1, 15), Gender.FEMALE,
             new EmailAddress("chunk-owner@example.com"), new PhoneNumber("+6591234501"),
             new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983"));
-        clients.saveAndFlush(Client.create(new ClientId(clientId), ENTITY, UUID.randomUUID().toString(), profile,
+        clients.saveAndFlush(TestClients.create(new ClientId(clientId), ENTITY, UUID.randomUUID().toString(), profile,
             Instant.now()));
         accounts.saveAndFlush(new Account(accountId, clientId, ENTITY, "Savings", "Active",
             LocalDate.of(2026, 9, 12), new BigDecimal("10.0000"), "SGD", "SG-01", Instant.now()));

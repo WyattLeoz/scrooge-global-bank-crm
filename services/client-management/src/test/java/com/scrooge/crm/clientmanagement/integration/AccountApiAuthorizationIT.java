@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -185,7 +186,7 @@ class AccountApiAuthorizationIT {
             new EmailAddress("jane.tan." + UUID.randomUUID() + "@example.com"),
             new PhoneNumber(uniquePhone()),
             new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983"));
-        Client client = Client.create(new ClientId(clientId), legalEntityId, owningAgentId, profile, Instant.now());
+        Client client = TestClients.create(new ClientId(clientId), legalEntityId, owningAgentId, profile, Instant.now());
         if (lifecycle == ClientLifecycle.DELETED) {
             client.softDelete(Instant.now());
         }

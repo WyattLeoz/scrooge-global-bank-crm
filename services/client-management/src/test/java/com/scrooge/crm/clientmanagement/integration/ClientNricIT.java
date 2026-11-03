@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -298,7 +299,7 @@ class ClientNricIT {
 
     private Client clientWithNric(String email, String phone) {
         ClientId clientId = ClientId.generate();
-        Client client = Client.create(clientId, LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), new ClientProfile(
+        Client client = TestClients.create(clientId, LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), new ClientProfile(
             new PersonName("Race"), new PersonName("Tan"), LocalDate.of(1990, 1, 15), Gender.FEMALE,
             new EmailAddress(email), new PhoneNumber(phone),
             new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")), Instant.now());

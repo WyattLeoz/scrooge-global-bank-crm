@@ -2,19 +2,20 @@ package com.scrooge.crm.clientmanagement.domain.importing;
 
 /**
  * Why an import run stopped early: the stage it was in, a safe category, a short detail that holds
- * no tokens, payloads or record values, the zero-based change-stream page it failed on (null for a
- * bank file run), and, for a bank file, the line that made it fail when one did.
+ * no tokens, payloads or record values, and the line that made the file fail when one did.
+ * {@code pageIndex} is only ever set on a run of the retired JSON change stream, kept readable while
+ * such runs are within retention; a bank file run has none.
  */
 public record ImportFailure(Stage stage, String category, String detail, Integer pageIndex, Integer lineNumber) {
 
     public static final int MAX_DETAIL_LENGTH = 500;
 
     public enum Stage {
-        /** Fetching a page from core banking, or listing or downloading a bank file. */
+        /** Listing or downloading a bank file (or, for an old change-stream run, fetching a page). */
         FETCH,
         /** Checking a downloaded bank file before any of it is saved. */
         VALIDATE,
-        /** Saving a fetched page or a chunk of a bank file. */
+        /** Saving a chunk of a bank file (or an old change-stream run's page). */
         SAVE
     }
 
@@ -28,10 +29,6 @@ public record ImportFailure(Stage stage, String category, String detail, Integer
         if (detail != null && detail.length() > MAX_DETAIL_LENGTH) {
             detail = detail.substring(0, MAX_DETAIL_LENGTH);
         }
-    }
-
-    public ImportFailure(Stage stage, String category, String detail, int pageIndex) {
-        this(stage, category, detail, Integer.valueOf(pageIndex), null);
     }
 
     /** A bank file run's failure, which has no page; the line is null when no one line caused it. */

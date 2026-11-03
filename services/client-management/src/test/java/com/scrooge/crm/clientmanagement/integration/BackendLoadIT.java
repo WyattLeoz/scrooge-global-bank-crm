@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -218,7 +219,7 @@ class BackendLoadIT {
                     new PhoneNumber("+658" + String.format("%07d", ordinal)),
                     new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983")
                 );
-                rows.add(Client.create(new ClientId(id), ENTITY, agentId("agent-" + agent).toString(),
+                rows.add(TestClients.create(new ClientId(id), ENTITY, agentId("agent-" + agent).toString(),
                     profile, Instant.parse("2026-09-18T10:00:00Z")));
             }
             ids.add(owned);

@@ -40,7 +40,8 @@ class ClientErasureMigrationCompatibilityIT {
         UUID clientId = insertClient(jdbc, at);
         UUID before = insertEvent(jdbc, clientId, "UPDATE", at);
 
-        configuration.target("latest").load().migrate();
+        // Up to V38: V39 (an NRIC/FIN on every live client) would refuse this test's client, which has none.
+        configuration.target("38").load().migrate();
 
         assertThat(jdbc.queryForObject("SELECT erased_at FROM client WHERE client_id = ?", Timestamp.class, clientId))
             .isNull();
@@ -93,11 +94,13 @@ class ClientErasureMigrationCompatibilityIT {
         jdbc.update("""
             INSERT INTO client (record_id, client_id, legal_entity_id, owning_agent_id, first_name, last_name,
                 date_of_birth, gender, email_normalized, phone_canonical, address, city, state, country, postal_code,
-                lifecycle, verification_status, created_at, updated_at)
+                lifecycle, verification_status, created_at, updated_at,
+                nric_ciphertext, nric_key_id, nric_hmac, nric_last4)
             VALUES (?, ?, ?, 'agent-1', 'Jane', 'Tan', DATE '1990-01-15', 'FEMALE', ?, '+6581234567',
-                '10 Marina Blvd', 'Singapore', 'Singapore', 'Singapore', '018983', 'INACTIVE', 'UNVERIFIED', ?, ?)
+                '10 Marina Blvd', 'Singapore', 'Singapore', 'Singapore', '018983', 'INACTIVE', 'UNVERIFIED', ?, ?,
+                ?, 'test-key', ?, '567D')
             """, UUID.randomUUID(), clientId, ENTITY, "jane-" + clientId + "@example.com", Timestamp.from(at),
-            Timestamp.from(at));
+            Timestamp.from(at), new byte[] {1}, clientId.toString().replace("-", "").repeat(2));
         return clientId;
     }
 

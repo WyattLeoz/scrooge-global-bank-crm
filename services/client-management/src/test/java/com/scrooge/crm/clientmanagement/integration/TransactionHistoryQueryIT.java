@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.scrooge.crm.clientmanagement.domain.account.Account;
@@ -194,7 +195,7 @@ class TransactionHistoryQueryIT {
             new EmailAddress("jane.tan." + UUID.randomUUID() + "@example.com"),
             new PhoneNumber(uniquePhone()),
             new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983"));
-        clients.saveAndFlush(Client.create(new ClientId(clientId), ENTITY, UUID.randomUUID().toString(), profile, Instant.now()));
+        clients.saveAndFlush(TestClients.create(new ClientId(clientId), ENTITY, UUID.randomUUID().toString(), profile, Instant.now()));
         return clientId;
     }
 

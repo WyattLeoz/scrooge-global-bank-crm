@@ -78,8 +78,10 @@ public class LocalFixtureSeeder {
                 record_id, client_id, legal_entity_id, owning_agent_id, first_name, last_name, date_of_birth,
                 gender, email_normalized, phone_canonical, address, city, state, country, postal_code,
                 lifecycle, verification_status, verified_by, verified_at, verified_profile_version,
-                created_at, updated_at, deleted_at, record_version)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)
+                created_at, updated_at, deleted_at, record_version,
+                nric_ciphertext, nric_key_id, nric_hmac, nric_last4)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,
+                '\\x00'::bytea, 'local-fixture', encode(sha256(convert_to(?, 'UTF8')), 'hex'), '000F')
             ON CONFLICT (record_id) DO NOTHING
             """;
         int total = 0;
@@ -110,6 +112,8 @@ public class LocalFixtureSeeder {
                     ps.setObject(21, timestamp(fixture.createdAt()));
                     ps.setObject(22, timestamp(fixture.updatedAt()));
                     setNullableInstant(ps, 23, fixture.deletedAt());
+                    // V39 needs an NRIC/FIN on every live client: a placeholder, unique per fixture, not a real number.
+                    ps.setString(24, entity + ":" + fixture.clientId());
                 }
             });
         }

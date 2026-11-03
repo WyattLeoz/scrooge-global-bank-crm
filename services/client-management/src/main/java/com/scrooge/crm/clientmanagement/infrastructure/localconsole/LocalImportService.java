@@ -10,9 +10,8 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
 /**
- * Bounded local import trigger. It starts the configured importer ({@code crm.transaction-import.source}:
- * bank files from the local directory by default) so the real run, chunk or page transactions and
- * validation run unchanged; a returned failed or partial run is a domain result surfaced to the
+ * Bounded local import trigger. It starts the bank file importer on the local directory so the real
+ * run, chunk transactions and validation run unchanged; a returned failed or partial run is a domain result surfaced to the
  * caller, not a transport failure. It is deliberately not transactional because the importer requires
  * no ambient transaction. The importer is looked up on first use, so the console starts even when no
  * file directory is configured.
@@ -38,7 +37,7 @@ public class LocalImportService {
         ImportInvocation invocation = importer.getObject().runImport();
         if (invocation.runs().isEmpty()) {
             String status = invocation.lockHeldElsewhere() ? "SKIPPED" : "NO_FILES";
-            return new ImportRunEvidence(null, status, 0, 0, 0, null, startedAt, clock.instant().toString());
+            return new ImportRunEvidence(null, status, 0, 0, 0, startedAt, clock.instant().toString());
         }
         ImportRunSummary summary = invocation.runs().getLast();
         return new ImportRunEvidence(
@@ -47,7 +46,6 @@ public class LocalImportService {
             summary.processed(),
             summary.accepted(),
             summary.rejected(),
-            summary.committedCursor(),
             startedAt,
             clock.instant().toString()
         );

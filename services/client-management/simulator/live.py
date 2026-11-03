@@ -1,25 +1,16 @@
-"""Live, deterministic transaction feed for the synthetic core-banking source.
+"""Deterministic transaction feed for the synthetic bank, which files.py writes out as bank files.
 
-Time is cut into fixed slots. Each closed slot yields the same few transactions every time it is read,
-so the feed needs no stored state: a restart, a replay or a second instance gives identical pages. The
-cursor is "live-<slot>-<offset>" and always points at the next unread change, including on the last
-page, because Client Management stores the last page's nextCursor as its checkpoint.
+Time is cut into fixed slots. Each slot yields the same few transactions every time it is read, so the
+feed needs no stored state: a restart, a replay or a second run gives identical records.
 """
 
 import json
 import os
 import random
-import re
 import threading
 import time
 from datetime import datetime, timezone
 from decimal import Decimal
-
-CURSOR = re.compile(r"^live-(\d{1,12})-(\d{1,6})$")
-
-
-class InvalidCursor(Exception):
-    pass
 
 
 class RosterUnavailable(Exception):
@@ -70,44 +61,13 @@ def roster_from_environment():
 
 
 class LiveFeed:
-    def __init__(self, roster, tick_seconds=30, max_catchup_slots=2880, seed="scrooge-demo", clock=time.time):
+    def __init__(self, roster, tick_seconds=30, seed="scrooge-demo"):
         self.roster = roster
         self.tick = tick_seconds
-        self.max_catchup = max_catchup_slots
         self.seed = seed
-        self.clock = clock
-
-    def now_slot(self):
-        return int(self.clock() // self.tick)
-
-    def page(self, cursor, limit):
-        now_slot = self.now_slot()
-        if cursor is None:
-            # Start from now: the seeded demo data already covers the past.
-            return {"items": [], "nextCursor": f"live-{now_slot}-0", "hasMore": False}
-        match = CURSOR.match(cursor)
-        if not match:
-            raise InvalidCursor(cursor)
-        slot, offset = int(match.group(1)), int(match.group(2))
-        # Tolerate small clock differences but refuse a cursor from the future.
-        if slot > now_slot + 1:
-            raise InvalidCursor(cursor)
-        if slot < now_slot - self.max_catchup:
-            slot, offset = now_slot - self.max_catchup, 0
-        roster = self.roster.current()
-        items = []
-        while slot < now_slot and len(items) < limit:
-            events = self.events(slot, roster)
-            if offset > len(events):
-                raise InvalidCursor(cursor)
-            taken = events[offset:offset + limit - len(items)]
-            items.extend(taken)
-            offset += len(taken)
-            if offset >= len(events):
-                slot, offset = slot + 1, 0
-        return {"items": items, "nextCursor": f"live-{slot}-{offset}", "hasMore": slot < now_slot}
 
     def events(self, slot, roster):
+        """The slot's 0 to 2 transactions, with bankTransactionIds SIM-<slot>-<n>."""
         accounts = roster["accounts"]
         if not accounts:
             return []

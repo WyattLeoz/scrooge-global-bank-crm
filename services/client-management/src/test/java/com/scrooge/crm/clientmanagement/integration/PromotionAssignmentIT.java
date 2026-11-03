@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -153,6 +154,6 @@ class PromotionAssignmentIT {
         var profile = new ClientProfile(PersonName.of("Ada", "firstName"), PersonName.of("Lovelace", "lastName"),
                 LocalDate.of(1990, 1, 1), Gender.FEMALE, new EmailAddress(agent + "@example.test"), new PhoneNumber("+6591234567"),
                 new PostalAddress("1 Test Road", "Singapore", "Singapore", "Singapore", "123456"));
-        return Client.create(ClientId.generate(), ENTITY, agent.toString(), profile, Instant.now());
+        return TestClients.create(ClientId.generate(), ENTITY, agent.toString(), profile, Instant.now());
     }
 }

@@ -375,6 +375,16 @@ def keys_from_environment(environment=None):
                     decode_key(environment["NRIC_INDEX_KEY"], "NRIC_INDEX_KEY"), environment["CRYPTO_KEY_ID"])
 
 
+def nric_taken(connection, legal_entity, keys, used):
+    """Whether an NRIC is already this run's (used holds its HMACs) or anyone's in the legal entity."""
+    def taken(value):
+        digest = nric_hmac(value, legal_entity, keys.index)
+        return digest in used or connection.execute(
+            "SELECT 1 FROM client_management.client WHERE legal_entity_id = %s AND nric_hmac = %s",
+            (legal_entity, digest)).fetchone() is not None
+    return taken
+
+
 def backfill_nrics(connection, clients, legal_entity, keys, used):
     """Give each of these demo clients that has no NRIC yet its demo one; returns how many were written.
     A client whose NRIC an Agent has already entered keeps it. used holds the HMACs this run assigned;
@@ -382,13 +392,7 @@ def backfill_nrics(connection, clients, legal_entity, keys, used):
     missing = {found for (found,) in connection.execute(
         "SELECT client_id FROM client_management.client WHERE legal_entity_id = %s AND client_id = ANY(%s) "
         "AND nric_hmac IS NULL", (legal_entity, [client["client_id"] for client in clients])).fetchall()}
-
-    def taken(value):
-        digest = nric_hmac(value, legal_entity, keys.index)
-        return digest in used or connection.execute(
-            "SELECT 1 FROM client_management.client WHERE legal_entity_id = %s AND nric_hmac = %s",
-            (legal_entity, digest)).fetchone() is not None
-
+    taken = nric_taken(connection, legal_entity, keys, used)
     written = 0
     for client in clients:
         if client["client_id"] not in missing:
@@ -408,6 +412,7 @@ CLIENT_COLUMNS = ["record_id", "client_id", "legal_entity_id", "owning_agent_id"
                   "date_of_birth", "gender", "email_normalized", "phone_canonical", "address", "city", "state",
                   "country", "postal_code", "lifecycle", "verification_status", "verified_by", "verified_at",
                   "verified_profile_version", "created_at", "updated_at"]
+NRIC_COLUMNS = ["nric_ciphertext", "nric_key_id", "nric_hmac", "nric_last4"]
 ACCOUNT_COLUMNS = ["account_id", "client_id", "legal_entity_id", "account_type", "account_status", "opening_date",
                    "initial_deposit", "currency", "branch_id", "created_at"]
 
@@ -440,17 +445,27 @@ def seed(connection, agent_ids, legal_entity, now, keys):
     for index, agent_id in enumerate(agent_ids):
         clients, accounts, _ = agent_dataset(agent_id, index, now)
         with connection.transaction():
+            # Demo clients from before NRICs existed get theirs first; V39 requires one on every live client,
+            # so a new client is inserted with its NRIC rather than filled in afterwards.
+            nrics_written += backfill_nrics(connection, clients, legal_entity, keys, used)
+            existing = {found for (found,) in connection.execute(
+                "SELECT client_id FROM client_management.client WHERE legal_entity_id = %s AND client_id = ANY(%s)",
+                (legal_entity, [client["client_id"] for client in clients])).fetchall()}
+            taken = nric_taken(connection, legal_entity, keys, used)
             created = set()
             for client in clients:
+                if client["client_id"] in existing:
+                    continue
                 values = dict(client, legal_entity_id=legal_entity, city="Singapore", state="Singapore", country="Singapore")
+                values.update(protect_nric(assign_nric(client, taken), legal_entity, client["client_id"], keys))
                 # A clash with an existing email or phone skips that client rather than failing the run.
-                if connection.execute(insert("client", CLIENT_COLUMNS) + " RETURNING client_id", values).fetchone():
+                if connection.execute(insert("client", CLIENT_COLUMNS + NRIC_COLUMNS) + " RETURNING client_id", values).fetchone():
                     created.add(client["client_id"])
+                    used.add(values["nric_hmac"])
+                    nrics_written += 1
             with connection.cursor() as cursor:
                 cursor.executemany(insert("bank_account", ACCOUNT_COLUMNS), [
                     dict(account, legal_entity_id=legal_entity, currency="SGD") for account in accounts if account["client_id"] in created])
-            # Demo clients from before NRICs existed get theirs now, as do the ones just added.
-            nrics_written += backfill_nrics(connection, clients, legal_entity, keys, used)
             # Notes go on this Agent's demo clients that exist, whether added now or on an earlier run.
             owned = {found for (found,) in connection.execute(
                 "SELECT client_id FROM client_management.client WHERE legal_entity_id = %s AND owning_agent_id = %s "

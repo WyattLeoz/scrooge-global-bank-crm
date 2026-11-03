@@ -1,9 +1,7 @@
 package com.scrooge.crm.clientmanagement.infrastructure.bankfiles;
 
 import com.scrooge.crm.clientmanagement.domain.importing.bankfile.BankFileStore;
-import com.scrooge.crm.clientmanagement.infrastructure.config.TransactionImportSource;
 import java.nio.file.Path;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
@@ -18,8 +16,6 @@ import software.amazon.awssdk.services.s3.S3ClientBuilder;
  * (the default in a deployed web service) starts without a bucket or directory configured.
  */
 @Configuration
-@ConditionalOnProperty(name = TransactionImportSource.PROPERTY, havingValue = TransactionImportSource.FILES,
-    matchIfMissing = true)
 public class BankFileStoreConfig {
 
     @Bean

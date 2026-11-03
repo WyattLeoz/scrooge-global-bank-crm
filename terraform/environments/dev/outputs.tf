@@ -10,7 +10,6 @@ output "deployment" {
     runtime_keys_task          = aws_ecs_task_definition.runtime_keys.arn
     lake_setup_task            = var.enable_lake ? aws_ecs_task_definition.lake_setup["enabled"].arn : null
     lake_agent_service         = var.enable_lake ? aws_ecs_service.lake_agent["enabled"].name : null
-    alb_target_protocol        = var.alb_target_protocol
     notetaker_services         = var.enable_notetaker ? [aws_ecs_service.notetaker_transcription["enabled"].name, aws_ecs_service.vexa["enabled"].name] : []
     previous_release_parameter = aws_ssm_parameter.previous_release.name
     migration_tasks = {

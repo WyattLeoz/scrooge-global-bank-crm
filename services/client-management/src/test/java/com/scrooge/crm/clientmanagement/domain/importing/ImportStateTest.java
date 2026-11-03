@@ -1,6 +1,5 @@
 package com.scrooge.crm.clientmanagement.domain.importing;
 
-import com.scrooge.crm.clientmanagement.domain.importing.ImportCheckpoint;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRejection;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRun;
 import com.scrooge.crm.clientmanagement.domain.importing.ImportRunStatus;
@@ -18,22 +17,11 @@ class ImportStateTest {
     private static final Instant NOW = Instant.parse("2026-10-08T08:00:00Z");
 
     @Test
-    void checkpointAdvancesOpaqueCursorAndTracksRun() {
-        ImportCheckpoint checkpoint = new ImportCheckpoint("CORE-BANK", "SG-TEST-ENTITY", NOW);
-        UUID runId = UUID.randomUUID();
-
-        checkpoint.advance("opaque-cursor-1", runId, NOW.plusSeconds(60));
-
-        assertThat(checkpoint.committedCursor()).isEqualTo("opaque-cursor-1");
-        assertThat(checkpoint.lastRunId()).isEqualTo(runId);
-        assertThat(checkpoint.updatedAt()).isEqualTo(NOW.plusSeconds(60));
-    }
-
-    @Test
     void importRunAccumulatesCountsAndMarksPartialSuccess() {
-        ImportRun run = new ImportRun("CORE-BANK", "SG-TEST-ENTITY", null, NOW);
+        ImportRun run = new ImportRun("CORE-BANK", "SG-TEST-ENTITY", NOW);
 
-        run.recordPage(10, 8, 2, "cursor-page-1");
+        run.recordChunk(6, 5, 1);
+        run.recordChunk(4, 3, 1);
         run.complete(ImportRunStatus.PARTIALLY_SUCCESSFUL, NOW.plusSeconds(30));
 
         assertThat(run.processedCount()).isEqualTo(10);
@@ -45,14 +33,14 @@ class ImportStateTest {
 
     @Test
     void importRunExpiryIsThirtyDaysAfterStart() {
-        ImportRun run = new ImportRun("CORE-BANK", "SG-TEST-ENTITY", null, NOW);
+        ImportRun run = new ImportRun("CORE-BANK", "SG-TEST-ENTITY", NOW);
 
         assertThat(run.expiresAt()).isEqualTo(NOW.plus(ImportRun.RETENTION));
     }
 
     @Test
     void importRunRejectsRunningAsTerminalStatus() {
-        ImportRun run = new ImportRun("CORE-BANK", "SG-TEST-ENTITY", null, NOW);
+        ImportRun run = new ImportRun("CORE-BANK", "SG-TEST-ENTITY", NOW);
 
         assertThatThrownBy(() -> run.complete(ImportRunStatus.RUNNING, NOW))
             .isInstanceOf(IllegalArgumentException.class);

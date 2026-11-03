@@ -11,23 +11,9 @@ output "internal" {
   value       = aws_lb.main.internal
 }
 output "target_groups" {
-  description = "Listener-ready service targets that currently receive traffic (HTTP or HTTPS, by target_protocol)."
-  value       = { for name, target in local.active : name => { arn = target.arn, arn_suffix = target.arn_suffix } }
-  depends_on  = [aws_lb_listener_rule.service, aws_lb_listener_rule.current_user, aws_lb_listener_rule.additional]
-}
-output "http_target_groups" {
-  description = "Listener-ready HTTP:8080 service targets."
-  value       = { for name, target in aws_lb_target_group.service : name => { arn = target.arn, arn_suffix = target.arn_suffix } }
-  depends_on  = [aws_lb_listener_rule.service, aws_lb_listener_rule.current_user, aws_lb_listener_rule.additional]
-}
-output "tls_target_groups" {
   description = "Listener-ready HTTPS:8443 service targets."
   value       = { for name, target in aws_lb_target_group.service_tls : name => { arn = target.arn, arn_suffix = target.arn_suffix } }
   depends_on  = [aws_lb_listener_rule.service, aws_lb_listener_rule.current_user, aws_lb_listener_rule.additional]
-}
-output "target_weights" {
-  description = "Listener weights of the HTTP and HTTPS target groups."
-  value       = { http = local.http_weight, https = local.tls_weight }
 }
 output "origin" {
   description = "CloudFront origin, independent of ECS tasks."

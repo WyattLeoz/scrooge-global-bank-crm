@@ -129,9 +129,7 @@ else:
     for key in ('CRM_COGNITO_ISSUER_URI', 'CRM_COGNITO_JWK_SET_URI', 'CRM_COGNITO_ALLOWED_CLIENT_IDS',
                 'CRM_USER_MANAGEMENT_BASE_URL', 'CRM_USER_MANAGEMENT_TOKEN_URI',
                 'CRM_USER_MANAGEMENT_CLIENT_ID', 'CRM_USER_MANAGEMENT_CLIENT_SECRET',
-                'CRM_LEGAL_ENTITY_ID', 'CRM_CRYPTO_KEY_ID', 'CRM_CRYPTO_SECRET_KEY', 'CRM_NRIC_INDEX_KEY',
-                'CRM_CORE_BANKING_BASE_URL', 'CRM_CORE_BANKING_TOKEN_URI',
-                'CRM_CORE_BANKING_CLIENT_ID', 'CRM_CORE_BANKING_CLIENT_SECRET'):
+                'CRM_LEGAL_ENTITY_ID', 'CRM_CRYPTO_KEY_ID', 'CRM_CRYPTO_SECRET_KEY', 'CRM_NRIC_INDEX_KEY'):
         require(key)
     require('CRM_EVENTBRIDGE_BUS_NAME', placeholder_ok=not enabled('crm.client.business-events.dispatcher-enabled', 'true'))
     if enabled('CRM_EMAIL_DISPATCHER_ENABLED', 'true'):

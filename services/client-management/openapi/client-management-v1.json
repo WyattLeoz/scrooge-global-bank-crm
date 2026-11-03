@@ -856,27 +856,6 @@
         } ]
       }
     },
-    "/internal/v1/import-maintenance/cursor" : {
-      "post" : {
-        "tags" : [ "import-maintenance-controller" ],
-        "operationId" : "resetCursor",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/ImportCursorResetRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "204" : {
-            "description" : "No Content"
-          }
-        }
-      }
-    },
     "/internal/v1/client-lifecycle-reservations" : {
       "post" : {
         "tags" : [ "Client Lifecycle Reservations" ],
@@ -4293,27 +4272,6 @@
             "format" : "uuid"
           }
         }
-      },
-      "ImportCursorResetRequest" : {
-        "type" : "object",
-        "properties" : {
-          "sourceSystem" : {
-            "type" : "string",
-            "maxLength" : 64,
-            "minLength" : 0
-          },
-          "targetCursor" : {
-            "type" : "string",
-            "maxLength" : 2048,
-            "minLength" : 0
-          },
-          "reason" : {
-            "type" : "string",
-            "maxLength" : 200,
-            "minLength" : 0
-          }
-        },
-        "required" : [ "reason", "sourceSystem" ]
       },
       "AcquireReservationRequest" : {
         "type" : "object",

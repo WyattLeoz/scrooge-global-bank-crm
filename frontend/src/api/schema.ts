@@ -73,7 +73,6 @@ export type ClientEligibilityCheckRequest = Schemas['ClientEligibilityCheckReque
 export type ClientEligibilityCheckResponse = Required<Schemas['ClientEligibilityCheckResponse']>;
 export type ClientAccessDecisionRequest = Schemas['ClientAccessDecisionRequest'];
 export type ClientAccessDecisionResponse = Required<Schemas['ClientAccessDecisionResponse']>;
-export type ImportCursorResetRequest = Schemas['ImportCursorResetRequest'];
 export type Problem = Schemas['Problem'];
 
 export type TransactionType = TransactionResponse['type'];

@@ -19,21 +19,9 @@ spring:
             client-authentication-method: client_secret_basic
             authorization-grant-type: client_credentials
             scope: user-management/audit-events.write,user-management/audit-events.read
-          # Legal-entity-scoped transaction-read machine identity for the core-banking change stream.
-          # The client id and secret have no plaintext default and are supplied by environment
-          # variables (Secrets Manager at runtime).
-          core-banking-changes:
-            provider: core-banking
-            client-id: ${CRM_CORE_BANKING_CLIENT_ID}
-            client-secret: ${CRM_CORE_BANKING_CLIENT_SECRET}
-            client-authentication-method: client_secret_basic
-            authorization-grant-type: client_credentials
-            scope: core-banking/transactions.read
         provider:
           user-management-cognito:
             token-uri: ${CRM_USER_MANAGEMENT_TOKEN_URI}
-          core-banking:
-            token-uri: ${CRM_CORE_BANKING_TOKEN_URI}
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}

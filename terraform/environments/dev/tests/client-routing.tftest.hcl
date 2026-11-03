@@ -46,13 +46,10 @@ run "client_routes" {
   }
   assert {
     condition = length(aws_lb_listener_rule.additional) == 2 && alltrue([
-      for rule in aws_lb_listener_rule.additional : {
-        for group in one(one(rule.action).forward).target_group : group.arn => group.weight
-        } == {
-        (aws_lb_target_group.service["client-management"].arn) = 0, (aws_lb_target_group.service_tls["client-management"].arn) = 1
-      }
+      for rule in aws_lb_listener_rule.additional :
+      [for group in one(one(rule.action).forward).target_group : group.arn] == [aws_lb_target_group.service_tls["client-management"].arn]
     ])
-    error_message = "Both additional rules must forward to the existing Client Management target groups, with traffic on HTTPS."
+    error_message = "Both additional rules must forward to Client Management's HTTPS target group only."
   }
   assert {
     condition     = aws_lb_listener_rule.service["client-management"].priority == 30 && toset(one(one(aws_lb_listener_rule.service["client-management"].condition).path_pattern).values) == toset(["/api/v1/clients", "/api/v1/clients/*"]) && aws_lb_listener_rule.current_user.priority == 21
@@ -97,28 +94,20 @@ run "tls_target_groups_are_https_on_8443" {
     error_message = "Each service has an HTTPS:8443 IP target group with HTTPS readiness health checks."
   }
   assert {
-    condition = alltrue([for name in ["user-management", "client-management"] : alltrue([
-      aws_lb_target_group.service[name].protocol == "HTTP", aws_lb_target_group.service[name].port == 8080,
-      one(aws_lb_target_group.service[name].health_check).path == "/actuator/health/readiness",
-    ])])
-    error_message = "The HTTP:8080 target groups stay until a later change retires them."
+    condition = alltrue([for rule in concat(values(aws_lb_listener_rule.service), values(aws_lb_listener_rule.additional), [aws_lb_listener_rule.current_user]) :
+      [for group in one(one(rule.action).forward).target_group : group.arn] == ["arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/tls/1234567890123456"]
+    && one(rule.action).target_group_arn == null])
+    error_message = "Every rule forwards to its service's HTTPS group alone, in a one-group forward block."
   }
   assert {
     condition = (aws_vpc_security_group_egress_rule.ingress_tls.from_port == 8443 && aws_vpc_security_group_egress_rule.ingress_tls.to_port == 8443
       && aws_vpc_security_group_egress_rule.ingress_tls.referenced_security_group_id == var.application_security_group_id
-      && aws_vpc_security_group_egress_rule.ingress.from_port == 8080
     && aws_vpc_security_group_egress_rule.ingress_tls.security_group_id == aws_security_group.ingress.id)
-    error_message = "The ALB may reach the application group on 8443 as well as 8080."
+    error_message = "The ALB may reach the application group on 8443."
   }
   assert {
-    condition = alltrue([for rule in concat(values(aws_lb_listener_rule.service), [aws_lb_listener_rule.current_user]) : {
-      for group in one(one(rule.action).forward).target_group : group.weight => group.arn
-    }[1] == "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/tls/1234567890123456"])
-    error_message = "In https mode every rule sends its traffic to the HTTPS group."
-  }
-  assert {
-    condition     = output.target_groups["client-management"].arn == aws_lb_target_group.service_tls["client-management"].arn && output.target_weights == { http = 0, https = 1 }
-    error_message = "The active target groups (for alarms) follow the mode."
+    condition     = output.target_groups["client-management"].arn == aws_lb_target_group.service_tls["client-management"].arn
+    error_message = "The target groups the services register with, and the alarms watch, are the HTTPS ones."
   }
 }
 
@@ -132,58 +121,6 @@ run "health_checks_make_new_tasks_healthy_in_about_20_seconds" {
       one(group.health_check).interval == 10, one(group.health_check).timeout == 5,
       one(group.health_check).healthy_threshold == 2, one(group.health_check).unhealthy_threshold == 3,
     ])])
-    error_message = "Both target groups of every service check every 10 s with a 5 s timeout, healthy after 2 passes and unhealthy after 3 failures."
+    error_message = "Every target group of a service, including the retired HTTP ones, checks every 10 s with a 5 s timeout, healthy after 2 passes and unhealthy after 3 failures."
   }
-}
-
-run "http_and_attach_keep_traffic_on_http" {
-  command = apply
-  module {
-    source = "../../modules/internal-alb"
-  }
-  variables {
-    target_protocol = "attach"
-  }
-  override_resource {
-    target = aws_lb_target_group.service_tls
-    values = { arn = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/tls/1234567890123456" }
-  }
-  assert {
-    condition = alltrue([for rule in concat(values(aws_lb_listener_rule.service), [aws_lb_listener_rule.current_user]) : {
-      for group in one(one(rule.action).forward).target_group : group.weight => group.arn
-      } == {
-      1 = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/test/1234567890123456"
-      0 = "arn:aws:elasticloadbalancing:ap-southeast-1:123456789012:targetgroup/tls/1234567890123456"
-    }])
-    error_message = "While services attach, rules keep traffic on HTTP and the HTTPS group stays associated at weight 0."
-  }
-  assert {
-    condition     = output.target_groups["user-management"].arn == aws_lb_target_group.service["user-management"].arn
-    error_message = "The active target groups are the HTTP ones until the switch."
-  }
-}
-
-run "http_mode_keeps_traffic_on_http" {
-  command = plan
-  module {
-    source = "../../modules/internal-alb"
-  }
-  variables {
-    target_protocol = "http"
-  }
-  assert {
-    condition     = output.target_weights == { http = 1, https = 0 }
-    error_message = "Before services listen on 8443, rules send everything to HTTP."
-  }
-}
-
-run "reject_an_unknown_target_protocol" {
-  command = plan
-  module {
-    source = "../../modules/internal-alb"
-  }
-  variables {
-    target_protocol = "tls"
-  }
-  expect_failures = [var.target_protocol]
 }

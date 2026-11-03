@@ -119,4 +119,4 @@ Confirm that owning agents can read imported transactions and other agents canno
 
 Local outbox persistence is separate from shared audit visibility. If shared audit evidence is required, verify delivery through the existing import-audit dispatcher and the shared store. Do not claim that audit delivery passed merely because an outbox row exists.
 
-The automated references are `BankFileParserTest`, `BankFileImportServiceTest`, `BankFileImportIT` and `BankFileChunkAtomicityIT`; the transitional HTTP change stream keeps `SimulatorChangesAdapterTest` and `CoreBankingImportServiceTest`, with its JSON fixtures under `src/test/resources/contracts/simulator/scenarios/`. Bootstrapping the happy-path records does not establish that corrupted-file, connection-failure, or system-error acceptance scenarios passed.
+The automated references are `BankFileParserTest`, `BankFileImportServiceTest`, `BankFileImportIT` and `BankFileChunkAtomicityIT`. Bootstrapping the happy-path records does not establish that corrupted-file, connection-failure, or system-error acceptance scenarios passed.

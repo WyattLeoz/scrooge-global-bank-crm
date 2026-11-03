@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -189,7 +190,7 @@ class ReaderRoutingIT {
             new EmailAddress("jane.tan." + UUID.randomUUID() + "@example.com"),
             new PhoneNumber(String.format("+65%08d", Math.abs(UUID.randomUUID().getLeastSignificantBits()) % 100_000_000L)),
             new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983"));
-        Client client = Client.create(new ClientId(clientId), LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), profile, Instant.now());
+        Client client = TestClients.create(new ClientId(clientId), LEGAL_ENTITY_ID, AGENT_USER_ID.toString(), profile, Instant.now());
         client.verify(AGENT_USER_ID.toString(), Instant.now());
         clients.saveAndFlush(client);
         return clientId;

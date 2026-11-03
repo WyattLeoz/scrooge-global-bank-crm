@@ -41,7 +41,7 @@ public class LocalFixtureManifest {
                 .map(fixture -> new FixtureRecord(fixture.label(), fixture.transactionId().toString(), fixture.detail()))
                 .toList(),
             List.of(
-                "Seed identifiers match services/client-management/simulator/pages.json "
+                "Seed identifiers match the bank files in services/client-management/demo/transaction-scenarios/ "
                     + "(client " + SIMULATOR_CLIENT + ", account " + SIMULATOR_ACCOUNT + ").",
                 "Seeded transactions use source system " + LocalFixtures.SEED_SOURCE_SYSTEM
                     + " so they do not collide with the simulator's import idempotency key."

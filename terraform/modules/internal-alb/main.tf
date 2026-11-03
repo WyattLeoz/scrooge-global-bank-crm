@@ -16,6 +16,9 @@ resource "aws_vpc_security_group_ingress_rule" "cloudfront" {
   to_port           = 80
 }
 
+# Retired with the HTTP target groups and deleted with them in the next release. Until the services'
+# rollout has replaced the old tasks, those stay registered with the HTTP groups; without this rule they
+# would fail the health checks there, and ECS stops a task that fails them.
 resource "aws_vpc_security_group_egress_rule" "ingress" {
   security_group_id            = aws_security_group.ingress.id
   referenced_security_group_id = var.application_security_group_id
@@ -24,8 +27,7 @@ resource "aws_vpc_security_group_egress_rule" "ingress" {
   to_port                      = 8080
 }
 
-# The ALB reaches each service over HTTPS on 8443, with a certificate the task makes when it starts. The
-# 8080 rule stays until the HTTP target groups are retired in a later change.
+# The ALB reaches each service over HTTPS on 8443, with a certificate the task makes when it starts.
 resource "aws_vpc_security_group_egress_rule" "ingress_tls" {
   security_group_id            = aws_security_group.ingress.id
   referenced_security_group_id = var.application_security_group_id
@@ -64,6 +66,10 @@ locals {
   health_check = { interval = 10, timeout = 5, healthy_threshold = 2, unhealthy_threshold = 3 }
 }
 
+# Retired HTTP:8080 groups: no rule forwards to them and no service registers with them. They are deleted
+# in the next release. Removing them now would not work in one apply: Terraform destroys a removed
+# resource before it updates the resources that referenced it, and the ALB refuses to delete a target
+# group that a listener rule still forwards to.
 resource "aws_lb_target_group" "service" {
   for_each             = var.services
   name_prefix          = "crm-"
@@ -105,14 +111,8 @@ resource "aws_lb_target_group" "service_tls" {
 
 }
 
-locals {
-  # Every rule forwards to both groups by weight, so both stay associated with the load balancer, which
-  # ECS requires of every target group a service registers with. Only the active one gets traffic.
-  tls_weight  = var.target_protocol == "https" ? 1 : 0
-  http_weight = 1 - local.tls_weight
-  active      = var.target_protocol == "https" ? aws_lb_target_group.service_tls : aws_lb_target_group.service
-}
-
+# Each rule forwards to its service's HTTPS group. The one-group forward block, not target_group_arn: from
+# the two-group block of the previous release the provider then just drops a set element.
 resource "aws_lb_listener_rule" "service" {
   for_each     = var.services
   listener_arn = aws_lb_listener.main.arn
@@ -121,12 +121,7 @@ resource "aws_lb_listener_rule" "service" {
     type = "forward"
     forward {
       target_group {
-        arn    = aws_lb_target_group.service[each.key].arn
-        weight = local.http_weight
-      }
-      target_group {
-        arn    = aws_lb_target_group.service_tls[each.key].arn
-        weight = local.tls_weight
+        arn = aws_lb_target_group.service_tls[each.key].arn
       }
     }
   }
@@ -151,12 +146,7 @@ resource "aws_lb_listener_rule" "additional" {
     type = "forward"
     forward {
       target_group {
-        arn    = aws_lb_target_group.service[each.value.service].arn
-        weight = local.http_weight
-      }
-      target_group {
-        arn    = aws_lb_target_group.service_tls[each.value.service].arn
-        weight = local.tls_weight
+        arn = aws_lb_target_group.service_tls[each.value.service].arn
       }
     }
   }
@@ -174,12 +164,7 @@ resource "aws_lb_listener_rule" "current_user" {
     type = "forward"
     forward {
       target_group {
-        arn    = aws_lb_target_group.service["user-management"].arn
-        weight = local.http_weight
-      }
-      target_group {
-        arn    = aws_lb_target_group.service_tls["user-management"].arn
-        weight = local.tls_weight
+        arn = aws_lb_target_group.service_tls["user-management"].arn
       }
     }
   }

@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
@@ -117,7 +118,7 @@ class AccountSoftDeletionPersistenceIT {
             new EmailAddress("jane.tan." + UUID.randomUUID() + "@example.com"),
             new PhoneNumber(uniquePhone()),
             new PostalAddress("10 Marina Boulevard", "Singapore", "Singapore", "Singapore", "018983"));
-        Client client = Client.create(new ClientId(clientId), ENTITY, owningAgentId.toString(), profile, Instant.now());
+        Client client = TestClients.create(new ClientId(clientId), ENTITY, owningAgentId.toString(), profile, Instant.now());
         client.verify(owningAgentId.toString(), Instant.now());
         clients.saveAndFlush(client);
         return clientId;

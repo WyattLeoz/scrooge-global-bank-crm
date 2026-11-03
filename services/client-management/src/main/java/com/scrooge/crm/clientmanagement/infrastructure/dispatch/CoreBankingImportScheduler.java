@@ -9,8 +9,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * In-process transaction import trigger, for whichever source {@code crm.transaction-import.source}
- * selects. <strong>Disabled by default.</strong> Deployed
+ * In-process transaction import trigger. <strong>Disabled by default.</strong> Deployed
  * environments run the scheduled import task (EventBridge Scheduler starting
  * {@code CoreBankingImportApplication}) instead. It exists so a single-deployment environment can run
  * the same import entry point without infrastructure. Every task that enables it runs the timer, but

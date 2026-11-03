@@ -1,5 +1,6 @@
 package com.scrooge.crm.clientmanagement.integration;
 
+import com.scrooge.crm.clientmanagement.support.TestClients;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -254,7 +255,7 @@ class AtomicOutboxPersistenceIT {
             new PhoneNumber("+6581234567"),
             address
         );
-        return Client.create(ClientId.generate(), "entity-sg", "agent-1", profile, NOW);
+        return TestClients.create(ClientId.generate(), "entity-sg", "agent-1", profile, NOW);
     }
 
     private long count(String table) {

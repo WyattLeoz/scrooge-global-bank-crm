@@ -44,22 +44,8 @@ variable "security_group_ids" {
 }
 
 variable "target_group_arn" {
-  description = "HTTP:8080 target group ARN."
+  description = "HTTPS:8443 target group ARN the service registers its tasks with."
   type        = string
-}
-
-variable "tls_target_group_arn" {
-  description = "HTTPS:8443 target group ARN."
-  type        = string
-}
-
-variable "target_protocol" {
-  description = "http registers tasks with the HTTP group only; attach and https register them with both. Attach only once the running task definition maps 8443."
-  type        = string
-  validation {
-    condition     = contains(["http", "attach", "https"], var.target_protocol)
-    error_message = "target_protocol must be http, attach or https."
-  }
 }
 
 variable "start_services" {

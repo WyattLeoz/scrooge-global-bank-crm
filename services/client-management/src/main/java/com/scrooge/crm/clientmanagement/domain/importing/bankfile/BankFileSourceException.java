@@ -1,7 +1,7 @@
 package com.scrooge.crm.clientmanagement.domain.importing.bankfile;
 
 /**
- * The file store failed: the file equivalent of a core-banking connection failure. Its message is a
+ * The file store failed: it could not be listed or read, or timed out. Its message is a
  * fixed, safe sentence; it never holds an object key, credential, or file content.
  */
 public class BankFileSourceException extends RuntimeException {

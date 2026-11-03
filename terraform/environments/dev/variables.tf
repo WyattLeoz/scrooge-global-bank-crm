@@ -204,16 +204,6 @@ variable "simulator_image_tag" {
   }
 }
 
-variable "alb_target_protocol" {
-  description = "Where the internal ALB sends traffic: http, attach (still HTTP while services also register with the HTTPS:8443 groups) or https. The delivery runner works it out from ECS before each apply; https suits a new environment."
-  type        = string
-  default     = "https"
-  validation {
-    condition     = contains(["http", "attach", "https"], var.alb_target_protocol)
-    error_message = "alb_target_protocol must be http, attach or https."
-  }
-}
-
 variable "start_services" {
   description = "False during provisioning/migration; true only after successful migrations."
   type        = bool

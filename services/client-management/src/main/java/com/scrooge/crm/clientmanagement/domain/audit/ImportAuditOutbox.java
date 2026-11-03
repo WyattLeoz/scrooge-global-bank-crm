@@ -11,8 +11,8 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 /**
- * Durable local audit intent for a core-banking import run outcome or a cursor reset/rewind
- * operation. It stores only actor, action, outcome, run correlation, reason category, and occurrence
+ * Durable local audit intent for a transaction import run's start or outcome (older rows may hold a
+ * retired cursor reset). It stores only actor, action, outcome, run correlation, reason category, and occurrence
  * instant. It is immutable, delivered independently of transaction-read and account audit, and is
  * never selected by the import retention cleanup.
  */
