@@ -175,12 +175,7 @@ export function AccountDetailPage() {
         footer={
           <>
             <Button onClick={() => setConfirming(false)}>Keep account</Button>
-            <Button
-              variant="danger"
-              className="border-rose-600 bg-rose-600 text-white hover:bg-rose-700 transition-colors"
-              loading={remove.isPending}
-              onClick={() => remove.mutate()}
-            >
+            <Button variant="dangerSolid" loading={remove.isPending} onClick={() => remove.mutate()}>
               {remove.error instanceof ApiError && remove.error.isUncertain ? 'Retry deletion' : 'Delete account'}
             </Button>
           </>

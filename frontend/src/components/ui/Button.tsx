@@ -2,7 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Link, type LinkProps } from 'react-router-dom';
 import { Loader2, type LucideIcon } from 'lucide-react';
 
-type Variant = 'primary' | 'secondary' | 'danger' | 'warning' | 'ghost';
+type Variant = 'primary' | 'secondary' | 'danger' | 'dangerSolid' | 'warning' | 'ghost';
 type Size = 'md' | 'sm' | 'icon';
 
 const base =
@@ -17,6 +17,8 @@ const variants: Record<Variant, string> = {
   primary: 'bg-brand text-white hover:bg-brand-hover',
   secondary: `border border-line bg-white text-ink hover:bg-slate-50 ${raised}`,
   danger: `border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 ${raised}`,
+  /** The confirming button of a destructive dialog: solid, so its label reads on any background. */
+  dangerSolid: 'border border-rose-600 bg-rose-600 text-white hover:bg-rose-700',
   warning: `border border-line bg-white text-ink hover:bg-slate-50 ${raised}`,
   ghost: 'text-ink-secondary hover:bg-slate-100 hover:text-ink',
 };

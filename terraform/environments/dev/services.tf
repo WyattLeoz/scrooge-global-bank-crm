@@ -247,11 +247,14 @@ locals {
       CRM_COGNITO_ALLOWED_CLIENT_IDS = module.cognito.human_client.id
       CRM_COGNITO_OUTREACH_CLIENT_ID = module.cognito.machine_client_ids["outreach-service"]
       CRM_USER_MANAGEMENT_BASE_URL   = "http://user-management.crm.local:8080"
-      CRM_LEGAL_ENTITY_ID            = var.legal_entity_id
-      CRM_USER_MANAGEMENT_CLIENT_ID  = module.cognito.machine_client_ids["client-service"]
-      CRM_COGNITO_TOKEN_URI          = local.token_endpoint
-      CRM_EMAIL_DISPATCHER_ENABLED   = "false"
-      CRM_SES_REGION                 = var.aws_region
+      # Each request asks User Management first. The default 250ms is shorter than a cold or busy task answers, and
+      # a few slow answers open the circuit breaker, which refuses every request for 30 seconds ("Dependent service unavailable").
+      CRM_USER_MANAGEMENT_TIMEOUT   = "2s"
+      CRM_LEGAL_ENTITY_ID           = var.legal_entity_id
+      CRM_USER_MANAGEMENT_CLIENT_ID = module.cognito.machine_client_ids["client-service"]
+      CRM_COGNITO_TOKEN_URI         = local.token_endpoint
+      CRM_EMAIL_DISPATCHER_ENABLED  = "false"
+      CRM_SES_REGION                = var.aws_region
       # The service defaults to the bare names of the former Account service; dev tokens carry the
       # client-management resource server's scopes, as the frontend's hosted sign-in requests them.
       CRM_COGNITO_SCOPE_ACCOUNTS_READ   = "client-management/accounts.read"

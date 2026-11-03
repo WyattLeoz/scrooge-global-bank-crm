@@ -7,7 +7,7 @@ import { canWriteClients } from '@/lib/access';
 import { clientManagement, type ClientQuery } from '@/api/clientManagement';
 import type { Client } from '@/api/types';
 import { TopBar } from '@/components/layout/TopBarSlot';
-import { LifecycleStatus, VerificationPill } from '@/components/ui/Badge';
+import { VerificationPill } from '@/components/ui/Badge';
 import { arrowNudge, Button, ButtonLink } from '@/components/ui/Button';
 import { PageHeader } from '@/components/ui/Card';
 import { DataTable, type Column } from '@/components/ui/DataTable';
@@ -118,7 +118,6 @@ export function ClientRegistryPage() {
       cell: (c) => <span className="font-mono text-xs text-ink-secondary">{c.nricMasked ?? 'Not recorded'}</span>,
     },
     { key: 'verification', header: 'Verification', cell: (c) => <VerificationPill status={c.verificationStatus} /> },
-    { key: 'lifecycle', header: 'Lifecycle', cell: (c) => <LifecycleStatus lifecycle={c.lifecycle} /> },
     { key: 'accounts', header: 'Accounts', cell: (c) => <AccountCount clientId={c.clientId} /> },
     {
       key: 'updated',
@@ -179,8 +178,8 @@ export function ClientRegistryPage() {
           onChange={(s) => update({ status: s, page: '0' })}
           options={[
             { value: 'all', label: `All${fmt(counts.all)}` },
-            { value: 'active', label: `Active${fmt(counts.active)}` },
-            { value: 'inactive', label: `Inactive${fmt(counts.inactive)}` },
+            { value: 'active', label: `Verified${fmt(counts.active)}` },
+            { value: 'inactive', label: `Not verified${fmt(counts.inactive)}` },
           ]}
         />
       </div>

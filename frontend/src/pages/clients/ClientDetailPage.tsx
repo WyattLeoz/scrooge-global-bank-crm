@@ -182,11 +182,7 @@ export function ClientDetailPage() {
 
       <PageHeader
         title={`${c.firstName} ${c.lastName}`}
-        badges={
-          <Pill tone={c.lifecycle === 'ACTIVE' ? 'emerald' : 'slate'}>
-            {statusLabel(c.lifecycle)} · {VERIFICATION_LABEL[c.verificationStatus]}
-          </Pill>
-        }
+        badges={<Pill tone={c.lifecycle === 'ACTIVE' ? 'emerald' : 'slate'}>{VERIFICATION_LABEL[c.verificationStatus]}</Pill>}
         description={
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             Individual client · Legal entity {c.legalEntityId}
@@ -999,13 +995,7 @@ function ErasureCard({ client, accountCount }: { client: Client; accountCount?: 
         footer={
           <>
             <Button onClick={() => setOpen(false)}>Keep client</Button>
-            <Button
-              variant="danger"
-              className="border-rose-600 bg-rose-600 text-white hover:bg-rose-700 transition-colors"
-              disabled={blockedByAccounts}
-              loading={erase.isPending}
-              onClick={() => erase.mutate()}
-            >
+            <Button variant="dangerSolid" disabled={blockedByAccounts} loading={erase.isPending} onClick={() => erase.mutate()}>
               Erase personal data
             </Button>
           </>
@@ -1078,13 +1068,7 @@ function GovernanceCard({ client, accountCount }: { client: Client; accountCount
         footer={
           <>
             <Button onClick={() => setOpen(false)}>Keep client</Button>
-            <Button
-              variant="danger"
-              className="border-rose-600 bg-rose-600 text-white hover:bg-rose-700 transition-colors"
-              disabled={blockedByAccounts}
-              loading={remove.isPending}
-              onClick={() => remove.mutate()}
-            >
+            <Button variant="dangerSolid" disabled={blockedByAccounts} loading={remove.isPending} onClick={() => remove.mutate()}>
               Delete client
             </Button>
           </>
