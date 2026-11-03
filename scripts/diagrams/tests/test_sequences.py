@@ -53,6 +53,12 @@ class SequencesTest(unittest.TestCase):
             for suffix in (".excalidraw", ".svg", ".png"):
                 self.assertTrue((sequences.OUT / f"{diagram.id}{suffix}").is_file(), f"{diagram.id}{suffix}")
 
+    def test_the_issue_diagrams_have_current_exports(self):
+        sources = sorted(sequences.ISSUE_OUT.glob("*.excalidraw"))
+        self.assertTrue(sources)
+        for source in sources:
+            self.assertEqual(sequences._export_problems(source, source.name), [])
+
     def test_no_mermaid_sequence_diagram_is_left(self):
         for page in sequences.pages():
             self.assertNotRegex(page.read_text(), r"```mermaid\n\s*(%%[^\n]*\n\s*)*sequenceDiagram", page.name)
@@ -60,9 +66,10 @@ class SequencesTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node") and (sequences.TOOLS / "node_modules").is_dir(),
                          "needs Node.js and `npm ci` in scripts/diagrams/excalidraw")
     def test_exports_are_what_their_sources_render_to(self):
-        result = subprocess.run(["node", "export.mjs", str(sequences.OUT), "--check"], cwd=sequences.TOOLS,
-                                capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr + "\nrun python3 scripts/diagrams/sequences.py --render")
+        for folder in (sequences.OUT, sequences.ISSUE_OUT):
+            result = subprocess.run(["node", "export.mjs", str(folder), "--check"], cwd=sequences.TOOLS,
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr + "\nrun python3 scripts/diagrams/sequences.py --render")
 
 
 class PictureCheckTest(unittest.TestCase):

@@ -18,6 +18,9 @@ The check fails when
   must be declared there: a class, method, function, constant or enum member, not only mentioned);
 - a diagram file is no longer shown by any page, or a page still has a Mermaid sequence diagram.
 
+The diagrams for the end-to-end test issue (``docs/architecture/diagrams/e2e-issue/``) are drawn and exported the
+same way, and are checked only for a current SVG and PNG, because no page shows them: the issue links to them.
+
 Exporting needs Node.js 22 or later; ``--render`` runs ``npm ci`` in scripts/diagrams/excalidraw first.
 """
 from __future__ import annotations
@@ -38,6 +41,8 @@ from terraform_refs import reference_exists  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs/architecture"
 OUT = DOCS / "diagrams/sequences"
+# Diagrams for the end-to-end test issue: no page shows them, but they are drawn and exported the same way.
+ISSUE_OUT = DOCS / "diagrams/e2e-issue"
 TOOLS = Path(__file__).resolve().parent / "excalidraw"
 # Pages outside docs/architecture that also show sequence diagrams.
 EXTRA_PAGES = [ROOT / "docs/services/engagement-outreach/history/spec.md"]
@@ -160,6 +165,20 @@ def _shown(path: Path) -> str:
     return str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
 
 
+def _export_problems(source: Path, where: str) -> list[str]:
+    """The SVG and PNG beside a source must exist and record the source's current SHA-256."""
+    found = []
+    digest = sha256(source)
+    hint = "run python3 scripts/diagrams/sequences.py --render"
+    for suffix, recorded in ((".svg", recorded_in_svg), (".png", recorded_in_png)):
+        path = source.with_suffix(suffix)
+        if not path.is_file():
+            found.append(f"{where}: {path.name} is missing; {hint}")
+        elif recorded(path) != digest:
+            found.append(f"{where}: {path.name} was not exported from the current {source.name}; {hint}")
+    return found
+
+
 def _picture_problems(diagram: Diagram) -> list[str]:
     found = []
     where = f"{_shown(diagram.page)}: {diagram.id}"
@@ -175,15 +194,7 @@ def _picture_problems(diagram: Diagram) -> list[str]:
         return found + [f"{where}: {diagram.source.name} is not an Excalidraw file ({error})"]
     if sorted(numbers) != list(range(1, len(numbers) + 1)):
         found.append(f"{where}: the steps drawn are not numbered 1 to {len(numbers)} once each: {sorted(numbers)}")
-    digest = sha256(diagram.source)
-    svg = OUT / f"{diagram.id}.svg"
-    png = OUT / f"{diagram.id}.png"
-    hint = "run python3 scripts/diagrams/sequences.py --render"
-    for path, recorded in ((svg, recorded_in_svg), (png, recorded_in_png)):
-        if not path.is_file():
-            found.append(f"{where}: {path.name} is missing; {hint}")
-        elif recorded(path) != digest:
-            found.append(f"{where}: {path.name} was not exported from the current {diagram.source.name}; {hint}")
+    found += _export_problems(diagram.source, where)
     if diagram.page.is_relative_to(DOCS):
         listed = table_steps(diagram)
         if listed is None:
@@ -209,6 +220,12 @@ def problems() -> list[str]:
     for stale in sorted(OUT.glob("*")):
         if stale.stem not in shown and stale.suffix in (".excalidraw", ".svg", ".png"):
             found.append(f"{stale.relative_to(ROOT)}: no page shows this diagram any more; delete it")
+    sources = {path.stem for path in ISSUE_OUT.glob("*.excalidraw")}
+    for source in sorted(ISSUE_OUT.glob("*.excalidraw")):
+        found += _export_problems(source, _shown(source))
+    for stale in sorted(ISSUE_OUT.glob("*")):
+        if stale.suffix in (".svg", ".png") and stale.stem not in sources:
+            found.append(f"{_shown(stale)}: no .excalidraw source beside it; delete it")
     for page in pages():
         if re.search(r"```mermaid\n\s*(%%[^\n]*\n\s*)*sequenceDiagram", page.read_text()):
             found.append(f"{page.relative_to(ROOT)}: still has a Mermaid sequence diagram; draw it in Excalidraw instead")
@@ -240,8 +257,9 @@ def export(check: bool = False) -> int:
     """Run the Node exporter over every source: write the SVGs and PNGs, or with check=True only compare them."""
     if not (TOOLS / "node_modules").is_dir():
         subprocess.run(["npm", "ci", "--no-audit", "--no-fund"], cwd=TOOLS, check=True)
-    command = ["node", "export.mjs", str(OUT)] + (["--check"] if check else [])
-    return subprocess.run(command, cwd=TOOLS).returncode
+    codes = [subprocess.run(["node", "export.mjs", str(folder)] + (["--check"] if check else []), cwd=TOOLS).returncode
+             for folder in (OUT, ISSUE_OUT)]
+    return max(codes)
 
 
 def main() -> int:
