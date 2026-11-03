@@ -9,6 +9,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
@@ -20,6 +21,11 @@ import java.util.UUID;
 @Entity
 @Table(name = "client_meeting_notetaker")
 public class MeetingNotetaker {
+
+    /** A bot that leaves this long before the meeting was due to end left early. */
+    static final Duration EARLY = Duration.ofMinutes(5);
+    /** A bot in a call that the notetaker has not answered for this long may have dropped out with its host. */
+    static final Duration UNREACHED = Duration.ofMinutes(1);
 
     /** {@code STOPPED}: the agent took the bot out, as when the client changed their mind. */
     public enum Status {
@@ -68,6 +74,12 @@ public class MeetingNotetaker {
     @Column(name = "purged_at")
     private Instant purgedAt;
 
+    @Column(name = "joined_at")
+    private Instant joinedAt;
+
+    @Column(name = "seen_at")
+    private Instant seenAt;
+
     protected MeetingNotetaker() {
     }
 
@@ -87,6 +99,8 @@ public class MeetingNotetaker {
         this.sentAt = consentConfirmedAt;
         this.endedAt = null;
         this.purgedAt = null;
+        this.joinedAt = null;
+        this.seenAt = consentConfirmedAt;
     }
 
     /** What the notetaker says now; a bot the agent stopped stays stopped. */
@@ -95,6 +109,10 @@ public class MeetingNotetaker {
             return;
         }
         status = Status.of(bot);
+        seenAt = now;
+        if (status == Status.IN_CALL && joinedAt == null) {
+            joinedAt = now;
+        }
         if (!Status.LIVE.contains(status) && endedAt == null) {
             endedAt = now;
         }
@@ -154,6 +172,33 @@ public class MeetingNotetaker {
     public Instant purgedAt() {
         return purgedAt;
     }
+
+    /** When the notetaker first said the bot was in the call; null if it never got in. */
+    public Instant joinedAt() {
+        return joinedAt;
+    }
+
+    /** When the notetaker last answered about this bot. */
+    public Instant seenAt() {
+        return seenAt;
+    }
+
+    /**
+     * The bot got into the call and is not in it any more, or cannot be reached, while the meeting was still due to run:
+     * its host died, or it was removed. Taken out by the agent is not dropped. What it heard up to then is still offered.
+     */
+    public Dropped dropped(Instant meetingEnds, Instant now) {
+        if (joinedAt == null || status == Status.STOPPED || meetingEnds == null) {
+            return Dropped.NO;
+        }
+        if (status == Status.IN_CALL) {
+            return now.isBefore(meetingEnds) && seenAt != null && seenAt.isBefore(now.minus(UNREACHED)) ? Dropped.UNREACHED : Dropped.NO;
+        }
+        return !Status.LIVE.contains(status) && endedAt != null && endedAt.isBefore(meetingEnds.minus(EARLY)) ? Dropped.LEFT : Dropped.NO;
+    }
+
+    /** {@code LEFT}: out of the call before the meeting was due to end. {@code UNREACHED}: in the call, but not answering. */
+    public enum Dropped { NO, LEFT, UNREACHED }
 
     /** The transcript can be read: the bot has left the call on its own and it has not been deleted. */
     public boolean transcriptReady() {

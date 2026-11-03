@@ -31,9 +31,9 @@ on:
         type: boolean
         default: false
       enable_notetaker:
-        description: OPTIONAL - Run Client Memory's AI notetaker, about USD 140 a month (apply foundation first)
+        description: Run Client Memory's AI notetaker, about USD 140 a month (on by default; untick to leave it out)
         type: boolean
-        default: false
+        default: true
 permissions:
   contents: read
   id-token: write

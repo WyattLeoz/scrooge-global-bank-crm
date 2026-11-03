@@ -98,8 +98,8 @@ run "default_disposable_environment" {
     error_message = "ALB must be private."
   }
   assert {
-    condition     = length(aws_ecs_task_definition.migration) == 4 && length(aws_secretsmanager_secret.database) == 8
-    error_message = "Separate migrations and runtime/migrator secrets are required."
+    condition     = length(aws_ecs_task_definition.migration) == 4 && length(aws_secretsmanager_secret.database) == 10
+    error_message = "Separate migrations and runtime/migrator secrets are required (two of them are Vexa's, as the notetaker is on by default)."
   }
   assert {
     condition     = !contains(keys(data.aws_secretsmanager_secret.operator), "gmail") && length(module.service) == 4 && alltrue([for service in module.service : service.configuration.suspended])
@@ -340,7 +340,7 @@ run "simulator_is_absent_by_default" {
       length(aws_s3_bucket.bank_files) == 1, length(aws_ecs_task_definition.transaction_import) == 1, length(aws_iam_role.transaction_import) == 1,
       length(aws_scheduler_schedule.transaction_import) == 1, aws_scheduler_schedule.transaction_import["enabled"].state == "DISABLED",
       length(aws_iam_role.seed_demo) == 1, contains(keys(aws_secretsmanager_secret.runtime), "transaction-import-db"),
-      length(aws_secretsmanager_secret.runtime) == 10,
+      length(aws_secretsmanager_secret.runtime) == 13,
     ])
     error_message = "The bank-files bucket, the import task and its schedule (off until services start) and the seed's role exist without the synthetic bank."
   }
@@ -468,7 +468,7 @@ run "bank_files_feed_the_scheduled_import" {
     error_message = "The import task must read files from the bucket with only its database login, and nothing may still point at the HTTP simulator."
   }
   assert {
-    condition     = length(aws_secretsmanager_secret.runtime) == 11 && !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-oauth") && toset(keys(aws_secretsmanager_secret_version.simulator)) == toset(["core-banking-roster"]) && !contains(keys(output.deployment), "simulator_service")
+    condition     = length(aws_secretsmanager_secret.runtime) == 14 && !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-oauth") && toset(keys(aws_secretsmanager_secret_version.simulator)) == toset(["core-banking-roster"]) && !contains(keys(output.deployment), "simulator_service")
     error_message = "The synthetic bank adds only the roster; there is no simulator OAuth secret and no simulator service."
   }
   assert {
@@ -540,8 +540,23 @@ run "independent_artifact_versions" {
   }
 }
 
-run "notetaker_is_absent_by_default" {
+run "notetaker_is_on_by_default" {
   command = plan
+  assert {
+    condition     = var.enable_notetaker && length(aws_ecs_service.vexa) == 1 && length(aws_autoscaling_group.vexa_host) == 1 && length(aws_ecs_service.notetaker_transcription) == 1 && contains(local.boundaries, "vexa")
+    error_message = "The notetaker is on unless switched off: Vexa, its host, the transcription service and the vexa database."
+  }
+  assert {
+    condition     = length(aws_cloudwatch_dashboard.notetaker) == 1 && length(aws_cloudwatch_metric_alarm.notetaker) == 2 && length(aws_cloudwatch_log_metric_filter.notetaker) == 7
+    error_message = "The notetaker comes with its dashboard, its error alarms and the log counts behind them."
+  }
+}
+
+run "notetaker_is_absent_when_switched_off" {
+  command = plan
+  variables {
+    enable_notetaker = false
+  }
   assert {
     condition     = length(aws_ecs_service.vexa) == 0 && length(aws_autoscaling_group.vexa_host) == 0 && length(aws_ecs_service.notetaker_transcription) == 0 && length(output.deployment.notetaker_services) == 0 && !contains(local.boundaries, "vexa")
     error_message = "Without enable_notetaker there is no Vexa, no EC2 host, no transcription service and no vexa database."
@@ -549,6 +564,10 @@ run "notetaker_is_absent_by_default" {
   assert {
     condition     = !contains(keys(local.service_environment["client-request-case-management"]), "CRM_NOTETAKER_PROVIDER") && !contains(keys(local.extra_secrets["client-request-case-management"]), "CRM_NOTETAKER_API_KEY") && length(aws_secretsmanager_secret.runtime) == 10
     error_message = "Without enable_notetaker the case service keeps its notetaker off and gets no Vexa key."
+  }
+  assert {
+    condition     = length(aws_cloudwatch_dashboard.notetaker) == 0 && length(aws_cloudwatch_metric_alarm.notetaker) == 0 && length(aws_cloudwatch_metric_alarm.vexa_host) == 0 && length(aws_cloudwatch_log_metric_filter.notetaker) == 0 && length(aws_appautoscaling_target.notetaker_transcription) == 0
+    error_message = "Without enable_notetaker there is nothing to watch or scale."
   }
 }
 
@@ -571,8 +590,20 @@ run "notetaker_runs_vexa_on_its_own_host_once_started" {
     error_message = "A started environment runs one Vexa task on its own EC2 host."
   }
   assert {
-    condition     = aws_ecs_service.notetaker_transcription["enabled"].desired_count == 1 && aws_ecs_service.notetaker_transcription["enabled"].launch_type == "FARGATE" && length(module.service) == 4
-    error_message = "The transcription service runs on Fargate, and the notetaker adds none of the CRM services."
+    condition     = aws_ecs_service.notetaker_transcription["enabled"].desired_count == 2 && aws_ecs_service.notetaker_transcription["enabled"].availability_zone_rebalancing == "ENABLED" && aws_ecs_service.notetaker_transcription["enabled"].launch_type == "FARGATE" && length(module.service) == 4
+    error_message = "The transcription service runs 2 Fargate tasks spread across both AZs, and the notetaker adds none of the CRM services."
+  }
+  assert {
+    condition     = aws_appautoscaling_target.notetaker_transcription["enabled"].min_capacity == 2 && aws_appautoscaling_target.notetaker_transcription["enabled"].max_capacity == 6 && !aws_appautoscaling_target.notetaker_transcription["enabled"].suspended_state[0].dynamic_scaling_out_suspended && aws_appautoscaling_policy.notetaker_transcription_cpu["enabled"].target_tracking_scaling_policy_configuration[0].predefined_metric_specification[0].predefined_metric_type == "ECSServiceAverageCPUUtilization"
+    error_message = "The transcription service scales from 2 to 6 tasks on CPU, like the CRM services."
+  }
+  assert {
+    condition     = aws_autoscaling_group.vexa_host["enabled"].health_check_type == "EC2" && aws_autoscaling_group.vexa_host["enabled"].health_check_grace_period == 300 && length(module.network.application_subnet_ids) == 2
+    error_message = "The Vexa host's group spans both AZs and replaces a host that fails its EC2 status checks."
+  }
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.vexa_host["enabled"].metric_name == "GroupInServiceInstances" && contains(aws_autoscaling_group.vexa_host["enabled"].enabled_metrics, "GroupInServiceInstances") && aws_cloudwatch_metric_alarm.vexa_task["enabled"].metric_name == "RunningTaskCount" && toset(keys(aws_cloudwatch_metric_alarm.notetaker)) == toset(["transcription-5xx", "transcribe-errors"])
+    error_message = "Alarms watch the Vexa host and task, the transcription service's 5xx and Transcribe's errors."
   }
   assert {
     condition     = aws_vpc_security_group_ingress_rule.vexa["enabled"].from_port == 8056 && aws_vpc_security_group_ingress_rule.vexa["enabled"].to_port == 8056
@@ -614,8 +645,12 @@ run "notetaker_is_off_while_paused" {
     paused           = true
   }
   assert {
-    condition     = aws_autoscaling_group.vexa_host["enabled"].desired_capacity == 0 && aws_ecs_service.vexa["enabled"].desired_count == 0 && aws_ecs_service.notetaker_transcription["enabled"].desired_count == 0
+    condition     = aws_autoscaling_group.vexa_host["enabled"].desired_capacity == 0 && aws_ecs_service.vexa["enabled"].desired_count == 0 && aws_ecs_service.notetaker_transcription["enabled"].desired_count == 0 && aws_appautoscaling_target.notetaker_transcription["enabled"].max_capacity == 0
     error_message = "A paused environment has no NAT, so it runs no notetaker and no Vexa host."
+  }
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.vexa_host) == 0 && length(aws_cloudwatch_metric_alarm.vexa_task) == 0
+    error_message = "A paused environment raises no alarm for the Vexa host it removed."
   }
 }
 

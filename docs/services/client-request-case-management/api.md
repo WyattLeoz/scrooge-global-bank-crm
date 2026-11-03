@@ -78,7 +78,7 @@ Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Goo
 
 **Meetings with clients** (`GET /api/v1/mailbox/client-memory/meetings`). The Agent's meetings with their own clients from their own Google Calendar: a brief before each one, and a prompt to debrief each one that just ended.
 
-- **Answer:** `200` with `{calendar, message, notetaker, upcoming, toDebrief}`. `calendar` is `OK`, `NOT_CONNECTED` or `UNAVAILABLE`, and `message` says why when it isn't `OK`. `notetaker` says whether the notetaker can be sent here. Each meeting is `{eventId, title, startsAt, endsAt, clientId, clientName, googleMeet, notetaker}`: `googleMeet` when the event has a Google Meet link, and `notetaker` the bot the Agent sent for this client, as `{id, status, transcript}` (see [Notetaker](#notetaker)), or null.
+- **Answer:** `200` with `{calendar, message, notetaker, upcoming, toDebrief}`. `calendar` is `OK`, `NOT_CONNECTED` or `UNAVAILABLE`, and `message` says why when it isn't `OK`. `notetaker` says whether the notetaker can be sent here. Each meeting is `{eventId, title, startsAt, endsAt, clientId, clientName, googleMeet, notetaker}`: `googleMeet` when the event has a Google Meet link, and `notetaker` the bot the Agent sent for this client, as `{id, status, transcript, note}` (see [Notetaker](#notetaker)), or null.
   - `upcoming` are under way or start in the next 7 days, soonest first, at most 10.
   - `toDebrief` ended in the last 48 hours and the Agent hasn't answered their prompt, latest first, at most 5.
 - **Which meetings:** one read of the calendar from 48 hours ago to 7 days ahead. An event counts when an attendee's email is the one Client Management holds for one of the Agent's clients. An address two clients share is left out, as in Gmail intake. An event with two of the Agent's clients is two meetings.
@@ -96,16 +96,18 @@ Gmail (`/api/v1/mailbox`): `GET /` status, `POST /connect`, `GET /callback` (Goo
 
 The AI notetaker joins an Agent's Google Meet call with one of their clients, and its transcript can be read into client memory or added to a case's meeting notes once the meeting ends. **Preview:** it needs a self-hosted Vexa and the [notetaker transcription service](../notetaker-transcription/README.md), which dev runs only while `enable_notetaker` is on. `CRM_NOTETAKER_PROVIDER=off`, the default, answers `409 notetaker-off`.
 
-**Sending it** (`POST /api/v1/mailbox/client-memory/notetakers`, `{eventId, clientId, clientAgreed}`, `201` with `{id, status, transcript}`).
+**Sending it** (`POST /api/v1/mailbox/client-memory/notetakers`, `{eventId, clientId, clientAgreed}`, `201` with `{id, status, transcript, note}`).
 
 - **Consent:** `clientAgreed` must be `true`, or the answer is `400` on `clientAgreed` and nothing is sent. The Agent confirms it in the app for each meeting.
 - **Which meetings:** the event is read again from the Agent's own calendar. It must be on Google Meet, have exactly one of the Agent's clients (this one) and not have ended, and it is sent from 15 minutes before the start. Otherwise `422 notetaker-not-offered` says why.
 - **The bot:** Vexa sends a bot named "Scrooge notetaker" with recording off. Someone in the call lets it in; it gives up after 15 minutes in the lobby, and leaves 2 minutes after everyone else has. Its audio is transcribed by Amazon Transcribe in Singapore, through the transcription service, and no audio is kept.
 - **Once per meeting:** a bot already joining, in the call or done is returned as it is. One that failed or was stopped is deleted from Vexa and sent again, with consent confirmed again. `409 notetaker-busy` when Vexa says a bot is already in that call or none is free.
-- **Stored:** the Agent, the event id, the client id, Vexa's id for the bot, its status, who confirmed consent and when, and when it was sent, ended and deleted, in `client_meeting_notetaker` (V20). Never the Meet link, the title or anything said.
+- **Stored:** the Agent, the event id, the client id, Vexa's id for the bot, its status, who confirmed consent and when, and when it was sent, got into the call, was last answered about, ended and deleted, in `client_meeting_notetaker` (V20, V26). Never the Meet link, the title or anything said.
 - **Audit:** `CASE_CLIENT_MEMORY_NOTETAKER_SENT` with the client and the Agent who confirmed consent, at the time they did, and no case.
 
 **Status.** `status` is `JOINING`, `WAITING` (in the lobby, or stuck and needing someone in the call to look), `IN_CALL`, `ENDED`, `FAILED` or `STOPPED`. Reading the Agent's meetings asks Vexa about their bots still joining or in a call, at most 10. `transcript` is true once the bot has left on its own and its transcript has not been deleted.
+
+**When the bot drops out.** If Vexa's host dies or the bot is removed, the call goes on without it. On the Agent's meetings, `note` then says to upload the call's transcript when they debrief, the upload path every meeting already has; otherwise it is null. It is set when the bot got into the call and either left (`ENDED` or `FAILED`) over 5 minutes before the meeting was due to end, or is still `IN_CALL` but Vexa has not answered about it for over a minute while the meeting runs. A bot the Agent took out, or one that never got in, has no note. Whatever it heard before dropping out is still offered as its transcript: Vexa keeps what it heard in its database, and once it is back it marks a bot whose host died as `completed` (checked against Vexa 0.12.28's reconcile sweep). The sending answer always has a null `note`.
 
 **Stopping it** (`DELETE /api/v1/mailbox/client-memory/notetakers/{id}`, `204`), as when the client changes their mind. The bot leaves the call, its transcript is not offered, and the sweep deletes it from Vexa. Audited as `CASE_CLIENT_MEMORY_NOTETAKER_STOPPED`.
 

@@ -141,7 +141,43 @@ For missing audit events, use [audit troubleshooting](../services/user-managemen
 
 If a page shows that Client Management could not be read, search `/ecs/scrooge-crm-dev/client-management` for "User Management did not confirm the caller". Client Management gives each User Management check 250 ms and answers `503` when it runs out. User Management keeps all its database connections open on dev, because opening one takes longer than that.
 
-If Agents can't send the notetaker, check the `vexa` and `notetaker-transcription` ECS services and the `/ecs/scrooge-crm-dev/vexa` log group. Its `key/` streams show whether the case service's Vexa key was minted. A Vexa replacement ends any call a bot is in, and changes to `scripts/db` replace Vexa, since its key task uses the database-tools image.
+## Notetaker failures
+
+If Agents can't send the notetaker, check the `vexa` and `notetaker-transcription` ECS services, the `scrooge-crm-dev-notetaker` dashboard and the `/ecs/scrooge-crm-dev/vexa` log group. Its `key/` streams show whether the case service's Vexa key was minted. A Vexa replacement ends any call a bot is in, and changes to `scripts/db` replace Vexa, since its key task uses the database-tools image.
+
+| Failure | What happens | Recovery |
+| --- | --- | --- |
+| A transcription task stops | Cloud Map stops answering with it and ECS starts another; the other task, in the other AZ, keeps transcribing. Vexa's bot retries a window that failed. | Automatic, a minute or two |
+| Vexa's host fails, or its AZ | The Auto Scaling group's EC2 health check terminates it and launches a host in either AZ; ECS starts Vexa on it once its 2.3 GB image is pulled. A bot in a call is lost with the host. The Agent sees "The notetaker can't be reached" while Vexa is down, then "The notetaker left the call", each saying to upload the call's transcript when they debrief. What the bot heard before is kept in Vexa's Aurora database and still offered; Vexa marks the lost bot's meeting `completed` about 10 minutes after it is back. | Automatic. Estimated 10 to 15 minutes until a bot can be sent again (status-check failure, a new instance, ECS registration, image pull, Vexa's start); not yet measured on dev |
+| The Vexa task alone fails | ECS restarts it on the same host, from the cached image. | Automatic, a few minutes |
+
+The `vexa-host-down` and `vexa-not-running` alarms fire only if that replacement has not worked after 10 and 15 minutes. The `notetaker-transcription-5xx` and `notetaker-transcribe-errors` alarms mean calls are losing words: check the transcription service's logs, which say how each Transcribe call ended but never what was said.
+
+## Check the notetaker in a real call
+
+The notetaker stays a preview until one real Google Meet call passes this check. A person has to let the bot into the call, so it can't be automated. It takes about 30 minutes and uses a little Amazon Transcribe and one Bedrock reading of the transcript.
+
+**Before the call**
+
+1. Dev is running with `enable_notetaker` and `enable_gmail` on (Gmail's Google OAuth client also connects Calendar; see [cloud setup](setup.md#optional-integrations)), and the Apply's summary did not warn that the notetaker isn't running. The `vexa` and `notetaker-transcription` ECS services show 1 and 2 running tasks.
+2. An Agent connects their own Google Calendar under **My Account → Connected apps**.
+3. A teammate poses as the client: a client of that Agent's in the CRM whose email is the teammate's Google account.
+4. The Agent creates a Google Calendar event with a Google Meet link, starting within 15 minutes, with the teammate as the only other guest.
+
+**In the call**
+
+5. The Agent opens the client's page; the meeting shows under upcoming meetings with **AI notetaker**. They tick that the client agreed and press **Send notetaker**. Pass: it says the notetaker is joining, then waiting to be let in.
+6. In Meet, someone admits "Scrooge notetaker". Pass: the app says the notetaker is in the call.
+7. Both talk for at least 3 minutes. The teammate states one fact the debrief should pick up, such as an amount they want to move.
+8. Everyone leaves. Pass: within 2 minutes the bot leaves on its own, and the meeting asks to be debriefed with **Read the transcript**.
+
+**After the call**
+
+9. **Read the transcript** opens client memory with the transcript, speakers named from the call. Pass: it reads like the call, and the agent and client are told apart. Read it, and check that the fact from step 7 is suggested.
+10. Answer the debrief prompt. Pass: the prompt and **Read the transcript** are gone, and **Find meetings** on one of the client's cases lists the call without a transcript, as the transcript was deleted from Vexa. `/ecs/scrooge-crm-dev/client-request-case-management` has no "could not be deleted" warning. An Admin sees `CASE_CLIENT_MEMORY_NOTETAKER_SENT` for the client and Agent in the audit log.
+11. On the `scrooge-crm-dev-notetaker` dashboard, the bot shows as sent and joined, and minutes transcribed is about the call's length. No notetaker alarm fired.
+
+Write the date, who took part and each pass or fail in the PR or issue. Once all pass, the README, [system architecture](../architecture/overview.md), the case service guide, the transcription service README and the [walkthrough](../CRM-USER-WALKTHROUGH.md) can drop "preview".
 
 ## Teardown and retention
 

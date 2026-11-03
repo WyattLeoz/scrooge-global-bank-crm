@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
@@ -75,7 +76,9 @@ class TranscribeStreamingAdapter implements SpeechToTextPort {
         synchronized (finals) {
             segments = TranscribeResults.segments(List.copyOf(finals));
         }
-        log.debug("Transcribed {} s of audio in {} ms", Math.round(audio.seconds()), (System.nanoTime() - started) / 1_000_000);
+        // The notetaker dashboard sums the last field into minutes transcribed, so it stays last. Says how much, never what.
+        log.info("Transcribed in {} ms, audio_seconds {}", (System.nanoTime() - started) / 1_000_000,
+            String.format(Locale.ROOT, "%.1f", audio.seconds()));
         return segments;
     }
 

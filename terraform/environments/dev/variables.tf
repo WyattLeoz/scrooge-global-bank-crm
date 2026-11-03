@@ -108,9 +108,9 @@ variable "enable_transaction_simulator" {
 }
 
 variable "enable_notetaker" {
-  description = "Run Client Memory's AI notetaker: Vexa Lite on an EC2 host, which joins Google Meet calls, and the transcription service that sends its audio to Amazon Transcribe in this region. Costs about USD 140 a month while on, plus Transcribe per minute."
+  description = "Client Memory's AI notetaker, on by default: Vexa Lite on an EC2 host, which joins Google Meet calls, and the transcription service (two tasks) that sends its audio to Amazon Transcribe in this region. Costs about USD 140 a month while dev runs, plus Transcribe per minute; pausing dev removes it. Set false to leave it out."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "enable_interface_endpoints" {

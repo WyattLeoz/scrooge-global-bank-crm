@@ -2,7 +2,7 @@
 
 Java/Spring Boot service that turns the meeting notetaker bot's audio into words with Amazon Transcribe in Singapore (`ap-southeast-1`). The bot is a self-hosted [Vexa](https://github.com/Vexa-ai/vexa) bot. It expects an OpenAI-compatible (Whisper-style) transcription server, so this service speaks that interface and forwards each request to Transcribe. Vexa's hosted transcription and any speech service outside Singapore are never used.
 
-**Status:** a preview. Dev runs it on Fargate only while Infrastructure Operations' `enable_notetaker` is on (see [cloud setup](../../cloud/setup.md#optional-integrations)). Its tests use fakes, and it has not yet transcribed a real meeting.
+**Status:** a preview. Dev runs it on Fargate, 2 tasks across both AZs that scale out on CPU, while Infrastructure Operations' `enable_notetaker` is on, which it is by default (see [cloud setup](../../cloud/setup.md#optional-integrations)). Its tests use fakes, and it has not yet transcribed a real meeting.
 
 ## How a request flows
 
@@ -45,6 +45,8 @@ Errors use OpenAI's shape, `{"error":{"message":…,"type":…}}`. The bot retri
 | 503 | Transcribe failed, could not be reached, or took over 25 seconds |
 
 `GET /actuator/health` (and `/liveness`, `/readiness`) needs no token.
+
+Logs say how each window ended, never what was said. Each transcribed window logs one line ending `audio_seconds <seconds>`, each 503 logs `Answered 503`, and each Transcribe failure or timeout logs `Transcribe failed` or `Transcribe took over`. Dev's notetaker dashboard and alarms count these lines (see [cloud setup](../../cloud/setup.md#optional-integrations)), so keep their wording.
 
 ## Settings
 

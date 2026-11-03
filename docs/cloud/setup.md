@@ -100,7 +100,7 @@ Parts of dev that cost money even with every optional input off:
 | `enable_gmail` | Populate `scrooge-crm/operator/gmail` before Apply. Register `https://<cloudfront-host>/api/v1/mailbox/callback` as the Google OAuth redirect URI; Agents then connect their own mailbox in the app. |
 | `enable_lake` | Apply foundation and publish the lake-exporter image first, then Apply dev with this input checked. |
 | `enable_transaction_simulator` | Apply foundation and publish the simulator/database-tool images first. The synthetic bank then drops a transaction file for the demo accounts into the `bank-files` bucket every 15 minutes. The bucket and the 5-minute import are there with or without it; see [bank transaction files](operations.md#bank-transaction-files). |
-| `enable_notetaker` | Apply foundation, then let CD publish the notetaker-transcription image (rerun **Build & Deploy** on `main` if no merge has since), then Apply dev with this input checked. Costs about USD 140 a month while on, plus Amazon Transcribe per minute of meeting. |
+| `enable_notetaker` | Checked by default; untick it to leave the notetaker out. It needs foundation applied and the notetaker-transcription image published by CD (rerun **Build & Deploy** on `main` if no merge has since). A CD deploy keeps whatever the last Apply chose, so a dev applied with it off stays off until the next Apply. Costs about USD 140 a month while dev runs, plus Amazon Transcribe per minute of meeting. |
 
 For the lake, sign in as an Admin and open **Ask the lake** after the first export, normally within 15 minutes. Export runs every 15 minutes; the online judge runs at 02:00 Singapore time. Both schedules are disabled while dev is paused. A failed lake-setup task warns rather than blocking the entire deployment; exports will fail until setup succeeds on a later deploy/resume.
 
@@ -108,8 +108,10 @@ The notetaker ([notetaker.tf](../../terraform/environments/dev/notetaker.tf)) ad
 
 - **Vexa Lite**, the meeting bot, on a `t3.large` of its own in the ECS cluster. Its Chromium needs 2 GB of shared memory, which Fargate cannot give. Only its API port, 8056, is open, and only to the CRM's tasks, at `vexa.crm.local`. The image is `vexaai/vexa-lite` v0.12.29, pinned by digest and pulled from Docker Hub.
 - A `vexa` database on Aurora, made by the setup task like the services' databases. Vexa creates its own tables in it at start.
-- The [transcription service](../services/notetaker-transcription/README.md) on Fargate, at `notetaker-transcription.crm.local`.
+- The [transcription service](../services/notetaker-transcription/README.md) on Fargate, at `notetaker-transcription.crm.local`: 2 tasks spread across both AZs, scaling out to 6 on CPU like the CRM services.
 - Three runtime secrets: the transcription token and Vexa's admin token, which the setup task makes, and the case service's Vexa key. A key task beside Vexa mints that key on Vexa's first start, stores it and restarts the case service.
+
+Vexa's host is in an Auto Scaling group across both AZs with an EC2 health check, so a host that fails its status checks is replaced on its own; see [notetaker failures](operations.md#notetaker-failures). Alarms go to the alarm topic when no Vexa host or task has run for 10 to 15 minutes, and when the transcription service answers over 10 5xx, or Transcribe fails over 10 times, in 5 minutes. The `scrooge-crm-dev-notetaker` dashboard shows bots sent, joined, failed to join and dropped out, minutes transcribed, those errors, and the hosts and tasks running.
 
 Recording is off and Vexa has no object storage, so no audio is kept. Vexa's logs are kept for 7 days. While dev is paused, the instance and both services are removed or stopped. The first start pulls a 2.3 GB image onto a new instance, so the notetaker can take about 10 minutes longer than the rest of dev to come up. If it doesn't, the run warns instead of failing.
 

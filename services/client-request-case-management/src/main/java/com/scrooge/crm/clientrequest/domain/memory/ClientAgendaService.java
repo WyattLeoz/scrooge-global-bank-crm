@@ -123,7 +123,8 @@ public class ClientAgendaService {
             event.clientEmails().stream().sorted().map(read.byEmail()::get).filter(Objects::nonNull).forEach(client -> {
                 MeetingNotetaker bot = sent.get(event.id());
                 Meeting meeting = new Meeting(event.id(), event.title(), event.start(), event.end(), client.clientId(), client.name(),
-                    event.meetUrl() != null, bot != null && bot.clientId().equals(client.clientId()) ? NotetakerView.of(bot) : null);
+                    event.meetUrl() != null, bot != null && bot.clientId().equals(client.clientId())
+                        ? NotetakerView.of(bot, event.end() == null ? event.start() : event.end(), now) : null);
                 if (meeting.ends().isAfter(now)) {
                     upcoming.add(meeting);
                 } else if (meeting.ends().isAfter(now.minus(BEHIND))) {

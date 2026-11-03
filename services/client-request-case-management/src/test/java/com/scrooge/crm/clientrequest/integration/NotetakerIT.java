@@ -76,11 +76,13 @@ class NotetakerIT {
             .containsEntry("consent_confirmed_by", "nt-agent-1").containsEntry("client_id", "c-1");
         assertThat(row.get("consent_confirmed_at")).isNotNull().isEqualTo(row.get("sent_at"));
         assertThat(row.keySet()).containsExactlyInAnyOrder("id", "agent_id", "event_id", "client_id", "bot_id", "status",
-            "consent_confirmed_by", "consent_confirmed_at", "sent_at", "ended_at", "purged_at");
+            "consent_confirmed_by", "consent_confirmed_at", "sent_at", "ended_at", "purged_at", "joined_at", "seen_at");
+        assertThat(row.get("joined_at")).isNull();
 
         when(notetaker.status("101")).thenReturn(NotetakerPort.BotStatus.IN_CALL);
         notetakers.refresh("nt-agent-1");
         assertThat(rows.findById(view.id()).orElseThrow().status()).isEqualTo(MeetingNotetaker.Status.IN_CALL);
+        assertThat(rows.findById(view.id()).orElseThrow().joinedAt()).isNotNull();
 
         notetakers.stop("nt-agent-1", view.id());
 

@@ -176,6 +176,7 @@ function DebriefPrompts({ meetings }: { meetings: ClientMeeting[] }) {
                 <p className="min-w-48 flex-1 text-[13px] text-ink-secondary">
                   <span className="font-medium text-ink">{m.title}</span> with <span className="font-medium text-ink">{m.clientName}</span>{' '}
                   {endedAgo(m, new Date())}. Debrief while it's fresh?
+                  {m.notetaker?.note && <span className="mt-0.5 block text-amber-800">{m.notetaker.note}</span>}
                 </p>
                 <span className="flex gap-2">
                   <Button
@@ -280,7 +281,7 @@ function NotetakerControl({ meeting, clients }: { meeting: ClientMeeting; client
               <span className="size-2 shrink-0 rounded-full bg-amber-500" aria-hidden />
             ) : null}
             <p role="status" className="text-ink-secondary">
-              {NOTETAKER_STATUS[offer.notetaker.status]}
+              {offer.notetaker.note ?? NOTETAKER_STATUS[offer.notetaker.status]}
             </p>
           </div>
           {LIVE.has(offer.notetaker.status) && (
@@ -291,7 +292,7 @@ function NotetakerControl({ meeting, clients }: { meeting: ClientMeeting; client
         </div>
       ) : (
         <div key={moved ? state : undefined} className={`mt-1 grid gap-2 ${moved ? 'animate-[fade-in_180ms_var(--ease-out)]' : ''}`}>
-          {offer.again && <p className="text-ink-secondary">{NOTETAKER_STATUS[offer.again]}</p>}
+          {offer.again && <p className="text-ink-secondary">{meeting.notetaker?.note ?? NOTETAKER_STATUS[offer.again]}</p>}
           <label className="flex cursor-pointer items-start gap-2 text-ink">
             <input
               type="checkbox"

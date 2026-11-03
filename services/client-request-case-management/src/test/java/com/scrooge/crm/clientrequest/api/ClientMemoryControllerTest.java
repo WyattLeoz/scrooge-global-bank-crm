@@ -95,7 +95,7 @@ class ClientMemoryControllerTest {
     @Test
     void theAgentSendsTheNotetakerOnceTheyConfirmTheClientAgreed() {
         UUID id = UUID.randomUUID();
-        when(notetakers.send("agent-1", "evt-1", "c-1", true)).thenReturn(new NotetakerView(id, MeetingNotetaker.Status.JOINING, false));
+        when(notetakers.send("agent-1", "evt-1", "c-1", true)).thenReturn(new NotetakerView(id, MeetingNotetaker.Status.JOINING, false, null));
 
         var sent = mvc.post().uri(NOTETAKERS).header("X-Agent-Id", "agent-1").contentType(MediaType.APPLICATION_JSON)
             .content("{\"eventId\":\"evt-1\",\"clientId\":\" c-1 \",\"clientAgreed\":true}");

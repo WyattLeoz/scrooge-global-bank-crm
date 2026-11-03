@@ -28,6 +28,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class ClientAgendaServiceTest {
 
@@ -155,6 +156,27 @@ class ClientAgendaServiceTest {
             + (m.notetaker() == null ? "-" : m.notetaker().status())).containsExactly("meet/c-1/true/JOINING", "meet/c-2/true/-",
             "room/c-2/false/-");
         assertThat(ClientAgendaService.Meeting.class.getRecordComponents()).extracting(c -> c.getName()).doesNotContain("meetUrl");
+    }
+
+    @Test
+    void aNotetakerThatDroppedOutOfAMeetingStillGoingOnCarriesANoteToUploadTheTranscript() {
+        when(notetaker.isEnabled()).thenReturn(true);
+        when(directory.myClients()).thenReturn(List.of(new ClientContact("c-1", "Amelia Tan", "amelia@example.com")));
+        when(sources.calendarAccessToken("agent-1")).thenReturn(Optional.of("token"));
+        when(calendar.agenda(any(), any(), any(), any())).thenReturn(List.of(new AgendaEvent("meet", "Portfolio review",
+            NOW.minusSeconds(1200), NOW.plusSeconds(1800), Set.of("amelia@example.com"), "https://meet.google.com/abc-defg-hij")));
+        MeetingNotetaker bot = new MeetingNotetaker("agent-1", "meet", "c-1", "42", NOW.minusSeconds(1200));
+        // Got into the call, then its host died and the notetaker, back again, said the bot's meeting was over.
+        ReflectionTestUtils.setField(bot, "status", MeetingNotetaker.Status.ENDED);
+        ReflectionTestUtils.setField(bot, "joinedAt", NOW.minusSeconds(1100));
+        ReflectionTestUtils.setField(bot, "endedAt", NOW.minusSeconds(60));
+        ReflectionTestUtils.setField(bot, "seenAt", NOW.minusSeconds(60));
+        when(notetakers.findByAgentIdAndEventIdIn("agent-1", Set.of("meet"))).thenReturn(List.of(bot));
+
+        ClientAgendaService.Meeting meeting = service.agenda("agent-1").upcoming().getFirst();
+
+        assertThat(meeting.notetaker().status()).isEqualTo(MeetingNotetaker.Status.ENDED);
+        assertThat(meeting.notetaker().note()).startsWith("The notetaker left the call").contains("upload its transcript");
     }
 
     @Test

@@ -1,4 +1,4 @@
-# Client Memory's AI notetaker, off unless enable_notetaker. An Agent sends a bot into a Google Meet
+# Client Memory's AI notetaker, on unless enable_notetaker is false. An Agent sends a bot into a Google Meet
 # call with a client; after the call the case service reads the transcript into client memory.
 #
 # - Vexa Lite (github.com/Vexa-ai/vexa) is the bot. One container runs Vexa's API and starts a
@@ -10,10 +10,17 @@
 #
 # Vexa keeps transcripts in its own `vexa` database on Aurora until the case service deletes them.
 # Recording is off and Vexa is given no object storage, so no audio is ever kept.
+#
+# If Vexa's host dies, the Auto Scaling group replaces it in either AZ and ECS starts Vexa again; a call
+# in progress loses its bot, and the case service tells the Agent to upload the call's transcript instead.
 
 locals {
   notetaker         = var.enable_notetaker ? { enabled = true } : {}
   notetaker_running = var.enable_notetaker && var.start_services && !var.paused
+  # Transcription tasks: 2 across both AZs once running, as for the CRM services, scaling out on CPU.
+  transcription_tasks = local.notetaker_running ? 2 : 0
+  # Counted from the case service's and the transcription service's log lines, which carry nothing said.
+  notetaker_namespace = "${local.name}/notetaker"
   # v0.12.29, the API the case service's adapter follows. Pinned by digest; pulled from Docker Hub.
   vexa_image        = "vexaai/vexa-lite@sha256:baaac073a129fa60bf71263985e702ee00863fd178fe78134b02902917c0ef55"
   vexa_url          = "http://vexa.crm.local:8056"
@@ -123,15 +130,17 @@ resource "aws_ecs_task_definition" "notetaker_transcription" {
   }])
 }
 
-# One task: a call sends a request every 2 seconds per speaker, and each waits on Transcribe.
+# Two tasks, one per AZ: a call sends a request every 2 seconds per speaker, and each waits on
+# Transcribe. Vexa reaches them through Cloud Map, which answers with the healthy tasks only.
 resource "aws_ecs_service" "notetaker_transcription" {
-  for_each         = local.notetaker
-  name             = "notetaker-transcription"
-  cluster          = aws_ecs_cluster.main.id
-  task_definition  = aws_ecs_task_definition.notetaker_transcription["enabled"].arn
-  desired_count    = local.notetaker_running ? 1 : 0
-  launch_type      = "FARGATE"
-  platform_version = "1.4.0"
+  for_each                      = local.notetaker
+  name                          = "notetaker-transcription"
+  cluster                       = aws_ecs_cluster.main.id
+  task_definition               = aws_ecs_task_definition.notetaker_transcription["enabled"].arn
+  desired_count                 = local.transcription_tasks
+  availability_zone_rebalancing = "ENABLED"
+  launch_type                   = "FARGATE"
+  platform_version              = "1.4.0"
   deployment_circuit_breaker {
     enable   = true
     rollback = true
@@ -147,8 +156,43 @@ resource "aws_ecs_service" "notetaker_transcription" {
   depends_on = [aws_iam_role_policy.notetaker_transcription]
 }
 
-# Vexa's EC2 host: one ECS-optimized instance in the application subnets, removed while dev is
-# paused (there is no NAT then, so it could reach neither ECS nor Google Meet).
+# CPU target tracking like the CRM services. An apply sets the count back to 2; scaling adds tasks again
+# within minutes if they are still needed.
+resource "aws_appautoscaling_target" "notetaker_transcription" {
+  for_each           = local.notetaker
+  min_capacity       = local.transcription_tasks
+  max_capacity       = local.notetaker_running ? 6 : 0
+  resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.notetaker_transcription["enabled"].name}"
+  scalable_dimension = "ecs:service:DesiredCount"
+  service_namespace  = "ecs"
+  suspended_state {
+    dynamic_scaling_in_suspended  = !local.notetaker_running
+    dynamic_scaling_out_suspended = !local.notetaker_running
+    scheduled_scaling_suspended   = !local.notetaker_running
+  }
+}
+
+resource "aws_appautoscaling_policy" "notetaker_transcription_cpu" {
+  for_each           = local.notetaker
+  name               = "${local.name}-notetaker-transcription-cpu"
+  policy_type        = "TargetTrackingScaling"
+  resource_id        = aws_appautoscaling_target.notetaker_transcription["enabled"].resource_id
+  scalable_dimension = aws_appautoscaling_target.notetaker_transcription["enabled"].scalable_dimension
+  service_namespace  = aws_appautoscaling_target.notetaker_transcription["enabled"].service_namespace
+  target_tracking_scaling_policy_configuration {
+    target_value       = 60
+    scale_in_cooldown  = 300
+    scale_out_cooldown = 60
+    predefined_metric_specification {
+      predefined_metric_type = "ECSServiceAverageCPUUtilization"
+    }
+  }
+}
+
+# Vexa's EC2 host: one ECS-optimized instance in the application subnets of both AZs, removed while
+# dev is paused (there is no NAT then, so it could reach neither ECS nor Google Meet). The group's EC2
+# health check replaces a failed or stopped instance on its own, in whichever AZ has room; Vexa is
+# back once the new host has pulled its 2.3 GB image (see the disaster recovery runbook).
 
 data "aws_ssm_parameter" "ecs_ami" {
   for_each = local.notetaker
@@ -250,7 +294,12 @@ resource "aws_autoscaling_group" "vexa_host" {
   max_size            = var.paused ? 0 : 1
   desired_capacity    = var.paused ? 0 : 1
   vpc_zone_identifier = module.network.application_subnet_ids
-  health_check_type   = "EC2"
+  # EC2 status checks: a host that fails one is terminated and replaced. No load balancer check, as
+  # Vexa sits behind none; ECS restarts a Vexa task that fails its own health check.
+  health_check_type         = "EC2"
+  health_check_grace_period = 300
+  # For the host alarm and the dashboard.
+  enabled_metrics = ["GroupDesiredCapacity", "GroupInServiceInstances"]
   launch_template {
     id      = aws_launch_template.vexa_host["enabled"].id
     version = aws_launch_template.vexa_host["enabled"].latest_version
@@ -400,4 +449,140 @@ resource "aws_ecs_service" "vexa" {
     registry_arn = aws_service_discovery_service.vexa["enabled"].arn
   }
   depends_on = [aws_iam_role_policy.vexa, aws_autoscaling_group.vexa_host]
+}
+
+# Monitoring: alarms to the alarm topic, and one dashboard. The counts come from log lines that say
+# only what happened (a bot sent, in the call, failed to get in; seconds of audio transcribed).
+
+resource "aws_cloudwatch_log_metric_filter" "notetaker" {
+  for_each = var.enable_notetaker ? {
+    BotsSent           = { log = "client-request-case-management", pattern = "\"Notetaker sent to a call\"", value = "1" }
+    BotsJoined         = { log = "client-request-case-management", pattern = "\"Notetaker joined a call\"", value = "1" }
+    BotsFailedToJoin   = { log = "client-request-case-management", pattern = "\"Notetaker failed to join a call\"", value = "1" }
+    BotsDropped        = { log = "client-request-case-management", pattern = "\"Notetaker dropped out of a call\"", value = "1" }
+    SecondsTranscribed = { log = "notetaker-transcription", pattern = "[..., label = \"audio_seconds\", seconds]", value = "$seconds" }
+    TranscribeErrors   = { log = "notetaker-transcription", pattern = "?\"Transcribe failed\" ?\"Transcribe took over\"", value = "1" }
+    # 503s it answered, and anything unexpected (Spring logs an unhandled 500 at ERROR).
+    TranscriptionServerErrors = { log = "notetaker-transcription", pattern = "?\"Answered 503\" ?ERROR", value = "1" }
+  } : {}
+  name           = "${local.name}-notetaker-${each.key}"
+  log_group_name = each.value.log == "notetaker-transcription" ? aws_cloudwatch_log_group.notetaker["notetaker-transcription"].name : aws_cloudwatch_log_group.task[each.value.log].name
+  pattern        = each.value.pattern
+  metric_transformation {
+    name          = each.key
+    namespace     = local.notetaker_namespace
+    value         = each.value.value
+    default_value = "0"
+  }
+}
+
+# Only while it should be running, so a paused dev raises nothing.
+resource "aws_cloudwatch_metric_alarm" "vexa_host" {
+  for_each            = local.notetaker_running ? { enabled = true } : {}
+  alarm_name          = "${local.name}-vexa-host-down"
+  alarm_description   = "No Vexa host in service for 10 minutes: the Auto Scaling group could not replace it. Agents can't send the notetaker; they upload transcripts instead."
+  comparison_operator = "LessThanThreshold"
+  evaluation_periods  = 10
+  metric_name         = "GroupInServiceInstances"
+  namespace           = "AWS/AutoScaling"
+  period              = 60
+  statistic           = "Minimum"
+  threshold           = 1
+  treat_missing_data  = "breaching"
+  dimensions = {
+    AutoScalingGroupName = aws_autoscaling_group.vexa_host["enabled"].name
+  }
+  alarm_actions = [aws_sns_topic.alarms.arn]
+  ok_actions    = [aws_sns_topic.alarms.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "vexa_task" {
+  for_each            = local.notetaker_running ? { enabled = true } : {}
+  alarm_name          = "${local.name}-vexa-not-running"
+  alarm_description   = "Vexa has not been running for 15 minutes, longer than a host replacement and image pull take. See its ECS events and logs."
+  comparison_operator = "LessThanThreshold"
+  evaluation_periods  = 15
+  metric_name         = "RunningTaskCount"
+  namespace           = "ECS/ContainerInsights"
+  period              = 60
+  statistic           = "Minimum"
+  threshold           = 1
+  treat_missing_data  = "breaching"
+  dimensions = {
+    ClusterName = aws_ecs_cluster.main.name
+    ServiceName = aws_ecs_service.vexa["enabled"].name
+  }
+  alarm_actions = [aws_sns_topic.alarms.arn]
+  ok_actions    = [aws_sns_topic.alarms.arn]
+}
+
+# The bot retries a 5xx, so a few are normal; a run of them means calls are losing words.
+resource "aws_cloudwatch_metric_alarm" "notetaker" {
+  for_each = var.enable_notetaker ? {
+    transcription-5xx = { metric = "TranscriptionServerErrors", description = "The transcription service answered over 10 5xx in 5 minutes. See its logs." }
+    transcribe-errors = { metric = "TranscribeErrors", description = "Amazon Transcribe failed or timed out over 10 times in 5 minutes. See the transcription service's logs." }
+  } : {}
+  alarm_name          = "${local.name}-notetaker-${each.key}"
+  alarm_description   = each.value.description
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = aws_cloudwatch_log_metric_filter.notetaker[each.value.metric].metric_transformation[0].name
+  namespace           = local.notetaker_namespace
+  period              = 300
+  statistic           = "Sum"
+  threshold           = 10
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+}
+
+resource "aws_cloudwatch_dashboard" "notetaker" {
+  for_each       = local.notetaker
+  dashboard_name = "${local.name}-notetaker"
+  dashboard_body = jsonencode({
+    widgets = [
+      {
+        type = "metric", x = 0, y = 0, width = 12, height = 6
+        properties = {
+          title = "Bots", region = var.aws_region, view = "timeSeries", stat = "Sum", period = 3600
+          metrics = [
+            [local.notetaker_namespace, "BotsSent", { label = "Sent" }],
+            [local.notetaker_namespace, "BotsJoined", { label = "Joined" }],
+            [local.notetaker_namespace, "BotsFailedToJoin", { label = "Failed to join" }],
+            [local.notetaker_namespace, "BotsDropped", { label = "Dropped out" }],
+          ]
+        }
+      },
+      {
+        type = "metric", x = 12, y = 0, width = 12, height = 6
+        properties = {
+          title = "Minutes transcribed", region = var.aws_region, view = "timeSeries", period = 3600
+          metrics = [
+            [{ expression = "seconds / 60", label = "Minutes", id = "minutes" }],
+            [local.notetaker_namespace, "SecondsTranscribed", { id = "seconds", stat = "Sum", visible = false }],
+          ]
+        }
+      },
+      {
+        type = "metric", x = 0, y = 6, width = 12, height = 6
+        properties = {
+          title = "Errors", region = var.aws_region, view = "timeSeries", stat = "Sum", period = 300
+          metrics = [
+            [local.notetaker_namespace, "TranscriptionServerErrors", { label = "Transcription 5xx" }],
+            [local.notetaker_namespace, "TranscribeErrors", { label = "Transcribe errors" }],
+          ]
+        }
+      },
+      {
+        type = "metric", x = 12, y = 6, width = 12, height = 6
+        properties = {
+          title = "Vexa host and tasks", region = var.aws_region, view = "timeSeries", stat = "Minimum", period = 60
+          metrics = [
+            ["AWS/AutoScaling", "GroupInServiceInstances", "AutoScalingGroupName", aws_autoscaling_group.vexa_host["enabled"].name, { label = "Vexa hosts in service" }],
+            ["ECS/ContainerInsights", "RunningTaskCount", "ClusterName", aws_ecs_cluster.main.name, "ServiceName", "vexa", { label = "Vexa tasks" }],
+            ["ECS/ContainerInsights", "RunningTaskCount", "ClusterName", aws_ecs_cluster.main.name, "ServiceName", "notetaker-transcription", { label = "Transcription tasks" }],
+          ]
+        }
+      },
+    ]
+  })
 }

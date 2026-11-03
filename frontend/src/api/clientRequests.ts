@@ -764,6 +764,8 @@ export interface MeetingNotetaker {
   id: string;
   status: 'JOINING' | 'WAITING' | 'IN_CALL' | 'ENDED' | 'FAILED' | 'STOPPED';
   transcript: boolean;
+  /** Set when the bot dropped out of the call before the meeting was due to end: upload the call's transcript instead. */
+  note?: string | null;
 }
 
 /** What the notetaker heard, as WebVTT, and the speaker taken to be the Agent when that is clear. */

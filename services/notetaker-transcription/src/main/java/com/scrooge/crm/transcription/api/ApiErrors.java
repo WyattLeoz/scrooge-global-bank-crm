@@ -2,6 +2,8 @@ package com.scrooge.crm.transcription.api;
 
 import com.scrooge.crm.transcription.domain.TranscriptionException;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -16,6 +18,8 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
  */
 @RestControllerAdvice
 class ApiErrors {
+
+    private static final Logger log = LoggerFactory.getLogger(ApiErrors.class);
 
     @ExceptionHandler(TranscriptionException.BadAudio.class)
     ResponseEntity<Map<String, Object>> badAudio(TranscriptionException.BadAudio e) {
@@ -39,6 +43,8 @@ class ApiErrors {
 
     @ExceptionHandler(TranscriptionException.Unavailable.class)
     ResponseEntity<Map<String, Object>> unavailable(TranscriptionException.Unavailable e) {
+        // Counted as a 5xx on the notetaker dashboard, with the ERROR lines of anything unexpected.
+        log.warn("Answered 503: {}", e.getMessage());
         return error(HttpStatus.SERVICE_UNAVAILABLE, "server_error", e.getMessage());
     }
 

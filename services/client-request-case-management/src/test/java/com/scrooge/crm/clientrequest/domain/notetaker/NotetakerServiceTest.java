@@ -226,6 +226,74 @@ class NotetakerServiceTest {
     }
 
     @Test
+    void aBotThatDropsOutOfTheCallBeforeTheMeetingEndsSaysToUploadTheTranscriptInstead() {
+        Instant meetingEnds = NOW.plus(Duration.ofMinutes(30));
+        MeetingNotetaker row = row("41", BotStatus.IN_CALL);
+        assertThat(row.joinedAt()).isEqualTo(NOW);
+        assertThat(NotetakerView.of(row, meetingEnds, NOW).note()).isNull();
+
+        // The host died: the notetaker answers again only once it is back, and says the bot's meeting is over.
+        assertThat(NotetakerView.of(row, meetingEnds, NOW.plusSeconds(30)).note()).isNull();
+        assertThat(NotetakerView.of(row, meetingEnds, NOW.plus(Duration.ofMinutes(2))).note()).isEqualTo(NotetakerView.UNREACHED);
+        row.seen(BotStatus.ENDED, NOW.plus(Duration.ofMinutes(12)));
+
+        NotetakerView view = NotetakerView.of(row, meetingEnds, NOW.plus(Duration.ofMinutes(12)));
+        assertThat(view.note()).isEqualTo(NotetakerView.LEFT).contains("upload its transcript");
+        assertThat(view.transcript()).isTrue();
+    }
+
+    @Test
+    void aBotThatFailsAfterGettingInHasDroppedOutButOneThatNeverGotInHasNot() {
+        Instant meetingEnds = NOW.plus(Duration.ofMinutes(30));
+        MeetingNotetaker dropped = row("41", BotStatus.IN_CALL);
+        dropped.seen(BotStatus.FAILED, NOW.plusSeconds(60));
+        assertThat(NotetakerView.of(dropped, meetingEnds, NOW.plusSeconds(60)).note()).isEqualTo(NotetakerView.LEFT);
+
+        MeetingNotetaker neverIn = row("42", BotStatus.FAILED);
+        assertThat(neverIn.joinedAt()).isNull();
+        assertThat(NotetakerView.of(neverIn, meetingEnds, NOW).note()).isNull();
+    }
+
+    @Test
+    void aBotThatLeftAtTheEndOrWasTakenOutByTheAgentHasNotDroppedOut() {
+        Instant meetingEnds = NOW.plus(Duration.ofMinutes(3));
+        MeetingNotetaker atTheEnd = row("41", BotStatus.IN_CALL);
+        atTheEnd.seen(BotStatus.ENDED, NOW.plusSeconds(60));
+        assertThat(NotetakerView.of(atTheEnd, meetingEnds, NOW.plusSeconds(60)).note()).isNull();
+
+        MeetingNotetaker takenOut = row("42", BotStatus.IN_CALL);
+        takenOut.stopped(NOW);
+        assertThat(NotetakerView.of(takenOut, NOW.plus(Duration.ofMinutes(30)), NOW.plus(Duration.ofMinutes(5))).note()).isNull();
+
+        MeetingNotetaker overrunning = row("43", BotStatus.IN_CALL);
+        assertThat(NotetakerView.of(overrunning, NOW.minusSeconds(60), NOW.plus(Duration.ofMinutes(5))).note()).isNull();
+    }
+
+    @Test
+    void readingTheMeetingsRecordsWhenTheBotGotInAndWhenTheNotetakerLastAnswered() {
+        MeetingNotetaker row = row("41", BotStatus.WAITING);
+        when(notetakers.findByAgentIdAndStatusInAndSentAtAfterOrderBySentAtDesc("agent-1", MeetingNotetaker.Status.LIVE,
+            NOW.minus(Duration.ofDays(1)), Limit.of(NotetakerService.REFRESH_AT_MOST))).thenReturn(List.of(row));
+        when(notetaker.status("41")).thenReturn(BotStatus.IN_CALL);
+
+        service.refresh("agent-1");
+
+        assertThat(row.joinedAt()).isEqualTo(NOW);
+        assertThat(row.seenAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void aBotSentAgainStartsAgainWithoutHavingGotIn() {
+        MeetingNotetaker row = row("41", BotStatus.IN_CALL);
+        row.seen(BotStatus.FAILED, NOW);
+
+        row.sent("c-1", "42", NOW.plusSeconds(60));
+
+        assertThat(row.joinedAt()).isNull();
+        assertThat(row.seenAt()).isEqualTo(NOW.plusSeconds(60));
+    }
+
+    @Test
     void theTranscriptOfAMeetingThatEndedIsWebVttWithTheAgentPickedOutWhenClear() {
         MeetingNotetaker row = row("41", BotStatus.IN_CALL);
         when(notetakers.findByIdAndAgentId(row.id(), "agent-1")).thenReturn(Optional.of(row));

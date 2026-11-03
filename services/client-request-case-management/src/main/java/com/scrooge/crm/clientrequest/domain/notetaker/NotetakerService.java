@@ -8,6 +8,7 @@ import com.scrooge.crm.clientrequest.domain.ClientContact;
 import com.scrooge.crm.clientrequest.domain.mailbox.ClientDirectoryPort;
 import com.scrooge.crm.clientrequest.domain.memory.ClientAgendaService;
 import com.scrooge.crm.clientrequest.domain.memory.ClientAgendaService.Joinable;
+import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerPort.BotStatus;
 import com.scrooge.crm.clientrequest.domain.notetaker.NotetakerPort.Line;
 import java.time.Clock;
 import java.time.Duration;
@@ -112,6 +113,8 @@ public class NotetakerService {
                 audits.save(AuditOutbox.clientMemoryNotetakerSent(clientId, agentId, now));
                 return notetakers.saveAndFlush(row);
             });
+            // Counted on the notetaker dashboard from this line, like the joins and failures below. Nothing identifying.
+            log.info("Notetaker sent to a call");
             return NotetakerView.of(sent);
         } catch (RuntimeException e) {
             // Not recorded, so not audited: the bot must not stay in the call.
@@ -146,7 +149,7 @@ public class NotetakerService {
         for (MeetingNotetaker row : notetakers.findByAgentIdAndStatusInAndSentAtAfterOrderBySentAtDesc(agentId,
                 MeetingNotetaker.Status.LIVE, now.minus(Duration.ofDays(1)), Limit.of(REFRESH_AT_MOST))) {
             try {
-                row.seen(notetaker.status(row.botId()), now);
+                see(row, notetaker.status(row.botId()), now);
                 notetakers.save(row);
             } catch (NotetakerException.Unavailable e) {
                 log.warn("Notetaker status could not be read: {}", e.getCause() == null ? "" : e.getCause().getClass().getSimpleName());
@@ -191,7 +194,7 @@ public class NotetakerService {
             throw new NotetakerException.NoTranscript("The notetaker's transcript has been deleted.");
         }
         if (MeetingNotetaker.Status.LIVE.contains(row.status())) {
-            row.seen(notetaker.status(row.botId()), clock.instant());
+            see(row, notetaker.status(row.botId()), clock.instant());
             notetakers.save(row);
         }
         if (row.status() != MeetingNotetaker.Status.ENDED) {
@@ -231,7 +234,7 @@ public class NotetakerService {
         for (MeetingNotetaker row : notetakers.findToPurge(now.minus(KEPT_FOR), Limit.of(PURGE_AT_MOST))) {
             try {
                 if (MeetingNotetaker.Status.LIVE.contains(row.status())) {
-                    row.seen(notetaker.status(row.botId()), now);
+                    see(row, notetaker.status(row.botId()), now);
                     if (MeetingNotetaker.Status.LIVE.contains(row.status())) {
                         notetaker.stop(row.botId());
                     }
@@ -260,6 +263,20 @@ public class NotetakerService {
         row.purged(now);
         notetakers.save(row);
         return true;
+    }
+
+    /** What the notetaker says about a bot now, and a line for the dashboard when it got into the call or never did. */
+    private void see(MeetingNotetaker row, BotStatus bot, Instant now) {
+        boolean joined = row.joinedAt() != null;
+        MeetingNotetaker.Status was = row.status();
+        row.seen(bot, now);
+        if (!joined && row.joinedAt() != null) {
+            log.info("Notetaker joined a call");
+        } else if (!joined && was != row.status() && row.status() == MeetingNotetaker.Status.FAILED) {
+            log.info("Notetaker failed to join a call");
+        } else if (joined && MeetingNotetaker.Status.LIVE.contains(was) && row.status() == MeetingNotetaker.Status.FAILED) {
+            log.warn("Notetaker dropped out of a call");
+        }
     }
 
     private void stopQuietly(String botId) {
