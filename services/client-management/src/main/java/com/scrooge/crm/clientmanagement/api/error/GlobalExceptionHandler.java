@@ -157,6 +157,16 @@ public class GlobalExceptionHandler {
         return response(HttpStatus.SERVICE_UNAVAILABLE, "dependency-unavailable", detail, request);
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    ResponseEntity<ProblemDetail> handleUploadTooLarge(
+        org.springframework.web.multipart.MaxUploadSizeExceededException exception,
+        HttpServletRequest request
+    ) {
+        return response(HttpStatus.CONTENT_TOO_LARGE, "upload-too-large",
+            "Upload too large. Each PDF must be 4.5 MB or smaller and each image 3.75 MB or smaller. Choose smaller files and try again.",
+            request);
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<ProblemDetail> handleUnexpected(Exception exception, HttpServletRequest request) {
         log.error(

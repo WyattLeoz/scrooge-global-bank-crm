@@ -25,6 +25,17 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void oversizedUploadReturnsActionableProblem() {
+        var result = mvc.get().uri("/errors/upload-too-large")
+            .header(CorrelationIdFilter.HEADER, "upload-limit-test").exchange();
+        assertThat(result).hasStatus(413);
+        assertThat(result).bodyJson().extractingPath("$.code").asString().isEqualTo("upload-too-large");
+        assertThat(result).bodyJson().extractingPath("$.detail").asString().isEqualTo(
+            "Upload too large. Each PDF must be 4.5 MB or smaller and each image 3.75 MB or smaller. Choose smaller files and try again.");
+        assertThat(result).bodyJson().extractingPath("$.correlationId").asString().isEqualTo("upload-limit-test");
+    }
+
+    @Test
     void notFoundUsesStableProblemContractAndCorrelationId() {
         var result = mvc.get().uri("/errors/not-found")
             .header(CorrelationIdFilter.HEADER, "test-correlation-1")

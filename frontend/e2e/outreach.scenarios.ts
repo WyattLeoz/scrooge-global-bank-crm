@@ -90,7 +90,9 @@ export function outreachScenarios() {
     await expect(page.getByText("Callbacks can't be loaded right now.")).toBeVisible();
     await expect(board.getByRole('region', { name: 'Overdue' }).getByRole('button', { name: /Amelia Tan/ })).toBeVisible();
     await expect(board.getByRole('region', { name: 'Today' }).getByRole('button', { name: /Marcus Tan/ })).toBeVisible();
-    await expect(board.getByRole('button', { name: /Siti Aminah|Grace Lim/ })).toHaveCount(0);
+    // A callback client can still appear for another reason, such as a birthday.
+    // Losing Outreach removes callback reasons, not those clients' other reminders.
+    await expect(board.getByText('Callback', { exact: true })).toHaveCount(0);
   });
   test('Follow-ups come from the merged board, so a queue that fails no longer hides callbacks', async ({ page }) => {
     await page.route('**/src/api/outreach.ts*', async (route) => {

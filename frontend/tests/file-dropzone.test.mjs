@@ -50,7 +50,7 @@ test('validateFile accepts valid PDF under 4.5MB', () => {
 test('validateFile rejects PDF exceeding 4.5MB', () => {
   const file = { name: 'passport.pdf', size: 4.6 * 1024 * 1024 };
   const err = validateFile(file);
-  assert.ok(err?.includes('exceeds maximum allowed size of 4.5MB'));
+  assert.ok(err?.includes('exceeds the 4.5 MB limit'));
 });
 
 test('validateFile accepts valid images under 3.75MB', () => {
@@ -63,7 +63,7 @@ test('validateFile accepts valid images under 3.75MB', () => {
 test('validateFile rejects images exceeding 3.75MB', () => {
   const file = { name: 'photo.jpg', size: 3.8 * 1024 * 1024 };
   const err = validateFile(file);
-  assert.ok(err?.includes('exceeds maximum allowed size of 3.75MB'));
+  assert.ok(err?.includes('exceeds the 3.75 MB limit'));
 });
 
 test('validateFile rejects unsupported extensions', () => {
@@ -79,8 +79,8 @@ test('validateFile rejects files without extension', () => {
 });
 
 test('formatFileSize formats sizes in KB and MB accurately', () => {
-  assert.equal(formatFileSize(500 * 1024), '500.0 KB');
-  assert.equal(formatFileSize(2 * 1024 * 1024), '2.00 MB');
+  assert.equal(formatFileSize(500_000), '500.0 KB');
+  assert.equal(formatFileSize(2_000_000), '2.00 MB');
 });
 
 test('preventUnhandledDrop cancels default browser navigation on outside drops', () => {

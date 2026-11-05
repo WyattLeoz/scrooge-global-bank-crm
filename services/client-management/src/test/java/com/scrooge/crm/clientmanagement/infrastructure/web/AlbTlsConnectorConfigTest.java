@@ -98,6 +98,7 @@ class AlbTlsConnectorConfigTest {
     @Test
     void theEnvironmentVariablesTurnTheConnectorOn() {
         new WebApplicationContextRunner()
+                .withPropertyValues("server.tomcat.max-swallow-size=11000000B")
                 .withInitializer(context -> context.getEnvironment().getPropertySources().addFirst(
                         new SystemEnvironmentPropertySource("systemEnvironment", Map.of(
                                 "CRM_ALB_TLS_PORT", "8443",
@@ -113,6 +114,8 @@ class AlbTlsConnectorConfigTest {
                     customizer.customize(factory);
                     assertThat(factory.getAdditionalConnectors()).singleElement().satisfies(connector -> {
                         assertThat(connector.getPort()).isEqualTo(8443);
+                        assertThat(((org.apache.coyote.http11.AbstractHttp11Protocol<?>) connector.getProtocolHandler()).getMaxSwallowSize())
+                                .isEqualTo(11_000_000);
                         assertThat(connector.getSecure()).isTrue();
                         assertThat(connector.findSslHostConfigs()).singleElement()
                                 .satisfies(tls -> assertThat(tls.getProtocols()).containsExactlyInAnyOrder("TLSv1.2", "TLSv1.3"));

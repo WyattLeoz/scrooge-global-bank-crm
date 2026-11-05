@@ -41,6 +41,11 @@ class ErrorProbeController {
         throw new DependencyUnavailableException("synthetic dependency");
     }
 
+    @GetMapping("/errors/upload-too-large")
+    void uploadTooLarge() {
+        throw new org.springframework.web.multipart.MaxUploadSizeExceededException(4_500_000);
+    }
+
     @GetMapping("/errors/unexpected")
     void unexpected() {
         throw new IllegalStateException("synthetic unexpected failure");

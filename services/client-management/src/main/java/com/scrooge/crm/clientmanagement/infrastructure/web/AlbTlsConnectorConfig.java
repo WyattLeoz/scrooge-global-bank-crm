@@ -37,7 +37,14 @@ public class AlbTlsConnectorConfig {
             throw new IllegalStateException("crm.alb-tls.port is set, but no readable keystore and password were given "
                     + "in CRM_ALB_TLS_KEYSTORE and CRM_ALB_TLS_KEYSTORE_PASSWORD (the image's alb-tls.sh makes them)");
         }
-        return factory -> factory.addAdditionalConnectors(connector(port, keystore, password));
+        // Additional connectors do not receive Boot's primary-connector Tomcat settings.
+        int maxSwallowSize = Math.toIntExact(org.springframework.util.unit.DataSize.parse(
+                environment.getProperty("server.tomcat.max-swallow-size", "2MB")).toBytes());
+        return factory -> {
+            Connector connector = connector(port, keystore, password);
+            connector.setProperty("maxSwallowSize", Integer.toString(maxSwallowSize));
+            factory.addAdditionalConnectors(connector);
+        };
     }
 
     static Connector connector(int port, String keystore, String password) {

@@ -76,3 +76,9 @@ these results explain the review requirement and do not prove document authentic
 | `PLAYWRIGHT_STATIC_HOST=true npm run test:e2e` | Built-app access checks; build `dist/` first |
 
 Install browser binaries before the first browser run with `npx playwright install chromium`.
+
+### Public document upload size regression
+
+The public upload page uses decimal limits matching the document reader: PDF files up to 4,500,000 bytes (4.5 MB), images up to 3,750,000 bytes (3.75 MB). Oversized selections show an inline warning and prevent submission. Server 413 responses show a size warning and permit replacement and retry.
+
+From `frontend/`, run `npx tsx --test tests/onboarding-upload.test.mjs tests/file-dropzone.test.mjs` and `npm run test:review-ui -- client-document-upload.spec.ts`. Browser checks use synthetic files and stubbed APIs; they do not establish live Bedrock or deployed acceptance.

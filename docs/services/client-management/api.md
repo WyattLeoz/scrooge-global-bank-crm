@@ -318,3 +318,9 @@ Engagement & Outreach asks here whether an Agent may record a contact attempt fo
 - **Audit:** a decision writes no audit record and logs no client details.
 
 Client Management no longer exports client facts to Outreach: the `/internal/v1/outreach-client-snapshots` routes are gone, and so is the `client-management/outreach-facts.read` scope. Migration V28 deleted every export's client facts, and V29 drops the export's tables.
+
+## Public onboarding upload limits
+
+`POST /api/v1/public/onboarding/{token}/documents` accepts an identity document and proof of address. Each PDF may contain at most 4,500,000 bytes (4.5 decimal MB); each PNG, JPEG, WebP or GIF at most 3,750,000 bytes (3.75 decimal MB), matching the document reader. Exact limits are accepted.
+
+Spring's multipart parser admits at most 4,500,000 bytes per part and 10,000,000 bytes per request, allowing two maximum-sized PDFs plus multipart overhead. Domain validation enforces the smaller image limit. Both the primary HTTP connector and the additional ALB HTTPS connector drain up to 11,000,000 bytes of an aborted upload so near-limit requests can receive the 413 response instead of a connection reset; substantially larger abusive requests can still be disconnected. Parser-limit failures return HTTP 413 with problem code `upload-too-large`, an actionable size warning and a correlation ID. Other document validation retains the existing malformed-request response.

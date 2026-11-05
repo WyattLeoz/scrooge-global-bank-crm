@@ -459,8 +459,8 @@ public class ClientOnboardingService {
         }
         String normalized = mimeType.strip().toLowerCase(Locale.ROOT);
         long size = bytes.length;
-        long maxPdfBytes = (long) (4.5 * 1024 * 1024);
-        long maxImageBytes = (long) (3.75 * 1024 * 1024);
+        long maxPdfBytes = 4_500_000L;
+        long maxImageBytes = 3_750_000L;
 
         if (normalized.equals("application/pdf")) {
             if (size > maxPdfBytes) {

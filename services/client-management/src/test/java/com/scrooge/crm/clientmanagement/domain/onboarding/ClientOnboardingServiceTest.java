@@ -335,8 +335,8 @@ class ClientOnboardingServiceTest {
         when(tokens.findByTokenHash(hash)).thenReturn(Optional.of(token));
         when(clients.findByClientId(clientId)).thenReturn(Optional.of(client));
 
-        byte[] idBytes = new byte[1024]; // 1KB PDF
-        byte[] addrBytes = new byte[2048]; // 2KB JPEG
+        byte[] idBytes = new byte[4_500_000]; // Exact decimal PDF limit
+        byte[] addrBytes = new byte[3_750_000]; // Exact decimal image limit
 
         service.submitDocuments(
             rawToken,
@@ -380,16 +380,42 @@ class ClientOnboardingServiceTest {
         )).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("unsupported MIME type");
 
         // PDF exceeds 4.5MB
-        int overPdfLimit = (int) (4.6 * 1024 * 1024);
+        int overPdfLimit = 4_500_001;
         assertThatThrownBy(() -> service.submitDocuments(
             rawToken, "doc.pdf", "application/pdf", new byte[overPdfLimit], "bill.jpg", "image/jpeg", new byte[100]
         )).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("exceeds maximum allowed size of 4.5MB");
 
         // Image exceeds 3.75MB
-        int overImgLimit = (int) (3.8 * 1024 * 1024);
+        int overImgLimit = 3_750_001;
         assertThatThrownBy(() -> service.submitDocuments(
             rawToken, "doc.pdf", "application/pdf", new byte[100], "bill.jpg", "image/jpeg", new byte[overImgLimit]
         )).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("exceeds maximum allowed size of 3.75MB");
+    }
+
+    @Test
+    void rejectsOversizedFirstImageBeforeSideEffects() {
+        UUID clientId = UUID.randomUUID();
+        String rawToken = "synthetic-boundary-token";
+        var token = new ClientVerificationToken(UUID.randomUUID(), clientId,
+            ClientVerificationToken.hashToken(rawToken), NOW.plus(48, ChronoUnit.HOURS), NOW);
+        when(tokens.findByTokenHash(ClientVerificationToken.hashToken(rawToken))).thenReturn(Optional.of(token));
+        assertThatThrownBy(() -> service.submitDocuments(rawToken, "id.jpg", "image/jpeg", new byte[3_750_001],
+            "address.pdf", "application/pdf", new byte[100])).isInstanceOf(IllegalArgumentException.class);
+        org.mockito.Mockito.verifyNoInteractions(storage, queue, documents);
+        assertThat(token.isUsable(NOW)).isTrue();
+    }
+
+    @Test
+    void rejectsOversizedSecondPdfBeforeSideEffects() {
+        UUID clientId = UUID.randomUUID();
+        String rawToken = "synthetic-pdf-token";
+        var token = new ClientVerificationToken(UUID.randomUUID(), clientId,
+            ClientVerificationToken.hashToken(rawToken), NOW.plus(48, ChronoUnit.HOURS), NOW);
+        when(tokens.findByTokenHash(ClientVerificationToken.hashToken(rawToken))).thenReturn(Optional.of(token));
+        assertThatThrownBy(() -> service.submitDocuments(rawToken, "id.jpg", "image/jpeg", new byte[100],
+            "address.pdf", "application/pdf", new byte[4_500_001])).isInstanceOf(IllegalArgumentException.class);
+        org.mockito.Mockito.verifyNoInteractions(storage, queue, documents);
+        assertThat(token.isUsable(NOW)).isTrue();
     }
 
     @Test

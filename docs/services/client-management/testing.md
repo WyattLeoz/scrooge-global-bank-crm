@@ -36,3 +36,13 @@ shasum -a 256 openapi/client-management-v1.json | cut -d' ' -f1 > src/test/resou
 - [Manual-review scenarios](manual-verification.md)
 - [Transaction-import scenarios](transaction-scenarios.md)
 - [Load and transition probes](load-testing.md)
+
+## Onboarding upload regression
+
+From the repository root:
+
+```sh
+mvn -f services/client-management/pom.xml -Dtest=ClientOnboardingServiceTest,GlobalExceptionHandlerTest,PublicOnboardingMultipartTest test
+```
+
+The domain tests cover exact decimal PDF/image limits and rejection before storage, queueing or token consumption. `PublicOnboardingMultipartTest` sends anonymous HTTP multipart requests through an embedded servlet server with production multipart properties and a mocked onboarding service. It verifies two maximum-sized PDFs reach the service and oversized parts or total requests return 413. This proves parser behavior, not S3, Bedrock or deployed WAF acceptance.

@@ -10,40 +10,11 @@ import { Pill } from '@/components/ui/Badge';
 import { Notice } from '@/components/ui/misc';
 import { FileDropzone } from '@/components/ui/FileDropzone';
 
-const ALLOWED_EXTENSIONS = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif'];
-const MAX_PDF_BYTES = 4.5 * 1024 * 1024; // 4.5 MB
-const MAX_IMAGE_BYTES = 3.75 * 1024 * 1024; // 3.75 MB
+import { validateFile, formatFileSize, getUploadErrorMessage } from '@/lib/onboardingUpload';
+export { validateFile, formatFileSize } from '@/lib/onboardingUpload';
 
 export function preventUnhandledDrop(e: { preventDefault: () => void }): void {
   e.preventDefault();
-}
-
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-export function validateFile(file: { name: string; size: number }): string | null {
-  const extIndex = file.name.lastIndexOf('.');
-  if (extIndex === -1) {
-    return 'File has no extension. Please upload a valid document (.pdf, .png, .jpg, .jpeg, .webp, .gif).';
-  }
-  const ext = file.name.slice(extIndex).toLowerCase();
-  if (!ALLOWED_EXTENSIONS.includes(ext)) {
-    return `Unsupported file format (${ext}). Supported formats: PDF, PNG, JPG, JPEG, WebP, GIF.`;
-  }
-  if (ext === '.pdf') {
-    if (file.size > MAX_PDF_BYTES) {
-      return `PDF file exceeds maximum allowed size of 4.5MB (${formatFileSize(file.size)}).`;
-    }
-  } else {
-    if (file.size > MAX_IMAGE_BYTES) {
-      return `Image file exceeds maximum allowed size of 3.75MB (${formatFileSize(file.size)}).`;
-    }
-  }
-  return null;
 }
 
 export function ClientDocumentUploadPage() {
@@ -83,6 +54,8 @@ export function ClientDocumentUploadPage() {
       if (!idFile || !addressFile) {
         throw new Error('Both identity document and proof of address are required.');
       }
+      const error = validateFile(idFile) || validateFile(addressFile);
+      if (error) throw new Error(error);
       const formData = new FormData();
       formData.append('idDocument', idFile);
       formData.append('addressDocument', addressFile);
@@ -115,7 +88,11 @@ export function ClientDocumentUploadPage() {
       setAddressError('Please select your proof of address document.');
       return;
     }
-    if (idError || addressError) return;
+    const nextIdError = validateFile(idFile);
+    const nextAddressError = validateFile(addressFile);
+    setIdError(nextIdError);
+    setAddressError(nextAddressError);
+    if (nextIdError || nextAddressError || uploadMutation.isPending) return;
     uploadMutation.mutate();
   };
 
@@ -224,14 +201,17 @@ export function ClientDocumentUploadPage() {
 
               <div className="mt-4">
                 <Notice tone="slate">
-                  Accepted formats: <strong className="font-semibold text-ink">PDF</strong> (up to 4.5MB), or{' '}
-                  <strong className="font-semibold text-ink">PNG, JPG, JPEG, WebP, GIF</strong> (up to 3.75MB).
+                  Accepted formats: <strong className="font-semibold text-ink">PDF</strong> (up to 4.5 MB), or{' '}
+                  <strong className="font-semibold text-ink">PNG, JPG, JPEG, WebP, GIF</strong> (up to 3.75 MB).
                 </Notice>
               </div>
 
               <form onSubmit={handleSubmit} className="mt-6 space-y-6">
                 {/* 1. Identity Document */}
-                <div className="rounded-lg border border-line bg-white p-4">
+                <fieldset
+                  aria-describedby={idError ? 'idDocument-error' : undefined}
+                  className="rounded-lg border border-line bg-white p-4"
+                >
                   <div className="flex items-start justify-between">
                     <div>
                       <label htmlFor="idDocument" className="text-sm font-semibold text-ink">
@@ -263,28 +243,34 @@ export function ClientDocumentUploadPage() {
                         <X className="size-3.5" />
                       </button>
                     </div>
-                  ) : (
-                    <FileDropzone
-                      id="idDocument"
-                      inputRef={idInputRef}
-                      accept=".pdf,.png,.jpg,.jpeg,.webp,.gif"
-                      promptText="Click or drag and drop identity document"
-                      activePromptText="Drop identity document here"
-                      subtext="PDF up to 4.5MB, images up to 3.75MB"
-                      onFileSelected={handleIdSelect}
-                    />
-                  )}
+                  ) : null}
+                  <FileDropzone
+                    id="idDocument"
+                    inputRef={idInputRef}
+                    accept=".pdf,.png,.jpg,.jpeg,.webp,.gif"
+                    promptText={idFile ? 'Replace identity document' : 'Click or drag and drop identity document'}
+                    activePromptText="Drop identity document here"
+                    subtext="PDF up to 4.5 MB, images up to 3.75 MB"
+                    onFileSelected={handleIdSelect}
+                  />
 
                   {idError && (
-                    <p className="mt-2 flex animate-[fade-in_150ms_var(--ease-out)] items-center gap-1.5 text-xs text-rose-600">
+                    <p
+                      id="idDocument-error"
+                      role="alert"
+                      className="mt-2 flex animate-[fade-in_150ms_var(--ease-out)] items-center gap-1.5 text-xs text-rose-600"
+                    >
                       <AlertCircle className="size-3.5 shrink-0" />
                       <span>{idError}</span>
                     </p>
                   )}
-                </div>
+                </fieldset>
 
                 {/* 2. Proof of Address */}
-                <div className="rounded-lg border border-line bg-white p-4">
+                <fieldset
+                  aria-describedby={addressError ? 'addressDocument-error' : undefined}
+                  className="rounded-lg border border-line bg-white p-4"
+                >
                   <div className="flex items-start justify-between">
                     <div>
                       <label htmlFor="addressDocument" className="text-sm font-semibold text-ink">
@@ -317,33 +303,30 @@ export function ClientDocumentUploadPage() {
                         <X className="size-3.5" />
                       </button>
                     </div>
-                  ) : (
-                    <FileDropzone
-                      id="addressDocument"
-                      inputRef={addressInputRef}
-                      accept=".pdf,.png,.jpg,.jpeg,.webp,.gif"
-                      promptText="Click or drag and drop proof of address"
-                      activePromptText="Drop proof of address here"
-                      subtext="PDF up to 4.5MB, images up to 3.75MB"
-                      onFileSelected={handleAddressSelect}
-                    />
-                  )}
+                  ) : null}
+                  <FileDropzone
+                    id="addressDocument"
+                    inputRef={addressInputRef}
+                    accept=".pdf,.png,.jpg,.jpeg,.webp,.gif"
+                    promptText={addressFile ? 'Replace proof of address' : 'Click or drag and drop proof of address'}
+                    activePromptText="Drop proof of address here"
+                    subtext="PDF up to 4.5 MB, images up to 3.75 MB"
+                    onFileSelected={handleAddressSelect}
+                  />
 
                   {addressError && (
-                    <p className="mt-2 flex animate-[fade-in_150ms_var(--ease-out)] items-center gap-1.5 text-xs text-rose-600">
+                    <p
+                      id="addressDocument-error"
+                      role="alert"
+                      className="mt-2 flex animate-[fade-in_150ms_var(--ease-out)] items-center gap-1.5 text-xs text-rose-600"
+                    >
                       <AlertCircle className="size-3.5 shrink-0" />
                       <span>{addressError}</span>
                     </p>
                   )}
-                </div>
+                </fieldset>
 
-                {uploadMutation.isError && (
-                  <Notice tone="rose">
-                    {uploadMutation.error instanceof Error
-                      ? uploadMutation.error.message
-                      : 'An error occurred while uploading documents. Please check your files and try again.'}
-                  </Notice>
-                )}
+                {uploadMutation.isError && <Notice tone="rose">{getUploadErrorMessage(uploadMutation.error)}</Notice>}
 
                 <div className="pt-2">
                   <Button
@@ -351,7 +334,7 @@ export function ClientDocumentUploadPage() {
                     variant="primary"
                     className="w-full justify-center py-2.5 text-sm"
                     loading={uploadMutation.isPending}
-                    disabled={!idFile || !addressFile || Boolean(idError) || Boolean(addressError)}
+                    disabled={!idFile || !addressFile || Boolean(idError) || Boolean(addressError) || uploadMutation.isPending}
                     icon={<ShieldCheck className="size-4" />}
                   >
                     {uploadMutation.isPending ? 'Submitting and validating…' : 'Submit documents for verification'}
