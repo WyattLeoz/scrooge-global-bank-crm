@@ -102,7 +102,7 @@ def problems() -> list[str]:
         ids[diagram.id] = diagram.page
         if not re.search(r"^\s*sequenceDiagram\s*$", diagram.source, flags=re.M):
             found.append(f"{diagram.id}: not a sequenceDiagram")
-        if not re.search(r"^\s*autonumber\s*$", diagram.source, flags=re.M):
+        if not re.search(r"^\s*autonumber(\s+\d+)?\s*$", diagram.source, flags=re.M):
             found.append(f"{diagram.id}: steps are not numbered (autonumber)")
     for page in pages():
         for path, symbol in references(page):

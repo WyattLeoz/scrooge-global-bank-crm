@@ -13,10 +13,10 @@ page with an AWS view and sequence diagrams:
 | [5. Client Memory](features/feature-5-client-memory.md) | D5 | Debrief by speech becomes notes and case proposals |
 | [6. Ask the Lake](features/feature-6-ask-the-lake.md) | D6 | Export, then ask |
 
-Every drawing shows only what Terraform and the code build today. An element that exists only when a Terraform
-switch is on sits in a dashed grey frame named after the switch, and arrows to it are faded. Every switch is
-off by default except `enable_notetaker`, which is on; its frame is drawn without fading and labelled a
-preview, because the notetaker has not yet been tried in a real Google Meet call.
+Every drawing shows only what Terraform and the code build today, with the optional parts (Gmail and Calendar,
+the lake, the notetaker, the bank simulator) switched on, as in the dev environment. Each is a Terraform switch,
+and the table below names the switch behind every element. The notetaker is labelled a preview, because it has
+not yet been tried in a real Google Meet call.
 
 ## D0: the whole system
 

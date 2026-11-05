@@ -90,7 +90,7 @@ def d7() -> Canvas:
               "Dev settings: Aurora has no deletion protection or final snapshot; destroying dev deletes the "
               "backup vaults with their recovery points (backup_force_destroy); services stop while dev "
               "is paused.")
-    c.legend(1040, bottom + 16, 440, switch=False,
+    c.legend(1040, bottom + 16, 440,
              rows=[("sync", "request (sync)"), ("replication", "replication")])
     return c
 

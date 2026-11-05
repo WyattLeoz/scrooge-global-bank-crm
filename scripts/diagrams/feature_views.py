@@ -9,8 +9,8 @@ from __future__ import annotations
 from solution_model import DEV, NOTETAKER
 from views import Canvas
 
-SUBTITLE = ("Today's system on <b>main</b>. Numbers are the steps of the main sequence diagram; "
-            "dashed grey frames exist only when that Terraform switch is on.")
+SUBTITLE = ("Today's system on <b>main</b>, with the optional parts switched on. "
+            "Numbers are the steps of the main sequence diagram.")
 
 # Columns and rows shared by the views, so they read alike.
 C0, C1, C2, C3, C4, C5 = 20, 150, 330, 520, 710, 900
@@ -57,7 +57,7 @@ def d1() -> Canvas:
            points=((735, 481), (735, 664)), label_pos=0.15)
     c.edge("bus", "audit_table", kind="async", exit=(1, 0.5), entry=(0, 0.5))
 
-    c.steps(1060, 64, 420, "f1-invite-first-sign-in", "feature-1-user-management.md", [
+    c.steps(1060, 64, 420, ("f1-invite-send-email", "f1-first-sign-in"), "feature-1-user-management.md", [
         "Admin invites a user (name, email, role).",
         "POST /api/v1/users through CloudFront and WAF.",
         "The internal ALB forwards it to User Management.",
@@ -74,7 +74,7 @@ def d1() -> Canvas:
         "USER_ONBOARDING_COMPLETED audited.",
         "First protected request, e.g. GET /api/v1/me.",
         "The CRM session opens: LOGIN_SUCCEEDED.",
-    ], notes="Unnumbered arrows: a failed sign-in (f1-failed-sign-in) goes from the Cognito log to "
+    ], cuts=(6,), notes="Unnumbered arrows: a failed sign-in (f1-failed-sign-in) goes from the Cognito log to "
              "User Management through the sign-in-events Lambda and queue.")
     c.legend(1060, c.steps_bottom + 16, 420)
     return c
@@ -120,7 +120,7 @@ def d2() -> Canvas:
     c.edge("document_reader", "document_readings", "13", kind="async", exit=(0.5, 1), entry=(1, 0.5),
            points=((954, 794),))
 
-    c.steps(1100, 64, 400, "f2-create-and-verify-client", "feature-2-client-profile.md", [
+    c.steps(1100, 64, 400, ("f2-create-and-send-link", "f2-upload-read-verify"), "feature-2-client-profile.md", [
         "Agent creates the client: POST /api/v1/clients.",
         "Saved; NRIC encrypted and hashed; outbox rows.",
         "Agent asks for a verification link.",
@@ -136,9 +136,9 @@ def d2() -> Canvas:
         "The reading goes to the readings queue.",
         "Client Management polls every 5 s.",
         "NRIC hash compared, checks run: verified or review.",
-    ], notes="CLIENT_VERIFIED is audited through S0b. Reads, updates, deletes, GDPR erasure, accounts and "
-             "the Admin audit view are separate diagrams on the page.")
-    c.legend(1100, c.steps_bottom + 16, 400, switch=False)
+    ], cuts=(6,), notes="CLIENT_VERIFIED is audited through S0b. Delete, with its refusal while "
+             "accounts are active, is a separate diagram on the page.")
+    c.legend(1100, c.steps_bottom + 16, 400)
     return c
 
 
@@ -193,7 +193,7 @@ def d3() -> Canvas:
         "Release the lock; the task exits.",
         "The service reads the import audit outbox.",
         "It sends the audit events (S0b).",
-    ], notes="Core banking is the simulator when its switch is on, otherwise the demo seed's history files. "
+    ], notes="Core banking is the simulator, or the demo seed's history files. "
              "Unnumbered arrows: the Import runs page, and an account's transactions, read from the Valkey "
              "page cache or, on a miss, the Aurora reader. Each import run clears the cache. A partly "
              "successful run is audited as PARTIALLY_SUCCESSFUL.")
@@ -240,7 +240,7 @@ def d4() -> Canvas:
     c.edge("case_service", "document_readings", "14 · poll", kind="async", exit=(1, 0.9), entry=(0, 0.5),
            points=((640, 483), (640, 794)), label_pos=0.7)
 
-    c.steps(1050, 64, 410, "f4-email-to-sent-reply", "feature-4-smart-case-desk.md", [
+    c.steps(1050, 64, 410, ("f4-email-to-case", "f4-attachment-read", "f4-draft-and-send"), "feature-4-smart-case-desk.md", [
         "Agent clicks Fetch emails (or the 5-min sync).",
         "POST /api/v1/mailbox/fetch to the case service.",
         "It lists the Agent's clients.",
@@ -260,7 +260,7 @@ def d4() -> Canvas:
         "Nova Lite writes the draft; code checks it.",
         "Agent sends the edited reply.",
         "Sent in the client's Gmail thread.",
-    ], notes="The case service reaches Bedrock through its VPC endpoint and Gmail over the NAT gateways; the "
+    ], cuts=(8, 14), notes="The case service reaches Bedrock through its VPC endpoint and Gmail over the NAT gateways; the "
              "Lambda calls Bedrock directly. Case changes, "
              "drafts and connections are audited through S0b.")
     c.legend(1050, c.steps_bottom + 16, 410)
@@ -287,21 +287,27 @@ def d5() -> Canvas:
     c.use("case_service", C3, R2, "vpc", label="")
     c.text("case_label", "<b>Case service</b>", 574, 404, 110, 20, parent="vpc")
     c.use("client_management", C3, R3, "vpc", label="Client<br>Management")
+    c.use("engagement_outreach", 740, R2, "vpc", label="<b>Engagement &amp;<br>Outreach</b>", at="right")
     c.gate("notetaker_switch", "enable_notetaker", 680, 560, 330, 170, parent="vpc", label="enable_notetaker · preview",
            gate_removed_in_pr=NOTETAKER, label_after={NOTETAKER: "enable_notetaker · on by default · preview"})
     c.use("vexa", C4, R3 - 10, "notetaker_switch", label="Vexa bot host", at="bottom")
     c.use("notetaker_transcription", C5, R3 - 10, "notetaker_switch", label="notetaker-<br>transcription")
 
     c.edge("agents", "browser", exit=(1, 0.5), entry=(0, 0.5))
-    c.edge("browser", "cloudfront", "1 · 7 · 13 – 15", exit=(1, 0.5), entry=(0, 0.5))
-    c.edge("cloudfront", "alb", "2", exit=(0.5, 1), entry=(0.5, 0))
+    c.edge("browser", "cloudfront", "1 · 7 · 13 – 16", exit=(1, 0.5), entry=(0, 0.5))
+    c.edge("cloudfront", "alb", "2 · 17", exit=(0.5, 1), entry=(0.5, 0))
     c.edge("alb", "case_service", exit=(1, 0.5), entry=(0, 0.5))
     c.edge("alb", "client_management", "14", exit=(0.5, 1), entry=(0, 0.5), points=((354, 634),))
+    c.edge("alb", "engagement_outreach", exit=(0.9, 0), entry=(0.5, 0), points=((373, 428), (764, 428)))
+    c.edge("engagement_outreach", "client_management", "18 – 21", kind="both", exit=(0.5, 1), entry=(0.8, 0),
+           points=((764, 560), (558, 560)), label_pos=-0.25)
+    c.edge("engagement_outreach", "case_service", "22 · 23", kind="both", exit=(0, 0.5), entry=(1, 0.5))
     c.edge("browser", "transcribe", "5 · 6 · speech, straight from the browser", kind="both", exit=(0.5, 0),
            entry=(0, 0.5), points=((174, 134),), label_pos=0.2)
     c.edge("case_service", "client_management", "3", exit=(0.5, 1), entry=(0.5, 0))
     c.edge("case_service", "bus", "11", kind="async", exit=(0.5, 0), entry=(0.5, 1))
-    c.edge("case_service", "bedrock", "8 · 9", kind="both", exit=(1, 0.25), entry=(0.5, 1), points=((734, 452),))
+    c.edge("case_service", "bedrock", "8 · 9", kind="both", exit=(1, 0.25), entry=(0.5, 1),
+           points=((700, 452), (700, 360), (734, 360)), label_pos=-0.4)
     c.edge("case_service", "vexa", "consent → bot", exit=(1, 0.75), entry=(0, 0.5), points=((640, 476), (640, 624)),
            label_pos=0.6)
     c.edge("vexa", "notetaker_transcription", "audio", exit=(1, 0.5), entry=(0, 0.5))
@@ -326,9 +332,20 @@ def d5() -> Canvas:
         "The debrief prompt is answered.",
         "Kept notes saved as client notes.",
         "A case opens only when the Agent asks.",
-    ], notes="Replies 4, 10 and 12 return the way the request came. Unnumbered: the pre-meeting brief "
-             "(Calendar), the Follow-ups board (Engagement &amp; Outreach) and the notetaker, on by default "
-             "but still a <b>preview</b> until a real Google Meet call is tried.")
+    ], notes="Steps 1 to 15 are part 1, the debrief; steps 16 to 24 are part 2, the Follow-ups board. Replies 4, "
+             "10, 12 and 24 return the way the request came. Unnumbered: the pre-meeting brief (Calendar) and "
+             "the notetaker, still a <b>preview</b> until a real Google Meet call is tried.",
+       then=(("f5-follow-ups-board", [
+           "The Agent opens the Follow-ups page.",
+           "Forwarded to Engagement &amp; Outreach.",
+           "It reads the Agent's clients.",
+           "The clients come back.",
+           "It reads the clients' reminders.",
+           "The reminders come back.",
+           "It reads the Agent's cases.",
+           "The cases come back.",
+           "The board, with its own callbacks added.",
+       ]),))
     c.legend(1080, c.steps_bottom + 16, 400)
     return c
 
@@ -372,7 +389,7 @@ def d6() -> Canvas:
     c.edge("s3_tables", "glue", "catalog", kind="association", exit=(0.5, 1), entry=(0.5, 0))
     c.edge("glue", "athena", kind="association", exit=(1, 0.5), entry=(0, 0.5))
 
-    c.steps(1140, 64, 380, "f6-export-then-ask", "feature-6-ask-the-lake.md", [
+    c.steps(1140, 64, 380, ("f6-export", "f6-ask"), "feature-6-ask-the-lake.md", [
         "The scheduler starts the export task.",
         "It reads as crm_lake_reader.",
         "Changed rows or whole tables.",
@@ -389,7 +406,7 @@ def d6() -> Canvas:
         "Forwarded to the lake agent.",
         "It reads the job.",
         "200: the answer and its SQL.",
-    ], notes="Everything here exists only when enable_lake is on. Replies 9 and 16 return the way the request "
+    ], cuts=(5,), notes="Replies 9 and 16 return the way the request "
              "came. SQL runs in DuckDB over the agent's in-memory copy; Glue and Athena are for ad-hoc "
              "queries.<br>Questions, ratings, triage and export runs go to the central audit trail (S0b) "
              "with IDs and counts only. Answers cover this deployment's legal entity only.")

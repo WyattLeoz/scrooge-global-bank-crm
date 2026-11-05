@@ -5,9 +5,10 @@ group (so the file stays editable: moving the VPC moves what is in it) by conver
 relative to that parent, as draw.io expects.
 
 Three flags keep the diagrams honest about what is built:
-- ``gate``: the element exists only when a Terraform switch is on. Gated groups are drawn as a dashed
-  grey frame labelled with the switch; anything inside inherits the gate; arrows to or from a gated
-  element are drawn faded.
+- ``gate``: the element exists only when a Terraform switch is on. The model keeps the switch (the
+  Terraform table in solution-view.md and the tests use it), but the drawing shows the part as built in the
+  dev environment: a gate frame is not drawn, what is inside it is drawn as an ordinary part, and arrows
+  to it are drawn as ordinary arrows.
 - ``planned_in_pr``: the element comes with a pull request that is not merged yet. It is left out of the
   drawing (and out of the Terraform-reference check) until that PR's key is in ``merged``.
 - ``removed_in_pr`` / ``gate_removed_in_pr``: the PR removes the element, or turns its switch into the
@@ -169,8 +170,16 @@ def effective_gate(item: Item, by_id: dict[str, Item]) -> str | None:
     return None
 
 
-def _absolute_origin(item: Item, by_id: dict[str, Item]) -> tuple[float, float]:
+def _drawn_parent(item: Item, by_id: dict[str, Item]) -> Item | None:
+    """The nearest ancestor that is drawn: a gate frame is left out, so its contents sit in its parent."""
     parent = by_id.get(item.parent) if item.parent else None
+    while isinstance(parent, Group) and parent.kind == "gate":
+        parent = by_id.get(parent.parent) if parent.parent else None
+    return parent
+
+
+def _absolute_origin(item: Item, by_id: dict[str, Item]) -> tuple[float, float]:
+    parent = _drawn_parent(item, by_id)
     return (parent.x, parent.y) if parent else (0.0, 0.0)
 
 
@@ -191,6 +200,8 @@ def to_drawio(model: Model, page_name: str = "Solution view", highlight: set[str
         return highlight is not None and item_id not in highlight
 
     for item in model.items:
+        if isinstance(item, Group) and item.kind == "gate":
+            continue
         gate = effective_gate(item, by_id)
         style = _item_style(item, gate)
         if item.id in planned:
@@ -201,20 +212,18 @@ def to_drawio(model: Model, page_name: str = "Solution view", highlight: set[str
         if item.id in planned:
             label += f"<br><i>planned · {escape(item.planned_in_pr or '')}</i>"
         ox, oy = _absolute_origin(item, by_id)
-        cell = ET.SubElement(root, "mxCell", id=item.id, parent=item.parent or "1", style=style,
+        parent = _drawn_parent(item, by_id)
+        cell = ET.SubElement(root, "mxCell", id=item.id, parent=parent.id if parent else "1", style=style,
                              value=label, vertex="1")
         ET.SubElement(cell, "mxGeometry", x=_n(item.x - ox), y=_n(item.y - oy), width=_n(item.w),
                       height=_n(item.h), **{"as": "geometry"})
 
     for edge in model.edges:
-        gated = edge.gate or effective_gate(by_id[edge.source], by_id) or effective_gate(by_id[edge.target], by_id)
         style = EDGE_STYLES[edge.kind] + edge.style_extra
         if edge.exit:
             style += f"exitX={edge.exit[0]};exitY={edge.exit[1]};exitDx=0;exitDy=0;"
         if edge.entry:
             style += f"entryX={edge.entry[0]};entryY={edge.entry[1]};entryDx=0;entryDy=0;"
-        if gated:
-            style += "opacity=50;"
         if edge.id in planned:
             style += "opacity=60;dashed=1;dashPattern=2 3;strokeColor=#7D8998;"
         if highlight is not None and edge.id not in highlight:

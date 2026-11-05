@@ -44,8 +44,8 @@ def t(id, label, x, y, w, h, font=10, align="left", parent=None, **extra):
 def _frame_and_people():
     return [
         t("title", "<b>Scrooge Global Bank CRM — AWS solution view</b>", 0, 0, 820, 44, font=28),
-        t("subtitle", "Today's system on <b>main</b>, drawn from Terraform and the code. "
-          "Dashed grey frames exist only when that Terraform switch is on (off by default, except the notetaker's).",
+        t("subtitle", "Today's system on <b>main</b>, drawn from Terraform and the code, with the optional parts "
+          "(Gmail and Calendar, the lake, the notetaker, the bank simulator) switched on.",
           2, 46, 820, 32, font=12),
         n("agents", "Agents", "users", 20, 182, None, size=44, font=12, external="people"),
         n("admins", "Admins", "user", 20, 296, None, size=44, font=12, external="people"),
@@ -237,8 +237,8 @@ def _bottom():
           size=36, tf=[f"{DEV}/aws_ecs_task_definition.bank_file_producer", f"{DEV}/aws_scheduler_schedule.bank_file_producer"]),
         g(sched, "Schedules · 10", "scheduled", 700, 1268, 330, 130, parent=r, external="frame",
           style_extra="align=right;"),
-        n("scheduler", "transaction import · every 5 min<br>core banking files · every 15 min *<br>"
-          "lake export · every 15 min *<br>lake judge · 02:00 daily *<br><i>* only when its switch is on</i>",
+        n("scheduler", "transaction import · every 5 min<br>core banking files · every 15 min<br>"
+          "lake export · every 15 min<br>lake judge · 02:00 daily",
           "scheduler", 744, 1306, sched, at="right",
           tf=[f"{DEV}/aws_scheduler_schedule.transaction_import"]),
         g(events, "Audit trail · erasure · email", "event", 1046, 1268, 1004, 130, parent=r, external="frame"),
@@ -344,17 +344,13 @@ def _legend():
         items += [Point(id=f"legend_{kind}_a", x=2114, y=y, parent=p), Point(id=f"legend_{kind}_b", x=2178, y=y, parent=p),
                   t(f"legend_{kind}", label, 2188, y - 10, 205, 20, font=11, parent=p)]
     items += [
-        Point(id="legend_gated_a", x=2114, y=840, parent=p), Point(id="legend_gated_b", x=2178, y=840, parent=p),
-        t("legend_gated", "faded: only when a switch is on", 2188, 830, 205, 20, font=11, parent=p),
-        g("legend_gate", "switch_name", "gate", 2112, 862, 74, 36, parent=p, external="legend"),
-        t("legend_gate_text", "exists only when that Terraform switch is on", 2194, 862, 200, 32, font=11, parent=p),
-        g("legend_boundary", "", "boundary", 2112, 908, 70, 30, parent=p, external="legend"),
-        t("legend_boundary_text", "outside the CRM boundary", 2188, 914, 205, 20, font=11, parent=p),
-        Badge(id="legend_badge", label="", x=2114, y=950, w=22, h=22, parent=p),
-        t("legend_badge_text", "step in the numbered flow (9a = sub-step)", 2188, 950, 205, 24, font=11, parent=p),
+        g("legend_boundary", "", "boundary", 2112, 840, 70, 30, parent=p, external="legend"),
+        t("legend_boundary_text", "outside the CRM boundary", 2188, 846, 205, 20, font=11, parent=p),
+        Badge(id="legend_badge", label="", x=2114, y=882, w=22, h=22, parent=p),
+        t("legend_badge_text", "step in the numbered flow (9a = sub-step)", 2188, 882, 205, 24, font=11, parent=p),
         t("legend_note", "The notetaker is deployed by default but stays a preview until a real Google Meet "
           "call is tried. Backups stay in this region: the account allows no other.",
-          2112, 990, 280, 70, font=10, parent=p),
+          2112, 922, 280, 70, font=10, parent=p),
     ]
     return items
 
@@ -435,8 +431,7 @@ def _edges():
         Edge("e_ecr", "cd", "ecr", label="images", exit=(0.5, 1), entry=(0.5, 0)),
         Edge("e_state", "terraform", "tf_state", label="state", exit=(0.5, 1), entry=(0.5, 0)),
     ] + [Edge(f"legend_{kind}", f"legend_{kind}_a", f"legend_{kind}_b", kind=kind)
-         for kind in ("sync", "async", "db", "replication")] + [
-        Edge("legend_gated", "legend_gated_a", "legend_gated_b", gate="legend")]
+         for kind in ("sync", "async", "db", "replication")]
 
 
 def build() -> Model:

@@ -78,9 +78,21 @@ class Canvas:
         self.edges.append(edge)
         return edge
 
-    def steps(self, x, y, w, sequence: str, page: str, lines: list[str], notes: str = ""):
-        """The numbered steps of the main sequence diagram, plus notes."""
-        self.sequence, self.page, self.step_count = sequence, page, len(lines)
+    def steps(self, x, y, w, sequence: str, page: str, lines: list[str], notes: str = "",
+              then: tuple[tuple[str, list[str]], ...] = (), cuts: tuple[int, ...] = ()):
+        """The numbered steps of the main sequence diagram, plus notes.
+
+        A main flow too long for one diagram continues in ``then``: more (sequence id, steps) pairs, numbered on
+        from the first, each a further part of the same flow on the same page. Or ``sequence`` is a tuple of
+        ids and ``cuts`` the step counts after which each part ends."""
+        if isinstance(sequence, tuple):
+            bounds = [0, *cuts, len(lines)]
+            parts = tuple((name, lines[bounds[i]:bounds[i + 1]]) for i, name in enumerate(sequence))
+            sequence = sequence[0]
+        else:
+            parts = ((sequence, lines),) + tuple(then)
+        lines = [line for _, part in parts for line in part]
+        self.sequence, self.sequences, self.page, self.step_count = sequence, [s for s, _ in parts], page, len(lines)
         body = "<br>".join(f"<b>{index}</b>&nbsp; {line}" for index, line in enumerate(lines, 1))
         line, list_top = 17, y + 50
         list_height = line * len(lines) + 6
@@ -92,7 +104,9 @@ class Canvas:
         height = list_top - y + list_height + (notes_height + 10 if notes else 0) + 8
         self.frame("steps", "Main flow", "panel", x, y, w, height,
                    style_extra="fontSize=15;align=left;spacingLeft=10;")
-        self.text("steps_source", f"Steps of <i>{sequence}</i> on {page}", x + 10, y + 26, w - 20, 20,
+        italic = [f"<i>{name}</i>" for name in self.sequences]
+        names = italic[0] if len(italic) == 1 else ", ".join(italic[:-1]) + " and " + italic[-1]
+        self.text("steps_source", f"Steps of {names}" + (f" on {page}" if len(self.sequences) == 1 else ""), x + 10, y + 26, w - 20, 20,
                   font=12, parent="steps")
         self.text("steps_list", body, x + 10, list_top, w - 20, list_height, font=14, parent="steps")
         if notes:
@@ -100,9 +114,9 @@ class Canvas:
                       parent="steps")
         self.steps_bottom = y + height
 
-    def legend(self, x, y, w=420, switch: bool = True, planned: bool = False, rows=None):
+    def legend(self, x, y, w=420, planned: bool = False, rows=None):
         rows = rows or [("sync", "request (sync)"), ("async", "message or event"), ("db", "database access")]
-        height = 34 + 24 * len(rows) + (34 if switch else 0) + (24 if planned else 0)
+        height = 34 + 24 * len(rows) + (24 if planned else 0)
         self.frame("legend", "", "panel", x, y, w, height, style_extra="fillColor=#FFFFFF;")
         top = y + 12
         for index, (kind, label) in enumerate(rows):
@@ -113,12 +127,6 @@ class Canvas:
             self.text(f"legend_{kind}", label, column + 64, row, 200, 20, font=13, parent="legend")
             self.edges.append(Edge(f"legend_{kind}", f"legend_{kind}_a", f"legend_{kind}_b", kind=kind))
         row = top + 24 * len(rows) + 4
-        if switch:
-            self.frame("legend_gate", "switch", "gate", x + 14, row, 54, 26, parent="legend", external="legend",
-                       style_extra="fontSize=10;")
-            self.text("legend_gate_text", "exists only when that Terraform switch is on", x + 78, row + 3, w - 88, 20,
-                      font=13, parent="legend")
-            row += 34
         if planned:
             self.text("legend_planned", "<i>planned · aws-resilience</i>: comes with an open pull request",
                       x + 14, row, w - 24, 20, font=13, parent="legend")

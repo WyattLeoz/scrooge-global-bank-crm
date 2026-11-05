@@ -8,13 +8,13 @@ Agents forget what a client said in a meeting: a daughter's wedding, a promise t
 
 ![D5 Client Memory: AWS components and the numbered steps of the main flow](../diagrams/d5-client-memory.png)
 
-The numbered steps in the picture follow the main sequence diagram below, "Debrief by speech becomes notes and case proposals".
+The numbered steps in the picture follow the two parts of the main flow below: steps 1 to 15 are part 1, "Debrief by speech becomes notes and case proposals", and steps 16 to 24 are part 2, "The reminders appear on the Follow-ups board". Engagement & Outreach, which builds the board, is in the picture. The pre-meeting brief, the contact record and the notetaker are further flows on this page.
 
 ## Sequence diagrams
 
 Every API call first passes the shared token and authorization checks ([S0a](../solution-view.md#s0a-every-api-call)); every audited change goes through the outbox and audit pipeline ([S0b](../solution-view.md#s0b-every-audited-change)). The diagrams below show those as notes.
 
-### Debrief by speech becomes notes and case proposals
+### Main flow, part 1: Debrief by speech becomes notes and case proposals
 
 ```mermaid
 %% id: f5-debrief-by-speech
@@ -73,14 +73,14 @@ sequenceDiagram
 | 14 | The Agent unticks what they do not want and saves. The browser adds each kept item to Client Management as a client note with its reminder date, one at a time, so a failure part-way leaves a clear list. Each note is audited as `CLIENT_NOTE_ADDED` with its text encrypted. | `frontend/src/components/memory/ClientMemoryDialog.tsx#ClientMemoryDialog` · `frontend/src/api/clientManagement.ts#addNote` · `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/api/ClientNoteController.java#addNote` · `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/domain/client/ClientNoteService.java#add` |
 | 15 | For a proposed problem, the Agent presses Open case and the browser creates a case for the client in that category. Nothing is opened without the Agent. | `frontend/src/components/memory/ClientMemoryDialog.tsx#ClientMemoryDialog` · `frontend/src/lib/clientMemory.ts#issueCase` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/CaseController.java#create` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/CaseService.java#create` |
 
-### Follow-ups board
+### Main flow, part 2: The reminders appear on the Follow-ups board
 
 Engagement and Outreach puts the board together on the server, from its own callbacks and what Client Management and the case service give the Agent.
 
 ```mermaid
 %% id: f5-follow-ups-board
 sequenceDiagram
-  autonumber
+  autonumber 16
   actor Agent as Agent (browser)
   participant Edge as Edge (CloudFront → ALB)
   participant EO as Engagement and Outreach (ECS)
@@ -111,7 +111,7 @@ sequenceDiagram
 | Notes | It adds its own open callbacks, leaves out check-ins for clients closed to outreach, and builds the list: each client once, with every reason, most pressing first. | `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/domain/followup/FollowUpService.java#board` · `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/domain/followup/FollowUpBoard.java#build` |
 | 10 | The board comes back. A source it could not read is named in `unavailable`, and the page shows the rest with a notice. If the board itself cannot be had, the browser reads each source as it did before, for one release. | `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/api/dto/FollowUpBoardResponse.java` · `frontend/src/lib/followUps.ts#followUpsFromBoard` |
 
-### Record a contact
+### Related flow: Record a contact
 
 ```mermaid
 %% id: f5-record-a-contact
@@ -164,7 +164,7 @@ sequenceDiagram
 | 14 | Every 5 seconds the dispatcher sends due outbox rows to the audit trail through EventBridge. | `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/infrastructure/event/EventDispatcher.java#scheduled` · `services/engagement-outreach/src/main/java/com/scrooge/crm/engagementoutreach/infrastructure/eventbridge/EventBridgeAuditSubscriber.java#deliver` |
 | 15 | Unless the result was "no answer", the browser marks the client's reminders done in Client Management. Marking a reminder done, snoozing it or opening it again is audited in the same transaction (`CLIENT_REMINDER_COMPLETED`, `CLIENT_REMINDER_SNOOZED`, `CLIENT_REMINDER_REOPENED`); a save that changes nothing is not. | `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/api/ClientReminderController.java#setReminderState` · `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/domain/client/ClientReminderService.java#set` |
 
-### Pre-meeting brief from Google Calendar
+### Related flow: Pre-meeting brief from Google Calendar
 
 Reading the Agent's calendar needs the Google sign-in that dev configures only with `enable_case_gmail`.
 
@@ -214,7 +214,7 @@ sequenceDiagram
 | 5–6 | Without a Calendar connection, or with Google down, the answer says so and the lists are empty. Otherwise it returns meetings under way or in the next 7 days, and meetings that ended in the last 48 hours and are not yet debriefed or dismissed. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/ClientAgendaService.java#toDebrief` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/memory/MeetingDebriefRepository.java` |
 | 7–14 | For each upcoming meeting the browser reads the client's notes, the Agent's reminder states, open cases and the last contact, and builds the brief: pinned facts, notes and promises due by the meeting day (at most 5), open cases, last contact. A meeting that ended shows a Debrief prompt that opens the main flow. | `frontend/src/components/memory/MeetingBrief.tsx#ClientBrief` · `frontend/src/lib/meetingBrief.ts#buildBrief` · `frontend/src/components/memory/MeetingBrief.tsx#DebriefPrompts` |
 
-### Notetaker with consent (preview)
+### Related flow: Notetaker with consent (preview)
 
 The AI notetaker is a preview: `enable_notetaker` is on by default, but it has not yet been tried in a real Google Meet call. It needs the Calendar connection from the flow above.
 
@@ -230,7 +230,7 @@ sequenceDiagram
   participant Tr as Amazon Transcribe streaming
   participant Audit as Audit (S0b)
 
-  Note over Agent,Case: preview, behind enable_notetaker<br>calls go through Edge (CloudFront → ALB) and S0a
+  Note over Agent,Case: preview<br>calls go through Edge (CloudFront → ALB) and S0a
   Agent->>Case: POST /api/v1/mailbox/client-memory/notetakers clientAgreed true
   Case->>Google: read the event again from the Agent's calendar
   alt no Meet link, more than one client, or over 15 min before start

@@ -7,7 +7,7 @@
         <mxCell id="title" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=28;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="&lt;b&gt;Scrooge Global Bank CRM — AWS solution view&lt;/b&gt;" vertex="1">
           <mxGeometry x="0" y="0" width="820" height="44" as="geometry" />
         </mxCell>
-        <mxCell id="subtitle" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=12;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="Today's system on &lt;b&gt;main&lt;/b&gt;, drawn from Terraform and the code. Dashed grey frames exist only when that Terraform switch is on (off by default, except the notetaker's)." vertex="1">
+        <mxCell id="subtitle" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=12;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="Today's system on &lt;b&gt;main&lt;/b&gt;, drawn from Terraform and the code, with the optional parts (Gmail and Calendar, the lake, the notetaker, the bank simulator) switched on." vertex="1">
           <mxGeometry x="2" y="46" width="820" height="32" as="geometry" />
         </mxCell>
         <mxCell id="agents" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=12;fontStyle=0;aspect=fixed;gradientColor=none;fillColor=#232F3D;strokeColor=none;dashed=0;pointerEvents=1;shape=mxgraph.aws4.users;labelBackgroundColor=none;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Agents" vertex="1">
@@ -79,11 +79,8 @@
         <mxCell id="s3_frontend" parent="region" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#7AA116;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="S3 · React app&lt;br&gt;private, read by CloudFront only" vertex="1">
           <mxGeometry x="742" y="42" width="40" height="40" as="geometry" />
         </mxCell>
-        <mxCell id="case_intake_switch" parent="region" style="rounded=1;arcSize=5;fillColor=none;strokeColor=#7D8998;strokeWidth=1.5;dashed=1;dashPattern=8 4;verticalAlign=bottom;align=left;spacingLeft=6;spacingBottom=1;fontSize=10;fontStyle=2;fontColor=#545B64;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="enable_case_gmail" vertex="1">
-          <mxGeometry x="966" y="26" width="190" height="76" as="geometry" />
-        </mxCell>
-        <mxCell id="case_intake" parent="case_intake_switch" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#E7157B;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.sqs;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="case-intake&lt;br&gt;SQS + DLQ" vertex="1">
-          <mxGeometry x="14" y="8" width="40" height="40" as="geometry" />
+        <mxCell id="case_intake" parent="region" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#E7157B;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.sqs;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="case-intake&lt;br&gt;SQS + DLQ" vertex="1">
+          <mxGeometry x="980" y="34" width="40" height="40" as="geometry" />
         </mxCell>
         <mxCell id="ecr" parent="region" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.ecr;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="Amazon ECR" vertex="1">
           <mxGeometry x="1306" y="42" width="40" height="40" as="geometry" />
@@ -181,26 +178,20 @@
         <mxCell id="one_off" parent="ecs" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;verticalLabelPosition=top;verticalAlign=bottom;align=center;labelPosition=center;" value="one-off jobs: provision,&lt;br&gt;migrations, seed, keys" vertex="1">
           <mxGeometry x="244" y="265" width="40" height="40" as="geometry" />
         </mxCell>
-        <mxCell id="ecs_lake" parent="ecs" style="rounded=1;arcSize=5;fillColor=none;strokeColor=#7D8998;strokeWidth=1.5;dashed=1;dashPattern=8 4;verticalAlign=bottom;align=left;spacingLeft=6;spacingBottom=1;fontSize=10;fontStyle=2;fontColor=#545B64;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="enable_lake" vertex="1">
-          <mxGeometry x="734" y="25" width="186" height="310" as="geometry" />
+        <mxCell id="lake_agent" parent="ecs" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;verticalLabelPosition=top;verticalAlign=bottom;align=center;labelPosition=center;" value="&lt;b&gt;lake-agent&lt;/b&gt;&lt;br&gt;Ask the Lake&lt;br&gt;2–4 tasks" vertex="1">
+          <mxGeometry x="803" y="75" width="48" height="48" as="geometry" />
         </mxCell>
-        <mxCell id="lake_agent" parent="ecs_lake" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;verticalLabelPosition=top;verticalAlign=bottom;align=center;labelPosition=center;" value="&lt;b&gt;lake-agent&lt;/b&gt;&lt;br&gt;Ask the Lake&lt;br&gt;2–4 tasks" vertex="1">
-          <mxGeometry x="69" y="50" width="48" height="48" as="geometry" />
+        <mxCell id="lake_export" parent="ecs" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;verticalLabelPosition=top;verticalAlign=bottom;align=center;labelPosition=center;" value="lake export&lt;br&gt;every 15 min" vertex="1">
+          <mxGeometry x="750" y="265" width="36" height="36" as="geometry" />
         </mxCell>
-        <mxCell id="lake_export" parent="ecs_lake" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;verticalLabelPosition=top;verticalAlign=bottom;align=center;labelPosition=center;" value="lake export&lt;br&gt;every 15 min" vertex="1">
-          <mxGeometry x="16" y="240" width="36" height="36" as="geometry" />
+        <mxCell id="lake_judge" parent="ecs" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;verticalLabelPosition=top;verticalAlign=bottom;align=center;labelPosition=center;" value="lake judge&lt;br&gt;02:00 daily" vertex="1">
+          <mxGeometry x="850" y="265" width="36" height="36" as="geometry" />
         </mxCell>
-        <mxCell id="lake_judge" parent="ecs_lake" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;verticalLabelPosition=top;verticalAlign=bottom;align=center;labelPosition=center;" value="lake judge&lt;br&gt;02:00 daily" vertex="1">
-          <mxGeometry x="116" y="240" width="36" height="36" as="geometry" />
+        <mxCell id="notetaker_transcription" parent="ecs" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;verticalLabelPosition=top;verticalAlign=bottom;align=center;labelPosition=center;" value="&lt;b&gt;notetaker-&lt;/b&gt;&lt;br&gt;&lt;b&gt;transcription&lt;/b&gt;&lt;br&gt;2–6 tasks" vertex="1">
+          <mxGeometry x="1044" y="75" width="48" height="48" as="geometry" />
         </mxCell>
-        <mxCell id="ecs_notetaker" parent="ecs" style="rounded=1;arcSize=5;fillColor=none;strokeColor=#7D8998;strokeWidth=1.5;dashed=1;dashPattern=8 4;verticalAlign=bottom;align=left;spacingLeft=6;spacingBottom=1;fontSize=10;fontStyle=2;fontColor=#545B64;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="enable_notetaker · on&lt;br&gt;by default · preview" vertex="1">
-          <mxGeometry x="930" y="25" width="188" height="310" as="geometry" />
-        </mxCell>
-        <mxCell id="notetaker_transcription" parent="ecs_notetaker" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.fargate;verticalLabelPosition=top;verticalAlign=bottom;align=center;labelPosition=center;" value="&lt;b&gt;notetaker-&lt;/b&gt;&lt;br&gt;&lt;b&gt;transcription&lt;/b&gt;&lt;br&gt;2–6 tasks" vertex="1">
-          <mxGeometry x="114" y="50" width="48" height="48" as="geometry" />
-        </mxCell>
-        <mxCell id="vexa" parent="ecs_notetaker" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.ec2;labelPosition=left;verticalLabelPosition=middle;align=right;verticalAlign=middle;spacingRight=6;" value="Vexa host: 1 EC2&lt;br&gt;instance, either AZ&lt;br&gt;image: Docker Hub" vertex="1">
-          <mxGeometry x="114" y="240" width="40" height="40" as="geometry" />
+        <mxCell id="vexa" parent="ecs" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.ec2;labelPosition=left;verticalLabelPosition=middle;align=right;verticalAlign=middle;spacingRight=6;" value="Vexa host: 1 EC2&lt;br&gt;instance, either AZ&lt;br&gt;image: Docker Hub" vertex="1">
+          <mxGeometry x="1044" y="265" width="40" height="40" as="geometry" />
         </mxCell>
         <mxCell id="aurora_writer" parent="data_a" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#C925D1;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.aurora;labelPosition=left;verticalLabelPosition=middle;align=right;verticalAlign=middle;spacingRight=6;" value="&lt;b&gt;Aurora PostgreSQL 17 · writer&lt;/b&gt;&lt;br&gt;one database per service · TLS verify-full&lt;br&gt;(Vexa's database: TLS, certificate not checked)" vertex="1">
           <mxGeometry x="508" y="30" width="48" height="48" as="geometry" />
@@ -238,20 +229,17 @@
         <mxCell id="document_readings" parent="documents_panel" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#E7157B;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.sqs;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="document-readings ·&lt;br&gt;client-onboarding-readings" vertex="1">
           <mxGeometry x="420" y="44" width="40" height="40" as="geometry" />
         </mxCell>
-        <mxCell id="lake_panel" parent="region" style="rounded=1;arcSize=5;fillColor=none;strokeColor=#7D8998;strokeWidth=1.5;dashed=1;dashPattern=8 4;verticalAlign=bottom;align=left;spacingLeft=6;spacingBottom=1;fontSize=10;fontStyle=2;fontColor=#545B64;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="enable_lake · Ask the Lake data" vertex="1">
-          <mxGeometry x="1240" y="730" width="570" height="170" as="geometry" />
+        <mxCell id="s3_tables" parent="region" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#7AA116;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="S3 Tables bucket&lt;br&gt;Iceberg, de-identified" vertex="1">
+          <mxGeometry x="1270" y="770" width="40" height="40" as="geometry" />
         </mxCell>
-        <mxCell id="s3_tables" parent="lake_panel" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#7AA116;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="S3 Tables bucket&lt;br&gt;Iceberg, de-identified" vertex="1">
-          <mxGeometry x="30" y="40" width="40" height="40" as="geometry" />
+        <mxCell id="glue" parent="region" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#8C4FFF;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.glue;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Glue catalog" vertex="1">
+          <mxGeometry x="1400" y="770" width="40" height="40" as="geometry" />
         </mxCell>
-        <mxCell id="glue" parent="lake_panel" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#8C4FFF;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.glue;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Glue catalog" vertex="1">
-          <mxGeometry x="160" y="40" width="40" height="40" as="geometry" />
+        <mxCell id="athena" parent="region" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#8C4FFF;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.athena;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Athena&lt;br&gt;workgroup" vertex="1">
+          <mxGeometry x="1530" y="770" width="40" height="40" as="geometry" />
         </mxCell>
-        <mxCell id="athena" parent="lake_panel" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#8C4FFF;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.athena;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="Athena&lt;br&gt;workgroup" vertex="1">
-          <mxGeometry x="290" y="40" width="40" height="40" as="geometry" />
-        </mxCell>
-        <mxCell id="lake_table" parent="lake_panel" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#C925D1;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.dynamodb;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="lake-agent table&lt;br&gt;answers · feedback" vertex="1">
-          <mxGeometry x="420" y="40" width="40" height="40" as="geometry" />
+        <mxCell id="lake_table" parent="region" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#C925D1;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.dynamodb;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="lake-agent table&lt;br&gt;answers · feedback" vertex="1">
+          <mxGeometry x="1660" y="770" width="40" height="40" as="geometry" />
         </mxCell>
         <mxCell id="core_banking" parent="region" style="rounded=1;arcSize=4;fillColor=#F4F4F4;strokeColor=#232F3D;strokeWidth=2;dashed=1;dashPattern=1 3;verticalAlign=top;align=left;spacingLeft=10;spacingTop=2;fontSize=12;fontStyle=1;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;align=right;spacingRight=10;" value="Outside the CRM boundary" vertex="1">
           <mxGeometry x="20" y="958" width="420" height="134" as="geometry" />
@@ -259,16 +247,13 @@
         <mxCell id="bank_files" parent="core_banking" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;fillColor=#7AA116;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="S3 bank-files&lt;br&gt;inbound/ → processing/ →&lt;br&gt;processed/ · failed/" vertex="1">
           <mxGeometry x="74" y="38" width="40" height="40" as="geometry" />
         </mxCell>
-        <mxCell id="core_banking_switch" parent="core_banking" style="rounded=1;arcSize=5;fillColor=none;strokeColor=#7D8998;strokeWidth=1.5;dashed=1;dashPattern=8 4;verticalAlign=bottom;align=left;spacingLeft=6;spacingBottom=1;fontSize=10;fontStyle=2;fontColor=#545B64;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="enable_transaction_simulator" vertex="1">
-          <mxGeometry x="210" y="22" width="200" height="108" as="geometry" />
-        </mxCell>
-        <mxCell id="simulator" parent="core_banking_switch" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;gradientColor=none;fillColor=#232F3D;strokeColor=none;dashed=0;pointerEvents=1;shape=mxgraph.aws4.corporate_data_center;labelBackgroundColor=none;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="core banking simulator: the bank's&lt;br&gt;system · Fargate task, every 15 min" vertex="1">
-          <mxGeometry x="80" y="18" width="36" height="36" as="geometry" />
+        <mxCell id="simulator" parent="core_banking" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;gradientColor=none;fillColor=#232F3D;strokeColor=none;dashed=0;pointerEvents=1;shape=mxgraph.aws4.corporate_data_center;labelBackgroundColor=none;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="core banking simulator: the bank's&lt;br&gt;system · Fargate task, every 15 min" vertex="1">
+          <mxGeometry x="290" y="40" width="36" height="36" as="geometry" />
         </mxCell>
         <mxCell id="schedules" parent="region" style="rounded=1;arcSize=3;fillColor=#FFFFFF;strokeColor=#ED7100;dashed=1;verticalAlign=top;align=left;spacingLeft=10;spacingRight=10;spacingTop=4;fontSize=13;fontStyle=1;fontColor=#D05C17;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;align=right;" value="Schedules · 10" vertex="1">
           <mxGeometry x="460" y="958" width="330" height="130" as="geometry" />
         </mxCell>
-        <mxCell id="scheduler" parent="schedules" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;gradientColor=none;fillColor=#E7157B;strokeColor=none;dashed=0;pointerEvents=1;shape=mxgraph.aws4.eventbridge_scheduler;labelBackgroundColor=none;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="transaction import · every 5 min&lt;br&gt;core banking files · every 15 min *&lt;br&gt;lake export · every 15 min *&lt;br&gt;lake judge · 02:00 daily *&lt;br&gt;&lt;i&gt;* only when its switch is on&lt;/i&gt;" vertex="1">
+        <mxCell id="scheduler" parent="schedules" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=10;fontStyle=0;aspect=fixed;gradientColor=none;fillColor=#E7157B;strokeColor=none;dashed=0;pointerEvents=1;shape=mxgraph.aws4.eventbridge_scheduler;labelBackgroundColor=none;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="transaction import · every 5 min&lt;br&gt;core banking files · every 15 min&lt;br&gt;lake export · every 15 min&lt;br&gt;lake judge · 02:00 daily" vertex="1">
           <mxGeometry x="44" y="38" width="40" height="40" as="geometry" />
         </mxCell>
         <mxCell id="audit_panel" parent="region" style="rounded=1;arcSize=3;fillColor=#FFFFFF;strokeColor=#E7157B;dashed=1;verticalAlign=top;align=left;spacingLeft=10;spacingRight=10;spacingTop=4;fontSize=13;fontStyle=1;fontColor=#B0125E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="Audit trail · erasure · email" vertex="1">
@@ -301,20 +286,14 @@
         <mxCell id="google" parent="1" style="rounded=1;arcSize=6;fillColor=#FFFFFF;strokeColor=#5A6B86;dashed=1;verticalAlign=top;fontSize=13;fontStyle=1;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="Google (staff accounts)" vertex="1">
           <mxGeometry x="2100" y="430" width="300" height="220" as="geometry" />
         </mxCell>
-        <mxCell id="google_gmail_switch" parent="google" style="rounded=1;arcSize=5;fillColor=none;strokeColor=#7D8998;strokeWidth=1.5;dashed=1;dashPattern=8 4;verticalAlign=bottom;align=left;spacingLeft=6;spacingBottom=1;fontSize=10;fontStyle=2;fontColor=#545B64;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="enable_case_gmail" vertex="1">
-          <mxGeometry x="10" y="32" width="280" height="106" as="geometry" />
+        <mxCell id="gmail" parent="google" style="shape=image;html=1;imageAspect=0;aspect=fixed;fontSize=12;fontColor=#232F3E;image=data:image/svg+xml,PHN2ZyBmaWxsPSIjRUE0MzM1IiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+R21haWw8L3RpdGxlPjxwYXRoIGQ9Ik0yNCA1LjQ1N3YxMy45MDljMCAuOTA0LS43MzIgMS42MzYtMS42MzYgMS42MzZoLTMuODE5VjExLjczTDEyIDE2LjY0bC02LjU0NS00LjkxdjkuMjczSDEuNjM2QTEuNjM2IDEuNjM2IDAgMCAxIDAgMTkuMzY2VjUuNDU3YzAtMi4wMjMgMi4zMDktMy4xNzggMy45MjctMS45NjRMNS40NTUgNC42NCAxMiA5LjU0OGw2LjU0NS00LjkxIDEuNTI4LTEuMTQ1QzIxLjY5IDIuMjggMjQgMy40MzQgMjQgNS40NTd6Ii8+PC9zdmc+;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="Gmail · case intake, replies" vertex="1">
+          <mxGeometry x="22" y="38" width="36" height="36" as="geometry" />
         </mxCell>
-        <mxCell id="gmail" parent="google_gmail_switch" style="shape=image;html=1;imageAspect=0;aspect=fixed;fontSize=12;fontColor=#232F3E;image=data:image/svg+xml,PHN2ZyBmaWxsPSIjRUE0MzM1IiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+R21haWw8L3RpdGxlPjxwYXRoIGQ9Ik0yNCA1LjQ1N3YxMy45MDljMCAuOTA0LS43MzIgMS42MzYtMS42MzYgMS42MzZoLTMuODE5VjExLjczTDEyIDE2LjY0bC02LjU0NS00LjkxdjkuMjczSDEuNjM2QTEuNjM2IDEuNjM2IDAgMCAxIDAgMTkuMzY2VjUuNDU3YzAtMi4wMjMgMi4zMDktMy4xNzggMy45MjctMS45NjRMNS40NTUgNC42NCAxMiA5LjU0OGw2LjU0NS00LjkxIDEuNTI4LTEuMTQ1QzIxLjY5IDIuMjggMjQgMy40MzQgMjQgNS40NTd6Ii8+PC9zdmc+;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="Gmail · case intake, replies" vertex="1">
-          <mxGeometry x="12" y="6" width="36" height="36" as="geometry" />
+        <mxCell id="calendar" parent="google" style="shape=image;html=1;imageAspect=0;aspect=fixed;fontSize=12;fontColor=#232F3E;image=data:image/svg+xml,PHN2ZyBmaWxsPSIjNDI4NUY0IiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+R29vZ2xlIENhbGVuZGFyPC90aXRsZT48cGF0aCBkPSJNMTguMzE2IDUuNjg0SDI0djEyLjYzMmgtNS42ODRWNS42ODR6TTUuNjg0IDI0aDEyLjYzMnYtNS42ODRINS42ODRWMjR6TTE4LjMxNiA1LjY4NFYwSDEuODk1QTEuODk0IDEuODk0IDAgMCAwIDAgMS44OTV2MTYuNDIxaDUuNjg0VjUuNjg0aDEyLjYzMnptLTcuMjA3IDYuMjV2LS4wNjVjLjI3Mi0uMTQ0LjUtLjM0OS42ODctLjYxN3MuMjc5LS41OTUuMjc5LS45ODJjMC0uMzc5LS4wOTktLjcyLS4zLTEuMDI1YTIuMDUgMi4wNSAwIDAgMC0uODMyLS43MTQgMi43MDMgMi43MDMgMCAwIDAtMS4xOTctLjI1N2MtLjYgMC0xLjA5NC4xNTYtMS40ODEuNDY3LS4zODYuMzExLS42NS42NzEtLjc5MyAxLjA3OGwxLjA4NS40NTJjLjA4Ni0uMjQ5LjIyNC0uNDYxLjQxMy0uNjMzLjE4OS0uMTcyLjQ0NS0uMjU3Ljc2Ny0uMjU3LjMzIDAgLjYwMi4wODguODE2LjI2NGEuODYuODYgMCAwIDEgLjMyMi43MDNjMCAuMzMtLjEyLjU4OS0uMzYuNzc4LS4yNC4xOS0uNTM1LjI4NC0uODg2LjI4NGgtLjU2N3YxLjA4NWguNjMzYy40MDcgMCAuNzQ4LjEwOSAxLjAyLjMyNy4yNzIuMjE4LjQwNy40OTkuNDA3Ljg0MyAwIC4zMzYtLjEyOS42MTQtLjM4Ny44MzJzLS41NjUuMzI3LS45MjQuMzI3Yy0uMzUxIDAtLjY1MS0uMTAzLS44OTctLjMxMS0uMjQ4LS4yMDgtLjQyMi0uNTAyLS41MjEtLjg4MWwtMS4wOTYuNDUyYy4xNzguNjE2LjUwNSAxLjA4Mi45NzcgMS40MDEuNDcyLjMxOS45ODQuNDc4IDEuNTM4LjQ3N2EyLjg0IDIuODQgMCAwIDAgMS4yOTMtLjI5MWMuMzgyLS4xOTMuNjg0LS40NTguOTAyLS43OTQuMjE4LS4zMzYuMzI3LS43Mi4zMjctMS4xNDkgMC0uNDI5LS4xMTUtLjc5Ny0uMzQ0LTEuMTA1YTIuMDY3IDIuMDY3IDAgMCAwLS44ODEtLjY4OXptMi4wOTMtMS45MzFsLjYwMi45MTNMMTUgMTAuMDQ1djUuNzQ0aDEuMTg3VjguNDQ2aC0uODI3bC0yLjE1OCAxLjU1N3pNMjIuMTA1IDBoLTMuMjg5djUuMTg0SDI0VjEuODk1QTEuODk0IDEuODk0IDAgMCAwIDIyLjEwNSAwem0tMy4yODkgMjMuNWw0LjY4NC00LjY4NGgtNC42ODRWMjMuNXpNMCAyMi4xMDVDMCAyMy4xNTIuODQ4IDI0IDEuODk1IDI0aDMuMjg5di01LjE4NEgwdjMuMjg5eiIvPjwvc3ZnPg==;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="Google Calendar · briefs" vertex="1">
+          <mxGeometry x="22" y="82" width="36" height="36" as="geometry" />
         </mxCell>
-        <mxCell id="calendar" parent="google_gmail_switch" style="shape=image;html=1;imageAspect=0;aspect=fixed;fontSize=12;fontColor=#232F3E;image=data:image/svg+xml,PHN2ZyBmaWxsPSIjNDI4NUY0IiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+R29vZ2xlIENhbGVuZGFyPC90aXRsZT48cGF0aCBkPSJNMTguMzE2IDUuNjg0SDI0djEyLjYzMmgtNS42ODRWNS42ODR6TTUuNjg0IDI0aDEyLjYzMnYtNS42ODRINS42ODRWMjR6TTE4LjMxNiA1LjY4NFYwSDEuODk1QTEuODk0IDEuODk0IDAgMCAwIDAgMS44OTV2MTYuNDIxaDUuNjg0VjUuNjg0aDEyLjYzMnptLTcuMjA3IDYuMjV2LS4wNjVjLjI3Mi0uMTQ0LjUtLjM0OS42ODctLjYxN3MuMjc5LS41OTUuMjc5LS45ODJjMC0uMzc5LS4wOTktLjcyLS4zLTEuMDI1YTIuMDUgMi4wNSAwIDAgMC0uODMyLS43MTQgMi43MDMgMi43MDMgMCAwIDAtMS4xOTctLjI1N2MtLjYgMC0xLjA5NC4xNTYtMS40ODEuNDY3LS4zODYuMzExLS42NS42NzEtLjc5MyAxLjA3OGwxLjA4NS40NTJjLjA4Ni0uMjQ5LjIyNC0uNDYxLjQxMy0uNjMzLjE4OS0uMTcyLjQ0NS0uMjU3Ljc2Ny0uMjU3LjMzIDAgLjYwMi4wODguODE2LjI2NGEuODYuODYgMCAwIDEgLjMyMi43MDNjMCAuMzMtLjEyLjU4OS0uMzYuNzc4LS4yNC4xOS0uNTM1LjI4NC0uODg2LjI4NGgtLjU2N3YxLjA4NWguNjMzYy40MDcgMCAuNzQ4LjEwOSAxLjAyLjMyNy4yNzIuMjE4LjQwNy40OTkuNDA3Ljg0MyAwIC4zMzYtLjEyOS42MTQtLjM4Ny44MzJzLS41NjUuMzI3LS45MjQuMzI3Yy0uMzUxIDAtLjY1MS0uMTAzLS44OTctLjMxMS0uMjQ4LS4yMDgtLjQyMi0uNTAyLS41MjEtLjg4MWwtMS4wOTYuNDUyYy4xNzguNjE2LjUwNSAxLjA4Mi45NzcgMS40MDEuNDcyLjMxOS45ODQuNDc4IDEuNTM4LjQ3N2EyLjg0IDIuODQgMCAwIDAgMS4yOTMtLjI5MWMuMzgyLS4xOTMuNjg0LS40NTguOTAyLS43OTQuMjE4LS4zMzYuMzI3LS43Mi4zMjctMS4xNDkgMC0uNDI5LS4xMTUtLjc5Ny0uMzQ0LTEuMTA1YTIuMDY3IDIuMDY3IDAgMCAwLS44ODEtLjY4OXptMi4wOTMtMS45MzFsLjYwMi45MTNMMTUgMTAuMDQ1djUuNzQ0aDEuMTg3VjguNDQ2aC0uODI3bC0yLjE1OCAxLjU1N3pNMjIuMTA1IDBoLTMuMjg5djUuMTg0SDI0VjEuODk1QTEuODk0IDEuODk0IDAgMCAwIDIyLjEwNSAwem0tMy4yODkgMjMuNWw0LjY4NC00LjY4NGgtNC42ODRWMjMuNXpNMCAyMi4xMDVDMCAyMy4xNTIuODQ4IDI0IDEuODk1IDI0aDMuMjg5di01LjE4NEgwdjMuMjg5eiIvPjwvc3ZnPg==;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="Google Calendar · briefs" vertex="1">
-          <mxGeometry x="12" y="50" width="36" height="36" as="geometry" />
-        </mxCell>
-        <mxCell id="google_meet_switch" parent="google" style="rounded=1;arcSize=5;fillColor=none;strokeColor=#7D8998;strokeWidth=1.5;dashed=1;dashPattern=8 4;verticalAlign=bottom;align=left;spacingLeft=6;spacingBottom=1;fontSize=10;fontStyle=2;fontColor=#545B64;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="enable_notetaker · on by default · preview" vertex="1">
-          <mxGeometry x="10" y="144" width="280" height="64" as="geometry" />
-        </mxCell>
-        <mxCell id="meet" parent="google_meet_switch" style="shape=image;html=1;imageAspect=0;aspect=fixed;fontSize=12;fontColor=#232F3E;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+PHJlY3QgeD0iNCIgeT0iMTIiIHdpZHRoPSIyOCIgaGVpZ2h0PSIyNCIgcng9IjQiIGZpbGw9IiMwMDgzMkQiLz48cGF0aCBkPSJNMzIgMjFsMTItOHYyMmwtMTItOHoiIGZpbGw9IiMwMEFDNDciLz48cmVjdCB4PSI0IiB5PSIxMiIgd2lkdGg9IjEwIiBoZWlnaHQ9IjEwIiBmaWxsPSIjMjY4NEZDIi8+PHJlY3QgeD0iNCIgeT0iMjYiIHdpZHRoPSIxMCIgaGVpZ2h0PSIxMCIgZmlsbD0iI0ZGQkEwMCIvPjwvc3ZnPg==;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="Google Meet · notetaker bot" vertex="1">
-          <mxGeometry x="12" y="4" width="36" height="36" as="geometry" />
+        <mxCell id="meet" parent="google" style="shape=image;html=1;imageAspect=0;aspect=fixed;fontSize=12;fontColor=#232F3E;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+PHJlY3QgeD0iNCIgeT0iMTIiIHdpZHRoPSIyOCIgaGVpZ2h0PSIyNCIgcng9IjQiIGZpbGw9IiMwMDgzMkQiLz48cGF0aCBkPSJNMzIgMjFsMTItOHYyMmwtMTItOHoiIGZpbGw9IiMwMEFDNDciLz48cmVjdCB4PSI0IiB5PSIxMiIgd2lkdGg9IjEwIiBoZWlnaHQ9IjEwIiBmaWxsPSIjMjY4NEZDIi8+PHJlY3QgeD0iNCIgeT0iMjYiIHdpZHRoPSIxMCIgaGVpZ2h0PSIxMCIgZmlsbD0iI0ZGQkEwMCIvPjwvc3ZnPg==;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="Google Meet · notetaker bot" vertex="1">
+          <mxGeometry x="22" y="148" width="36" height="36" as="geometry" />
         </mxCell>
         <mxCell id="security" parent="1" style="rounded=0;fillColor=#F2F2F2;strokeColor=#666666;verticalAlign=top;fontSize=16;fontStyle=1;fontColor=#000000;spacingTop=4;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="Security" vertex="1">
           <mxGeometry x="240" y="1500" width="700" height="170" as="geometry" />
@@ -409,35 +388,20 @@
         <mxCell id="legend_replication" parent="legend" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=11;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="replication" vertex="1">
           <mxGeometry x="88" y="128" width="205" height="20" as="geometry" />
         </mxCell>
-        <mxCell id="legend_gated_a" parent="legend" style="point;html=1;" value="" vertex="1">
-          <mxGeometry x="14" y="170" width="1" height="1" as="geometry" />
-        </mxCell>
-        <mxCell id="legend_gated_b" parent="legend" style="point;html=1;" value="" vertex="1">
-          <mxGeometry x="78" y="170" width="1" height="1" as="geometry" />
-        </mxCell>
-        <mxCell id="legend_gated" parent="legend" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=11;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="faded: only when a switch is on" vertex="1">
-          <mxGeometry x="88" y="160" width="205" height="20" as="geometry" />
-        </mxCell>
-        <mxCell id="legend_gate" parent="legend" style="rounded=1;arcSize=5;fillColor=none;strokeColor=#7D8998;strokeWidth=1.5;dashed=1;dashPattern=8 4;verticalAlign=bottom;align=left;spacingLeft=6;spacingBottom=1;fontSize=10;fontStyle=2;fontColor=#545B64;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="switch_name" vertex="1">
-          <mxGeometry x="12" y="192" width="74" height="36" as="geometry" />
-        </mxCell>
-        <mxCell id="legend_gate_text" parent="legend" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=11;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="exists only when that Terraform switch is on" vertex="1">
-          <mxGeometry x="94" y="192" width="200" height="32" as="geometry" />
-        </mxCell>
         <mxCell id="legend_boundary" parent="legend" style="rounded=1;arcSize=4;fillColor=#F4F4F4;strokeColor=#232F3D;strokeWidth=2;dashed=1;dashPattern=1 3;verticalAlign=top;align=left;spacingLeft=10;spacingTop=2;fontSize=12;fontStyle=1;fontColor=#232F3E;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;" value="" vertex="1">
-          <mxGeometry x="12" y="238" width="70" height="30" as="geometry" />
+          <mxGeometry x="12" y="170" width="70" height="30" as="geometry" />
         </mxCell>
         <mxCell id="legend_boundary_text" parent="legend" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=11;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="outside the CRM boundary" vertex="1">
-          <mxGeometry x="88" y="244" width="205" height="20" as="geometry" />
+          <mxGeometry x="88" y="176" width="205" height="20" as="geometry" />
         </mxCell>
         <mxCell id="legend_badge" parent="legend" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#00A4A6;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=13;" value="" vertex="1">
-          <mxGeometry x="14" y="280" width="22" height="22" as="geometry" />
+          <mxGeometry x="14" y="212" width="22" height="22" as="geometry" />
         </mxCell>
         <mxCell id="legend_badge_text" parent="legend" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=11;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="step in the numbered flow (9a = sub-step)" vertex="1">
-          <mxGeometry x="88" y="280" width="205" height="24" as="geometry" />
+          <mxGeometry x="88" y="212" width="205" height="24" as="geometry" />
         </mxCell>
         <mxCell id="legend_note" parent="legend" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="The notetaker is deployed by default but stays a preview until a real Google Meet call is tried. Backups stay in this region: the account allows no other." vertex="1">
-          <mxGeometry x="12" y="320" width="280" height="70" as="geometry" />
+          <mxGeometry x="12" y="252" width="280" height="70" as="geometry" />
         </mxCell>
         <mxCell id="e_agents" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.3;entryDx=0;entryDy=0;" value="" edge="1" source="agents" target="browser">
           <mxGeometry relative="1" as="geometry" />
@@ -595,14 +559,14 @@
         <mxCell id="e_google" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5227;entryDx=0;entryDy=0;" value="11 · HTTPS out via NAT" edge="1" source="igw" target="google">
           <mxGeometry relative="1" as="geometry" x="0.1" />
         </mxCell>
-        <mxCell id="e_lake" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;exitX=0.79;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.35;entryDx=0;entryDy=0;opacity=50;" value="lake data" edge="1" source="ecs_lake" target="lake_panel">
+        <mxCell id="e_lake" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;exitX=0.79;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.35;entryDx=0;entryDy=0;" value="lake data" edge="1" source="ecs_lake" target="lake_panel">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="1177" y="1100" />
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e_lake_audit" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;dashed=1;dashPattern=6 4;exitX=0.3;exitY=1;exitDx=0;exitDy=0;entryX=0.2;entryY=0;entryDx=0;entryDy=0;opacity=50;" value="" edge="1" source="ecs_lake" target="bus">
+        <mxCell id="e_lake_audit" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;dashed=1;dashPattern=6 4;exitX=0.3;exitY=1;exitDx=0;exitDy=0;entryX=0.2;entryY=0;entryDx=0;entryDy=0;" value="" edge="1" source="ecs_lake" target="bus">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e_erasure" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;dashed=1;dashPattern=6 4;exitX=0.8;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="client.erased" edge="1" source="bus" target="client_erasure">
@@ -633,7 +597,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e_simulator_files" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;dashed=1;dashPattern=6 4;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;opacity=50;" value="CSV" edge="1" source="simulator" target="bank_files">
+        <mxCell id="e_simulator_files" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;dashed=1;dashPattern=6 4;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" value="CSV" edge="1" source="simulator" target="bank_files">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e_ci1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="" edge="1" source="repo" target="ci">
@@ -667,9 +631,6 @@
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="legend_replication" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#8C4FFF;dashed=1;dashPattern=6 4;" value="" edge="1" source="legend_replication_a" target="legend_replication_b">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="legend_gated" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;opacity=50;" value="" edge="1" source="legend_gated_a" target="legend_gated_b">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
       </root>

@@ -8,18 +8,19 @@ Why AI: emails and documents are free text, and fixed rules sort and read them p
 
 ![D4 Smart Case Desk: AWS components and the numbered steps of the main flow](../diagrams/d4-smart-case-desk.png)
 
-The numbered steps in the picture match the main sequence diagram below, "From a client email to a sent reply".
+The numbered steps in the picture follow the main flow below, in three parts: steps 1 to 8 are "A client email becomes a case", steps 9 to 14 are "The attachment is read and checked" and steps 15 to 19 are "Draft and send the reply".
 
 ## Sequence diagrams
 
 Every API call first passes the shared token and authorization checks ([S0a](../solution-view.md#s0a-every-api-call)). Every audited change goes through the outbox and audit pipeline ([S0b](../solution-view.md#s0b-every-audited-change)). The diagrams below show those as notes.
 
-### From a client email to a sent reply
+### Main flow, part 1: A client email becomes a case
+
 
 Gmail and Calendar work only while `enable_case_gmail` is on. Without it the case service has no Google OAuth credentials, the `case-intake` queue does not exist, and the mailbox reports "not configured" (HTTP 503 on connect).
 
 ```mermaid
-%% id: f4-email-to-sent-reply
+%% id: f4-email-to-case
 sequenceDiagram
   autonumber
   actor A as Agent
@@ -28,9 +29,8 @@ sequenceDiagram
   participant CM as Client Management
   participant G as Google Gmail
   participant BR as Amazon Bedrock
-  participant S3 as S3 documents bucket
   participant Q as SQS queues
-  participant DR as Document reader Lambda
+
   A->>E: Fetch emails
   E->>CS: POST /api/v1/mailbox/fetch
   Note over CS: token + authorization check (S0a)<br>the 5-minute sync starts at step 4 for every Agent
@@ -46,20 +46,6 @@ sequenceDiagram
     Note over CS: keyword rules decide
   end
   Note over CS: open case, checklist, timeline<br>CASE_CREATED, CASE_CLASSIFIED to outbox (S0b)<br>keyword or low confidence: Agent confirms
-  CS->>S3: put attachment copied from Gmail
-  S3-)Q: ObjectCreated under cases/ to document-reads
-  Q-)DR: read request (batch of 1)
-  DR->>BR: read the document (Nova Pro)
-  DR-)Q: result to document-readings
-  CS->>Q: poll document-readings
-  Note over CS: requested change and fixed-rule checks stored
-  A->>CS: Draft reply (through Edge)
-  CS->>CM: profile, accounts, transactions
-  CS->>BR: write the draft (Nova Lite)
-  Note over CS: code checks outcome claims, masks long numbers,<br>adds warnings. Model off or records down: template<br>CASE_REPLY_DRAFTED to outbox (S0b)
-  A->>CS: send the edited reply
-  CS->>G: send in the client's thread
-  Note over CS: CASE_REPLY_SENT to outbox (S0b)
 ```
 
 | Step | What happens | Code |
@@ -72,19 +58,67 @@ sequenceDiagram
 | 6 | Every case service task long-polls the queue (20 s) and hands each message to the intake worker. A message that fails is delivered again, and after 5 tries it goes to the dead-letter queue, which raises an alarm. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/gmail/MailIntakeScheduler.java#poll` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/gmail/MailIntakeScheduler.java#take` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/mailbox/MailIntakeWorker.java#process` · `terraform/environments/dev/case-intake.tf#aws_cloudwatch_metric_alarm` |
 | 7 | The worker reads the email. It skips one already imported and calendar invitations. A reply in an open case's thread from that case's client is added to the case (`CASE_CLIENT_REPLIED`). Mail from anyone who is not one of the Agent's clients is left alone. The same email delivered twice is still one case. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/gmail/GmailRestAdapter.java#message` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/mailbox/MailIntakeWorker.java#process` |
 | 8 | A new client email is classified through the Bedrock Converse API. The prompt treats the email as untrusted data. The answer must be one JSON object with a known category and a confidence from 0 to 1. An unusable answer is asked for once more. If the model is off, fails or answers badly twice, keyword rules decide. Keyword answers, and answers below confidence 0.6, are marked for the Agent to confirm. The case is then opened with its email, attachments, checklist and timeline in one transaction, with `CASE_CREATED` and `CASE_CLASSIFIED` in the audit outbox. The Agent confirms a marked category later (`CASE_CATEGORY_CONFIRMED`). | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/classification/RequestClassifier.java#classify` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/classification/KeywordClassifier.java#classify` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/classification/BedrockLanguageModelAdapter.java#complete` · `terraform/environments/dev/variables.tf#case_classification_model_id` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/CaseService.java#openFromEmail` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/CaseService.java#confirmCategory` |
+
+### Main flow, part 2: The attachment is read and checked
+
+```mermaid
+%% id: f4-attachment-read
+sequenceDiagram
+  autonumber 9
+  participant CS as Case service
+  participant BR as Amazon Bedrock
+  participant S3 as S3 documents bucket
+  participant Q as SQS queues
+  participant DR as Document reader Lambda
+
+  CS->>S3: put attachment copied from Gmail
+  S3-)Q: ObjectCreated under cases/ to document-reads
+  Q-)DR: read request (batch of 1)
+  DR->>BR: read the document (Nova Pro)
+  DR-)Q: result to document-readings
+  CS->>Q: poll document-readings
+  Note over CS: requested change and fixed-rule checks stored
+```
+
+| Step | What happens | Code |
+|---|---|---|
 | 9 | Each PDF or image attachment is copied from Gmail into the documents bucket under `cases/<case id>/<attachment id>`. This is best effort: a file that cannot be stored never fails the message. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/documents/DocumentReadingService.java#read` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/documents/AwsDocumentPipelineAdapter.java#store` |
 | 10 | S3 sends an object-created event for the `cases/` prefix to the `document-reads` queue. | `terraform/environments/dev/documents.tf#aws_s3_bucket_notification` · `terraform/environments/dev/documents.tf#aws_sqs_queue_policy` |
 | 11 | SQS triggers the document reader Lambda one message at a time, at most 5 at once. | `terraform/environments/dev/documents.tf#aws_lambda_event_source_mapping` · `lambdas/document-reader/reader/handler.py#process` |
 | 12 | The Lambda sends the file to Nova Pro and checks the answer in code. | `lambdas/document-reader/reader/handler.py#read_file` · `lambdas/document-reader/reader/extract.py#read` · `terraform/environments/dev/documents.tf#document_model_id` |
 | 13 | The result, keyed by the file's S3 key, goes to the `document-readings` queue. | `lambdas/document-reader/reader/handler.py#process` · `terraform/environments/dev/documents.tf#document_queue` |
 | 14 | A poller on every case service task long-polls the readings queue. It adds the change the client asked for and runs the fixed-rule checks, then deletes the message. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/documents/ReadingsPoller.java#poll` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/documents/DocumentReadingService.java#apply` |
+
+### Main flow, part 3: Draft and send the reply
+
+```mermaid
+%% id: f4-draft-and-send
+sequenceDiagram
+  autonumber 15
+  actor A as Agent
+  participant CS as Case service
+  participant CM as Client Management
+  participant G as Google Gmail
+  participant BR as Amazon Bedrock
+
+  A->>CS: Draft reply (through Edge)
+  CS->>CM: profile, accounts, transactions
+  CS->>BR: write the draft (Nova Lite)
+  Note over CS: code checks outcome claims, masks long numbers,<br>adds warnings. Model off or records down: template<br>CASE_REPLY_DRAFTED to outbox (S0b)
+  A->>CS: send the edited reply
+  CS->>G: send in the client's thread
+  Note over CS: CASE_REPLY_SENT to outbox (S0b)
+```
+
+| Step | What happens | Code |
+|---|---|---|
 | 15 | On the case page the Agent presses Draft reply. | `frontend/src/components/cases/CaseWorkspace.tsx#draftReply` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/CaseController.java#replyDraft` |
 | 16 | The case service loads the client's profile, accounts and the last 90 days of transactions from Client Management with the Agent's token. Rule-based findings match amounts the client mentioned. Checked meeting notes from Client Memory (Feature 5) add the client's own words. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/context/CaseContextService.java#contextFor` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/crm/RestClientRecordsAdapter.java#load` |
 | 17 | The same Nova Lite model writes the draft from the case facts. If the draft says a change was made or an outcome is settled, it is asked for once more without the claim, and then the template is used instead. Code then cuts text after the sign-off, masks long numbers and NRICs, and adds warnings for refunds, numbered steps, case numbers and "we can see a charge" when no finding matched. If the model is off or Client Management is down, the template writes the draft. Nothing is sent. `CASE_REPLY_DRAFTED` records the draft's source, with no text. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/drafting/ReplyDraftService.java#draft` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/drafting/ReplyWriter.java#check` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/drafting/ReplyWriter.java#claimedOutcome` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/CaseService.java#recordDraft` |
 | 18 | The Agent edits the text and sends it. | `frontend/src/components/cases/CaseWorkspace.tsx#sendReply` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/CaseController.java#reply` |
 | 19 | The reply goes from the Agent's own Gmail, threaded under the client's last email. It is recorded on the case (`CASE_REPLY_SENT`) only after Gmail accepts it. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/mailbox/CaseMailService.java#reply` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/gmail/GmailRestAdapter.java#send` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/CaseService.java#recordReply` |
 
-### Attachment to reading and checks
+### Related flow: Attachment reading in detail
 
 ```mermaid
 %% id: f4-attachment-reading-checks
@@ -157,52 +191,7 @@ sequenceDiagram
 | 16 | The checks run again against the client's name in Client Management and the amounts the client wrote. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/documents/DocumentCheckService.java#forCase` |
 | 17 | Each attachment comes back with its reading, the checklist item it is evidence for, and each check's outcome and evidence. The Agent still marks the checklist item. A check never decides that a document is genuine. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/CaseController.java#updateRequirement` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/CaseService.java#updateRequirement` |
 
-### AI drafts priority rules, the Agent saves them
-
-```mermaid
-%% id: f4-priority-rules
-sequenceDiagram
-  autonumber
-  actor A as Agent
-  participant E as Edge (CloudFront → ALB)
-  participant CS as Case service
-  participant BR as Amazon Bedrock
-  participant DB as Case database (Aurora)
-  A->>E: describe the order in own words
-  E->>CS: POST /api/v1/cases/priority-rules/draft
-  Note over CS: token + authorization check (S0a)<br>on-screen rules validated, else saved rules used
-  alt model off
-    CS-->>A: 400, add rules by hand
-  else model on
-    CS->>BR: write rules in the fixed format (Nova Lite)
-    Note over CS: parse and PriorityRules.validate<br>unusable: asked once more, then 400
-    CS-->>A: draft rules and notes, nothing saved
-  end
-  A->>CS: PUT /api/v1/cases/priority-rules (edited rules)
-  CS->>DB: validate, save the Agent's rule set
-  CS-->>A: saved rules
-  Note over CS: not audited today
-  A->>CS: GET /api/v1/cases
-  CS->>DB: open cases, latest messages, flags
-  Note over CS: PriorityRules.rank in code, the model never ranks
-  CS-->>A: cases in priority order
-```
-
-| Step | What happens | Code |
-|---|---|---|
-| 1 | On the priority rules page the Agent writes how cases should be ordered, for example "stolen cards first". | `frontend/src/pages/PriorityRulesPage.tsx#PriorityRulesPage` |
-| 2 | The case service validates the rules on screen and falls back to the saved rules if they are invalid. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/PriorityRuleController.java#draft` |
-| 3 | With the model off, drafting is refused and the Agent adds rules by hand. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/priority/PriorityRuleDrafter.java#draft` |
-| 4 | Nova Lite writes rules in the fixed JSON format (temperature 0). Code parses and validates them, leaves out rules with no condition, and asks once more if the answer is unusable. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/priority/PriorityRuleDrafter.java#parse` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/priority/PriorityRules.java#validate` |
-| 5 | The draft and the model's notes go back to the Agent. Nothing is saved. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/priority/PriorityRuleDrafter.java#draft` |
-| 6 | The Agent edits the rules and saves them. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/PriorityRuleController.java#save` |
-| 7 | The rules are validated again and stored as the Agent's own rule set. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/priority/PriorityService.java#save` |
-| 8 | The saved rules come back. Saving is not audited today. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/priority/PriorityService.java#rulesFor` |
-| 9 | The case list is requested. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/CaseController.java#list` |
-| 10 | Each open case is ranked in code from its facts: the latest message, flags and time. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/CaseService.java#ranks` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/priority/PriorityRules.java#rank` |
-| 11 | Cases come back in priority order. Cases that match no rule come last. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/CaseService.java#sortKey` |
-
-### Repeat merge, suggested then confirmed
+### Alternative flow: Repeat merge, suggested then confirmed
 
 ```mermaid
 %% id: f4-repeat-merge
@@ -247,55 +236,6 @@ sequenceDiagram
 | 10 | The dismissal is stored, so the pair is not suggested again. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/CaseService.java#notARepeat` |
 | 11 | It is recorded as `CASE_EDITED`. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/AuditOutbox.java#AuditOutbox` |
 | 12 | The case comes back without the suggestion. Later mail in a merged case's thread follows the merge chain to the open case. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/CaseService.java#openCaseInThread` |
-
-### Case completed, profile update and check-in
-
-```mermaid
-%% id: f4-complete-profile-check-in
-sequenceDiagram
-  autonumber
-  actor A as Agent
-  participant E as Edge (CloudFront → ALB)
-  participant CS as Case service
-  participant CM as Client Management
-  participant EO as Engagement & Outreach
-  participant AU as Audit (S0b)
-  A->>E: Complete, with the confirmed profile changes
-  E->>CS: POST /api/v1/cases/{caseNumber}/status (COMPLETED)
-  Note over CS: token + authorization check (S0a)<br>personal details change in APPROVED only
-  CS->>CM: GET the client's profile (Agent's token)
-  CS->>CM: PUT the merged profile with recordVersion
-  alt Client Management refuses or is down
-    CM-->>CS: error
-    CS-->>A: 403, 409, 422 or 502, case stays APPROVED
-  else written
-    CM-->>CS: updated (CLIENT_UPDATED in its own audit)
-    CS-)AU: CASE_STATUS_CHANGED to outbox
-    CS-->>A: case COMPLETED
-  end
-  Note over A: later, on the Follow-ups board
-  A->>CS: GET /api/v1/cases/by-client
-  CS-->>A: open cases, cases completed in the last 30 days
-  A->>EO: any DO_NOT_CONTACT attempt for this client
-  EO-->>A: yes or no
-  Note over A: check-in 3 days after completion,<br>left out for a client who asked not to be contacted
-```
-
-| Step | What happens | Code |
-|---|---|---|
-| 1 | The Agent completes an approved personal-details case with the changes they confirmed. A case can be approved only when every checklist item is received or not applicable. Other categories complete as a plain status change. | `frontend/src/pages/CaseWorkPage.tsx#moveTo` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/CaseService.java#changeStatus` |
-| 2 | The status route sends a completion with profile changes to the profile update. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/CaseController.java#changeStatus` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/context/ClientProfileUpdateService.java#complete` |
-| 3 | The case service reads the current profile from Client Management with the Agent's own token, marked as user-initiated. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/crm/RestClientProfileAdapter.java#apply` |
-| 4 | It writes the merged profile with the record version it read, so a concurrent edit is refused rather than overwritten. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/crm/RestClientProfileAdapter.java#merged` |
-| 5 | Client Management refuses the write or cannot be reached. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/infrastructure/crm/RestClientProfileAdapter.java#failure` |
-| 6 | The case stays APPROVED and nothing changed on the client. Pressing Complete again writes the same values again. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/error/GlobalExceptionHandler.java#handleProfileUpdate` |
-| 7 | Client Management records its own `CLIENT_UPDATED` audit event. | `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/infrastructure/eventbridge/CanonicalAuditPublisher.java#"CLIENT_UPDATED"` |
-| 8 | Only after the write does the case move to COMPLETED, with the changed fields in the timeline note. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/CaseService.java#changeStatus` |
-| 9 | The completed case comes back. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/context/ClientProfileUpdateService.java#complete` |
-| 10 | The Follow-ups board asks for the Agent's cases by client. | `frontend/src/components/followUps/useFollowUps.ts#useFollowUps` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/api/CaseController.java#byClient` |
-| 11 | Open cases and cases completed in the last 30 days come back. A case completed by the client's previous Agent is marked as handed over. | `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/CaseService.java#clientCases` · `services/client-request-case-management/src/main/java/com/scrooge/crm/clientrequest/domain/CaseService.java#RECENTLY_COMPLETED` |
-| 12 | For each client with a check-in, the browser asks Engagement & Outreach whether the client asked not to be contacted. | `frontend/src/api/outreach.ts#attempts` |
-| 13 | The check-in is due 3 days after completion. It is left out for a client who asked not to be contacted. | `frontend/src/lib/reminders.ts#fromFixedCase` · `frontend/src/lib/reminders.ts#CHECK_IN_AFTER_FIX_DAYS` |
 
 ## Audit actions
 

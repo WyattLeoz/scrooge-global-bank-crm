@@ -51,26 +51,20 @@ class SolutionViewTest(unittest.TestCase):
         for gate in gates:
             self.assertRegex(variables, rf'variable "{gate}"')
 
-    def test_gated_frames_are_dashed_and_named_after_their_switch(self):
+    def test_switches_are_not_drawn(self):
         model = today()
         frames = [item for item in model.items if isinstance(item, Group) and item.gate]
         self.assertTrue(frames)
-        for frame in frames:
-            self.assertEqual(frame.kind, "gate")
-            self.assertIn(frame.gate, frame.label)
         root = ET.fromstring(to_drawio(model))
-        styles = {cell.get("id"): cell.get("style") for cell in root.iter("mxCell")}
+        cells = {cell.get("id"): cell for cell in root.iter("mxCell")}
         for frame in frames:
-            self.assertIn("dashed=1", styles[frame.id])
-
-    def test_arrows_to_switched_off_parts_are_faded(self):
-        model = today()
-        by_id = model.by_id()
-        root = ET.fromstring(to_drawio(model))
-        styles = {cell.get("id"): cell.get("style") for cell in root.iter("mxCell")}
+            self.assertNotIn(frame.id, cells)
+        for item in model.items:
+            if item.id in cells:
+                self.assertIn(cells[item.id].get("parent"), cells.keys() | {"1"})
         for edge in model.edges:
-            gated = edge.gate or effective_gate(by_id[edge.source], by_id) or effective_gate(by_id[edge.target], by_id)
-            self.assertEqual("opacity=50" in styles[edge.id], bool(gated), edge.id)
+            self.assertNotIn("opacity=50", cells[edge.id].get("style"))
+        self.assertNotIn("dashed grey", to_drawio(model))
 
     def test_known_switches_gate_what_terraform_gates(self):
         by_id = today().by_id()

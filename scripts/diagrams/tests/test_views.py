@@ -108,7 +108,7 @@ class ViewsTest(unittest.TestCase):
             with self.subTest(view=canvas.name):
                 page = FEATURES / canvas.page
                 self.assertTrue(page.exists(), page)
-                self.assertEqual(canvas.step_count, mermaid_messages(page, canvas.sequence))
+                self.assertEqual(canvas.step_count, sum(mermaid_messages(page, name) for name in canvas.sequences))
                 on_arrows = set().union(*(step_numbers(edge.label) for edge in canvas.edges))
                 self.assertLessEqual(on_arrows, set(range(1, canvas.step_count + 1)))
                 missing = set(range(1, canvas.step_count + 1)) - on_arrows

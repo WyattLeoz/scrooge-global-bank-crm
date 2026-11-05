@@ -6,7 +6,7 @@ The bank needs to control who can use the CRM, with which role, and to prove lat
 
 ![D1 User Management: AWS components and the numbered steps of the main flow](../diagrams/d1-user-management.png)
 
-The numbered steps in the picture follow the main sequence diagram below, "Invite a user, then their first sign-in with MFA".
+The numbered steps in the picture follow the main flow below, in two parts: steps 1 to 6 are "Invite a user and send the email" and steps 7 to 16 are "First sign-in with MFA, then the first session".
 
 ## Sequence diagrams
 
@@ -14,10 +14,10 @@ Every API call first passes the shared token and authorization checks ([S0a](../
 
 User Management is both the owner of the check in S0a and a caller of it: its own `/api/**` routes run the same check in process, in `CurrentStateAuthorizationFilter`, before any controller. The frontend talks to Cognito's user-pool API directly from the browser (`USER_PASSWORD_AUTH`); it never sends a password to a CRM service, except the new password on the reset-completion route.
 
-### Invite a user, then their first sign-in with MFA
+### Main flow, part 1: Invite a user and send the email
 
 ```mermaid
-%% id: f1-invite-first-sign-in
+%% id: f1-invite-send-email
 sequenceDiagram
   autonumber
   actor Admin as Admin or Root Admin
@@ -26,7 +26,6 @@ sequenceDiagram
   participant Edge as Edge (CloudFront → ALB)
   participant UM as User Management
   participant Cognito as Cognito user pool
-  participant PT as Pre-token Lambda
   participant Audit as Audit (S0b)
 
   Admin->>FE: Invite user (name, email, role)
@@ -37,6 +36,30 @@ sequenceDiagram
   Note over UM: One transaction: PENDING user, email reservation,<br>CREATE_USER command and audit row. Replies 202.
   UM->>Cognito: AdminCreateUser (identity dispatcher, every 5 s)
   Cognito-)Staff: Invitation email with temporary password
+```
+
+| Step | What happens | Code |
+|---|---|---|
+| 1 | An Admin (for an Agent) or the Root Admin (for an Admin) fills in the invite form. | `frontend/src/pages/team/InviteUserPage.tsx#InviteUserPage` |
+| 2 | The app posts the new user with a fresh `Idempotency-Key`. | `frontend/src/api/userManagement.ts#inviteUser` |
+| 3 | CloudFront sends `/api/*` to the internal load balancer, whose `/api/v1/users*` rule forwards to User Management. | `terraform/modules/api-edge/main.tf#aws_cloudfront_distribution` · `terraform/modules/internal-alb/main.tf#aws_lb_listener_rule` · `terraform/environments/dev/services.tf` |
+| 4 | After the S0a check, the service re-checks the permission under a row lock, refuses a taken email, then writes the PENDING user, the email reservation, the `CREATE_USER` identity command and the `USER_CREATED` audit row in one transaction. It replies `202 Accepted`. A repeated key returns the first command and creates nothing. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/UserController.java#create` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/user/UserInvitationService.java#create` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/authorization/MutationAuthorizationService.java#authorizeCreation` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/audit/AuditAppendService.java#append` |
+| 5 | The identity dispatcher claims the command after the commit and calls `AdminCreateUser`, with the CRM user ID as the Cognito username and the email as a verified alias. It stores the returned Cognito subject. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/dispatch/IdentityCommandDispatchScheduler.java#dispatchPending` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/identity/IdentityCommandDispatchService.java#dispatchBatch` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/cognito/CognitoIdentityProviderAdapter.java#createUser` |
+| 6 | Cognito itself emails the invitation and the temporary password, using the pool's invite template. The pool has no SES configuration, so this is Cognito's default sender, not SES. | `terraform/modules/cognito/main.tf#aws_cognito_user_pool` |
+
+### Main flow, part 2: First sign-in with MFA, then the first session
+
+```mermaid
+%% id: f1-first-sign-in
+sequenceDiagram
+  autonumber 7
+  actor Staff as New staff member
+  participant FE as CRM web app
+  participant UM as User Management
+  participant Cognito as Cognito user pool
+  participant PT as Pre-token Lambda
+  participant Audit as Audit (S0b)
+
   Note over Staff,FE: Staff enters email and temporary password
   FE->>Cognito: InitiateAuth USER_PASSWORD_AUTH
   Cognito-->>FE: NEW_PASSWORD_REQUIRED, then MFA_SETUP
@@ -54,12 +77,6 @@ sequenceDiagram
 
 | Step | What happens | Code |
 |---|---|---|
-| 1 | An Admin (for an Agent) or the Root Admin (for an Admin) fills in the invite form. | `frontend/src/pages/team/InviteUserPage.tsx#InviteUserPage` |
-| 2 | The app posts the new user with a fresh `Idempotency-Key`. | `frontend/src/api/userManagement.ts#inviteUser` |
-| 3 | CloudFront sends `/api/*` to the internal load balancer, whose `/api/v1/users*` rule forwards to User Management. | `terraform/modules/api-edge/main.tf#aws_cloudfront_distribution` · `terraform/modules/internal-alb/main.tf#aws_lb_listener_rule` · `terraform/environments/dev/services.tf` |
-| 4 | After the S0a check, the service re-checks the permission under a row lock, refuses a taken email, then writes the PENDING user, the email reservation, the `CREATE_USER` identity command and the `USER_CREATED` audit row in one transaction. It replies `202 Accepted`. A repeated key returns the first command and creates nothing. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/UserController.java#create` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/user/UserInvitationService.java#create` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/authorization/MutationAuthorizationService.java#authorizeCreation` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/audit/AuditAppendService.java#append` |
-| 5 | The identity dispatcher claims the command after the commit and calls `AdminCreateUser`, with the CRM user ID as the Cognito username and the email as a verified alias. It stores the returned Cognito subject. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/dispatch/IdentityCommandDispatchScheduler.java#dispatchPending` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/identity/IdentityCommandDispatchService.java#dispatchBatch` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/cognito/CognitoIdentityProviderAdapter.java#createUser` |
-| 6 | Cognito itself emails the invitation and the temporary password, using the pool's invite template. The pool has no SES configuration, so this is Cognito's default sender, not SES. | `terraform/modules/cognito/main.tf#aws_cognito_user_pool` |
 | 7 | The staff member signs in on the login page. The browser calls Cognito directly with `USER_PASSWORD_AUTH`. | `frontend/src/pages/auth/LoginPage.tsx#onSubmit` · `frontend/src/auth/cognito.ts#signIn` |
 | 8 | Cognito asks for a new password. After `RespondToAuthChallenge`, MFA is required (`mfa_configuration = "ON"`), so it asks for `MFA_SETUP`; the app gets a TOTP secret from `AssociateSoftwareToken` and checks the first code with `VerifySoftwareToken`. | `frontend/src/auth/cognito.ts#setNewPassword` · `frontend/src/auth/cognito.ts#verifyMfaSetup` · `terraform/modules/cognito/main.tf#aws_cognito_user_pool` |
 | 9 | The app completes the `MFA_SETUP` challenge, then switches the authenticator on with `SetUserMFAPreference`. | `frontend/src/auth/cognito.ts#verifyMfaSetup` |
@@ -71,7 +88,7 @@ sequenceDiagram
 | 15 | The next protected call opens the CRM session. On a later sign-in this is the app's own `GET /api/v1/me`; on the first sign-in it is whichever API call the first page makes. | `frontend/src/auth/passwordSession.tsx#completeSignIn` · `frontend/src/api/userManagement.ts#me` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/CurrentUserController.java#get` · `terraform/modules/internal-alb/main.tf#aws_lb_listener_rule` |
 | 16 | The entry check finds no session for the token's `origin_jti`, locks the user, checks the account is ACTIVE and not mid credential change, and creates the session with `LOGIN_SUCCEEDED` in one transaction. The audit key is per session, so concurrent first requests log in once. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/security/CurrentStateAuthorizationFilter.java#doFilterInternal` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/authorization/AuthorizationCheckService.java#establishSession` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/session/SessionLifecycleService.java#establish` |
 
-### Disable and delete a user
+### Alternative flow: Disable and delete a user
 
 ```mermaid
 %% id: f1-disable-delete-user
@@ -114,7 +131,7 @@ sequenceDiagram
 
 Enable (`POST /api/v1/users/{id}/enable`) is the reverse for a DISABLED user: it queues `ENABLE_USER` and audits `USER_ENABLED`, but revives no session, so the user must sign in again with password and TOTP (`services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/user/UserLifecycleService.java#enable`). The dispatcher skips an enable whose user is no longer ACTIVE, so a deleted user is never re-enabled in Cognito.
 
-### Password reset
+### Alternative flow: Password reset
 
 ```mermaid
 %% id: f1-password-reset
@@ -192,7 +209,7 @@ sequenceDiagram
 | 23 | A rejected password clears the transition and answers 400. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/Problem.java#PASSWORD_POLICY_REJECTED` |
 | 24 | A Cognito failure answers 503. The transition stays until a later attempt or the reconciliation command clears it. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/Problem.java#IDENTITY_PROVIDER_UNAVAILABLE` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/credential/CredentialTransitionReconciliationService.java#reconcile` |
 
-### Promote an Agent, with client handover
+### Alternative flow: Promote an Agent, with client handover
 
 Only the Root Admin promotes, and only an ACTIVE Agent. The Agent's clients must first move to another Agent, because an Admin owns no clients. User Management and Client Management forward the Root Admin's own token to each other for this handover.
 
@@ -269,59 +286,7 @@ Cancel (`DELETE /api/v1/users/{id}/promotion-transitions/{tid}`) lifts the block
 
 Dev configuration gap: the handover's base URL comes from `CLIENT_MANAGEMENT_BASE_URL` (`services/user-management/src/main/resources/application.yml`), and `terraform/environments/dev/services.tf` does not set it for User Management. It falls back to `http://localhost:8080`, which inside the task is User Management itself, so steps 4, 13 and 18 cannot reach Client Management on dev and the handover answers 503.
 
-### Logout and session end
-
-```mermaid
-%% id: f1-logout-session-end
-sequenceDiagram
-  autonumber
-  actor Staff as Staff member
-  participant FE as CRM web app
-  participant UM as User Management
-  participant DB as Aurora (user_management)
-  participant Rec as Session-end recorder (in UM)
-  participant Audit as Audit (S0b)
-
-  Note over FE,UM: Calls pass Edge (CloudFront → ALB)
-  alt Staff signs out
-    Staff->>FE: Sign out
-    FE->>UM: POST /api/v1/me/logout + Idempotency-Key
-    Note over UM: Exempt from the entry filter. The service runs<br>the S0a check itself, with no activity
-    UM->>DB: Terminate this session
-    UM-)Audit: LOGOUT_SUCCEEDED
-    UM-->>FE: 204
-    FE->>FE: Drop tokens from sessionStorage
-  else Tab closed or navigated away
-    FE-)UM: pagehide: POST /api/v1/me/session/page-hidden (keepalive)
-    UM->>DB: Set page_hidden_at on a still-valid session
-    UM-->>FE: 204, always
-    Note over UM,DB: Ends nothing. Any later request on the<br>session clears the mark, so a reload is not a close.
-  end
-  loop Every 60 s on every task
-    Rec->>DB: Claim sessions past 30 min idle or 8 h total (SKIP LOCKED)
-    Rec-)Audit: SESSION_ENDED: PAGE_CLOSED, INACTIVITY_TIMEOUT or ABSOLUTE_TIMEOUT
-  end
-  FE->>UM: Any request after a deadline
-  UM-->>FE: 401, the app signs out locally
-```
-
-| Step | What happens | Code |
-|---|---|---|
-| 1 | The staff member clicks Sign out. | `frontend/src/components/layout/AppShell.tsx#handleSignOut` |
-| 2 | The app posts the logout with an `Idempotency-Key`. | `frontend/src/auth/passwordSession.tsx#signOut` · `frontend/src/api/userManagement.ts#logout` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/CurrentUserController.java#logout` |
-| 3 | The service runs the check without counting activity (a first-request logout first establishes the session), confirms the session is the caller's, and terminates it. A repeat for an already-ended session is accepted. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/session/LogoutService.java#logout` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/authorization/MutationAuthorizationService.java#authorizeOwnLogout` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/session/SessionLifecycleService.java#terminate` |
-| 4 | `LOGOUT_SUCCEEDED` is audited in the same transaction, keyed per session, so it happens once. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/session/LogoutService.java#logout` |
-| 5 | The service answers 204. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/CurrentUserController.java#logout` |
-| 6 | The app removes its tokens and cached data. It does not call Cognito to revoke the refresh token; the terminated CRM session is what stops access, since a refreshed token keeps the same `origin_jti`. | `frontend/src/auth/passwordSession.tsx#clearLocal` |
-| 7 | On `pagehide` (not a back/forward-cache hide) the app sends a `keepalive` fetch with the bearer token. This runs on main: the password-flow session provider registers it while signed in. | `frontend/src/auth/pageHide.ts#watchPageHide` · `frontend/src/auth/passwordSession.tsx#SessionProvider` |
-| 8 | The service marks the session only if it is still valid for this token. The route is exempt from the entry check, so it can neither create nor extend a session. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/CurrentUserController.java#pageHidden` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/session/PageHiddenService.java#markPageHidden` |
-| 9 | The answer is 204 whatever happened, because the page is gone. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/api/CurrentUserController.java#pageHidden` |
-| 10 | Every minute, each task claims up to 100 sessions per batch whose inactivity (30 minutes) or absolute (8 hours) deadline has passed. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/infrastructure/dispatch/SessionEndRecordingScheduler.java#recordEnded` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/session/SessionEndRecorder.java#recordBatch` · `services/user-management/src/main/resources/application.yml` |
-| 11 | Each gets one `SESSION_ENDED`, dated at the page-hidden mark if there is one, otherwise at the deadline that came first. Logged-out and terminated sessions are not recorded again. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/session/SessionEndRecorder.java#endOf` |
-| 12 | A request after a deadline fails the live check. | `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/authorization/AuthorizationCheckService.java#check` |
-| 13 | The 401 makes the app clear its tokens and show the sign-in page. | `frontend/src/auth/passwordSession.tsx#clearLocal` |
-
-### Failed sign-in from the Cognito log
+### Alternative flow: Failed sign-in from the Cognito log
 
 ```mermaid
 %% id: f1-failed-sign-in
