@@ -155,3 +155,72 @@ test('a successful completion without an active authoritative profile grants no 
   await expect(page).toHaveURL(/\/onboarding$/);
   await expect(page.getByRole('navigation')).toHaveCount(0);
 });
+
+test('client documents show live-service check outcomes and evidence', async ({ page }) => {
+  await signIn(page);
+  await expectOverview(page, 'Agent');
+  await page.route('**/api/v1/clients/client-checks', (route) =>
+    route.fulfill({
+      json: {
+        clientId: 'client-checks',
+        owningAgentId: 'test-user',
+        legalEntityId: 'SG',
+        firstName: 'Monica',
+        lastName: 'Yahu',
+        dateOfBirth: '1994-08-23',
+        gender: 'Female',
+        email: 'monica@example.test',
+        phoneNumber: '+6582345678',
+        address: '412 Bedok North Ave 2',
+        city: 'Singapore',
+        state: 'Singapore',
+        country: 'Singapore',
+        postalCode: '460412',
+        verificationStatus: 'MANUAL_REVIEW_REQUIRED',
+        lifecycle: 'INACTIVE',
+        createdAt: '2026-11-05T08:25:07Z',
+        updatedAt: '2026-11-05T08:25:07Z',
+      },
+    }),
+  );
+  await page.route('**/api/v1/clients/client-checks/documents', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: 'identity-checks',
+          clientId: 'client-checks',
+          documentType: 'ID_DOCUMENT',
+          filename: 'identity-card.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 2048,
+          status: 'READ',
+          uploadedAt: '2026-11-05T08:25:07Z',
+          checkResultsJson: JSON.stringify({
+            autoApproved: false,
+            summary: 'Verification requires manual review',
+            checks: [
+              { rule: 'name', label: 'Name Match', outcome: 'PASS', evidence: 'Document name matches client name: Monica Yahu' },
+              { rule: 'dob', label: 'Date of Birth', outcome: 'FAIL', evidence: 'Document date of birth does not match client' },
+              { rule: 'nric', label: 'NRIC/FIN Match', outcome: 'UNKNOWN', evidence: 'No NRIC/FIN was read from the identity document' },
+            ],
+          }),
+        },
+      ],
+    }),
+  );
+  await page.evaluate(() => {
+    history.pushState(null, '', '/app/clients/client-checks?tab=documents');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await page.getByRole('tab', { name: /Documents/ }).click();
+  await expect(page.getByText('Automated verification checks', { exact: true })).toBeVisible();
+  for (const [label, outcome, evidence] of [
+    ['Name Match', 'Pass', 'Document name matches client name: Monica Yahu'],
+    ['Date of Birth', 'Fail', 'Document date of birth does not match client'],
+    ['NRIC/FIN Match', 'Unknown', 'No NRIC/FIN was read from the identity document'],
+  ]) {
+    const row = page.getByText(label, { exact: true }).locator('../..');
+    await expect(row).toContainText(evidence);
+    await expect(row.getByText(outcome, { exact: true })).toBeVisible();
+  }
+});

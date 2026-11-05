@@ -63,6 +63,11 @@ The output is `dist/`. Hosting must serve the runtime configuration, forward API
 
 ## Tests
 
+On a client's **Documents** tab, each active document shows **Automated verification checks** with Pass, Fail or
+Unknown and the evidence for that outcome. This includes live service results supplied as a `checkResultsJson`
+object containing `checks`, as well as mock check arrays. Any failed or unknown check prevents automatic approval;
+these results explain the review requirement and do not prove document authenticity.
+
 | Command | Checks |
 | --- | --- |
 | `VITE_API_MODE=gateway npm run validate` | Generated types, lint, unit tests and build |

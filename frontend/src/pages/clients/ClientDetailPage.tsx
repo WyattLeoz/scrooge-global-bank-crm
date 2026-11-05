@@ -19,15 +19,7 @@ import {
 import { API_MODE } from '@/api/http';
 import { accountManagement } from '@/api/accountManagement';
 import { clientManagement } from '@/api/clientManagement';
-import type {
-  Account,
-  AccountPage,
-  Client,
-  ClientActivity,
-  ClientDocumentResponse,
-  OnboardingCheckItem,
-  VerificationStatus,
-} from '@/api/types';
+import type { Account, AccountPage, Client, ClientActivity, ClientDocumentResponse, VerificationStatus } from '@/api/types';
 import { useCurrentUser } from '@/auth/session';
 import { AuditRecordChanges } from '@/components/audit/AuditRecord';
 import { TopBar } from '@/components/layout/TopBarSlot';
@@ -48,6 +40,7 @@ import { NotesPanel, PinnedFacts, useClientNotes } from './ClientNotes';
 import { ClientMemoryDialog } from '@/components/memory/ClientMemoryDialog';
 import { NextMeetingBrief } from '@/components/memory/MeetingBrief';
 import { genderLabel } from './shared';
+import { documentChecks } from '@/lib/onboardingChecks';
 import { ContactHistory } from './ContactHistory';
 
 const TABS = ['accounts', 'notes', 'contacts', 'profile', 'documents', 'transactions', 'activity'] as const;
@@ -580,11 +573,7 @@ function ActivityPanel({ clientId }: { clientId: string }) {
 }
 
 function DocumentCard({ doc, isRejected = false }: { doc: ClientDocumentResponse; isRejected?: boolean }) {
-  const checks: OnboardingCheckItem[] = Array.isArray(doc.checkResults)
-    ? doc.checkResults
-    : typeof doc.checkResultsJson === 'string'
-      ? JSON.parse(doc.checkResultsJson)
-      : [];
+  const checks = documentChecks(doc);
   const docLabel =
     doc.documentType === 'IDENTITY_DOCUMENT'
       ? 'Identity document (NRIC or passport)'
