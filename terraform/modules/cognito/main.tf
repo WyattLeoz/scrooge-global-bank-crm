@@ -15,12 +15,13 @@ resource "aws_cognito_user_pool" "main" {
   username_configuration {
     case_sensitive = false
   }
-  # TOTP is required: sign-in raises MFA_SETUP until the user enrolls, and
-  # User Management only activates staff with an active software token.
-  mfa_configuration = "ON"
-  software_token_mfa_configuration {
-    enabled = true
-  }
+  # Keep MFA disabled across deployments, matching the shared-dev console setting.
+  mfa_configuration = "OFF"
+  # Restore these settings (and remove OFF above) to require TOTP again.
+  # mfa_configuration = "ON"
+  # software_token_mfa_configuration {
+  #   enabled = true
+  # }
 
   admin_create_user_config {
     allow_admin_create_user_only = true
@@ -31,7 +32,7 @@ resource "aws_cognito_user_pool" "main" {
       email_message = <<-EOT
         <p>You have been invited to Scrooge CRM.</p>
         <p>Sign in at <a href="${var.website_url}">${var.website_url}</a> with your email address and this temporary password: <b>{####}</b></p>
-        <p>You will then choose your own password and set up an authenticator app. The temporary password expires in 7 days.</p>
+        <p>You will then choose your own password. The temporary password expires in 7 days.</p>
         <p style="color:#666">Account ID (you can sign in with your email instead): {username}</p>
       EOT
       sms_message   = "Scrooge CRM: sign in at ${var.website_url} as {username} with temporary password {####}"

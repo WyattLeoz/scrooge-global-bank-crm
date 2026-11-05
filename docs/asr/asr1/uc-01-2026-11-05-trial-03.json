@@ -1,0 +1,54 @@
+{
+  "use_case": "UC-01",
+  "started_at_utc": "2026-11-05T13:35:36.854643+00:00",
+  "base_url": "https://d111111abcdef8.cloudfront.net",
+  "timing": "Client monotonic time from before disable request to completed denial response",
+  "target_ms": 5000,
+  "disable_status": 202,
+  "disable_response_ms": 128.55,
+  "sessions_tested": 1,
+  "results": [
+    {
+      "path": "/api/v1/me",
+      "status": 401,
+      "observed_ms": 243.59,
+      "token_unexpired": true,
+      "pass": true
+    },
+    {
+      "path": "/api/v1/clients?page=0&size=1",
+      "status": 401,
+      "observed_ms": 393.69,
+      "token_unexpired": true,
+      "pass": true
+    },
+    {
+      "path": "/api/v1/cases?page=0&size=1",
+      "status": 401,
+      "observed_ms": 540.51,
+      "token_unexpired": true,
+      "pass": true
+    },
+    {
+      "path": "/api/v1/outreach/me",
+      "status": 401,
+      "observed_ms": 677.76,
+      "token_unexpired": true,
+      "pass": true
+    }
+  ],
+  "pass": true,
+  "cleanup": {
+    "provider_disable_observed": true,
+    "enable_status": 202,
+    "provider_enabled": true,
+    "crm_active": true,
+    "fresh_sign_in_status": 200,
+    "old_token_after_enable_status": 401
+  },
+  "mfa_configuration": "OFF",
+  "fixture": "One existing synthetic load-test Agent and one Admin; no users created",
+  "local_checkout_revision": "b9ca73b759fa1290df4bdf30b289a76beb8871ed",
+  "deployed_revision": "Not independently established; local checkout revision is not deployment evidence",
+  "trials": 1
+}
