@@ -71,6 +71,8 @@
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
+      /* A staggered entrance would otherwise sit hidden for its delay before snapping in. */
+      animation-delay: 0ms !important;
       /* One pass, so a looping spinner or ring ends at rest instead of freezing part-way through a turn. */
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;

@@ -3,9 +3,11 @@ import { ChevronRight } from 'lucide-react';
 import { Pill, type Tone } from '@/components/ui/Badge';
 import { arrowNudge, ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { ErrorPanel, Monogram } from '@/components/ui/misc';
+import { IconChip } from '@/components/ui/IconChip';
+import { ErrorPanel } from '@/components/ui/misc';
 import { Segmented } from '@/components/ui/Tabs';
 import { leavingClass, useDepartures } from '@/components/ui/useDepartures';
+import { REASON_STYLE } from '@/lib/kindStyle';
 import { COLUMN_LABEL, COLUMNS, type ClientFollowUp, type FollowUpColumn, KIND_LABEL, whenLabel } from '@/lib/followUps';
 import { CallbacksUnavailable, SourcesUnavailable } from './CallbacksUnavailable';
 import { FollowUpPanel } from './FollowUpPanel';
@@ -19,11 +21,6 @@ const EMPTY: Record<FollowUpColumn, string> = {
   TODAY: 'Nothing due today',
   WEEK: 'Nothing else due this week',
 };
-
-function initialsOf(name: string) {
-  const parts = name.split(/\s+/).filter(Boolean);
-  return `${parts[0]?.[0] ?? ''}${parts.length > 1 ? parts[parts.length - 1][0] : ''}`.toUpperCase();
-}
 
 /** The week's follow-ups on Overview, one tab per due column. Each row opens the follow-up panel. */
 export function FollowUpsCard() {
@@ -115,7 +112,7 @@ function FollowUpItem({ followUp, today, onOpen }: { followUp: ClientFollowUp; t
       onClick={onOpen}
       className="group/arrow flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-slate-900"
     >
-      <Monogram text={initialsOf(followUp.clientName)} />
+      <IconChip icon={REASON_STYLE[first.kind].icon} tone={followUp.column === 'OVERDUE' ? 'red' : REASON_STYLE[first.kind].tone} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] font-semibold text-ink" title={followUp.clientName}>
           {followUp.clientName}

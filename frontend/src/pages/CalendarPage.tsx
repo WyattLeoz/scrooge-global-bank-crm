@@ -5,11 +5,12 @@ import clsx from 'clsx';
 import { allMyClients, clientManagement } from '@/api/clientManagement';
 import { outreach } from '@/api/outreach';
 import { TopBar } from '@/components/layout/TopBarSlot';
-import { Pill, type Tone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, PageHeader } from '@/components/ui/Card';
+import { IconChip } from '@/components/ui/IconChip';
 import { ErrorPanel } from '@/components/ui/misc';
 import { Segmented } from '@/components/ui/Tabs';
+import { REASON_STYLE } from '@/lib/kindStyle';
 import {
   MOMENT_LABEL,
   type Moment,
@@ -24,14 +25,6 @@ import {
   sortMoments,
 } from '@/lib/clientCalendar';
 
-const TONE: Record<MomentKind, Tone> = { BIRTHDAY: 'rose', MILESTONE: 'sky', ANNIVERSARY: 'emerald', CALLBACK: 'amber', NOTE: 'slate' };
-const DOT: Record<MomentKind, string> = {
-  BIRTHDAY: 'bg-rose-500',
-  MILESTONE: 'bg-sky-500',
-  ANNIVERSARY: 'bg-emerald-500',
-  CALLBACK: 'bg-amber-500',
-  NOTE: 'bg-slate-500',
-};
 const KINDS: MomentKind[] = ['BIRTHDAY', 'MILESTONE', 'ANNIVERSARY', 'CALLBACK', 'NOTE'];
 /** The most callbacks Engagement & Outreach returns in one request. */
 const QUEUE_LIMIT = 200;
@@ -49,8 +42,9 @@ const monthLabel = (month: string) =>
 function MomentRow({ moment }: { moment: Moment }) {
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-1 border-t border-line-subtle py-3 first:border-0">
-      <Pill tone={TONE[moment.kind]}>{MOMENT_LABEL[moment.kind]}</Pill>
+      <IconChip icon={REASON_STYLE[moment.kind].icon} tone={REASON_STYLE[moment.kind].tone} />
       <div className="min-w-0 flex-1 basis-40">
+        <p className="text-xs font-medium text-ink-secondary">{MOMENT_LABEL[moment.kind]}</p>
         <Link to={moment.href} className="text-sm font-medium text-ink hover:underline">
           {moment.clientName}
         </Link>
@@ -120,9 +114,10 @@ export function CalendarPage() {
       {clients.error ? <ErrorPanel error={clients.error} onRetry={() => clients.refetch()} className="mb-4" /> : null}
       <div className="mb-3 flex flex-wrap gap-2">
         {KINDS.map((kind) => (
-          <Pill key={kind} tone={TONE[kind]}>
+          <span key={kind} className="inline-flex items-center gap-1.5 text-xs text-ink-secondary">
+            <IconChip icon={REASON_STYLE[kind].icon} tone={REASON_STYLE[kind].tone} size="sm" />
             {MOMENT_LABEL[kind]}
-          </Pill>
+          </span>
         ))}
       </div>
 
@@ -192,7 +187,7 @@ export function CalendarPage() {
                       </span>
                       {moments.slice(0, 2).map((m) => (
                         <span key={m.id} className="flex min-w-0 items-center gap-1 text-[11px] text-ink-secondary">
-                          <span className={`size-1.5 shrink-0 rounded-full ${DOT[m.kind]}`} aria-hidden />
+                          <span className={`size-1.5 shrink-0 rounded-full ${REASON_STYLE[m.kind].dot}`} aria-hidden />
                           <span className="truncate">{m.clientName}</span>
                         </span>
                       ))}

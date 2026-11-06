@@ -1,6 +1,8 @@
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { Flag, Mail, Plus } from 'lucide-react';
+import { Flag, Plus, TriangleAlert } from 'lucide-react';
+import gmailLogo from '@/assets/connectors/gmail.svg';
+import { IconChip } from '@/components/ui/IconChip';
 import { CasePageFrame } from '../components/layout/AppShell';
 import { CaseStatusBadge } from '../components/ui/CaseStatusBadge';
 import { TableContainer, THead, Th, Tr, Td } from '../components/ui/Table';
@@ -97,7 +99,7 @@ function DueCell({ c }: { c: CaseSummary }) {
 function CaseSubject({ c }: { c: CaseSummary }) {
   return (
     <>
-      {c.source === 'GMAIL' && <Mail className="size-3.5 shrink-0 text-ink-muted" aria-label="From email" />}
+      {c.source === 'GMAIL' && <img src={gmailLogo} alt="From email" width={16} height={16} className="size-4 shrink-0" />}
       <span className="truncate">{c.subject || c.details}</span>
       {c.flaggedByMe && <Flag className="size-3 shrink-0 text-rose-600" aria-label="Flagged by you" />}
     </>
@@ -437,7 +439,10 @@ function CaseInbox() {
                         </div>
                       </Td>
                       <Td className="hidden max-w-0 xl:table-cell">
-                        <div className="truncate text-ink-secondary">{CATEGORY_LABEL[c.category]}</div>
+                        <div className="flex items-center gap-1.5 truncate text-ink-secondary">
+                          {c.category === 'TRANSACTION_DISPUTE' && <IconChip icon={TriangleAlert} tone="orange" size="sm" />}
+                          <span className="truncate">{CATEGORY_LABEL[c.category]}</span>
+                        </div>
                         {c.categoryNeedsReview && <div className="text-xs font-medium text-amber-800">Confirm category</div>}
                       </Td>
                       <Td>

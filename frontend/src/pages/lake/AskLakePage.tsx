@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   ArrowUp,
@@ -195,7 +195,7 @@ export function AskLakePage() {
 
 function Intro({ onPick }: { onPick: (question: string) => void }) {
   return (
-    <div className="mx-auto max-w-xl py-6 text-center">
+    <div className="mx-auto max-w-xl animate-[fade-in_200ms_var(--ease-out)] py-6 text-center">
       <span
         className="mx-auto mb-3 inline-flex size-10 items-center justify-center rounded-lg border border-brand bg-brand text-white"
         aria-hidden
@@ -217,10 +217,19 @@ function Intro({ onPick }: { onPick: (question: string) => void }) {
 
 /** The steps the agent has taken so far, then a spinner for the one it is on. */
 function Progress({ steps }: { steps: LakeStep[] }) {
+  // Steps that come back in the same fetch rise in one after another rather than all at once. Steps already shown keep no delay.
+  const shown = useRef(0);
+  useEffect(() => {
+    shown.current = steps.length;
+  }, [steps.length]);
   return (
     <div className="space-y-1.5 text-[13px] text-ink-muted">
       {steps.map((step, index) => (
-        <p key={`${index}-${step.text}`} className="flex animate-[rise-in_220ms_var(--ease-out)] items-start gap-2">
+        <p
+          key={`${index}-${step.text}`}
+          className="flex animate-[rise-in_320ms_var(--ease-out)_both] items-start gap-2"
+          style={{ animationDelay: `${Math.max(0, index - shown.current) * 150}ms` }}
+        >
           {step.error ? (
             <RotateCcw className="mt-0.5 size-3.5 shrink-0 text-amber-600" aria-hidden />
           ) : (
@@ -234,7 +243,10 @@ function Progress({ steps }: { steps: LakeStep[] }) {
       ))}
       <p className="flex items-center gap-2">
         <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden />
-        {steps.length ? 'Working on the next step…' : 'Reading your question…'}
+        {/* Keyed by its wording, so a new wording fades in rather than swapping in place. */}
+        <span key={steps.length ? 'working' : 'reading'} className="animate-[fade-in_320ms_var(--ease-out)_both]">
+          {steps.length ? 'Working on the next step…' : 'Reading your question…'}
+        </span>
       </p>
     </div>
   );
@@ -284,8 +296,10 @@ function AnswerBubble({
     onSuccess: () => toast('Saved as a test. Future changes to the agent are checked against this answer.'),
   });
   const ran = answer.queries.filter((query) => !query.error);
+  // The answer arrives whole, so its words fade in one after another, and how it got there and what to do next follow the last one.
+  const after = (beat: number) => ({ animationDelay: `${revealMs(answer.answer) + beat * 80}ms` });
   return (
-    <Bubble who="lake" className="animate-[fade-in_200ms_var(--ease-out)]">
+    <Bubble who="lake" className="animate-[fade-in_320ms_var(--ease-out)]">
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         {answer.cached && (
           <Pill tone="sky" dot={false}>
@@ -310,9 +324,16 @@ function AnswerBubble({
           </Notice>
         </div>
       )}
-      <LakeMarkdown text={answer.answer} />
-      {answer.queries.length > 0 && <QueryDetails queries={answer.queries} />}
-      <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-line-subtle pt-2.5">
+      <LakeMarkdown text={answer.answer} reveal />
+      {answer.queries.length > 0 && (
+        <div className="animate-[rise-in_240ms_var(--ease-out)_both]" style={after(0)}>
+          <QueryDetails queries={answer.queries} />
+        </div>
+      )}
+      <div
+        className="mt-3 flex animate-[rise-in_240ms_var(--ease-out)_both] flex-wrap items-center gap-1.5 border-t border-line-subtle pt-2.5"
+        style={after(1)}
+      >
         <span className="mr-1 text-[11px] text-ink-muted">Was this right?</span>
         <button
           type="button"
@@ -348,7 +369,7 @@ function AnswerBubble({
       </div>
       {(feedback.isError || saveTest.isError) && <ErrorPanel className="mt-2" error={feedback.error ?? saveTest.error} />}
       {last && answer.followUps.length > 0 && (
-        <div className="mt-3">
+        <div className="mt-3 animate-[rise-in_240ms_var(--ease-out)_both]" style={after(2)}>
           <p className="mb-1.5 text-[11px] font-semibold text-ink-muted">Ask next</p>
           <div className="flex flex-wrap gap-1.5">
             {answer.followUps.map((question) => (
@@ -430,8 +451,39 @@ function ResultTable({ columns, rows, more }: { columns: string[]; rows: unknown
   );
 }
 
-/** Renders the agent's markdown (headings, lists, tables, bold and code) as plain React text: no HTML is ever injected. */
-export function LakeMarkdown({ text }: { text: string }) {
+/** The whole text fades in over about this long, however many words it has. */
+const REVEAL_MS = 1400;
+/** The words the markdown renders as text, leaving out table rules, list bullets and heading marks. */
+const wordCount = (text: string) => countWords(text.replace(/^\s*([-*]|#+) |[|*`]|:?-{2,}:?/gm, ' '));
+const wordStep = (text: string) => Math.min(30, Math.max(8, REVEAL_MS / Math.max(wordCount(text), 1)));
+/** When the last word of a revealed answer has started to fade in. */
+const revealMs = (text: string) => Math.round(wordCount(text) * wordStep(text));
+
+/** How far apart the words' fades start, and the latest any may start. Null means no reveal. */
+const Reveal = createContext<{ step: number; end: number } | null>(null);
+
+/** Plain text split as `Words` renders it: words, with the spaces between them kept as they are. */
+const splitWords = (text: string) => text.split(/(\s+)/).filter(Boolean);
+const isSpace = (part: string) => /^\s+$/.test(part);
+/** Inline text split as `Inline` renders it: bold, code and plain runs. */
+const splitInline = (text: string) => text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean);
+const unmark = (part: string) => (part.startsWith('**') ? part.slice(2, -2) : part.startsWith('`') ? part.slice(1, -1) : part);
+const countWords = (text: string) => splitWords(text).filter((part) => !isSpace(part)).length;
+const countInline = (text: string) => splitInline(text).reduce((sum, part) => sum + countWords(unmark(part)), 0);
+
+/**
+ * Renders the agent's markdown (headings, lists, tables, bold and code) as plain React text: no HTML is ever injected.
+ * With `reveal`, the words fade in one after another in reading order, as if being written.
+ */
+export function LakeMarkdown({ text, reveal = false }: { text: string; reveal?: boolean }) {
+  const timing = reveal ? { step: wordStep(text), end: revealMs(text) } : null;
+  // Each piece of inline text starts counting where the one before it ended, so the words fade in in reading order.
+  let n = 0;
+  const at = (inline: string) => {
+    const start = n;
+    n += countInline(inline);
+    return start;
+  };
   const lines = text.split('\n');
   const blocks: ReactNode[] = [];
   let i = 0;
@@ -455,7 +507,7 @@ export function LakeMarkdown({ text }: { text: string }) {
               <tr>
                 {head.map((cell, c) => (
                   <th key={c} className="border-b border-line px-2 py-1.5 font-medium">
-                    <Inline text={cell} />
+                    <Inline text={cell} start={at(cell)} />
                   </th>
                 ))}
               </tr>
@@ -465,7 +517,7 @@ export function LakeMarkdown({ text }: { text: string }) {
                 <tr key={r} className="border-b border-line-subtle last:border-0">
                   {row.map((cell, c) => (
                     <td key={c} className="px-2 py-1.5 text-ink">
-                      <Inline text={cell} />
+                      <Inline text={cell} start={at(cell)} />
                     </td>
                   ))}
                 </tr>
@@ -483,7 +535,7 @@ export function LakeMarkdown({ text }: { text: string }) {
         <ul key={`l${i}`} className="ml-4 list-disc space-y-1 text-[13px] text-ink-secondary">
           {items.map((item, n) => (
             <li key={n}>
-              <Inline text={item} />
+              <Inline text={item} start={at(item)} />
             </li>
           ))}
         </ul>,
@@ -491,42 +543,72 @@ export function LakeMarkdown({ text }: { text: string }) {
       continue;
     }
     if (/^#{1,4} /.test(line)) {
+      const heading = line.replace(/^#+ /, '');
       blocks.push(
         <h3 key={`h${i}`} className="text-sm font-semibold text-ink">
-          <Inline text={line.replace(/^#+ /, '')} />
+          <Inline text={heading} start={at(heading)} />
         </h3>,
       );
     } else if (line) {
+      const paragraph = line.replace(/^>\s?/, '');
       blocks.push(
         <p key={`p${i}`} className="text-[13px] text-ink-secondary">
-          <Inline text={line.replace(/^>\s?/, '')} />
+          <Inline text={paragraph} start={at(paragraph)} />
         </p>,
       );
     }
     i += 1;
   }
-  return <div className="space-y-2 break-words leading-relaxed">{blocks}</div>;
+  return (
+    <Reveal.Provider value={timing}>
+      <div className="space-y-2 break-words leading-relaxed">{blocks}</div>
+    </Reveal.Provider>
+  );
 }
 
-function Inline({ text }: { text: string }) {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean);
+/** Plain text, word by word when the answer is being revealed. A case number stays one word, so its link stays whole. */
+function Words({ text, start }: { text: string; start: number }) {
+  const timing = useContext(Reveal);
+  if (!timing) return <CaseLinks text={text} />;
+  let index = start;
   return (
     <>
-      {parts.map((part, n) =>
-        part.startsWith('**') ? (
+      {splitWords(text).map((part, n) => {
+        if (isSpace(part)) return part;
+        // Never later than `end`, so no word is still to come once the parts after the text start.
+        const delay = Math.min(index++ * timing.step, timing.end);
+        return (
+          <span key={n} className="animate-[fade-in_320ms_var(--ease-out)_both]" style={{ animationDelay: `${Math.round(delay)}ms` }}>
+            <CaseLinks text={part} />
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+function Inline({ text, start = 0 }: { text: string; start?: number }) {
+  let offset = start;
+  return (
+    <>
+      {splitInline(text).map((part, n) => {
+        const words = unmark(part);
+        const from = offset;
+        offset += countWords(words);
+        return part.startsWith('**') ? (
           <strong key={n} className="font-semibold text-ink">
-            <CaseLinks text={part.slice(2, -2)} />
+            <Words text={words} start={from} />
           </strong>
         ) : part.startsWith('`') ? (
           <code key={n} className="rounded bg-slate-100 px-1 font-mono text-[12px] text-ink">
-            <CaseLinks text={part.slice(1, -1)} />
+            <Words text={words} start={from} />
           </code>
         ) : (
           <span key={n}>
-            <CaseLinks text={part} />
+            <Words text={words} start={from} />
           </span>
-        ),
-      )}
+        );
+      })}
     </>
   );
 }

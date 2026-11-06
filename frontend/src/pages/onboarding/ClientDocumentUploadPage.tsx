@@ -134,7 +134,7 @@ export function ClientDocumentUploadPage() {
               <p className="mt-3 text-sm text-ink-secondary">Validating verification link…</p>
             </Card>
           ) : infoQuery.isError ? (
-            <Card className="p-6 sm:p-8 text-center">
+            <Card className="animate-[fade-in_200ms_var(--ease-out)] p-6 sm:p-8 text-center">
               <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-amber-50 text-amber-600">
                 <AlertCircle className="size-6" />
               </div>
@@ -187,7 +187,7 @@ export function ClientDocumentUploadPage() {
               </div>
             </Card>
           ) : (
-            <Card className="p-6 sm:p-8">
+            <Card className="animate-[fade-in_200ms_var(--ease-out)] p-6 sm:p-8">
               <div>
                 <div className="flex items-center gap-2">
                   <span className="rounded-md bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700">Step 1 of 1</span>

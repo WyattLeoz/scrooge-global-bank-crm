@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bot, CalendarClock, ChevronRight, FileText, Mic } from 'lucide-react';
+import { ChevronRight, FileText, Mic } from 'lucide-react';
+import calendarLogo from '@/assets/connectors/google-calendar.svg';
+import meetLogo from '@/assets/connectors/google-meet.svg';
 import { clientManagement } from '@/api/clientManagement';
 import type { ClientAgenda, ClientMeeting, NotetakerTranscript } from '@/api/clientRequests';
 import { ApiError } from '@/api/http';
@@ -62,7 +64,7 @@ export function MeetingBriefsCard() {
     <Card>
       <div className="px-4 pt-4">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-ink">
-          <CalendarClock className="size-4 text-ink-muted" aria-hidden /> Coming up with clients
+          <img src={calendarLogo} alt="" width={16} height={16} className="size-4 shrink-0" /> Coming up with clients
         </h2>
         <p className="text-[13px] text-ink-muted">A brief before each meeting in your calendar this week, and a debrief after</p>
       </div>
@@ -107,7 +109,7 @@ export function MeetingBriefsCard() {
                           m.notetaker.status === 'WAITING' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-ink-secondary'
                         }`}
                       >
-                        <Bot className="size-3" aria-hidden />
+                        <img src={meetLogo} alt="" width={12} height={12} className="size-3 shrink-0" />
                         {m.notetaker.status === 'WAITING' ? 'Notetaker waiting' : 'Notetaker on'}
                       </span>
                     )}
@@ -262,7 +264,7 @@ function NotetakerControl({ meeting, clients }: { meeting: ClientMeeting; client
   return (
     <section aria-label="AI notetaker" className="mb-3 rounded-lg border border-line bg-white px-3 py-2.5 text-[13px]">
       <h3 className="flex items-center gap-1.5 font-semibold text-ink">
-        <Bot className="size-4 text-ink-muted" aria-hidden /> AI notetaker
+        <img src={meetLogo} alt="" width={16} height={16} className="size-4 shrink-0" /> AI notetaker
       </h3>
       {offer.kind === 'not-one-client' ? (
         <p className="mt-1 text-ink-secondary">The notetaker joins calls with one client, and {offer.clients} of yours are in this one.</p>
@@ -329,7 +331,8 @@ export function NextMeetingBrief({ clientId, firstName }: { clientId: string; fi
   return (
     <Card className="mb-8 p-4">
       <h2 className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold text-ink">
-        <CalendarClock className="size-4 self-center text-ink-muted" aria-hidden /> Before your meeting with {firstName}
+        <img src={calendarLogo} alt="" width={16} height={16} className="size-4 shrink-0 self-center" /> Before your meeting with{' '}
+        {firstName}
         <span className="text-xs font-normal text-ink-secondary tnum">
           {meetingWhen(next, new Date())} · {next.title}
         </span>

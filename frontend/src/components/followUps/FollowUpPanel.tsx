@@ -1,16 +1,18 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Clock, Mail, MessageSquare, Phone, Plug, Store } from 'lucide-react';
+import { Clock, Plug } from 'lucide-react';
 import { clientManagement } from '@/api/clientManagement';
 import { ApiError } from '@/api/http';
 import { outreach } from '@/api/outreach';
 import type { Channel, Outcome, RuleCode, Violation } from '@/api/outreachTypes';
 import { useMailboxApi } from '@/api/useCasesApi';
 import { useCurrentUser } from '@/auth/session';
+import gmailLogo from '@/assets/connectors/gmail.svg';
 import { CONNECTED_APPS_PATH } from '@/components/cases/connectors';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Drawer } from '@/components/ui/Drawer';
+import { IconChip } from '@/components/ui/IconChip';
 import { TextAreaField, TextField } from '@/components/ui/Field';
 import { Notice } from '@/components/ui/misc';
 import { Segmented } from '@/components/ui/Tabs';
@@ -18,17 +20,24 @@ import { useToast } from '@/components/ui/Toast';
 import { describeError } from '@/lib/errors';
 import { type ClientFollowUp, KIND_LABEL, whenLabel } from '@/lib/followUps';
 import { formatDateTime } from '@/lib/format';
+import { CHANNEL_STYLE, REASON_STYLE } from '@/lib/kindStyle';
 import { sgtInput, sgtInstant } from '@/lib/outreachForm';
 import { addDays, draftFor, type Reminder } from '@/lib/reminders';
 import { useClientNotes } from '@/pages/clients/ClientNotes';
 import { OpenCasesWarning } from './OpenCasesWarning';
 
 type Result = 'CONNECTED' | 'NO_ANSWER' | 'CALLBACK_REQUESTED' | 'DO_NOT_CONTACT';
-const CHANNELS: Array<{ value: Channel; label: string }> = [
-  { value: 'PHONE', label: 'Call' },
-  { value: 'EMAIL', label: 'Email' },
-  { value: 'SMS', label: 'SMS' },
-  { value: 'BRANCH', label: 'In person' },
+const channelLabel = (channel: Channel, text: string) => (
+  <span className="inline-flex items-center gap-1.5">
+    <IconChip icon={CHANNEL_STYLE[channel].icon} tone={CHANNEL_STYLE[channel].tone} size="sm" />
+    {text}
+  </span>
+);
+const CHANNELS: Array<{ value: Channel; label: ReactNode }> = [
+  { value: 'PHONE', label: channelLabel('PHONE', 'Call') },
+  { value: 'EMAIL', label: channelLabel('EMAIL', 'Email') },
+  { value: 'SMS', label: channelLabel('SMS', 'SMS') },
+  { value: 'BRANCH', label: channelLabel('BRANCH', 'In person') },
 ];
 const RESULTS: Array<{ value: Result; label: string }> = [
   { value: 'CONNECTED', label: 'Reached them' },
@@ -193,12 +202,17 @@ function PanelBody({ followUp, today, onClose }: { followUp: ClientFollowUp; tod
           </h3>
           <ul className="mt-2 grid gap-2">
             {followUp.reasons.map((r) => (
-              <li key={r.id} className="text-[13px]">
-                <span className={`text-xs font-medium ${r.column === 'OVERDUE' ? 'text-rose-600' : 'text-ink-secondary'}`}>
-                  {KIND_LABEL[r.kind]} · {whenLabel(r, today)}
+              <li key={r.id} className="flex items-start gap-2.5 text-[13px]">
+                <span className="mt-0.5">
+                  <IconChip icon={REASON_STYLE[r.kind].icon} tone={r.column === 'OVERDUE' ? 'red' : REASON_STYLE[r.kind].tone} />
                 </span>
-                <p className="text-ink">{r.title}</p>
-                <p className="text-xs text-ink-muted">{r.why}</p>
+                <span className="min-w-0">
+                  <span className={`text-xs font-medium ${r.column === 'OVERDUE' ? 'text-rose-600' : 'text-ink-secondary'}`}>
+                    {KIND_LABEL[r.kind]} · {whenLabel(r, today)}
+                  </span>
+                  <p className="text-ink">{r.title}</p>
+                  <p className="text-xs text-ink-muted">{r.why}</p>
+                </span>
               </li>
             ))}
           </ul>
@@ -232,13 +246,13 @@ function PanelBody({ followUp, today, onClose }: { followUp: ClientFollowUp; tod
             href={`${channel === 'PHONE' ? 'tel' : 'sms'}:${client.data.phoneNumber}`}
             className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium text-ink hover:underline"
           >
-            {channel === 'PHONE' ? <Phone className="size-3.5" aria-hidden /> : <MessageSquare className="size-3.5" aria-hidden />}
+            <IconChip icon={CHANNEL_STYLE[channel].icon} tone={CHANNEL_STYLE[channel].tone} size="sm" />
             {client.data.phoneNumber}
           </a>
         )}
         {channel === 'BRANCH' && (
           <p className="inline-flex items-center gap-1.5 text-[13px] text-ink-secondary">
-            <Store className="size-3.5" aria-hidden /> A meeting at the branch or elsewhere.
+            <IconChip icon={CHANNEL_STYLE.BRANCH.icon} tone={CHANNEL_STYLE.BRANCH.tone} size="sm" /> A meeting at the branch or elsewhere.
           </p>
         )}
         {channel === 'EMAIL' && (
@@ -257,7 +271,8 @@ function PanelBody({ followUp, today, onClose }: { followUp: ClientFollowUp; tod
             ) : (
               <>
                 <p className="inline-flex items-center gap-1.5 text-[13px] text-ink-secondary">
-                  <Mail className="size-3.5" aria-hidden /> To <span className="font-medium text-ink">{client.data?.email ?? '…'}</span>
+                  <img src={gmailLogo} alt="" width={16} height={16} className="size-4 shrink-0" /> To{' '}
+                  <span className="font-medium text-ink">{client.data?.email ?? '…'}</span>
                 </p>
                 <TextField label="Subject" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} />
                 <TextAreaField
