@@ -257,3 +257,9 @@ variable "enable_waf_logging" {
   type        = bool
   default     = false
 }
+
+variable "site_domain" {
+  description = "The CRM's own domain (foundation's site_domain, such as crm.example.com), served beside the CloudFront domain. Empty serves the CloudFront domain only. Set it only once foundation's zone exists and its certificate is issued."
+  type        = string
+  default     = ""
+}

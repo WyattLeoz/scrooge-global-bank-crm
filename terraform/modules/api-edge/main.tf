@@ -49,6 +49,7 @@ resource "aws_cloudfront_distribution" "main" {
   default_root_object = "index.html"
   web_acl_id          = aws_wafv2_web_acl.main.arn
   price_class         = "PriceClass_All"
+  aliases             = var.aliases
   origin {
     domain_name              = var.frontend_bucket.bucket_regional_domain_name
     origin_id                = "frontend"
@@ -106,8 +107,12 @@ resource "aws_cloudfront_distribution" "main" {
     }
   }
 
+  # The CloudFront domain keeps working beside any alias: SNI picks the certificate.
   viewer_certificate {
-    cloudfront_default_certificate = true
+    cloudfront_default_certificate = var.certificate_arn == null
+    acm_certificate_arn            = var.certificate_arn
+    ssl_support_method             = var.certificate_arn == null ? null : "sni-only"
+    minimum_protocol_version       = var.certificate_arn == null ? null : "TLSv1.2_2021"
   }
 
 }

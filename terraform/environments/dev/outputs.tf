@@ -19,7 +19,7 @@ output "deployment" {
     service_tasks          = { for name, service in module.service : name => service.task_definition_arn }
     services               = keys(local.active)
     service_minimum_counts = { for name in keys(local.active) : name => 2 }
-    website                = "https://${module.api_edge.domain_name}"
+    website                = local.website_url
     distribution           = module.api_edge.distribution_id
     frontend_bucket        = aws_s3_bucket.private["frontend"].id
     artifact_bucket        = "${var.project_name}-${data.aws_caller_identity.current.account_id}-frontend-artifacts"

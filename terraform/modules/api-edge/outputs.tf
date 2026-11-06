@@ -21,3 +21,19 @@ output "waf" {
     logged_actions   = sort(flatten([for logging in aws_wafv2_web_acl_logging_configuration.main : [for condition in one(one(logging.logging_filter).filter).condition : one(condition.action_condition).action]]))
   }
 }
+
+output "hosted_zone_id" {
+  description = "CloudFront's Route 53 zone ID, for alias records pointing at the distribution."
+  value       = aws_cloudfront_distribution.main.hosted_zone_id
+}
+
+output "viewer" {
+  description = "The names the distribution answers for and how it serves TLS to viewers."
+  value = {
+    aliases                  = sort(tolist(aws_cloudfront_distribution.main.aliases))
+    default_certificate      = one(aws_cloudfront_distribution.main.viewer_certificate).cloudfront_default_certificate
+    certificate_arn          = one(aws_cloudfront_distribution.main.viewer_certificate).acm_certificate_arn
+    ssl_support_method       = one(aws_cloudfront_distribution.main.viewer_certificate).ssl_support_method
+    minimum_protocol_version = one(aws_cloudfront_distribution.main.viewer_certificate).minimum_protocol_version
+  }
+}

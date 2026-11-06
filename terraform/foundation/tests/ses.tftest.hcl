@@ -1,5 +1,9 @@
 mock_provider "aws" {}
 
+mock_provider "aws" {
+  alias = "edge"
+}
+
 run "preserve_existing_sender_configuration" {
   command = plan
 

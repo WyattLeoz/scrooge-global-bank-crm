@@ -45,3 +45,9 @@ variable "ses_sender_email" {
     error_message = "SES sender must be an email address, not a domain identity."
   }
 }
+
+variable "site_domain" {
+  description = "Domain registered to this account in Route 53 Domains that the CRM is served at. Foundation owns its public zone, the registration's nameservers and its certificate; dev's site_domain turns it on."
+  type        = string
+  default     = "crm.example.com"
+}

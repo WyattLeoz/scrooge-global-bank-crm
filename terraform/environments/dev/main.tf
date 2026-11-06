@@ -77,7 +77,7 @@ module "cognito" {
   machine_scopes = local.machine_scopes
   # Client Management requires these on every staff request.
   human_scopes = ["client-management/clients.read", "client-management/clients.write", "client-management/accounts.read", "client-management/accounts.write", "engagement-outreach/outreach.read", "engagement-outreach/outreach.write"]
-  website_url  = "https://${module.api_edge.domain_name}"
+  website_url  = local.website_url
   kms_key_arn  = aws_kms_key.main.arn
 }
 
@@ -110,6 +110,8 @@ module "api_edge" {
   alb_origin = module.internal_alb.origin
   # Off: this account's service control policy denies CloudWatch Logs in us-east-1.
   enable_waf_logging = var.enable_waf_logging
+  aliases            = var.site_domain == "" ? [] : [var.site_domain]
+  certificate_arn    = var.site_domain == "" ? null : data.aws_acm_certificate.site["enabled"].arn
   frontend_bucket = {
     id                          = aws_s3_bucket.private["frontend"].id
     arn                         = aws_s3_bucket.private["frontend"].arn

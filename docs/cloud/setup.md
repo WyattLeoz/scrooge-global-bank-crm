@@ -14,7 +14,7 @@ Use this guide for initial setup of the repository's shared AWS environment in `
 | Root | Purpose | Lifetime |
 | --- | --- | --- |
 | `terraform/bootstrap/` | S3 Terraform state backend | Independently administered |
-| `terraform/foundation/` | Image repositories, frontend artifacts and operator configuration | Persistent |
+| `terraform/foundation/` | Image repositories, frontend artifacts, operator configuration, the SES sender and the site domain | Persistent |
 | `terraform/security/` | GuardDuty, CloudTrail and protected audit storage | Persistent |
 | `terraform/environments/dev/` | Application infrastructure and runtime data | Disposable |
 | `terraform/modules/` | Networking, ECS, ALB, Aurora, Valkey, Cognito, queues and frontend/API edge | Part of the calling root's state |
@@ -67,7 +67,7 @@ For the agreed delete-and-recreate migration:
 
 Check verification in the SES console. The `ses_sender_verified` Terraform output reflects the last refresh, not a live check. To avoid deletion and re-verification instead, adopt the existing identity and its feedback/MAIL FROM settings into foundation state before Apply; do not create a second identity for the same address.
 
-Foundation contains the ECR repositories required before CD can publish application/database-tool images and the frontend artifact bucket. Its state key is `foundation/terraform.tfstate`. Security has separate state and keeps CloudTrail/GuardDuty outside disposable dev. Normal persistent Apply refuses deletions and replacements.
+Foundation contains the ECR repositories required before CD can publish application/database-tool images, the frontend artifact bucket and the [site domain](#site-domain). Its state key is `foundation/terraform.tfstate`. Security has separate state and keeps CloudTrail/GuardDuty outside disposable dev. Normal persistent Apply refuses deletions and replacements.
 
 For a local foundation plan, the equivalent preparation is:
 
@@ -77,6 +77,25 @@ terraform -chdir=terraform/foundation fmt -check
 terraform -chdir=terraform/foundation validate
 terraform -chdir=terraform/foundation plan -out=foundation.tfplan
 ```
+
+### Site domain
+
+The CRM can be served at its own domain, `crm.example.com` (foundation variable `site_domain`), beside the CloudFront address, which keeps working. The domain was already registered to the account in Route 53 Domains. It expires on 2027-05-03 and auto-renew is off.
+
+- **Foundation** ([domain.tf](../../terraform/foundation/domain.tf)) owns:
+  - the public hosted zone;
+  - the registration's nameservers, pointed at that zone. Terraform adopts the registration and never deregisters it;
+  - a DNS-validated certificate for the domain and `*.<domain>` in **us-east-1**, the only region whose certificates CloudFront serves. Route 53 Domains is also us-east-1 only.
+
+  These live in foundation because a zone recreated with dev would get new nameservers on every rebuild.
+- **Dev** variable `site_domain` (empty by default) switches it on. CloudFront then answers for the domain with foundation's certificate over SNI and TLS 1.2+, A and AAAA alias records point it at the distribution, and invitations, onboarding links, the Gmail redirect and the deploy summary all use `https://<domain>`. Set it only after the certificate is issued: dev looks the zone and certificate up by name, and its plan fails until they exist.
+
+To turn it on:
+
+1. Run **foundation > plan**, review, then **apply**. The apply waits for the certificate. A nameserver change can take up to 48 hours to reach every resolver. If validation times out, apply again later.
+2. Check that `dig NS <domain>` shows the zone's nameservers (foundation output `site_name_servers`) and that `aws acm describe-certificate --region us-east-1 --certificate-arn <site_certificate_arn>` reports `ISSUED`.
+3. Set `site_domain` in `terraform/environments/dev/variables.tf` and merge. In the dev plan, the Cognito user pool must be updated in place (only its invitation text changes), never replaced.
+4. With `enable_gmail`, add `https://<domain>/api/v1/mailbox/callback` to the Google OAuth client's redirect URIs.
 
 ## First application startup
 

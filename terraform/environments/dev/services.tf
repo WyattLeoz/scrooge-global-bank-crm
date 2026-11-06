@@ -263,7 +263,7 @@ locals {
       CRM_EVENTBRIDGE_BUS_NAME          = aws_cloudwatch_event_bus.main.name
       CRM_ONBOARDING_PROVIDER           = "aws"
       CRM_ONBOARDING_REGION             = var.aws_region
-      CRM_ONBOARDING_PORTAL_URL         = "https://${module.api_edge.domain_name}/onboard/verify"
+      CRM_ONBOARDING_PORTAL_URL         = "${local.website_url}/onboard/verify"
       CRM_ONBOARDING_BUCKET             = aws_s3_bucket.documents.bucket
       CRM_ONBOARDING_READS_QUEUE_URL    = module.document_queue["document-reads"].queue.url
       CRM_ONBOARDING_READINGS_QUEUE_URL = module.document_queue["client-onboarding-readings"].queue.url
@@ -284,8 +284,8 @@ locals {
       CRM_CLIENT_MANAGEMENT_BASE_URL = "http://client-management.crm.local:8080"
       # Google must list {this}/api/v1/mailbox/callback as a redirect URI. The
       # CloudFront name changes when dev is recreated, so re-register it then.
-      CRM_GMAIL_REDIRECT_BASE_URL = "https://${module.api_edge.domain_name}"
-      CRM_GMAIL_FRONTEND_BASE_URL = "https://${module.api_edge.domain_name}"
+      CRM_GMAIL_REDIRECT_BASE_URL = local.website_url
+      CRM_GMAIL_FRONTEND_BASE_URL = local.website_url
       CRM_GMAIL_CREDENTIAL_KEY_ID = "dev-v1"
       CRM_CLASSIFICATION_PROVIDER = var.case_classification_model_id == "" ? "keywords" : "bedrock"
       CRM_CLASSIFICATION_MODEL_ID = var.case_classification_model_id

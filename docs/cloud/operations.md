@@ -187,6 +187,17 @@ The notetaker stays a preview until one real Google Meet call passes this check.
 
 Write the date, who took part and each pass or fail in the PR or issue. Once all pass, the README, [system architecture](../architecture/overview.md), the case service guide, the transcription service README and the [walkthrough](../CRM-USER-WALKTHROUGH.md) can drop "preview".
 
+## Site domain
+
+With `site_domain` set ([site domain](setup.md#site-domain)):
+
+- `dig +short <domain>` returns CloudFront addresses, and `curl -sI https://<domain>` answers 200 with a certificate for the domain.
+- If the domain stops resolving, check that the registration's nameservers in Route 53 Domains still match foundation's zone (output `site_name_servers`).
+- ACM renews the certificate on its own while its validation records stay in the zone.
+- The registration expires on 2027-05-03 with auto-renew off. Before then, renew it in Route 53 Domains, or clear `site_domain` so dev goes back to the CloudFront address.
+
+Destroying dev removes its alias records only. The zone, the nameservers and the certificate stay in foundation.
+
 ## Teardown and retention
 
 Destroy removes dev data and identities; Aurora has no final snapshot, disposable buckets may be emptied, and both AWS Backup vaults are deleted with their recovery points (`backup_force_destroy`). Review the destroy plan and arrange required backups first. Backups and restores are in [disaster recovery](disaster-recovery.md).
