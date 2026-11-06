@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { CircleCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
@@ -11,6 +12,7 @@ import { IconChip } from '@/components/ui/IconChip';
 import { ErrorPanel } from '@/components/ui/misc';
 import { Segmented } from '@/components/ui/Tabs';
 import { REASON_STYLE } from '@/lib/kindStyle';
+import { momentKey } from '@/lib/reminders';
 import {
   MOMENT_LABEL,
   type Moment,
@@ -40,15 +42,19 @@ const monthLabel = (month: string) =>
   );
 
 function MomentRow({ moment }: { moment: Moment }) {
+  const { done } = moment;
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-1 border-t border-line-subtle py-3 first:border-0">
-      <IconChip icon={REASON_STYLE[moment.kind].icon} tone={REASON_STYLE[moment.kind].tone} />
+      <IconChip icon={done ? CircleCheck : REASON_STYLE[moment.kind].icon} tone={done ? 'slate' : REASON_STYLE[moment.kind].tone} />
       <div className="min-w-0 flex-1 basis-40">
-        <p className="text-xs font-medium text-ink-secondary">{MOMENT_LABEL[moment.kind]}</p>
-        <Link to={moment.href} className="text-sm font-medium text-ink hover:underline">
+        <p className="text-xs font-medium text-ink-secondary">
+          {MOMENT_LABEL[moment.kind]}
+          {done && ' · Done'}
+        </p>
+        <Link to={moment.href} className={clsx('text-sm font-medium hover:underline', done ? 'text-ink-muted' : 'text-ink')}>
           {moment.clientName}
         </Link>
-        <p className="text-[13px] text-ink-secondary">{moment.title}</p>
+        <p className={clsx('text-[13px]', done ? 'text-ink-muted' : 'text-ink-secondary')}>{moment.title}</p>
       </div>
     </li>
   );
@@ -76,11 +82,13 @@ export function CalendarPage() {
   });
   const reminders = useQuery({ queryKey: ['reminders', from, to], queryFn: () => clientManagement.reminders(from, to) });
   const byDate = useMemo(() => {
+    // A reminder the Agent marked done stays on its day, dimmed, so the calendar still shows what happened.
+    const done = new Set((reminders.data?.states ?? []).filter((s) => s.status === 'DONE').map((s) => `${s.clientId}|${s.key}`));
     const moments = sortMoments([
       ...clientMoments(clients.data ?? [], from, to),
       ...callbackMoments(queue.data?.items ?? [], clients.data ?? []).filter((m) => m.date >= from && m.date <= to),
       ...noteMoments(reminders.data?.notes ?? []),
-    ]);
+    ]).map((m) => (done.has(`${m.clientId}|${momentKey(m)}`) ? { ...m, done: true } : m));
     const grouped = new Map<string, Moment[]>();
     for (const m of moments) grouped.set(m.date, [...(grouped.get(m.date) ?? []), m]);
     return grouped;
@@ -187,8 +195,11 @@ export function CalendarPage() {
                       </span>
                       {moments.slice(0, 2).map((m) => (
                         <span key={m.id} className="flex min-w-0 items-center gap-1 text-[11px] text-ink-secondary">
-                          <span className={`size-1.5 shrink-0 rounded-full ${REASON_STYLE[m.kind].dot}`} aria-hidden />
-                          <span className="truncate">{m.clientName}</span>
+                          <span
+                            className={`size-1.5 shrink-0 rounded-full ${m.done ? 'bg-slate-300' : REASON_STYLE[m.kind].dot}`}
+                            aria-hidden
+                          />
+                          <span className={clsx('truncate', m.done && 'text-ink-muted line-through')}>{m.clientName}</span>
                         </span>
                       ))}
                       {moments.length > 2 && <span className="text-[11px] text-ink-muted">+{moments.length - 2} more</span>}

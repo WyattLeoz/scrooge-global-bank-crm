@@ -181,8 +181,8 @@ export function ClientDocumentUploadPage() {
 
               <div className="mt-6">
                 <Notice tone="slate">
-                  Our system verifies document authenticity, NRIC checksum, name match, and address recency. Your assigned agent will review
-                  the verification outcome to finalize your account onboarding. You may safely close this tab.
+                  We're checking your documents now. Your agent will review the results and let you know once your account is ready. You can
+                  close this tab.
                 </Notice>
               </div>
             </Card>

@@ -161,6 +161,24 @@ class ClientReminderIT {
     }
 
     @Test
+    void aNewRemindMeDateOpensANoteReminderMarkedDoneAgain() {
+        UUID clientId = persistClient(AGENT_USER_ID, "mei.ling@example.com", "+6581234567");
+        String noteId = add(clientId, "{\"body\":\"Send the rates\",\"remindOn\":\"" + TODAY + "\"}")
+            .getResponse().getHeader("Location").replaceAll(".*/", "");
+        String key = "NOTE:" + noteId;
+        assertThat(put(clientId, key, "{\"status\":\"DONE\"}")).hasStatusOk();
+
+        // Changing only the text leaves the reminder done.
+        assertThat(patch(clientId, noteId, "{\"body\":\"Send the new rates\",\"recordVersion\":0}")).hasStatusOk();
+        assertThat(list(TODAY, TODAY.plusDays(7))).bodyJson().extractingPath("$.states[*].key").asArray().containsExactly(key);
+
+        assertThat(patch(clientId, noteId, "{\"remindOn\":\"" + TODAY.plusDays(3) + "\",\"recordVersion\":1}")).hasStatusOk();
+        assertThat(list(TODAY, TODAY.plusDays(7))).bodyJson().extractingPath("$.states").asArray().isEmpty();
+        assertThat(jdbc.queryForList("SELECT action FROM audit_event ORDER BY occurred_at, action", String.class))
+            .containsExactly("NOTE_ADDED", "REMINDER_COMPLETED", "NOTE_UPDATED", "NOTE_UPDATED", "REMINDER_REOPENED");
+    }
+
+    @Test
     void onlyTheOwningAgentWorksWithReminders() {
         UUID clientId = persistClient(AGENT_USER_ID, "mei.ling@example.com", "+6581234567");
         String key = "ANNIVERSARY:" + TODAY.plusDays(4);

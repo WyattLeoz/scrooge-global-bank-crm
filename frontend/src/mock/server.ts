@@ -1139,8 +1139,15 @@ route('PATCH', '/api/v1/clients/:id/notes/:id', (req, [id, noteId]) => {
   const kind = (body.kind as ClientNoteResponse['kind']) ?? note.kind;
   const remindOn = body.clearRemindOn ? null : (body.remindOn ?? note.remindOn ?? null);
   if (text !== note.body || kind !== note.kind || pinned !== note.pinned || remindOn !== (note.remindOn ?? null)) {
+    const moved = remindOn !== null && remindOn !== (note.remindOn ?? null);
     Object.assign(note, { body: text, kind, pinned, remindOn, updatedAt: now(), recordVersion: note.recordVersion + 1 });
     audit('CLIENT_MANAGEMENT', actor, 'CLIENT_NOTE_UPDATED', 'SUCCEEDED', { clientId: id }, req.headers['X-Correlation-ID']);
+    // Like Client Management, a new remind-me date opens a reminder marked done or snoozed for the old one.
+    const slot = `${id}|NOTE:${noteId}`;
+    if (moved && db.reminderStates?.[slot]) {
+      delete db.reminderStates[slot];
+      audit('CLIENT_MANAGEMENT', actor, 'CLIENT_REMINDER_REOPENED', 'SUCCEEDED', { clientId: id }, req.headers['X-Correlation-ID']);
+    }
   }
   return ok(note);
 });

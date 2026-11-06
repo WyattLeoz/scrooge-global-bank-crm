@@ -88,6 +88,11 @@ export function fromMoment(m: Moment): Omit<Reminder, 'section'> {
   };
 }
 
+/** The key Client Management keeps a calendar moment's done or snoozed state under. */
+export function momentKey(m: Moment): string {
+  return m.kind === 'NOTE' ? `NOTE:${m.id.replace(/^note:/, '')}` : fromMoment(m).key;
+}
+
 export function fromNote(n: NoteReminderResponse): Omit<Reminder, 'section'> {
   return {
     key: `NOTE:${n.noteId}`,

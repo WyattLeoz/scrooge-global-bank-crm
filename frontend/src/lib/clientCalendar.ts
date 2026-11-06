@@ -13,6 +13,8 @@ export interface Moment {
   clientName: string;
   title: string;
   href: string;
+  /** The Agent marked this reminder done; the calendar still shows it, dimmed. */
+  done?: boolean;
 }
 
 export const MOMENT_LABEL: Record<MomentKind, string> = {

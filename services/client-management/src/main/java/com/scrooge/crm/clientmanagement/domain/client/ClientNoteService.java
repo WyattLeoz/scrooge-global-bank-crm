@@ -39,6 +39,7 @@ public class ClientNoteService {
     private final AuditOutboxPort audits;
     private final PayloadEncryptionPort encryption;
     private final ClientOperationAuthorizationService authorization;
+    private final ClientReminderService reminders;
     private final Clock clock;
 
     public ClientNoteService(
@@ -47,6 +48,7 @@ public class ClientNoteService {
         AuditOutboxPort audits,
         PayloadEncryptionPort encryption,
         ClientOperationAuthorizationService authorization,
+        ClientReminderService reminders,
         Clock clock
     ) {
         this.clients = clients;
@@ -54,6 +56,7 @@ public class ClientNoteService {
         this.audits = audits;
         this.encryption = encryption;
         this.authorization = authorization;
+        this.reminders = reminders;
         this.clock = clock;
     }
 
@@ -139,6 +142,10 @@ public class ClientNoteService {
         }
         note = notes.saveAndFlush(note);
         audit(note, AuditAction.NOTE_UPDATED, changes, "update", actor, correlationId, now);
+        // A new remind-me date is a new reminder, so one marked done or snoozed for the old date opens again.
+        if (note.remindOn() != null && !beforeRemindOn.equals(date(note.remindOn()))) {
+            reminders.reopenNote(note.clientId(), note.noteId(), actor, correlationId, now);
+        }
         return note;
     }
 

@@ -95,6 +95,44 @@ test('a note with a remind-me date for today shows on Overview and the calendar'
   await expect(page.getByRole('region', { name: 'Selected day' }).getByText('Ask about the Japan trip photos.')).toBeVisible();
 });
 
+test('a note reminder marked reached shows as done on the calendar, and a new remind-me date brings it back', async ({ page }) => {
+  await signIn(page, users.agent);
+  const tabs = page.getByRole('radiogroup', { name: 'Follow-ups by due date' });
+  await tabs.getByRole('radio', { name: /^Today/ }).click();
+  await page
+    .getByRole('list', { name: 'Today follow-ups' })
+    .getByRole('button', { name: /Marcus Tan/ })
+    .click();
+  const marcus = page.getByRole('dialog', { name: 'Follow up with Marcus Tan' });
+  await expect(marcus.getByRole('radio', { name: 'Reached them' })).toBeChecked();
+  await marcus.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Followed up with Marcus Tan.')).toBeVisible();
+
+  // The calendar keeps the reminder on its day, marked done.
+  await page.getByRole('navigation').getByRole('link', { name: 'Calendar' }).click();
+  const day = page.getByRole('region', { name: 'Selected day' });
+  const reminder = day.getByRole('listitem').filter({ hasText: 'Check the new card terminal' });
+  await expect(reminder).toContainText('Note reminder · Done');
+
+  // Giving the note a new remind-me date opens the reminder again.
+  const tomorrow = new Date(Date.now() + 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Singapore' });
+  await openClient(page, 'Marcus Tan');
+  await page.getByRole('tab', { name: /Notes/ }).click();
+  const note = page.getByRole('list', { name: 'Notes' }).getByRole('listitem').filter({ hasText: 'Check the new card terminal' });
+  await note.getByRole('button', { name: 'Edit' }).click();
+  await note.getByLabel('Remind me on (optional)').fill(tomorrow);
+  await note.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(note.getByRole('button', { name: 'Edit' })).toBeVisible();
+
+  await page.goto('/app/follow-ups');
+  await expect(
+    page
+      .locator('[data-follow-up-board]')
+      .getByRole('region', { name: 'This week' })
+      .getByRole('button', { name: /Marcus Tan/ }),
+  ).toBeVisible();
+});
+
 test('without Gmail connected an email cannot be sent and points to Connected apps', async ({ page }) => {
   await signIn(page, users.otherAgent);
   await page

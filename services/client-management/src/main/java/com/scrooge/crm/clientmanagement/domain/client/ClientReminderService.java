@@ -143,6 +143,23 @@ public class ClientReminderService {
         return saved;
     }
 
+    /**
+     * Opens a note's reminder again because the Agent gave the note a new remind-me date: a reminder marked
+     * done or snoozed for the old date shouldn't hide the new one. Runs inside the note change's transaction,
+     * which has already checked the Agent owns the client, and is audited like any reopening.
+     */
+    void reopenNote(UUID clientId, UUID noteId, Actor actor, String correlationId, Instant now) {
+        String key = "NOTE:" + noteId;
+        ClientReminderState existing = states.findById(new ClientReminderState.Key(actor.legalEntityId(), clientId, key))
+            .orElse(null);
+        if (existing == null) {
+            return;
+        }
+        states.delete(existing);
+        audit(clientId, key, AuditAction.REMINDER_REOPENED, existing.status().name(), "", date(existing.snoozedUntil()), "",
+            actor, correlationId, now);
+    }
+
     private void audit(UUID clientId, String key, AuditAction action, String beforeStatus, String afterStatus,
                        String beforeSnoozedUntil, String afterSnoozedUntil, Actor actor, String correlationId, Instant now) {
         List<Map<String, String>> changes = new ArrayList<>();
