@@ -83,7 +83,7 @@ export function ClientDetailPage() {
       if (data?.token) {
         setGeneratedToken(data.token);
       }
-      toast('Verification link sent to client.');
+      toast('Verification link sent to client. Ask them to check their spam folder too.');
       void queryClient.invalidateQueries({ queryKey: ['clients', clientId] });
       void queryClient.invalidateQueries({ queryKey: ['client-documents', clientId] });
     },
@@ -197,7 +197,10 @@ export function ClientDetailPage() {
           {c.verificationStatus === 'PENDING_SUBMISSION' && (
             <Notice tone="slate" icon={<ShieldCheck className="size-4" />}>
               <p className="font-semibold">Verification link sent</p>
-              <p className="mt-0.5">Verification link sent to client. Waiting for document submission.</p>
+              <p className="mt-0.5">
+                Verification link sent to client. If they cannot find the email, ask them to check their spam folder too. Waiting for
+                document submission.
+              </p>
               {generatedToken && (
                 // The link the agent just sent, so it rises in under the notice that now says it went.
                 <div className="mt-2 flex animate-[rise-in_220ms_var(--ease-out)] flex-wrap items-center gap-2">

@@ -108,3 +108,19 @@ test('without Gmail connected an email cannot be sent and points to Connected ap
   await expect(panel.getByRole('link', { name: 'Open Connected apps' })).toHaveAttribute('href', '/app/profile/connected-apps');
   await expect(panel.getByRole('button', { name: 'Send and save' })).toBeDisabled();
 });
+
+test('a follow-up panel closes when the dimmed page beside it is clicked, not only its cross', async ({ page }) => {
+  await signIn(page, users.agent);
+  await page
+    .getByRole('list', { name: 'Overdue follow-ups' })
+    .getByRole('button', { name: /Amelia Tan/ })
+    .click();
+  const panel = page.getByRole('dialog', { name: 'Follow up with Amelia Tan' });
+  await expect(panel).toBeVisible();
+
+  // Inside the panel does nothing: it is the page outside it that closes it.
+  await panel.getByText('Why now').click();
+  await expect(panel).toBeVisible();
+  await page.mouse.click(8, 300);
+  await expect(panel).toBeHidden();
+});

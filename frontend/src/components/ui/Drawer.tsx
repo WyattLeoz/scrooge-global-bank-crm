@@ -62,12 +62,17 @@ export function Drawer({
   );
 
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the click is a mouse shortcut; the keyboard closes the panel with Escape or its Close button.
     <dialog
       ref={ref}
       onClose={onClose}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
+      }}
+      // A click on the dimmed page outside the panel lands on the dialog itself, not on its content.
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
       }}
       aria-labelledby={titleId}
       className="motion-drawer fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-[min(30rem,100vw)] max-w-none border-l border-line bg-white p-0 text-ink shadow-xl"
