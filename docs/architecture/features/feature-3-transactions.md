@@ -14,7 +14,7 @@ Every API call first passes the shared token and authorization checks ([S0a](../
 
 ### A bank file becomes transactions
 
-The core banking side is outside the CRM. In dev it is either the synthetic bank (the simulator's `files.py`, behind `enable_transaction_simulator`) or the demo seed, which drops each Agent's history as `inbound/demo-history_<agent>_<date>.csv`. The bucket and the import schedule always exist.
+The core banking side is outside the CRM. In dev it is either the synthetic bank (the simulator's `files.py`, behind `enable_transaction_simulator`, in its own bank VPC with no path to the CRM's; see [network and permissions](../../services/client-management/transaction-simulator.md#network-and-permissions-in-dev)) or the demo seed, which drops each Agent's history as `inbound/demo-history_<agent>_<date>.csv`. The bucket and the import schedule always exist.
 
 ```mermaid
 %% id: f3-bank-file-to-transactions

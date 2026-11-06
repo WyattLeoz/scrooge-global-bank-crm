@@ -356,8 +356,9 @@ run "simulator_is_absent_by_default" {
       length(aws_ecs_task_definition.bank_file_producer) == 0, length(aws_scheduler_schedule.bank_file_producer) == 0,
       length(aws_iam_role.bank_file_producer) == 0, length(aws_cloudwatch_log_group.simulator) == 0,
       length(data.aws_ecr_repository.core_banking_simulator) == 0, !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-roster"),
+      length(aws_vpc.bank) == 0, length(aws_subnet.bank) == 0, length(aws_security_group.bank_simulator) == 0,
     ])
-    error_message = "Without enable_transaction_simulator there is no synthetic bank: no producer, schedule, log group or roster secret."
+    error_message = "Without enable_transaction_simulator there is no synthetic bank: no producer, schedule, log group, roster secret or bank network."
   }
   assert {
     condition = alltrue([
@@ -417,6 +418,63 @@ run "bank_files_feed_the_scheduled_import" {
     target          = aws_ecs_task_definition.transaction_import
     override_during = plan
     values          = { arn = "arn:aws:ecs:ap-southeast-1:123456789012:task-definition/scrooge-crm-dev-transaction-import:1", arn_without_revision = "arn:aws:ecs:ap-southeast-1:123456789012:task-definition/scrooge-crm-dev-transaction-import" }
+  }
+  override_resource {
+    target          = aws_iam_role.bank_file_producer_execution
+    override_during = plan
+    values          = { arn = "arn:aws:iam::123456789012:role/scrooge-crm-dev-bank-file-producer-execution", name = "scrooge-crm-dev-bank-file-producer-execution" }
+  }
+  override_resource {
+    target          = aws_iam_role.bank_file_producer
+    override_during = plan
+    values          = { arn = "arn:aws:iam::123456789012:role/scrooge-crm-dev-bank-file-producer" }
+  }
+  assert {
+    condition = alltrue([
+      aws_ecs_task_definition.bank_file_producer["enabled"].execution_role_arn == "arn:aws:iam::123456789012:role/scrooge-crm-dev-bank-file-producer-execution",
+      aws_iam_role_policy_attachment.bank_file_producer_execution["enabled"].policy_arn == "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy",
+    ])
+    error_message = "The bank pulls its image and writes its log with an execution role of its own, never the CRM's, which can read the CRM's secrets."
+  }
+  override_resource {
+    target          = aws_subnet.bank
+    override_during = plan
+    values          = { id = "subnet-bank" }
+  }
+  override_resource {
+    target          = aws_security_group.bank_simulator
+    override_during = plan
+    values          = { id = "sg-bank-simulator" }
+  }
+  override_resource {
+    target          = aws_vpc.bank
+    override_during = plan
+    values          = { id = "vpc-bank" }
+  }
+  assert {
+    condition = alltrue([
+      aws_vpc.bank["enabled"].cidr_block == "10.200.0.0/16",
+      { for zone, subnet in aws_subnet.bank : zone => subnet.cidr_block } == { "ap-southeast-1a" = "10.200.0.0/24", "ap-southeast-1b" = "10.200.1.0/24" },
+      aws_route.bank_internet["enabled"].destination_cidr_block == "0.0.0.0/0",
+      length(aws_default_security_group.bank["enabled"].ingress) == 0, length(aws_default_security_group.bank["enabled"].egress) == 0,
+    ])
+    error_message = "The bank has its own VPC, apart from the CRM's 10.0.0.0/16, with a subnet in each zone, a route out through its own internet gateway and an empty default group."
+  }
+  assert {
+    condition = alltrue([
+      aws_vpc_security_group_egress_rule.bank_simulator_https["enabled"].from_port == 443, aws_vpc_security_group_egress_rule.bank_simulator_https["enabled"].to_port == 443,
+      aws_vpc_security_group_egress_rule.bank_simulator_https["enabled"].ip_protocol == "tcp",
+      aws_vpc_security_group_egress_rule.bank_simulator_https["enabled"].security_group_id == "sg-bank-simulator",
+    ])
+    error_message = "The simulator's group lets nothing in and only HTTPS out."
+  }
+  assert {
+    condition = alltrue([
+      one(aws_scheduler_schedule.bank_file_producer["enabled"].target[0].ecs_parameters[0].network_configuration).subnets == toset(["subnet-bank"]),
+      one(aws_scheduler_schedule.bank_file_producer["enabled"].target[0].ecs_parameters[0].network_configuration).security_groups == toset(["sg-bank-simulator"]),
+      one(aws_scheduler_schedule.bank_file_producer["enabled"].target[0].ecs_parameters[0].network_configuration).assign_public_ip,
+    ])
+    error_message = "The simulator runs in the bank's own subnets and group, outside the CRM's network, with a public IP to reach S3, ECR and its logs."
   }
   assert {
     condition = alltrue([

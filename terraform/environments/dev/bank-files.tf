@@ -10,7 +10,8 @@
 # and failed/<yyyy>/<MM>/<dd>/ (finished, with a <name>.result.json next to a failed or skipped file), and
 # produced/<name> (the bank's own marker that it has sent a window, which the importer never sees), and
 # roster/ (the seed's list of demo accounts for the producer, which the importer never sees either).
-# inbound/ and processing/ never expire. S3 traffic goes through the network's S3 gateway endpoint.
+# inbound/ and processing/ never expire. The CRM's S3 traffic goes through its network's S3 gateway
+# endpoint; the simulator sends from the bank's own network (bank-network.tf).
 
 locals {
   # Always one; keyed "enabled" so the addresses are the ones these resources had while the switch
@@ -178,6 +179,20 @@ resource "aws_iam_role_policy" "bank_file_producer" {
   })
 }
 
+# The bank's own execution role: ECS pulls its image and ships its log with it, and nothing else. It
+# does not share the CRM's, which can read the CRM's database and runtime secrets.
+resource "aws_iam_role" "bank_file_producer_execution" {
+  for_each           = local.bank_file_producer
+  name               = "${local.name}-bank-file-producer-execution"
+  assume_role_policy = data.aws_iam_policy_document.tasks.json
+}
+
+resource "aws_iam_role_policy_attachment" "bank_file_producer_execution" {
+  for_each   = local.bank_file_producer
+  role       = aws_iam_role.bank_file_producer_execution["enabled"].name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+
 resource "aws_ecs_task_definition" "bank_file_producer" {
   for_each                 = local.bank_file_producer
   family                   = "${local.name}-bank-file-producer"
@@ -185,7 +200,7 @@ resource "aws_ecs_task_definition" "bank_file_producer" {
   memory                   = 512
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
-  execution_role_arn       = aws_iam_role.execution.arn
+  execution_role_arn       = aws_iam_role.bank_file_producer_execution["enabled"].arn
   task_role_arn            = aws_iam_role.bank_file_producer["enabled"].arn
   container_definitions = jsonencode([{
     name       = "bank-file-producer"
@@ -227,14 +242,14 @@ resource "aws_iam_role_policy" "bank_file_producer_schedule" {
         Condition = { ArnEquals = { "ecs:cluster" = aws_ecs_cluster.main.arn } }
       },
       {
-        Effect = "Allow", Action = ["iam:PassRole"], Resource = [aws_iam_role.execution.arn, aws_iam_role.bank_file_producer["enabled"].arn]
+        Effect = "Allow", Action = ["iam:PassRole"], Resource = [aws_iam_role.bank_file_producer_execution["enabled"].arn, aws_iam_role.bank_file_producer["enabled"].arn]
       },
     ]
   })
 }
 
 # One run a minute after each 15-minute window closes (UTC), so a window's file lands a few minutes
-# after it ends. Off while dev is paused (no NAT for ECR or logs) or still starting.
+# after it ends. Off while dev is paused or still starting: the CRM it sends to is not running then.
 resource "aws_scheduler_schedule" "bank_file_producer" {
   for_each            = local.bank_file_producer
   name                = "${local.name}-bank-file-producer"
@@ -251,10 +266,11 @@ resource "aws_scheduler_schedule" "bank_file_producer" {
       task_definition_arn = aws_ecs_task_definition.bank_file_producer["enabled"].arn
       launch_type         = "FARGATE"
       platform_version    = "1.4.0"
+      # The bank's own network (bank-network.tf), outside the CRM's VPC.
       network_configuration {
-        subnets          = module.network.application_subnet_ids
-        security_groups  = [aws_security_group.application.id]
-        assign_public_ip = false
+        subnets          = [for subnet in aws_subnet.bank : subnet.id]
+        security_groups  = [aws_security_group.bank_simulator["enabled"].id]
+        assign_public_ip = true
       }
     }
 

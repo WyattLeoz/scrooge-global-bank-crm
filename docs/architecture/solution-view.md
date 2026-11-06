@@ -261,8 +261,10 @@ This table is written by `scripts/diagrams/generate.py`; do not edit it by hand.
 | Glue catalog | `environments/dev/aws_glue_catalog.s3tables` | `enable_lake` |
 | Athena workgroup | `environments/dev/aws_athena_workgroup.lake` | `enable_lake` |
 | lake-agent table answers · feedback | `environments/dev/aws_dynamodb_table.lake_agent` | `enable_lake` |
-| S3 bank-files inbound/ → processing/ → processed/ · failed/ | `environments/dev/aws_s3_bucket.bank_files` |  |
-| core banking simulator: the bank's system · Fargate task, every 15 min | `environments/dev/aws_ecs_task_definition.bank_file_producer` · `environments/dev/aws_scheduler_schedule.bank_file_producer` | `enable_transaction_simulator` |
+| S3 bank-files inbound/ · processing/ processed/ · failed/ | `environments/dev/aws_s3_bucket.bank_files` |  |
+| Bank VPC 10.200.0.0/16 · not peered | `environments/dev/aws_vpc.bank` | `enable_transaction_simulator` |
+| IGW | `environments/dev/aws_internet_gateway.bank` · `environments/dev/aws_route.bank_internet` | `enable_transaction_simulator` |
+| core banking simulator Fargate · every 15 min no inbound, HTTPS out | `environments/dev/aws_ecs_task_definition.bank_file_producer` · `environments/dev/aws_scheduler_schedule.bank_file_producer` · `environments/dev/aws_security_group.bank_simulator` | `enable_transaction_simulator` |
 | EventBridge Scheduler: transaction import every 5 min | `environments/dev/aws_scheduler_schedule.transaction_import` |  |
 | EventBridge bus scrooge-crm-dev-events | `environments/dev/aws_cloudwatch_event_bus.main` · `environments/dev/aws_cloudwatch_event_rule.audit` |  |
 | audit SQS + DLQs | `environments/dev/module.queue` · `environments/dev/aws_sqs_queue.audit_routing_dead_letter` |  |

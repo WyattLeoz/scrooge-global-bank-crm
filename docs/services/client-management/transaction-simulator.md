@@ -22,6 +22,17 @@ DEMO_ROSTER_FILE=/path/to/roster.json python3 simulator/files.py --once --out-di
 
 In dev, an ECS task on the simulator image runs it every 15 minutes; the image's entry point is `python -u files.py --once`, and the task definition sets the same. It reads `BANK_FILES_BUCKET`, `AWS_REGION` and `DEMO_ROSTER_KEY`, and needs `s3:PutObject` on `inbound/*` and `produced/*` and `s3:GetObject` on the roster object. See [shared dev operations](../../cloud/operations.md#environment-controls).
 
+## Network and permissions in dev
+
+The simulator plays an outside system, so in dev it runs in a network of its own ([bank-network.tf](../../../terraform/environments/dev/bank-network.tf)), not the CRM's:
+
+- **Bank VPC** `10.200.0.0/16`, one public subnet per zone, with its own internet gateway. No peering, route or VPC endpoint joins it to the CRM's VPC, so it cannot reach the CRM's services, Aurora or Valkey. The task gets a public IP while it runs instead of a NAT gateway.
+- **Security group** `bank-simulator`: no inbound rules, outbound TCP 443 only (S3, ECR, CloudWatch Logs). The VPC's default group has no rules.
+- **Its one link to the CRM** is the bank-files bucket, reached over HTTPS from the internet like any outside sender. The bucket refuses non-HTTPS requests; access is by IAM, not by network.
+- **Roles:** the task role may only put `inbound/*` and `produced/*` and read the roster (plus the bucket key). The execution role `bank-file-producer-execution` only pulls the image and writes the log; it is not the CRM's, which can read the CRM's secrets. The schedule may run the task and pass only these two roles.
+
+It still runs on the CRM's ECS cluster and in the same AWS account: the cluster only schedules tasks and gives no network path.
+
 ## Roster and feed
 
 The producer emits transactions only for the accounts in the roster: `{"legalEntityId", "accounts": [{"clientId", "accountId"}]}`, read from the object `DEMO_ROSTER_KEY` (`roster/core-banking-roster.json`) in the `BANK_FILES_BUCKET` bucket, written by `scripts/db/seed_demo.py`, or from the file `DEMO_ROSTER_FILE`. It is an object, not a secret: with about 100 Agents the roster is several hundred KB, past a secret's 64 KB. Until the seed has written it, a run fails and sends nothing; the next run after the seed backfills the windows it missed, up to about 2¼ hours.

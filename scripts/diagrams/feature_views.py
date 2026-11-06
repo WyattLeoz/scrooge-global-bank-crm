@@ -159,15 +159,20 @@ def d3() -> Canvas:
     c.use("aurora_writer", C4, R3, "vpc", label="Aurora writer<br>client_management")
     c.use("bus", C3 - 12, R4 + 30, "cloud", label="EventBridge bus<br>→ audit trail (S0b)", at="right")
     c.frame("core_banking", "Outside the CRM boundary", "boundary", 850, 90, 230, 470, parent="cloud")
-    c.gate("simulator_switch", "enable_transaction_simulator", 862, 118, 206, 130, parent="core_banking")
-    c.use("simulator", C5, R0 + 22, "simulator_switch", label="core banking<br>simulator", at="right")
+    c.gate("simulator_switch", "enable_transaction_simulator", 862, 118, 206, 250, parent="core_banking")
+    c.frame("bank_vpc", "Bank VPC · not peered", "vpc", 870, 124, 190, 220, parent="simulator_switch",
+            tf=[f"{DEV}/aws_vpc.bank"], style_extra="fontSize=11;")
+    c.use("simulator", C5, R0 + 50, "bank_vpc", label="core banking<br>simulator<br>no inbound", at="right")
+    c.new("bank_igw", "own internet<br>gateway", "igw", C5 + 6, R0 + 160, "bank_vpc", size=36, at="right",
+          tf=[f"{DEV}/aws_internet_gateway.bank"])
     c.use("bank_files", C5, R2, "core_banking", label="S3 bank-files<br>inbound/ · processing/<br>processed/ · failed/")
 
     c.edge("admins", "browser", exit=(1, 0.5), entry=(0, 0.5))
     c.edge("browser", "cloudfront", "views", exit=(1, 0.5), entry=(0, 0.5))
     c.edge("cloudfront", "alb", exit=(0.5, 1), entry=(0.5, 0))
     c.edge("alb", "client_management", "import runs ·<br>transactions", exit=(1, 0.5), entry=(0, 0.5))
-    c.edge("simulator", "bank_files", "1 · CSV", kind="async", exit=(0.5, 1), entry=(0.5, 0))
+    c.edge("simulator", "bank_igw", kind="async", exit=(0.5, 1), entry=(0.5, 0))
+    c.edge("bank_igw", "bank_files", "1 · CSV over HTTPS", kind="async", exit=(0.5, 1), entry=(0.5, 0))
     c.edge("import_schedule", "transaction_import", "2", exit=(0.5, 1), entry=(0.5, 0))
     c.edge("transaction_import", "bank_files", "4 · 6 · 7 · 10", exit=(1, 0.5), entry=(0, 0.5))
     c.edge("transaction_import", "aurora_writer", "3 · 5 · 8 · 9 · 11", kind="db", exit=(0.5, 1), entry=(0.5, 0))
