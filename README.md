@@ -26,7 +26,7 @@ For evaluation only.
 
 **Authenticator-app (TOTP) setup:** disabled for these three accounts. Every other account must set up an authenticator app.
 
-**Synthetic bank upload page:** the dev output `bank_upload_url`, with no sign-in. It is the demo bank's page, not the CRM's: send one of the ready-made import scenarios, or your own CSV, and an Admin sees it under **Import runs** within 5 minutes ([how](docs/services/client-management/transaction-simulator.md#upload-page)).
+**Synthetic bank upload page:** <https://abc123exampleexampleexample0000.lambda-url.ap-southeast-1.on.aws/>, with no sign-in (the dev output `bank_upload_url`; the address changes only if dev is destroyed and rebuilt). It is the demo bank's page, not the CRM's: send one of the ready-made import scenarios, or your own CSV, and an Admin sees it under **Import runs** within 5 minutes ([how](docs/services/client-management/transaction-simulator.md#upload-page)).
 
 ### Test data
 
