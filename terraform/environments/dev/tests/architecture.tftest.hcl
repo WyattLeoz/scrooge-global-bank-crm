@@ -357,8 +357,10 @@ run "simulator_is_absent_by_default" {
       length(aws_iam_role.bank_file_producer) == 0, length(aws_cloudwatch_log_group.simulator) == 0,
       length(data.aws_ecr_repository.core_banking_simulator) == 0, !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-roster"),
       length(aws_vpc.bank) == 0, length(aws_subnet.bank) == 0, length(aws_security_group.bank_simulator) == 0,
+      length(aws_lambda_function.bank_upload) == 0, length(aws_lambda_function_url.bank_upload) == 0,
+      length(aws_s3_bucket_cors_configuration.bank_files) == 0, output.bank_upload_url == null,
     ])
-    error_message = "Without enable_transaction_simulator there is no synthetic bank: no producer, schedule, log group, roster secret or bank network."
+    error_message = "Without enable_transaction_simulator there is no synthetic bank: no producer, schedule, log group, roster secret, bank network or upload page."
   }
   assert {
     condition = alltrue([
@@ -372,6 +374,98 @@ run "simulator_is_absent_by_default" {
   assert {
     condition     = !contains(keys(output.deployment), "simulator_service") && !contains(keys(local.service_environment["client-management"]), "CRM_CORE_BANKING_BASE_URL")
     error_message = "There is no simulator service to restart, and Client Management starts without a core-banking URL."
+  }
+}
+
+run "bank_upload_page_is_the_banks" {
+  command = plan
+  variables {
+    enable_transaction_simulator = true
+  }
+  override_resource {
+    target          = aws_kms_key.main
+    override_during = plan
+    values          = { arn = "arn:aws:kms:ap-southeast-1:123456789012:key/main" }
+  }
+  override_resource {
+    target          = aws_subnet.bank_private
+    override_during = plan
+    values          = { id = "subnet-bank-private" }
+  }
+  override_resource {
+    target          = aws_security_group.bank_upload
+    override_during = plan
+    values          = { id = "sg-bank-upload" }
+  }
+  override_resource {
+    target          = aws_vpc.bank
+    override_during = plan
+    values          = { id = "vpc-bank" }
+  }
+  override_resource {
+    target          = aws_route_table.bank_private
+    override_during = plan
+    values          = { id = "rtb-bank-private" }
+  }
+  override_resource {
+    target          = aws_route_table.bank
+    override_during = plan
+    values          = { id = "rtb-bank-public" }
+  }
+  override_resource {
+    target          = aws_vpc_endpoint.bank_s3
+    override_during = plan
+    values          = { prefix_list_id = "pl-s3" }
+  }
+  override_resource {
+    target          = aws_lambda_function_url.bank_upload
+    override_during = plan
+    values          = { function_url = "https://abc123.lambda-url.ap-southeast-1.on.aws/" }
+  }
+  assert {
+    condition = alltrue([
+      aws_lambda_function.bank_upload["enabled"].vpc_config[0].subnet_ids == toset(["subnet-bank-private"]),
+      aws_lambda_function.bank_upload["enabled"].vpc_config[0].security_group_ids == toset(["sg-bank-upload"]),
+      aws_security_group.bank_upload["enabled"].vpc_id == "vpc-bank",
+      aws_lambda_function.bank_upload["enabled"].reserved_concurrent_executions == 5,
+      !contains(keys(aws_lambda_function.bank_upload["enabled"].environment[0].variables), "ACCESS_CODE_SHA256"),
+    ])
+    error_message = "The upload page runs in the bank's private subnets with its own security group, at most 5 at a time, with no access code."
+  }
+  assert {
+    condition = alltrue([
+      [for subnet in aws_subnet.bank_private : subnet.cidr_block] == ["10.200.10.0/24", "10.200.11.0/24"],
+      length(aws_route.bank_internet) == 1, aws_route.bank_internet["enabled"].route_table_id == "rtb-bank-public",
+      aws_vpc_endpoint.bank_s3["enabled"].vpc_endpoint_type == "Gateway",
+      aws_vpc_endpoint.bank_s3["enabled"].route_table_ids == toset(["rtb-bank-private"]),
+      jsondecode(aws_vpc_endpoint.bank_s3["enabled"].policy).Statement[0].Resource == ["arn:aws:s3:::scrooge-crm-dev-${data.aws_caller_identity.current.account_id}-bank-files/*"],
+      aws_vpc_security_group_egress_rule.bank_upload_s3["enabled"].prefix_list_id == "pl-s3",
+      aws_vpc_security_group_egress_rule.bank_upload_s3["enabled"].from_port == 443,
+    ])
+    error_message = "The page's subnets have no internet route: only an S3 gateway endpoint that reaches the bank-files bucket, on 443."
+  }
+  assert {
+    condition = (jsondecode(aws_iam_role_policy.bank_upload["enabled"].policy).Statement == [
+      { Effect = "Allow", Action = ["s3:PutObject"], Resource = ["arn:aws:s3:::scrooge-crm-dev-${data.aws_caller_identity.current.account_id}-bank-files/inbound/upload_*"] },
+      { Effect = "Allow", Action = ["s3:GetObject"], Resource = ["arn:aws:s3:::scrooge-crm-dev-${data.aws_caller_identity.current.account_id}-bank-files/roster/core-banking-roster.json"] },
+      { Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = ["arn:aws:kms:ap-southeast-1:123456789012:key/main"] },
+    ])
+    error_message = "The page can only put new upload_ objects in inbound/ and read the roster: no list, delete or other read."
+  }
+  assert {
+    condition = alltrue([
+      aws_lambda_function_url.bank_upload["enabled"].authorization_type == "NONE",
+      aws_lambda_permission.bank_upload_url["enabled"].function_url_auth_type == "NONE",
+      aws_lambda_permission.bank_upload_invoke["enabled"].invoked_via_function_url,
+      output.bank_upload_url == "https://abc123.lambda-url.ap-southeast-1.on.aws/",
+      length([for s in data.archive_file.bank_upload.source : s if startswith(s.filename, "scenarios/")]) == 15,
+    ])
+    error_message = "The page is a public function URL, packaged with the repository's 15 scenario files."
+  }
+  assert {
+    condition = (one(aws_s3_bucket_cors_configuration.bank_files["enabled"].cors_rule).allowed_origins == toset(["https://abc123.lambda-url.ap-southeast-1.on.aws"])
+    && one(aws_s3_bucket_cors_configuration.bank_files["enabled"].cors_rule).allowed_methods == toset(["PUT"]))
+    error_message = "Only the bank's page may upload to the bucket from a browser, and only with PUT."
   }
 }
 

@@ -55,17 +55,20 @@
         <mxCell id="bank_vpc" parent="core_banking" style="points=[];outlineConnect=0;gradientColor=none;fontSize=13;fontStyle=0;shape=mxgraph.aws4.group;verticalAlign=top;align=left;spacingLeft=30;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;grIcon=mxgraph.aws4.group_vpc2;strokeColor=#8C4FFF;fillColor=none;fontColor=#8C4FFF;dashed=0;fontSize=11;" value="Bank VPC · not peered" vertex="1">
           <mxGeometry x="20" y="34" width="190" height="220" as="geometry" />
         </mxCell>
-        <mxCell id="simulator" parent="bank_vpc" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;gradientColor=none;fillColor=#232F3D;strokeColor=none;dashed=0;pointerEvents=1;shape=mxgraph.aws4.corporate_data_center;labelBackgroundColor=none;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="core banking&lt;br&gt;simulator&lt;br&gt;no inbound" vertex="1">
-          <mxGeometry x="30" y="36" width="48" height="48" as="geometry" />
+        <mxCell id="simulator" parent="bank_vpc" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;gradientColor=none;fillColor=#232F3D;strokeColor=none;dashed=0;pointerEvents=1;shape=mxgraph.aws4.corporate_data_center;labelBackgroundColor=none;verticalLabelPosition=top;verticalAlign=bottom;align=center;labelPosition=center;" value="core banking&lt;br&gt;simulator" vertex="1">
+          <mxGeometry x="14" y="70" width="40" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="bank_upload" parent="bank_vpc" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambda;verticalLabelPosition=top;verticalAlign=bottom;align=center;labelPosition=center;" value="upload page&lt;br&gt;(scenarios)" vertex="1">
+          <mxGeometry x="124" y="70" width="40" height="40" as="geometry" />
         </mxCell>
         <mxCell id="bank_igw" parent="bank_vpc" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;gradientColor=none;fillColor=#8C4FFF;strokeColor=none;dashed=0;pointerEvents=1;shape=mxgraph.aws4.internet_gateway;labelBackgroundColor=none;labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;" value="own internet&lt;br&gt;gateway" vertex="1">
-          <mxGeometry x="36" y="146" width="36" height="36" as="geometry" />
+          <mxGeometry x="16" y="162" width="36" height="36" as="geometry" />
         </mxCell>
         <mxCell id="bank_files" parent="core_banking" style="sketch=0;outlineConnect=0;fontColor=#232F3E;html=1;fontSize=13;fontStyle=0;aspect=fixed;fillColor=#7AA116;strokeColor=#ffffff;dashed=0;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;verticalLabelPosition=bottom;verticalAlign=top;align=center;labelPosition=center;" value="S3 bank-files&lt;br&gt;inbound/ · processing/&lt;br&gt;processed/ · failed/" vertex="1">
           <mxGeometry x="50" y="350" width="48" height="48" as="geometry" />
         </mxCell>
         <mxCell id="steps" parent="1" style="rounded=0;fillColor=#F2F2F2;strokeColor=#666666;verticalAlign=top;fontSize=16;fontStyle=1;fontColor=#000000;spacingTop=4;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;fontSize=15;align=left;spacingLeft=10;" value="Main flow" vertex="1">
-          <mxGeometry x="1120" y="64" width="380" height="405" as="geometry" />
+          <mxGeometry x="1120" y="64" width="380" height="439" as="geometry" />
         </mxCell>
         <mxCell id="steps_source" parent="steps" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=12;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="Steps of &lt;i&gt;f3-bank-file-to-transactions&lt;/i&gt; on feature-3-transactions.md" vertex="1">
           <mxGeometry x="10" y="26" width="360" height="20" as="geometry" />
@@ -73,11 +76,11 @@
         <mxCell id="steps_list" parent="steps" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=14;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="&lt;b&gt;1&lt;/b&gt;&amp;nbsp; Core banking puts a CSV in inbound/.&lt;br&gt;&lt;b&gt;2&lt;/b&gt;&amp;nbsp; The scheduler starts the import task.&lt;br&gt;&lt;b&gt;3&lt;/b&gt;&amp;nbsp; Take the import lock.&lt;br&gt;&lt;b&gt;4&lt;/b&gt;&amp;nbsp; List inbound/ in name order.&lt;br&gt;&lt;b&gt;5&lt;/b&gt;&amp;nbsp; Save the RUNNING run + start audit intent.&lt;br&gt;&lt;b&gt;6&lt;/b&gt;&amp;nbsp; Claim the file: move to processing/.&lt;br&gt;&lt;b&gt;7&lt;/b&gt;&amp;nbsp; Read it; verify its SHA-256.&lt;br&gt;&lt;b&gt;8&lt;/b&gt;&amp;nbsp; Per chunk: upsert rows, save rejections.&lt;br&gt;&lt;b&gt;9&lt;/b&gt;&amp;nbsp; Complete the run + its audit intent.&lt;br&gt;&lt;b&gt;10&lt;/b&gt;&amp;nbsp; Move to processed/ (or failed/).&lt;br&gt;&lt;b&gt;11&lt;/b&gt;&amp;nbsp; Release the lock; the task exits.&lt;br&gt;&lt;b&gt;12&lt;/b&gt;&amp;nbsp; The service reads the import audit outbox.&lt;br&gt;&lt;b&gt;13&lt;/b&gt;&amp;nbsp; It sends the audit events (S0b)." vertex="1">
           <mxGeometry x="10" y="50" width="360" height="227" as="geometry" />
         </mxCell>
-        <mxCell id="steps_notes" parent="steps" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=13;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="Core banking is the simulator, or the demo seed's history files. Unnumbered arrows: the Import runs page, and an account's transactions, read from the Valkey page cache or, on a miss, the Aurora reader. Each import run clears the cache. A partly successful run is audited as PARTIALLY_SUCCESSFUL." vertex="1">
-          <mxGeometry x="10" y="283" width="360" height="110" as="geometry" />
+        <mxCell id="steps_notes" parent="steps" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=13;fontColor=#232F3E;strokeColor=none;fillColor=none;" value="Core banking is the simulator, a person on the bank's upload page (it signs a 5-minute link; the browser puts the file), or the demo seed's history files. Unnumbered arrows: the Import runs page, and an account's transactions, read from the Valkey page cache or, on a miss, the Aurora reader. Each import run clears the cache. A partly successful run is audited as PARTIALLY_SUCCESSFUL." vertex="1">
+          <mxGeometry x="10" y="283" width="360" height="144" as="geometry" />
         </mxCell>
         <mxCell id="legend" parent="1" style="rounded=0;fillColor=#F2F2F2;strokeColor=#666666;verticalAlign=top;fontSize=16;fontStyle=1;fontColor=#000000;spacingTop=4;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;html=1;whiteSpace=wrap;fillColor=#FFFFFF;" value="" vertex="1">
-          <mxGeometry x="1120" y="485" width="380" height="106" as="geometry" />
+          <mxGeometry x="1120" y="519" width="380" height="106" as="geometry" />
         </mxCell>
         <mxCell id="legend_sync_a" parent="legend" style="point;html=1;" value="" vertex="1">
           <mxGeometry x="14" y="21" width="1" height="1" as="geometry" />
@@ -121,29 +124,41 @@
         <mxCell id="d3-transactions:simulator&gt;bank_igw:4" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;dashed=1;dashPattern=6 4;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="" edge="1" source="simulator" target="bank_igw">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="d3-transactions:bank_igw&gt;bank_files:5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;dashed=1;dashPattern=6 4;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="1 · CSV over HTTPS" edge="1" source="bank_igw" target="bank_files">
+        <mxCell id="d3-transactions:bank_igw&gt;bank_files:5" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;dashed=1;dashPattern=6 4;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.25;entryY=0;entryDx=0;entryDy=0;" value="1 · CSV&lt;br&gt;over HTTPS" edge="1" source="bank_igw" target="bank_files">
+          <mxGeometry relative="1" as="geometry" x="-0.55">
+            <Array as="points">
+              <mxPoint x="904" y="420" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="d3-transactions:bank_upload&gt;bank_files:6" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;dashed=1;dashPattern=6 4;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.75;entryY=0;entryDx=0;entryDy=0;" value="1 · a person's CSV&lt;br&gt;(browser to S3)" edge="1" source="bank_upload" target="bank_files">
+          <mxGeometry relative="1" as="geometry" x="0.35">
+            <Array as="points">
+              <mxPoint x="1014" y="420" />
+              <mxPoint x="936" y="420" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="d3-transactions:import_schedule&gt;transaction_import:7" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="2" edge="1" source="import_schedule" target="transaction_import">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="d3-transactions:import_schedule&gt;transaction_import:6" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="2" edge="1" source="import_schedule" target="transaction_import">
+        <mxCell id="d3-transactions:transaction_import&gt;bank_files:8" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="4 · 6 · 7 · 10" edge="1" source="transaction_import" target="bank_files">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="d3-transactions:transaction_import&gt;bank_files:7" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;fontSize=13;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="4 · 6 · 7 · 10" edge="1" source="transaction_import" target="bank_files">
+        <mxCell id="d3-transactions:transaction_import&gt;aurora_writer:9" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#8C4FFF;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="3 · 5 · 8 · 9 · 11" edge="1" source="transaction_import" target="aurora_writer">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="d3-transactions:transaction_import&gt;aurora_writer:8" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#8C4FFF;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="3 · 5 · 8 · 9 · 11" edge="1" source="transaction_import" target="aurora_writer">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="d3-transactions:client_management&gt;aurora_writer:9" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#8C4FFF;fontSize=13;exitX=0.75;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="12" edge="1" source="client_management" target="aurora_writer">
+        <mxCell id="d3-transactions:client_management&gt;aurora_writer:10" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#8C4FFF;fontSize=13;exitX=0.75;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="12" edge="1" source="client_management" target="aurora_writer">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="556" y="634" />
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="d3-transactions:client_management&gt;bus:10" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;dashed=1;dashPattern=6 4;fontSize=13;exitX=0.25;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="13" edge="1" source="client_management" target="bus">
+        <mxCell id="d3-transactions:client_management&gt;bus:11" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#232F3E;dashed=1;dashPattern=6 4;fontSize=13;exitX=0.25;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" value="13" edge="1" source="client_management" target="bus">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="d3-transactions:client_management&gt;valkey_primary:11" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#C925D1;fontSize=13;exitX=0;exitY=0.9;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" value="pages" edge="1" source="client_management" target="valkey_primary">
+        <mxCell id="d3-transactions:client_management&gt;valkey_primary:12" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#C925D1;fontSize=13;exitX=0;exitY=0.9;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" value="pages" edge="1" source="client_management" target="valkey_primary">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="440" y="483" />
@@ -151,7 +166,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="d3-transactions:client_management&gt;aurora_reader:12" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#8C4FFF;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="on a miss" edge="1" source="client_management" target="aurora_reader">
+        <mxCell id="d3-transactions:client_management&gt;aurora_reader:13" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;strokeWidth=1.5;fontSize=10;fontStyle=1;fontColor=#232F3E;labelBackgroundColor=#FFFFFF;jumpStyle=arc;jumpSize=10;strokeColor=#8C4FFF;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" value="on a miss" edge="1" source="client_management" target="aurora_reader">
           <mxGeometry relative="1" as="geometry" x="0.6">
             <Array as="points">
               <mxPoint x="544" y="728" />

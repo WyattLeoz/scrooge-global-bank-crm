@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synthetic Core Bank · Send a file</title>
+<style>
+  /* The CRM's tokens (frontend/src/index.css) and its sign-in page layout (AuthLayout), so the demo bank looks
+     like part of the same product family while saying plainly that it is not the CRM. */
+  :root {
+    --font-sans: 'Inter Variable', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --brand: oklch(0.21 0.012 265);
+    --brand-hover: oklch(0.33 0.012 265);
+    --canvas: oklch(1 0 0);
+    --subtle: oklch(0.985 0.002 265);
+    --container-low: oklch(0.967 0.003 265);
+    --line: oklch(0.93 0.004 265);
+    --line-subtle: oklch(0.955 0.003 265);
+    --ink: oklch(0.21 0.012 265);
+    --ink-secondary: oklch(0.44 0.012 265);
+    --ink-muted: oklch(0.54 0.012 265);
+    --ink-legal: oklch(0.5 0.012 265);
+    --slate-50: oklch(0.985 0.002 265);
+    --slate-100: oklch(0.967 0.003 265);
+    --slate-400: oklch(0.704 0.012 265);
+    --rose-600: oklch(0.586 0.253 17.585);
+    --rose-50: oklch(0.969 0.015 12.422);
+    --emerald-700: oklch(0.508 0.118 165.612);
+    --emerald-50: oklch(0.979 0.021 166.113);
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  * { box-sizing: border-box; }
+  html { font-family: var(--font-sans); color: var(--ink); background: var(--canvas); -webkit-font-smoothing: antialiased; }
+  body { margin: 0; font-size: 14px; line-height: 1.6; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  h1 { text-wrap: balance; }
+
+  .page { display: flex; min-height: 100vh; align-items: center; justify-content: center; padding: 48px 16px; }
+  .column { width: 100%; max-width: 480px; }
+  .brand { display: flex; align-items: center; margin-bottom: 32px; }
+  .brand-icon { display: inline-flex; width: 36px; height: 36px; align-items: center; justify-content: center; border-radius: 6px; background: var(--brand); color: #fff; }
+  .brand-icon svg { width: 14px; height: 14px; }
+  .brand-name { margin-left: 12px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+  .brand-name span { font-weight: 400; color: var(--ink-secondary); }
+  .card { border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 28px; animation: rise-in 220ms var(--ease-out); }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
+  .intro { margin: 4px 0 0; font-size: 13px; color: var(--ink-secondary); }
+  form { margin: 0; }
+  .field + .field { margin-top: 16px; }
+  label, .label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 500; color: var(--ink-secondary); }
+  .hint { margin: 4px 0 0; font-size: 11px; color: var(--ink-legal); }
+  input[type=password] { height: 36px; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: #fff; padding: 0 12px;
+    font: inherit; font-size: 13px; color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.04); transition: box-shadow 150ms; }
+  input[type=password]:focus { outline: none; box-shadow: 0 0 0 1px var(--brand); }
+  .drop { display: flex; width: 100%; cursor: pointer; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    border: 2px dashed var(--line-subtle); border-radius: 8px; background: none; padding: 24px; text-align: center; font: inherit; color: var(--ink);
+    transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out); }
+  .drop:hover { border-color: var(--ink-secondary); background: color-mix(in oklch, var(--slate-50) 50%, transparent); }
+  .drop.dragging { border-color: oklch(0.685 0.169 237.323); background: oklch(0.977 0.013 236.62 / 0.6); }
+  .drop svg { width: 24px; height: 24px; color: var(--ink-secondary); }
+  .drop .prompt { margin-top: 4px; font-size: 12px; font-weight: 500; }
+  .drop .sub { font-size: 11px; color: var(--ink-secondary); }
+  .drop .chosen { font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--ink); word-break: break-all; }
+  button.primary { display: inline-flex; margin-top: 12px; height: 32px; width: 100%; align-items: center; justify-content: center; gap: 6px;
+    border: 0; border-radius: 6px; background: var(--brand); padding: 0 12px; font: inherit; font-size: 13px; font-weight: 500; color: #fff; cursor: pointer;
+    transition: background-color 150ms var(--ease-out), scale 150ms var(--ease-out); }
+  button.primary:hover { background: var(--brand-hover); }
+  button.primary:active { scale: 0.97; }
+  button.primary:disabled { cursor: not-allowed; opacity: 0.5; }
+  .spinner { display: none; width: 14px; height: 14px; animation: spin 0.8s linear infinite; }
+  button.busy .spinner { display: inline-block; }
+  #status:empty { display: none; }
+  #status { margin-top: 16px; border-radius: 6px; padding: 10px 12px; font-size: 13px; animation: fade-in 150ms var(--ease-out); }
+  #status.info { background: var(--container-low); color: var(--ink-secondary); }
+  #status.ok { background: var(--emerald-50); color: var(--emerald-700); }
+  #status.bad { background: var(--rose-50); color: var(--rose-600); font-weight: 500; }
+  code { font-family: var(--font-mono); font-size: 12px; }
+  #status code { word-break: break-all; }
+  details { margin-top: 24px; border-top: 1px solid var(--line-subtle); padding-top: 16px; font-size: 12px; color: var(--ink-secondary); }
+  summary { cursor: pointer; font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+  details p { margin: 8px 0; }
+  pre { margin: 8px 0; overflow-x: auto; border-radius: 6px; background: var(--subtle); border: 1px solid var(--line-subtle); padding: 10px; font-family: var(--font-mono); font-size: 11px; line-height: 1.5; color: var(--ink); }
+  .section { margin-top: 24px; }
+  .eyebrow { margin: 0 0 8px; font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+  .scenarios { display: grid; gap: 6px; max-height: 340px; overflow-y: auto; margin: 0; padding: 0 2px 0 0; border: 0; }
+  .scenario { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; cursor: pointer;
+    transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out); }
+  .scenario:hover { background: var(--slate-50); }
+  .scenario:has(input:checked) { border-color: var(--brand); background: var(--subtle); }
+  .scenario input { margin: 3px 0 0; accent-color: var(--brand); }
+  .scenario b { display: block; font-size: 13px; font-weight: 500; color: var(--ink); }
+  .scenario small { display: block; font-size: 12px; line-height: 1.45; color: var(--ink-secondary); }
+  .divider { display: flex; align-items: center; gap: 10px; margin: 24px 0 0; font-size: 11px; color: var(--ink-muted); }
+  .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--line-subtle); }
+  button.secondary { display: inline-flex; margin-top: 12px; height: 32px; width: 100%; align-items: center; justify-content: center; gap: 6px;
+    border: 1px solid var(--line); border-radius: 6px; background: #fff; padding: 0 12px; font: inherit; font-size: 13px; font-weight: 500; color: var(--ink);
+    cursor: pointer; box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); transition: background-color 150ms var(--ease-out), scale 150ms var(--ease-out); }
+  button.secondary:hover { background: var(--slate-50); }
+  button.secondary:active { scale: 0.97; }
+  button.secondary:disabled { cursor: not-allowed; opacity: 0.5; }
+  button.busy .spinner { display: inline-block; }
+  #status a { color: inherit; font-weight: 500; }
+  #status ul { margin: 6px 0 0; padding-left: 18px; }
+  .files { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
+  .file { display: inline-flex; align-items: center; gap: 2px; }
+  .file code { margin-right: 4px; font-size: 11px; color: var(--ink-muted); }
+  .ghost { display: inline-flex; height: 24px; align-items: center; gap: 4px; border: 0; border-radius: 6px; background: none; padding: 0 6px;
+    font: inherit; font-size: 12px; font-weight: 500; color: var(--ink-secondary); cursor: pointer; text-decoration: none;
+    transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out); }
+  .ghost:hover { background: var(--slate-100); color: var(--ink); }
+  .ghost svg { width: 13px; height: 13px; }
+  dialog { width: min(960px, calc(100vw - 32px)); max-height: calc(100vh - 64px); border: 1px solid var(--line); border-radius: 8px; padding: 0;
+    box-shadow: 0 16px 48px rgb(0 0 0 / 0.12); color: var(--ink); }
+  dialog[open] { display: flex; flex-direction: column; animation: dialog-in 200ms var(--ease-out); }
+  dialog::backdrop { background: rgb(15 23 42 / 0.4); animation: fade-in 200ms var(--ease-out); }
+  .dialog-head { display: flex; align-items: flex-start; gap: 12px; border-bottom: 1px solid var(--line-subtle); padding: 16px 20px; }
+  .dialog-head h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+  .dialog-head p { margin: 2px 0 0; font-size: 12px; color: var(--ink-secondary); }
+  .dialog-head .actions { margin-left: auto; display: flex; gap: 4px; flex-shrink: 0; }
+  .dialog-body { overflow: auto; padding: 0; }
+  .dialog-body .hint { padding: 20px; margin: 0; font-size: 13px; }
+  table.csv { border-collapse: collapse; font-family: var(--font-mono); font-size: 11px; line-height: 1.5; white-space: nowrap; }
+  table.csv th, table.csv td { border-bottom: 1px solid var(--line-subtle); padding: 4px 10px; text-align: left; }
+  table.csv thead th { position: sticky; top: 0; background: var(--subtle); font-weight: 500; color: var(--ink-secondary); }
+  table.csv td.n, table.csv th.n { position: sticky; left: 0; background: #fff; color: var(--ink-muted); text-align: right; border-right: 1px solid var(--line-subtle); }
+  table.csv thead th.n { background: var(--subtle); z-index: 1; }
+  table.csv tr.trailer td { color: var(--ink-muted); }
+  table.csv td.bad { color: var(--rose-600); }
+  pre.raw { margin: 0; border: 0; border-radius: 0; background: none; padding: 16px 20px; white-space: pre; }
+  @keyframes dialog-in { from { opacity: 0; scale: 0.97; } to { opacity: 1; scale: 1; } }
+  .footer { margin-top: 16px; text-align: center; font-size: 12px; color: var(--ink-secondary); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @keyframes rise-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <div class="column">
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 18v-7"/><path d="M11.12 2.198a2 2 0 0 1 1.76.006l7.866 3.847c.476.233.31.949-.22.949H3.474c-.53 0-.695-.716-.22-.949z"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="M3 22h18"/><path d="M6 18v-7"/></svg>
+      </span>
+      <span class="brand-name">Synthetic Core Bank <span>demo system</span></span>
+    </div>
+    <div class="card">
+      <h1>Send a transaction file</h1>
+      <p class="intro">The bank hands transactions to Scrooge CRM as CSV files. Send one here and the CRM imports it within 5 minutes; an Admin sees each file under Import runs.</p>
+      <form id="scenario-form" class="section" novalidate>
+        <p class="eyebrow" id="scenarios-label">Ready-made scenarios</p>
+        <fieldset class="scenarios" id="scenarios" aria-labelledby="scenarios-label">
+          <p class="hint">Loading scenarios…</p>
+        </fieldset>
+        <p class="hint">The repository's import test files. The bank writes them for one of its demo accounts, with fresh transaction IDs.</p>
+        <button id="send-scenario" class="primary" type="submit" disabled>
+          <svg class="spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+          <span>Send scenario to the CRM</span>
+        </button>
+      </form>
+      <p class="divider">or send your own file</p>
+      <form id="own-form" novalidate>
+        <input id="file" class="sr-only" type="file" accept=".csv,text/csv" tabindex="-1" aria-hidden="true">
+        <button id="drop" class="drop" type="button" style="margin-top:12px" aria-labelledby="drop-prompt">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 13v8"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="m8 17 4-4 4 4"/></svg>
+          <span class="prompt" id="drop-prompt">Choose a CSV file or drop it here</span>
+          <span class="sub" id="drop-sub">Up to 1 MB</span>
+        </button>
+        <button id="send-own" class="secondary" type="submit">
+          <svg class="spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+          <span>Send my file</span>
+        </button>
+      </form>
+      <div id="status" role="status" aria-live="polite"></div>
+      <details>
+        <summary>File format</summary>
+        <p>UTF-8, a header line, one transaction per line, and a trailer with the number of transactions:</p>
+        <pre>bank_transaction_id,client_id,account_id,legal_entity_id,type,amount,currency,occurred_at,status,source_updated_at
+…
+TRAILER,&lt;number of transactions&gt;</pre>
+        <p>Rows that fail a check are rejected one by one, each with its reason; the rest are imported. A file is sent once and never overwritten.</p>
+      </details>
+    </div>
+    <p class="footer">A stand-in for the bank's own systems, for the CRM's demo environment.</p>
+  </div>
+</main>
+<dialog id="viewer" aria-labelledby="viewer-title">
+  <div class="dialog-head">
+    <div>
+      <h2 id="viewer-title">File</h2>
+      <p id="viewer-sub"></p>
+    </div>
+    <div class="actions">
+      <a id="viewer-download" class="ghost" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
+        Download
+      </a>
+      <button id="viewer-close" class="ghost" type="button" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="dialog-body" id="viewer-body"></div>
+</dialog>
+<script src="/page.js"></script>
+</body>
+</html>

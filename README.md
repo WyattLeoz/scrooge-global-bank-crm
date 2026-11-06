@@ -26,6 +26,8 @@ For evaluation only.
 
 **Authenticator-app (TOTP) setup:** disabled for these three accounts. Every other account must set up an authenticator app.
 
+**Synthetic bank upload page:** the dev output `bank_upload_url`, with no sign-in. It is the demo bank's page, not the CRM's: send one of the ready-made import scenarios, or your own CSV, and an Admin sees it under **Import runs** within 5 minutes ([how](docs/services/client-management/transaction-simulator.md#upload-page)).
+
 ### Test data
 
 Every Agent has synthetic demo data:
@@ -51,6 +53,7 @@ Every Agent has synthetic demo data:
 - **Clients:** see all clients read-only, and hand an Agent's clients to another agent.
 - **Audit log:** search every change, including field-by-field history for clients.
 - **Ask the Lake:** ask a question such as "disputes per week" and see the SQL it ran.
+- **Import runs:** send a scenario (successful, partly successful, truncated, wrong format, duplicate and more) on the synthetic bank's upload page, then watch it import, with each rejected row and its reason.
 
 **As the Root Admin (`rootadmin@crm.com`)**
 

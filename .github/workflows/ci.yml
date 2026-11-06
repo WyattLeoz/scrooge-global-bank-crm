@@ -269,6 +269,9 @@ jobs:
       - name: Test the sign-in events Lambda
         working-directory: lambdas/sign-in-events
         run: python3 -m unittest discover -s tests -v
+      - name: Test the bank upload Lambda
+        working-directory: lambdas/bank-upload
+        run: python3 -m unittest discover -s tests -v
       - name: Check the architecture diagrams, sequence diagrams and their links
         run: python3 -m unittest discover -s scripts/diagrams/tests -v
 

@@ -105,7 +105,7 @@ mkdir -p target/local-bank-files/inbound
 cp demo/transaction-scenarios/02-partially-successful.csv target/local-bank-files/inbound/
 ```
 
-Then start one import through the authenticated `POST /local-validation/v1/import-runs` flow. Use a distinct `CRM_CORE_BANKING_SOURCE_SYSTEM`, such as `DUMMY-REQ-IMP02`, for each independent scenario, so earlier runs cannot make a file a duplicate or a record a replay. For IMP-10 and IMP-11, drop both files in order. In dev, upload a fixture to the bucket's `inbound/` prefix instead; see the [transaction simulator](transaction-simulator.md).
+Then start one import through the authenticated `POST /local-validation/v1/import-runs` flow. Use a distinct `CRM_CORE_BANKING_SOURCE_SYSTEM`, such as `DUMMY-REQ-IMP02`, for each independent scenario, so earlier runs cannot make a file a duplicate or a record a replay. For IMP-10 and IMP-11, drop both files in order. In dev, send it from the synthetic bank's [upload page](transaction-simulator.md#upload-page), which writes the fixture for a demo account with fresh IDs, or upload it to the bucket's `inbound/` prefix with the IDs replaced.
 
 `09-failure-injection.json` describes fault setup, not a bank file or a runnable fault injector. Fixtures that fail on purpose are never inserted as transaction rows.
 

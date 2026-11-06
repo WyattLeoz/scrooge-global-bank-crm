@@ -33,6 +33,17 @@ The simulator plays an outside system, so in dev it runs in a network of its own
 
 It still runs on the CRM's ECS cluster and in the same AWS account: the cluster only schedules tasks and gives no network path.
 
+## Upload page
+
+With the simulator on, the bank also has an upload page ([lambdas/bank-upload](../../../lambdas/bank-upload/README.md)), so a person can send a file without AWS access. Its address is the dev output `bank_upload_url`; it has no sign-in.
+
+- **Ready-made scenarios:** the repository's [import scenarios](transaction-scenarios.md), from a successful file to a truncated one, a spreadsheet and a duplicate. The fixtures are written for a local test client, so the bank writes them for the roster's first demo account and gives every transaction a fresh `BANK-<batch>-` ID. Each scenario then shows its intended outcome on dev, and sending one twice is not a duplicate. Files that fail on their format (XML, spreadsheets, zero bytes) are sent byte for byte. A status change and the duplicate are two files, sent in the order they import. Each file has **View**, which shows it in the page as the bank would send it (a CSV as a table), and **Download**. The page links to the client in the CRM.
+- **Your own file:** a `.csv` of up to 1 MB in the CSV v1 format above. The page gets a 5-minute upload link from the bank, and the browser puts the file into `inbound/`.
+
+Every file lands as `inbound/upload_<UTC time>_<batch>[_<fixture>]`, only if absent. Within 5 minutes the import takes each as its own run; an Admin sees it under **Import runs**, with every rejected row and its reason.
+
+The function runs in the bank VPC's private subnets (`10.200.10.0/24`, `10.200.11.0/24`), which have no internet route: only an S3 gateway endpoint whose policy reaches the bank-files bucket alone, and a security group allowing HTTPS to it. Its role may only put `inbound/upload_*` objects and read the roster, so neither the page nor an upload link can list, read, overwrite or delete anything else. The bucket's CORS rule lets only the page's address upload from a browser. At most 5 requests run at once.
+
 ## Roster and feed
 
 The producer emits transactions only for the accounts in the roster: `{"legalEntityId", "accounts": [{"clientId", "accountId"}]}`, read from the object `DEMO_ROSTER_KEY` (`roster/core-banking-roster.json`) in the `BANK_FILES_BUCKET` bucket, written by `scripts/db/seed_demo.py`, or from the file `DEMO_ROSTER_FILE`. It is an object, not a secret: with about 100 Agents the roster is several hundred KB, past a secret's 64 KB. Until the seed has written it, a run fails and sends nothing; the next run after the seed backfills the windows it missed, up to about 2¼ hours.
