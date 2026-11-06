@@ -1,4 +1,5 @@
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useState } from 'react';
 import type { LakeChart, LakeQuery } from '@/api/lake';
 
 /** One colour per series, up to the three the agent may ask for. */
@@ -38,9 +39,17 @@ function label(value: unknown): string {
   return MIDNIGHT.exec(text)?.[1] ?? text;
 }
 
-/** The chart the agent chose for its answering query, drawn from that query's rows only. */
-export function AnswerChart({ data }: { data: ChartData }) {
+/** How long the bars grow or the line draws across. */
+export const CHART_DRAW_MS = 1200;
+
+/**
+ * The chart the agent chose for its answering query, drawn from that query's rows only.
+ * The bars grow, or the line draws across, starting `delay` ms after it mounts. Reduced motion shows it drawn.
+ */
+export function AnswerChart({ data, delay = 0 }: { data: ChartData; delay?: number }) {
   const { chart, points } = data;
+  const [draw] = useState(() => !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const motion = { isAnimationActive: draw, animationBegin: delay, animationDuration: CHART_DRAW_MS, animationEasing: 'ease-out' } as const;
   const several = chart.y.length > 1;
   const Chart = chart.type === 'line' ? LineChart : BarChart;
   return (
@@ -67,10 +76,10 @@ export function AnswerChart({ data }: { data: ChartData }) {
                   strokeWidth={2}
                   dot={points.length <= 20}
                   connectNulls={false}
-                  isAnimationActive={false}
+                  {...motion}
                 />
               ) : (
-                <Bar key={column} dataKey={column} fill={SERIES[n]} radius={[3, 3, 0, 0]} maxBarSize={32} isAnimationActive={false} />
+                <Bar key={column} dataKey={column} fill={SERIES[n]} radius={[3, 3, 0, 0]} maxBarSize={32} {...motion} />
               ),
             )}
           </Chart>

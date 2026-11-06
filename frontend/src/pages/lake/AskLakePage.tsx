@@ -329,7 +329,7 @@ function AnswerBubble({
       <LakeMarkdown text={answer.answer} reveal />
       {chart && (
         <div className="animate-[rise-in_240ms_var(--ease-out)_both]" style={after(0)}>
-          <AnswerChart data={chart} />
+          <AnswerChart data={chart} delay={revealMs(answer.answer)} />
         </div>
       )}
       {answer.queries.length > 0 && (
