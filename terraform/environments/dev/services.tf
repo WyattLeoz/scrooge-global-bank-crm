@@ -175,6 +175,9 @@ locals {
     AWS_REGION = var.aws_region, SPRING_FLYWAY_ENABLED = "false", SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE = "5", SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE = "0", DB_POOL_MAX = "5", DB_POOL_MIN = "0", CRM_DB_POOL_MAX = "5", CRM_DB_POOL_MIN = "0"
   }
 
+  # Isolated authorization-burst experiment; retain the five-connection default elsewhere.
+  user_management_db_pool_size = "20"
+
   service_environment = {
     engagement-outreach = {
       CRM_OUTREACH_MODE                              = "integrated"
@@ -209,30 +212,31 @@ locals {
       # One word, not CONNECTION_TIMEOUT: that also binds a nested "connection", and
       # reading it calls getConnection(), which seals the pool before schema is set.
       SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT = "3000"
-      # Keep every connection open, not two. A page load sends several authorization
-      # checks at once; with two open, the rest waited for a new connection, longer
-      # than Client Management's 250 ms, so it refused those requests with 503.
-      # Both names: the shared SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=0 otherwise wins.
-      DB_POOL_MIN                           = local.common_environment.DB_POOL_MAX
-      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE = local.common_environment.SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
-      AUDIT_TABLE_NAME                      = aws_dynamodb_table.audit.name
-      CRM_AUDIT_EVENT_BUS_NAME              = aws_cloudwatch_event_bus.main.name
-      CRM_AUDIT_EVENT_BUS_REGION            = var.aws_region
-      COGNITO_ISSUER_URI                    = local.issuer
-      COGNITO_USER_POOL_ID                  = module.cognito.user_pool_id
-      COGNITO_HUMAN_CLIENT_ID               = module.cognito.human_client.id
-      COGNITO_CLIENT_SERVICE_CLIENT_ID      = module.cognito.machine_client_ids["client-service"]
-      COGNITO_ACCOUNT_SERVICE_CLIENT_ID     = module.cognito.machine_client_ids["account-service"]
-      COGNITO_TRANSACTION_SERVICE_CLIENT_ID = module.cognito.machine_client_ids["transaction-service"]
-      COGNITO_OUTREACH_SERVICE_CLIENT_ID    = module.cognito.machine_client_ids["outreach-service"]
-      COGNITO_CASE_SERVICE_CLIENT_ID        = module.cognito.machine_client_ids["case-service"]
-      COGNITO_LAKE_AGENT_CLIENT_ID          = module.cognito.machine_client_ids["lake-agent"]
-      LEGAL_ENTITY_ID                       = var.legal_entity_id
-      VERIFICATION_SECRET_ID                = aws_secretsmanager_secret.runtime["verification"].arn
-      ROOT_BOOTSTRAP_EMAIL_SECRET_ID        = data.aws_secretsmanager_secret.operator["root-email"].arn
-      IDENTITY_DISPATCHER_ENABLED           = "true"
-      AUDIT_DISPATCHER_ENABLED              = "true"
-      NOTIFICATION_DISPATCHER_ENABLED       = "true"
+      # Test whether a larger warm pool reduces authorization waits under a burst.
+      # Override both aliases: shared SPRING_DATASOURCE_HIKARI_* values otherwise win.
+      # Keep minimum equal to maximum so the test does not include opening connections.
+      DB_POOL_MAX                                = local.user_management_db_pool_size
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE = local.user_management_db_pool_size
+      DB_POOL_MIN                                = local.user_management_db_pool_size
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE      = local.user_management_db_pool_size
+      AUDIT_TABLE_NAME                           = aws_dynamodb_table.audit.name
+      CRM_AUDIT_EVENT_BUS_NAME                   = aws_cloudwatch_event_bus.main.name
+      CRM_AUDIT_EVENT_BUS_REGION                 = var.aws_region
+      COGNITO_ISSUER_URI                         = local.issuer
+      COGNITO_USER_POOL_ID                       = module.cognito.user_pool_id
+      COGNITO_HUMAN_CLIENT_ID                    = module.cognito.human_client.id
+      COGNITO_CLIENT_SERVICE_CLIENT_ID           = module.cognito.machine_client_ids["client-service"]
+      COGNITO_ACCOUNT_SERVICE_CLIENT_ID          = module.cognito.machine_client_ids["account-service"]
+      COGNITO_TRANSACTION_SERVICE_CLIENT_ID      = module.cognito.machine_client_ids["transaction-service"]
+      COGNITO_OUTREACH_SERVICE_CLIENT_ID         = module.cognito.machine_client_ids["outreach-service"]
+      COGNITO_CASE_SERVICE_CLIENT_ID             = module.cognito.machine_client_ids["case-service"]
+      COGNITO_LAKE_AGENT_CLIENT_ID               = module.cognito.machine_client_ids["lake-agent"]
+      LEGAL_ENTITY_ID                            = var.legal_entity_id
+      VERIFICATION_SECRET_ID                     = aws_secretsmanager_secret.runtime["verification"].arn
+      ROOT_BOOTSTRAP_EMAIL_SECRET_ID             = data.aws_secretsmanager_secret.operator["root-email"].arn
+      IDENTITY_DISPATCHER_ENABLED                = "true"
+      AUDIT_DISPATCHER_ENABLED                   = "true"
+      NOTIFICATION_DISPATCHER_ENABLED            = "true"
       # Failed sign-ins from Cognito's sign-in log (sign-in-events.tf), audited as LOGIN_FAILED.
       CRM_SIGNIN_EVENTS_QUEUE_URL = module.sign_in_queue.queue.url
     })
