@@ -23,8 +23,8 @@ RUN java -Djarmode=tools -jar target/notetaker-transcription-*.jar extract --lay
 FROM eclipse-temurin:25.0.4_7-jre-alpine-3.24 AS runtime
 WORKDIR /app
 
-# Upgrade the vulnerable libexpat and brotli-libs versions bundled in the pinned base image.
-RUN apk add --no-cache 'libexpat>=2.8.5-r0' 'brotli-libs>=1.2.1-r0'
+# Upgrade the vulnerable libexpat, brotli-libs and zlib (CVE-2026-85091) versions bundled in the pinned base image.
+RUN apk add --no-cache 'libexpat>=2.8.5-r0' 'brotli-libs>=1.2.1-r0' 'zlib>=1.3.2-r1'
 
 # Create unprivileged system group and user (UID/GID 10001)
 RUN addgroup -g 10001 -S appgroup && \
