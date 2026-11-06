@@ -11,6 +11,7 @@ import { SelectField, TextField } from '@/components/ui/Field';
 import { CopyId, EmptyState, ErrorPanel } from '@/components/ui/misc';
 import { Pagination } from '@/components/ui/Pagination';
 import { formatAmount, formatDateTime } from '@/lib/format';
+import { occurredRange } from '@/lib/transactionDates';
 
 export type TransactionScope = { kind: 'client' | 'account'; id: string };
 
@@ -46,8 +47,7 @@ export function TransactionPanel({ scope }: { scope: TransactionScope }) {
     sort: `occurredAt,${sortDesc ? 'desc' : 'asc'}`,
     status: (status || undefined) as TransactionStatus | undefined,
     type: (type || undefined) as TransactionType | undefined,
-    from: from ? new Date(from).toISOString() : undefined,
-    to: to ? new Date(to).toISOString() : undefined,
+    ...occurredRange(from, to),
     transactionId: transactionId.trim() || undefined,
   };
 
