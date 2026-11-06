@@ -143,8 +143,11 @@ resource "aws_sqs_queue_policy" "document_reads" {
   policy    = data.aws_iam_policy_document.document_reads.json
 }
 
+# AWS Backup needs EventBridge delivery on any S3 bucket it backs up, and turns it on itself at each
+# backup job. Declaring it here stops every dev apply from switching it off again.
 resource "aws_s3_bucket_notification" "documents" {
-  bucket = aws_s3_bucket.documents.id
+  bucket      = aws_s3_bucket.documents.id
+  eventbridge = true
   queue {
     queue_arn     = module.document_queue["document-reads"].queue.arn
     events        = ["s3:ObjectCreated:*"]
