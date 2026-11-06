@@ -1,6 +1,6 @@
 # AI evaluation
 
-The [root README](../../README.md#evals-for-the-ai-features) describes the product's evaluation coverage. Keep automated safety checks separate from model-quality judgements and from live acceptance.
+This guide describes the product's evaluation coverage. Keep automated safety checks separate from model-quality judgements and from live acceptance.
 
 | Feature | Evaluation focus | Guide |
 | --- | --- | --- |
