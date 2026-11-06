@@ -114,7 +114,7 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual(len(lines), len(original))
         self.assertEqual(lines[0], original[0])
         self.assertEqual(lines[-1], original[-1])
-        self.assertEqual(body["clientUrl"], f"https://crm.example.test/clients/{CLIENT}")
+        self.assertEqual(body["clientUrl"], f"https://crm.example.test/app/clients/{CLIENT}?tab=transactions")
         self.assertEqual(body["keys"], [put["Key"]])
 
     def test_two_sends_never_collide(self):

@@ -189,7 +189,7 @@ def send_scenario(body: dict, s3=None, now: dt.datetime | None = None) -> dict:
     LOG.info(json.dumps({"outcome": "scenario", "scenario": scenario["id"], "keys": keys}))
     site = os.environ.get("CRM_URL", "").rstrip("/")
     return _json(200, {"keys": keys, "clientId": account["clientId"], "expect": scenario["expect"],
-                       "clientUrl": f"{site}/clients/{account['clientId']}" if site else None})
+                       "clientUrl": f"{site}/app/clients/{account['clientId']}?tab=transactions" if site else None})
 
 
 def scenario_file(query: dict, s3=None) -> dict:
