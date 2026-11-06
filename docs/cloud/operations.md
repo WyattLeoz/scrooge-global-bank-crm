@@ -40,7 +40,7 @@ Full Apply provisions databases/roles; ordinary CD does not. Deploy and Resume t
 
 Every Deploy and Resume first runs the **runtime-keys** task (log group `/ecs/scrooge-crm-dev/database-tools`, stream prefix `runtime-keys/`). It makes any random runtime key that has no value yet, such as `runtime/client-nric-index`, the key Client Management uses to find a client by NRIC, and never changes a key that already has one. Start makes the same keys during provisioning. A failed runtime-keys task stops the deployment before migrations, because services that read a missing key cannot start.
 
-Demo seeding skips existing data. Seed/lake-setup failures warn and retry on later deploy/resume; those features may remain unavailable meanwhile. The seed gives each demo client a synthetic NRIC, encrypted with `runtime/client-crypto` and indexed with `runtime/client-nric-index` as Client Management does. With the simulator on, it also publishes the roster of demo accounts to `runtime/core-banking-roster`; the bank file producer reads it on each run, so nothing is restarted.
+Demo seeding skips existing data. Seed/lake-setup failures warn and retry on later deploy/resume; those features may remain unavailable meanwhile. The seed gives each demo client a synthetic NRIC, encrypted with `runtime/client-crypto` and indexed with `runtime/client-nric-index` as Client Management does. With the simulator on, it also writes the roster of demo accounts to `roster/core-banking-roster.json` in the bank-files bucket; the bank file producer reads it on each run, so nothing is restarted.
 
 The seed task also gives the transaction import task its `crm_client_importer` login, stored in `runtime/transaction-import-db`. Until the first seed, import runs fail to start; read their log group `/ecs/scrooge-crm-dev/transaction-import`.
 
@@ -65,7 +65,7 @@ The demo seed delivers its six months of history the same way. For each Agent wi
 | `failed/<yyyy>/<MM>/<dd>/` | Files that failed, each with a `<name>.result.json` giving the run ID, status, reason and counts | 30 days |
 | `produced/` | The producer's markers of windows it has sent, so it never sends one twice | 2 days |
 
-The bucket is private, encrypted with the dev KMS key and HTTPS-only. The producer may only write to `inbound/` and `produced/`; the seed may only write `inbound/demo-history_*` and list that prefix and `processing/`; the importer lists and reads `inbound/` and `processing/` and moves files between the prefixes. Traffic to S3 goes through the VPC's S3 gateway endpoint; reading the roster secret, pulling images and logging go through the NAT gateway.
+The bucket is private, encrypted with the dev KMS key and HTTPS-only. The producer may only write to `inbound/` and `produced/` and read the roster object; the seed may only write `inbound/demo-history_*` and the roster object, and list that prefix and `processing/`; the importer lists and reads `inbound/` and `processing/` and moves files between the prefixes. Traffic to S3 goes through the VPC's S3 gateway endpoint; pulling images and logging go through the NAT gateway.
 
 To import a file by hand, for example one of the scenario files in `services/client-management/demo/transaction-scenarios/`, copy it into `inbound/` and the next run picks it up, within 5 minutes. Name it `transactions_<yyyy-MM-dd'T'HHmm>.csv` with a time the bank has not used, such as a past date; any other name is recorded as an unsupported format, and a name already imported with different content fails as reused:
 

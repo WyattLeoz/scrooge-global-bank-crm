@@ -197,7 +197,7 @@ resource "aws_secretsmanager_secret" "database" {
 }
 
 resource "aws_secretsmanager_secret" "runtime" {
-  for_each                = toset(concat(["client-machine", "client-crypto", "client-nric-index", "verification", "case-crypto", "outreach-machine", "outreach-audit", "transaction-import-db", "case-machine", "lake-machine"], var.enable_transaction_simulator ? ["core-banking-roster"] : [], var.enable_notetaker ? ["notetaker-transcription", "vexa-admin", "notetaker-vexa-key"] : []))
+  for_each                = toset(concat(["client-machine", "client-crypto", "client-nric-index", "verification", "case-crypto", "outreach-machine", "outreach-audit", "transaction-import-db", "case-machine", "lake-machine"], var.enable_notetaker ? ["notetaker-transcription", "vexa-admin", "notetaker-vexa-key"] : []))
   name                    = "${local.name}/runtime/${each.key}"
   recovery_window_in_days = 0
 }
@@ -217,16 +217,4 @@ resource "aws_secretsmanager_secret_version" "machine" {
   secret_string = jsonencode({ client_secret = module.cognito.machine_client_secrets[each.value] })
 }
 
-# A placeholder only, so the bank file producer runs before the seed task publishes the roster of
-# seeded accounts; until then it writes empty files. Terraform never overwrites it. The import task's
-# database login has none: the seed task writes it, and runs fail until then.
-resource "aws_secretsmanager_secret_version" "simulator" {
-  for_each = var.enable_transaction_simulator ? {
-    core-banking-roster = jsonencode({ legalEntityId = var.legal_entity_id, accounts = [] })
-  } : {}
-  secret_id     = aws_secretsmanager_secret.runtime[each.key].id
-  secret_string = each.value
-  lifecycle {
-    ignore_changes = [secret_string]
-  }
-}
+# The import task's database login has no version here: the seed task writes it, and runs fail until then.

@@ -20,11 +20,11 @@ cd services/client-management
 DEMO_ROSTER_FILE=/path/to/roster.json python3 simulator/files.py --once --out-dir /tmp/bank-files
 ```
 
-In dev, an ECS task on the simulator image runs it every 15 minutes; the image's entry point is `python -u files.py --once`, and the task definition sets the same. It reads `BANK_FILES_BUCKET`, `AWS_REGION` and `DEMO_ROSTER_SECRET_ID`, and needs `s3:PutObject` on `inbound/*` and `produced/*`. See [shared dev operations](../../cloud/operations.md#environment-controls).
+In dev, an ECS task on the simulator image runs it every 15 minutes; the image's entry point is `python -u files.py --once`, and the task definition sets the same. It reads `BANK_FILES_BUCKET`, `AWS_REGION` and `DEMO_ROSTER_KEY`, and needs `s3:PutObject` on `inbound/*` and `produced/*` and `s3:GetObject` on the roster object. See [shared dev operations](../../cloud/operations.md#environment-controls).
 
 ## Roster and feed
 
-The producer emits transactions only for the accounts in the roster: `{"legalEntityId", "accounts": [{"clientId", "accountId"}]}`, read from the Secrets Manager secret `DEMO_ROSTER_SECRET_ID` (written by `scripts/db/seed_demo.py`) or from the file `DEMO_ROSTER_FILE`.
+The producer emits transactions only for the accounts in the roster: `{"legalEntityId", "accounts": [{"clientId", "accountId"}]}`, read from the object `DEMO_ROSTER_KEY` (`roster/core-banking-roster.json`) in the `BANK_FILES_BUCKET` bucket, written by `scripts/db/seed_demo.py`, or from the file `DEMO_ROSTER_FILE`. It is an object, not a secret: with about 100 Agents the roster is several hundred KB, past a secret's 64 KB. Until the seed has written it, a run fails and sends nothing; the next run after the seed backfills the windows it missed, up to about 2¼ hours.
 
 `live.py` is deterministic and stateless. One 30-second slot yields 0 to 2 transactions with `bankTransactionId` `SIM-<slot>-<n>`, so a restart or a second run produces the same records.
 

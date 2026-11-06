@@ -1,10 +1,12 @@
+import io
 import json
 import tempfile
 import unittest
+from unittest import mock
 from decimal import Decimal
 from pathlib import Path
 
-from live import LiveFeed, Roster, RosterUnavailable
+from live import LiveFeed, Roster, RosterUnavailable, roster_from_environment
 
 CLIENT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 ACCOUNTS = [("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", CLIENT), ("cccccccc-cccc-4ccc-8ccc-cccccccccccc", CLIENT)]
@@ -66,6 +68,18 @@ class LiveFeedTest(unittest.TestCase):
         Path(roster.path).unlink()
         ticks[0] = 5
         self.assertEqual(roster.current(), first)
+
+    def test_the_roster_is_read_from_its_object_in_the_bank_files_bucket(self):
+        body = Path(write_roster(self.directory.name)).read_bytes()
+        s3 = mock.Mock()
+        s3.get_object.return_value = {"Body": io.BytesIO(body)}
+        boto3 = mock.Mock(client=mock.Mock(return_value=s3))
+        environment = {"BANK_FILES_BUCKET": "bank-files", "DEMO_ROSTER_KEY": "roster/core-banking-roster.json", "AWS_REGION": "ap-southeast-1"}
+        with mock.patch.dict("os.environ", environment, clear=True), mock.patch.dict("sys.modules", {"boto3": boto3}):
+            document = roster_from_environment().current()
+        boto3.client.assert_called_once_with("s3", region_name="ap-southeast-1")
+        s3.get_object.assert_called_once_with(Bucket="bank-files", Key="roster/core-banking-roster.json")
+        self.assertEqual(document, Roster(path=write_roster(self.directory.name)).current())
 
 
 if __name__ == "__main__":

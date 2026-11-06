@@ -204,9 +204,21 @@ class RosterTest(unittest.TestCase):
         ids = seed_demo.demo_account_ids(AGENTS[:2], NOW)
         self.assertEqual(ids, [a["account_id"] for i, agent in enumerate(AGENTS[:2]) for a in seed_demo.agent_dataset(agent, i, NOW)[1]])
 
-    def test_publishing_is_skipped_without_a_secret(self):
-        self.assertFalse(seed_demo.publish_roster({"legalEntityId": "sg", "accounts": []}, None))
-        self.assertFalse(seed_demo.publish_roster({"legalEntityId": "sg", "accounts": []}, ""))
+    def test_publishing_is_skipped_without_a_roster_key(self):
+        s3 = MagicMock()
+        self.assertFalse(seed_demo.publish_roster(s3, "bank-files", None, {"legalEntityId": "sg", "accounts": []}))
+        self.assertFalse(seed_demo.publish_roster(s3, "bank-files", "", {"legalEntityId": "sg", "accounts": []}))
+        s3.put_object.assert_not_called()
+
+    def test_the_roster_is_written_to_its_object_whatever_its_size(self):
+        # Thousands of accounts: more than a secret's 64 KB holds.
+        document = {"legalEntityId": "sg", "accounts": [{"clientId": str(uuid.UUID(int=n)), "accountId": str(uuid.UUID(int=n + 1))} for n in range(5000)]}
+        s3 = MagicMock()
+        self.assertTrue(seed_demo.publish_roster(s3, "bank-files", "roster/core-banking-roster.json", document))
+        call = s3.put_object.call_args.kwargs
+        self.assertEqual((call["Bucket"], call["Key"], call["ContentType"]), ("bank-files", "roster/core-banking-roster.json", "application/json"))
+        self.assertGreater(len(call["Body"]), 64 * 1024)
+        self.assertEqual(json.loads(call["Body"]), document)
 
     def test_no_core_banking_credentials_are_generated(self):
         self.assertFalse(hasattr(seed_demo, "ensure_oauth_secret"))

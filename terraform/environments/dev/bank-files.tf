@@ -3,11 +3,13 @@
 # the import task imports each file as its own run. Only the synthetic bank is behind
 # enable_transaction_simulator: it (the simulator image's files.py) drops a CSV file for each 15-minute
 # window into inbound/, with transactions only for the seeded demo accounts, whose IDs the seed task
-# publishes to the core-banking-roster secret.
+# writes to roster/core-banking-roster.json in this bucket (an object, not a secret: with ~100 Agents
+# the roster outgrows a secret's 64 KB).
 #
 # Prefixes: inbound/ (dropped by the bank), processing/<runId>/ (claimed by a run), processed/<yyyy>/<MM>/<dd>/
 # and failed/<yyyy>/<MM>/<dd>/ (finished, with a <name>.result.json next to a failed or skipped file), and
-# produced/<name> (the bank's own marker that it has sent a window, which the importer never sees).
+# produced/<name> (the bank's own marker that it has sent a window, which the importer never sees), and
+# roster/ (the seed's list of demo accounts for the producer, which the importer never sees either).
 # inbound/ and processing/ never expire. S3 traffic goes through the network's S3 gateway endpoint.
 
 locals {
@@ -20,8 +22,7 @@ locals {
   bank_files_retention_days = 30 # The same as import runs.
   # The producer looks back about 2¼ hours for windows it has not sent yet.
   bank_files_marker_days = 2
-  # The seed writes the import task's login, and with the synthetic bank also the roster.
-  seed_secrets = [for name in concat(var.enable_transaction_simulator ? ["core-banking-roster"] : [], ["transaction-import-db"]) : aws_secretsmanager_secret.runtime[name].arn]
+  bank_roster_key        = "roster/core-banking-roster.json"
 }
 
 resource "aws_s3_bucket" "bank_files" {
@@ -141,7 +142,9 @@ resource "aws_s3_bucket_policy" "bank_files" {
 # The producer: the simulator image runs files.py once per schedule. For the last closed window, and
 # any recent one it has not sent, it first writes the marker produced/<name>, then inbound/<name>, both
 # only if absent, so a window is sent once even after the importer has moved its file. It is the bank,
-# so it may only drop objects: it cannot list, read, move or delete them.
+# so it may only drop objects: it cannot list, read, move or delete them. The one object it reads is the
+# roster. Until the seed has written it the producer fails and sends nothing; the next run after the
+# seed backfills the windows it missed.
 
 data "aws_ecr_repository" "core_banking_simulator" {
   for_each = local.bank_file_producer
@@ -168,9 +171,9 @@ resource "aws_iam_role_policy" "bank_file_producer" {
   policy = jsonencode({
     Version = "2012-10-17", Statement = [
       { Effect = "Allow", Action = ["s3:PutObject"], Resource = ["${local.bank_files_arn}/inbound/*", "${local.bank_files_arn}/produced/*"] },
-      # Writing an SSE-KMS object needs a data key; the producer never reads one back.
-      { Effect = "Allow", Action = ["kms:GenerateDataKey"], Resource = [aws_kms_key.main.arn] },
-      { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [aws_secretsmanager_secret.runtime["core-banking-roster"].arn] },
+      { Effect = "Allow", Action = ["s3:GetObject"], Resource = ["${local.bank_files_arn}/${local.bank_roster_key}"] },
+      # Writing an SSE-KMS object needs a data key, and reading the roster a decrypt.
+      { Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = [aws_kms_key.main.arn] },
     ]
   })
 }
@@ -191,7 +194,7 @@ resource "aws_ecs_task_definition" "bank_file_producer" {
     entryPoint = ["python", "-u", "files.py", "--once"]
     environment = [
       { name = "BANK_FILES_BUCKET", value = local.bank_files_bucket },
-      { name = "DEMO_ROSTER_SECRET_ID", value = aws_secretsmanager_secret.runtime["core-banking-roster"].arn },
+      { name = "DEMO_ROSTER_KEY", value = local.bank_roster_key },
       { name = "AWS_REGION", value = var.aws_region },
     ]
     logConfiguration = {
@@ -231,7 +234,7 @@ resource "aws_iam_role_policy" "bank_file_producer_schedule" {
 }
 
 # One run a minute after each 15-minute window closes (UTC), so a window's file lands a few minutes
-# after it ends. Off while dev is paused (no NAT for the roster secret, ECR or logs) or still starting.
+# after it ends. Off while dev is paused (no NAT for ECR or logs) or still starting.
 resource "aws_scheduler_schedule" "bank_file_producer" {
   for_each            = local.bank_file_producer
   name                = "${local.name}-bank-file-producer"
@@ -267,8 +270,9 @@ resource "aws_scheduler_schedule" "bank_file_producer" {
 }
 
 # The seed task gives the import task its database login, drops each Agent's demo history file into
-# inbound/ and, with the synthetic bank, writes the roster. It may only add demo-history_ files and
-# list where an earlier one may still wait (inbound/ and processing/<runId>/), never read or delete.
+# inbound/ and, with the synthetic bank, writes the roster object. It may only add demo-history_ files,
+# write the roster and list where an earlier history file may still wait (inbound/ and
+# processing/<runId>/), never read or delete.
 resource "aws_iam_role" "seed_demo" {
   for_each           = local.bank_files
   name               = "${local.name}-seed-demo"
@@ -281,13 +285,13 @@ resource "aws_iam_role_policy" "seed_demo" {
   policy = jsonencode({
     Version = "2012-10-17", Statement = [
       {
-        Effect = "Allow", Action = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"], Resource = local.seed_secrets
+        Effect = "Allow", Action = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"], Resource = [aws_secretsmanager_secret.runtime["transaction-import-db"].arn]
       },
       {
         Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = [aws_kms_key.main.arn]
       },
       {
-        Effect = "Allow", Action = ["s3:PutObject"], Resource = ["${local.bank_files_arn}/inbound/demo-history_*"]
+        Effect = "Allow", Action = ["s3:PutObject"], Resource = concat(["${local.bank_files_arn}/inbound/demo-history_*"], var.enable_transaction_simulator ? ["${local.bank_files_arn}/${local.bank_roster_key}"] : [])
       },
       {
         Effect    = "Allow", Action = ["s3:ListBucket"], Resource = [local.bank_files_arn]

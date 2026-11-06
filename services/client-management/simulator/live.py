@@ -18,11 +18,12 @@ class RosterUnavailable(Exception):
 
 
 class Roster:
-    """The seeded clients and accounts the feed may emit for, refreshed from a file or a secret."""
+    """The seeded clients and accounts the feed may emit for, refreshed from a file or an S3 object."""
 
-    def __init__(self, path=None, secret_id=None, ttl=60, clock=time.monotonic):
+    def __init__(self, path=None, bucket=None, key=None, ttl=60, clock=time.monotonic):
         self.path = path
-        self.secret_id = secret_id
+        self.bucket = bucket
+        self.key = key
         self.ttl = ttl
         self.clock = clock
         self.lock = threading.Lock()
@@ -41,9 +42,10 @@ class Roster:
             return self.value
 
     def read(self):
-        if self.secret_id:
+        if self.bucket and self.key:
             import boto3
-            text = boto3.client("secretsmanager").get_secret_value(SecretId=self.secret_id)["SecretString"]
+            s3 = boto3.client("s3", region_name=os.environ.get("AWS_REGION"))
+            text = s3.get_object(Bucket=self.bucket, Key=self.key)["Body"].read().decode("utf-8")
         elif self.path:
             with open(self.path, encoding="utf-8") as handle:
                 text = handle.read()
@@ -57,7 +59,9 @@ class Roster:
 
 
 def roster_from_environment():
-    return Roster(path=os.environ.get("DEMO_ROSTER_FILE"), secret_id=os.environ.get("DEMO_ROSTER_SECRET_ID"))
+    # The seed task writes the roster to the bank-files bucket; it can outgrow a secret's 64 KB.
+    return Roster(path=os.environ.get("DEMO_ROSTER_FILE"), bucket=os.environ.get("BANK_FILES_BUCKET"),
+                  key=os.environ.get("DEMO_ROSTER_KEY"))
 
 
 class LiveFeed:

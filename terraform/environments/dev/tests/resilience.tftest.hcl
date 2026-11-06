@@ -396,15 +396,13 @@ run "waf_logs_without_tokens_where_allowed" {
 run "legal_entity_comes_from_the_input" {
   command = plan
   variables {
-    legal_entity_id              = "sg-retail"
-    enable_transaction_simulator = true
+    legal_entity_id = "sg-retail"
   }
   assert {
     condition = (local.service_environment["client-management"].CRM_LEGAL_ENTITY_ID == "sg-retail"
       && local.service_environment["user-management"].LEGAL_ENTITY_ID == "sg-retail"
-      && local.transaction_import_environment.CRM_LEGAL_ENTITY_ID == "sg-retail"
-    && jsondecode(aws_secretsmanager_secret_version.simulator["core-banking-roster"].secret_string).legalEntityId == "sg-retail")
-    error_message = "Every service, the import and the simulator roster use legal_entity_id."
+    && local.transaction_import_environment.CRM_LEGAL_ENTITY_ID == "sg-retail")
+    error_message = "Every service and the import use legal_entity_id."
   }
 }
 

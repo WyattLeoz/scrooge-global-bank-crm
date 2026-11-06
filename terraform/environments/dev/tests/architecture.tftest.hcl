@@ -444,16 +444,16 @@ run "bank_files_feed_the_scheduled_import" {
   assert {
     condition = jsondecode(aws_iam_role_policy.bank_file_producer["enabled"].policy).Statement == [
       { Effect = "Allow", Action = ["s3:PutObject"], Resource = ["arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/inbound/*", "arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/produced/*"] },
-      { Effect = "Allow", Action = ["kms:GenerateDataKey"], Resource = ["arn:aws:kms:ap-southeast-1:123456789012:key/main"] },
-      { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = ["arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:runtime"] },
+      { Effect = "Allow", Action = ["s3:GetObject"], Resource = ["arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/roster/core-banking-roster.json"] },
+      { Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = ["arn:aws:kms:ap-southeast-1:123456789012:key/main"] },
     ]
-    error_message = "The producer may only put files into inbound/ and its markers into produced/, encrypt them and read the roster; it cannot list, read or delete."
+    error_message = "The producer may only put files into inbound/ and its markers into produced/, encrypt them and read the roster object; it cannot list, read another file or delete."
   }
   assert {
     condition = alltrue([
       jsondecode(aws_ecs_task_definition.bank_file_producer["enabled"].container_definitions)[0].entryPoint == ["python", "-u", "files.py", "--once"],
       { for item in jsondecode(aws_ecs_task_definition.bank_file_producer["enabled"].container_definitions)[0].environment : item.name => item.value } == {
-        BANK_FILES_BUCKET = "scrooge-crm-dev-123456789012-bank-files", DEMO_ROSTER_SECRET_ID = "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:runtime"
+        BANK_FILES_BUCKET = "scrooge-crm-dev-123456789012-bank-files", DEMO_ROSTER_KEY = "roster/core-banking-roster.json"
         AWS_REGION        = "ap-southeast-1"
       },
       aws_ecs_task_definition.bank_file_producer["enabled"].cpu == "256", aws_ecs_task_definition.bank_file_producer["enabled"].memory == "512",
@@ -489,8 +489,8 @@ run "bank_files_feed_the_scheduled_import" {
     error_message = "The import task must read files from the bucket with only its database login, and nothing may still point at the HTTP simulator."
   }
   assert {
-    condition     = length(aws_secretsmanager_secret.runtime) == 14 && !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-oauth") && toset(keys(aws_secretsmanager_secret_version.simulator)) == toset(["core-banking-roster"]) && !contains(keys(output.deployment), "simulator_service")
-    error_message = "The synthetic bank adds only the roster; there is no simulator OAuth secret and no simulator service."
+    condition     = length(aws_secretsmanager_secret.runtime) == 13 && !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-oauth") && !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-roster") && !contains(keys(output.deployment), "simulator_service")
+    error_message = "The synthetic bank adds no secret (its roster is an object in the bucket), no simulator OAuth secret and no simulator service."
   }
   assert {
     condition     = aws_scheduler_schedule.transaction_import["enabled"].state == "ENABLED" && aws_scheduler_schedule.transaction_import["enabled"].schedule_expression == "rate(5 minutes)" && aws_scheduler_schedule.bank_file_producer["enabled"].state == "ENABLED" && aws_scheduler_schedule.bank_file_producer["enabled"].schedule_expression == "cron(1/15 * * * ? *)"
@@ -506,12 +506,12 @@ run "bank_files_feed_the_scheduled_import" {
   }
   assert {
     condition = jsondecode(aws_iam_role_policy.seed_demo["enabled"].policy).Statement == [
-      { Effect = "Allow", Action = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"], Resource = ["arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:runtime", "arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:runtime"] },
+      { Effect = "Allow", Action = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"], Resource = ["arn:aws:secretsmanager:ap-southeast-1:123456789012:secret:runtime"] },
       { Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = ["arn:aws:kms:ap-southeast-1:123456789012:key/main"] },
-      { Effect = "Allow", Action = ["s3:PutObject"], Resource = ["arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/inbound/demo-history_*"] },
+      { Effect = "Allow", Action = ["s3:PutObject"], Resource = ["arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/inbound/demo-history_*", "arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files/roster/core-banking-roster.json"] },
       { Effect = "Allow", Action = ["s3:ListBucket"], Resource = ["arn:aws:s3:::scrooge-crm-dev-123456789012-bank-files"], Condition = { StringLike = { "s3:prefix" = ["inbound/demo-history_*", "processing/*"] } } },
     ]
-    error_message = "With the synthetic bank the seed writes the roster and the import login, may only add demo-history_ files to inbound/, and list only where one may wait."
+    error_message = "With the synthetic bank the seed writes the import login and the roster object, may only add demo-history_ files to inbound/, and list only where one may wait."
   }
 }
 

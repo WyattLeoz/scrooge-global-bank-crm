@@ -663,13 +663,13 @@ def roster(connection, legal_entity, account_ids):
             "accounts": [{"clientId": str(client), "accountId": str(account)} for client, account in rows]}
 
 
-def publish_roster(document, secret_id):
-    """Store the roster where the bank file producer reads it. Skipped when no secret is configured."""
-    if not secret_id:
+def publish_roster(s3, bucket, key, document):
+    """Store the roster where the bank file producer reads it: an object in the bank-files bucket, since a
+    secret's 64 KB holds only a few hundred accounts. Skipped when no key is configured."""
+    if not key:
         return False
-    import boto3
-    boto3.client("secretsmanager", region_name=os.environ.get("AWS_REGION")).put_secret_value(
-        SecretId=secret_id, SecretString=json.dumps(document, separators=(",", ":")))
+    s3.put_object(Bucket=bucket, Key=key, Body=json.dumps(document, separators=(",", ":")).encode("utf-8"),
+                  ContentType="application/json", ChecksumAlgorithm="SHA256")
     return True
 
 
@@ -764,10 +764,14 @@ def main():
     with connect("client_management") as connection:
         document = roster(connection, legal_entity, demo_account_ids(agent_ids, now))
     try:
-        if publish_roster(document, os.environ.get("SIMULATOR_ROSTER_SECRET_ID")):
+        import boto3
+        if publish_roster(boto3.client("s3", region_name=os.environ.get("AWS_REGION")), bucket,
+                          os.environ.get("SIMULATOR_ROSTER_KEY"), document):
             print(f"Simulator roster: {len(document['accounts'])} account(s) published.")
     except Exception as error:  # The demo data is already in place; the producer just keeps its last roster.
-        print(f"Warning: the simulator roster was not published ({error}).", flush=True)
+        code = (getattr(error, "response", None) or {}).get("Error", {}).get("Code")
+        print(f"Warning: the simulator roster was not published ({type(error).__name__}" + (f", {code}" if code else "") + ").",
+              flush=True)
     with connect("client_request_case_management") as connection:
         cases = seed_cases(connection, found, now)
     waiting = sum(1 for _, subject in found if not subject)

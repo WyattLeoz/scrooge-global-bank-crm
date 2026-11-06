@@ -207,7 +207,7 @@ resource "aws_ecs_task_definition" "seed_demo" {
       { name = "BANK_FILES_BUCKET", value = local.bank_files_bucket },
       { name = "IMPORTER_DB_SECRET_ID", value = aws_secretsmanager_secret.runtime["transaction-import-db"].arn },
       ], var.enable_transaction_simulator ? [
-      { name = "SIMULATOR_ROSTER_SECRET_ID", value = aws_secretsmanager_secret.runtime["core-banking-roster"].arn },
+      { name = "SIMULATOR_ROSTER_KEY", value = local.bank_roster_key },
     ] : [])
     secrets = concat([for field in ["username", "password"] : {
       name = "ADMIN_${upper(field)}", valueFrom = "${module.aurora.master_secret_arn}:${field}::"
