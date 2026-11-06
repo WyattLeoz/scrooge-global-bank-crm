@@ -20,13 +20,25 @@ export type AuthStep =
   // email, which is only an alias: the pool's username is the CRM user id.
   | { kind: 'totp'; email: string; username: string; session: string }
   | { kind: 'newPassword'; email: string; username: string; session: string }
-  | { kind: 'mfaSetup'; email: string; username: string; session: string; secret: string; afterNewPassword: boolean }
+  // `tokens` is set when the user already holds access tokens: the pool no longer pushes the setup
+  // challenge (MFA is optional there), so the page registers the authenticator with those tokens.
+  | {
+      kind: 'mfaSetup';
+      email: string;
+      username: string;
+      session: string;
+      secret: string;
+      afterNewPassword: boolean;
+      tokens?: Tokens;
+    }
   | { kind: 'done'; tokens: Tokens; outcome: SignInOutcome };
 
 export interface IdentityProvider {
   signIn(email: string, password: string): Promise<AuthStep>;
   answerTotp(step: Extract<AuthStep, { kind: 'totp' }>, code: string): Promise<AuthStep>;
   setNewPassword(step: Extract<AuthStep, { kind: 'newPassword' }>, password: string): Promise<AuthStep>;
+  /** Starts authenticator registration for a signed-in user whose account setup lacks one. */
+  beginMfaSetup(tokens: Tokens, email: string): Promise<Extract<AuthStep, { kind: 'mfaSetup' }>>;
   verifyMfaSetup(step: Extract<AuthStep, { kind: 'mfaSetup' }>, code: string): Promise<AuthStep>;
   refresh(tokens: Tokens): Promise<Tokens>;
 }

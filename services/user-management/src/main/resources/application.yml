@@ -105,6 +105,9 @@ crm:
   # Optional list of Agents/Admins invited on a fresh environment, read by the bootstrap task.
   staff-seed:
     secret-id: ${STAFF_SEED_SECRET_ID:}
+  # Evaluation accounts that may be activated without an authenticator app; empty exempts nobody.
+  totp-exemption:
+    emails: ${TOTP_EXEMPT_EMAILS:}
 
   audit:
     # The final, immutable audit store. The outbox is only the delivery journal;

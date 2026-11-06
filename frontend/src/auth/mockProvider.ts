@@ -51,7 +51,23 @@ export const mockProvider: IdentityProvider = {
     };
   },
 
+  async beginMfaSetup(tokens, email) {
+    return {
+      kind: 'mfaSetup',
+      email,
+      username: email,
+      session: 'mock',
+      secret: 'JBSWY3DPEHPK3PXPLEDGER2026',
+      afterNewPassword: true,
+      tokens,
+    };
+  },
+
   async verifyMfaSetup(step, code) {
+    if (step.tokens) {
+      requireCode(code);
+      return { kind: 'done', tokens: step.tokens, outcome: 'onboarding' };
+    }
     requireCode(code);
     return tokensFor(step.email, step.afterNewPassword ? 'onboarding' : 'mfaRecovery');
   },

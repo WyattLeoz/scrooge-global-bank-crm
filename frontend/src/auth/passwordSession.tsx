@@ -126,7 +126,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         user = await userManagement.me(true);
       } catch (e) {
         // A pending user who enrolled TOTP but never reached onboarding completion.
-        if (e instanceof ApiError && e.status === 403) return onboard().catch(() => Promise.reject(e));
+        if (e instanceof ApiError && e.status === 403) {
+          // Setup that is not finished (no authenticator yet) is reported as such, so the page can
+          // offer to register one; any other refusal keeps the original answer.
+          return onboard().catch((onboardError: unknown) =>
+            Promise.reject(
+              onboardError instanceof ApiError && onboardError.status === 409 && onboardError.code === 'ONBOARDING_INCOMPLETE'
+                ? onboardError
+                : e,
+            ),
+          );
+        }
         throw e;
       }
       if (localStorage.getItem(CREDENTIAL_TRANSITION_KEY) === user.email) {

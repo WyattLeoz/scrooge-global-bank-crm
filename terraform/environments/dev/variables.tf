@@ -95,6 +95,12 @@ variable "backup_force_destroy" {
   default     = true
 }
 
+variable "totp_exempt_emails" {
+  description = "Comma-separated staff emails that User Management activates without an authenticator app. Evaluation accounts only; clear this after the evaluation."
+  type        = string
+  default     = "admin@crm.com,rootadmin@crm.com,agent1@crm.com"
+}
+
 variable "enable_lake" {
   description = "Run the data lake exporter every 15 minutes into an S3 Tables bucket that Athena can query."
   type        = bool

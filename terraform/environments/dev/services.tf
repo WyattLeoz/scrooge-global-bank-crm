@@ -201,6 +201,8 @@ locals {
     }
     user-management = merge(local.staff_secret_arn == null ? {} : { STAFF_SEED_SECRET_ID = local.staff_secret_arn }, {
       DB_URL = "jdbc:postgresql://${module.aurora.endpoint}:5432/user_management?${local.jdbc_tls}"
+      # Evaluation accounts that may be activated without an authenticator app (variables.tf).
+      TOTP_EXEMPT_EMAILS = var.totp_exempt_emails
       # The service's 250 ms pool wait cannot open a first TLS + SCRAM connection to
       # a minimum-capacity Aurora, so startup schema validation failed. Allow 3 s to
       # open one; callers' 250 ms fail-closed timeout on User Management is unchanged.

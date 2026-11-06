@@ -116,3 +116,12 @@ Vexa's host is in an Auto Scaling group across both AZs with an EC2 health check
 Recording is off and Vexa has no object storage, so no audio is kept. Vexa's logs are kept for 7 days. While dev is paused, the instance and both services are removed or stopped. The first start pulls a 2.3 GB image onto a new instance, so the notetaker can take about 10 minutes longer than the rest of dev to come up. If it doesn't, the run warns instead of failing.
 
 Lake data, query state and its S3 Tables resources belong to disposable dev. For SQL access, use Athena workgroup `scrooge-crm-dev-lake` and tables such as `"s3tablescatalog/scrooge-crm-dev-lake"."crm"."cases"`. Evaluation commands are in the [lake testing guide](../services/lake-exporter/testing.md). Model choice is configured through `LAKE_AGENT_MODEL` in [lake.tf](../../terraform/environments/dev/lake.tf).
+
+## Evaluation accounts
+
+For an evaluation, a few staff accounts can be activated without an authenticator app: set Terraform variable `totp_exempt_emails` (comma-separated, default in `terraform/environments/dev/variables.tf`) and clear it afterwards. The accounts are created like any other, and nothing else changes:
+
+- **Admin and Agent:** invite them in the app (Team, Invite user), or list them in the `staff` operator secret before a dev Apply or Resume.
+- **Root Admin:** add the email to the `root-email` operator secret and run a dev Apply or Resume. Root accounts cannot be invited.
+- **Password:** the invitation email may go nowhere, so set a permanent password in Cognito (user, Set password, permanent). It needs 12 or more characters with upper and lower case, a number and a symbol. Keep it out of the repository.
+- **First sign-in:** the account becomes active on its first password sign-in. Disable or delete the accounts after the evaluation.

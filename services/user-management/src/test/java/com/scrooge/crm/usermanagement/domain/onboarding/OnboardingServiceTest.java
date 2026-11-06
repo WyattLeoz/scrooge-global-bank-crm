@@ -218,4 +218,49 @@ class OnboardingServiceTest {
 
         verify(checks).check(token("sub-1"), SessionActivity.none(), CORRELATION);
     }
+
+    @Test
+    void anExemptEvaluationAccountIsActivatedOnItsPermanentPasswordAlone() {
+        CrmUser user = pending("sub-exempt");
+        var remote = mock(IdentityProviderPort.class);
+        when(remote.findUser(user.id())).thenReturn(Optional.of(
+                new IdentityProfile("sub-exempt", true, false, false)));
+        when(activation.activate(user.id(), token("sub-exempt"), KEY, CORRELATION)).thenReturn(Optional.of(user));
+        TotpExemptions exempt = email -> email.equalsIgnoreCase(user.email());
+
+        assertThat(new OnboardingService(users, remote, activation, checks, exempt)
+                .complete(token("sub-exempt"), KEY, CORRELATION)).isSameAs(user);
+        verify(remote, org.mockito.Mockito.never()).activateRegisteredTotp(any());
+    }
+
+    @Test
+    void anExemptAccountStillNeedsAPermanentPassword() {
+        CrmUser user = pending("sub-exempt-temp");
+        var remote = mock(IdentityProviderPort.class);
+        when(remote.findUser(user.id())).thenReturn(Optional.of(
+                new IdentityProfile("sub-exempt-temp", true, true, false)));
+        TotpExemptions exempt = email -> true;
+
+        assertThatThrownBy(() -> new OnboardingService(users, remote, activation, checks, exempt)
+                .complete(token("sub-exempt-temp"), KEY, CORRELATION))
+                .isInstanceOf(ProblemException.class)
+                .hasFieldOrPropertyWithValue("problem", Problem.ONBOARDING_INCOMPLETE);
+        verifyNoInteractions(activation);
+    }
+
+    @Test
+    void aStaffMemberNotOnTheExemptionListStillNeedsAnActiveFactor() {
+        CrmUser user = pending("sub-not-exempt");
+        var remote = mock(IdentityProviderPort.class);
+        var noFactor = new IdentityProfile("sub-not-exempt", true, false, false);
+        when(remote.findUser(user.id())).thenReturn(Optional.of(noFactor));
+        when(remote.activateRegisteredTotp(user.id())).thenReturn(Optional.of(noFactor));
+        TotpExemptions exempt = email -> email.equalsIgnoreCase("someone.else@example.test");
+
+        assertThatThrownBy(() -> new OnboardingService(users, remote, activation, checks, exempt)
+                .complete(token("sub-not-exempt"), KEY, CORRELATION))
+                .isInstanceOf(ProblemException.class)
+                .hasFieldOrPropertyWithValue("problem", Problem.ONBOARDING_INCOMPLETE);
+        verifyNoInteractions(activation);
+    }
 }

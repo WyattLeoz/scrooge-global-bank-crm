@@ -15,13 +15,14 @@ resource "aws_cognito_user_pool" "main" {
   username_configuration {
     case_sensitive = false
   }
-  # Keep MFA disabled across deployments, matching the shared-dev console setting.
-  mfa_configuration = "OFF"
-  # Restore these settings (and remove OFF above) to require TOTP again.
-  # mfa_configuration = "ON"
-  # software_token_mfa_configuration {
-  #   enabled = true
-  # }
+  # OPTIONAL: Cognito asks for a code only from users who have registered an authenticator app.
+  # "ON" would force every user, including the configured evaluation accounts, through setup. The
+  # sign-in page registers an authenticator for each new user, and User Management refuses to
+  # activate anyone without one, except the accounts on its TOTP_EXEMPT_EMAILS list.
+  mfa_configuration = "OPTIONAL"
+  software_token_mfa_configuration {
+    enabled = true
+  }
 
   admin_create_user_config {
     allow_admin_create_user_only = true

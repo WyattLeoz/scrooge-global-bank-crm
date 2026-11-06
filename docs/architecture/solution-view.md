@@ -221,7 +221,7 @@ This table is written by `scripts/diagrams/generate.py`; do not edit it by hand.
 | Build & Deploy (cd.yml) / Terraform apply | `.github/workflows/cd.yml` |  |
 | AWS WAF managed rules · rate limit / AWS WAF | `modules/api-edge/aws_wafv2_web_acl.main` |  |
 | CloudFront | `modules/api-edge/aws_cloudfront_distribution.main` · `modules/api-edge/aws_cloudfront_vpc_origin.main` |  |
-| Amazon Cognito (pool MFA disabled in shared dev) | `modules/cognito/aws_cognito_user_pool.main` |  |
+| Amazon Cognito TOTP MFA required | `modules/cognito/aws_cognito_user_pool.main` |  |
 | pre-token Lambda | `modules/cognito/aws_lambda_function.pre_token` |  |
 | sign-in-events Lambda | `environments/dev/aws_lambda_function.sign_in_events` · `environments/dev/aws_cloudwatch_log_subscription_filter.sign_in_failures` |  |
 | sign-in queue SQS + DLQ | `environments/dev/module.sign_in_queue` |  |

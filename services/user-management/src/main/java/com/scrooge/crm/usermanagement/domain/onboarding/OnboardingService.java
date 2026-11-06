@@ -18,6 +18,7 @@ import com.scrooge.crm.usermanagement.domain.identity.IdentityProfile;
 import com.scrooge.crm.usermanagement.domain.identity.IdentityProviderPort;
 
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision.DenialReason;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -29,7 +30,8 @@ import org.springframework.stereotype.Service;
  *   <li>the token's subject must be bound to a CRM user;</li>
  *   <li>a pending user is activated only if the provider profile for their stable ID holds that same
  *       subject, is enabled, no longer requires a password change and has a verified TOTP factor -
- *       anything less leaves them pending and changes nothing;</li>
+ *       anything less leaves them pending and changes nothing. Accounts on the configured exemption
+ *       list (evaluation accounts) need no TOTP factor;</li>
  *   <li>any other caller - already active, disabled, deleted - goes through
  *       {@link AuthorizationCheckService#check} and gets exactly what an ordinary protected request
  *       would, so the exemption grants nothing beyond completing a pending onboarding.</li>
@@ -48,16 +50,28 @@ public class OnboardingService {
     private final IdentityProviderPort provider;
     private final OnboardingActivationService activation;
     private final AuthorizationCheckService authorizationChecks;
+    private final TotpExemptions exemptions;
 
     public OnboardingService(
             CrmUserRepository users,
             IdentityProviderPort provider,
             OnboardingActivationService activation,
             AuthorizationCheckService authorizationChecks) {
+        this(users, provider, activation, authorizationChecks, TotpExemptions.NONE);
+    }
+
+    @Autowired
+    public OnboardingService(
+            CrmUserRepository users,
+            IdentityProviderPort provider,
+            OnboardingActivationService activation,
+            AuthorizationCheckService authorizationChecks,
+            TotpExemptions exemptions) {
         this.users = users;
         this.provider = provider;
         this.activation = activation;
         this.authorizationChecks = authorizationChecks;
+        this.exemptions = exemptions;
     }
 
     /**
@@ -82,7 +96,9 @@ public class OnboardingService {
         if (!profile.enabled() || profile.passwordChangeRequired()) {
             throw new ProblemException(Problem.ONBOARDING_INCOMPLETE, user.id());
         }
-        if (!profile.totpActive()) {
+        // An exempt evaluation account is activated on its permanent password alone.
+        boolean totpRequired = !exemptions.exempt(user.email());
+        if (totpRequired && !profile.totpActive()) {
             // Managed login can register TOTP without persisting its active preference.
             // Finalize only after checking the linked subject and password, then require
             // a fresh provider read: a successful command alone never activates CRM.
@@ -92,7 +108,7 @@ public class OnboardingService {
                 throw new ActorAuthorizationException(DenialReason.ACCOUNT_UNKNOWN);
             }
         }
-        if (!profile.enabled() || profile.passwordChangeRequired() || !profile.totpActive()) {
+        if (!profile.enabled() || profile.passwordChangeRequired() || (totpRequired && !profile.totpActive())) {
             throw new ProblemException(Problem.ONBOARDING_INCOMPLETE, user.id());
         }
         return activation.activate(user.id(), token, requestKey, correlationId)

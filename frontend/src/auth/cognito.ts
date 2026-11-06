@@ -142,7 +142,36 @@ export const cognitoProvider: IdentityProvider = {
     return next(step.email, step.username, response, true);
   },
 
+  async beginMfaSetup(tokens, email) {
+    const associated = await call<{ SecretCode: string }>('AssociateSoftwareToken', { AccessToken: tokens.accessToken });
+    return {
+      kind: 'mfaSetup',
+      email,
+      username: email,
+      session: '',
+      secret: associated.SecretCode,
+      afterNewPassword: true,
+      tokens,
+    };
+  },
+
   async verifyMfaSetup(step, code) {
+    if (step.tokens) {
+      // Registering with the access token of a user who is already signed in.
+      const accessToken = step.tokens.accessToken;
+      const checked = await call<{ Status: string }>('VerifySoftwareToken', {
+        AccessToken: accessToken,
+        UserCode: code,
+        FriendlyDeviceName: 'Precision Ledger',
+      });
+      if (checked.Status !== 'SUCCESS') throw new AuthError('That authenticator code is not valid. Try the current code.');
+      // User Management only activates staff with an active software token, so switch it on.
+      await call('SetUserMFAPreference', {
+        AccessToken: accessToken,
+        SoftwareTokenMfaSettings: { Enabled: true, PreferredMfa: true },
+      });
+      return { kind: 'done', tokens: step.tokens, outcome: 'onboarding' };
+    }
     const verified = await call<{ Status: string; Session: string }>('VerifySoftwareToken', {
       Session: step.session,
       UserCode: code,

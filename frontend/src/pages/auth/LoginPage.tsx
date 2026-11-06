@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Info, KeyRound, RotateCcw, ShieldCheck } from 'lucide-react';
-import { API_MODE } from '@/api/http';
+import { API_MODE, ApiError } from '@/api/http';
 import { AuthError, identityProvider, type AuthStep } from '@/auth/provider';
 import { meetsPasswordPolicy } from '@/auth/passwordPolicy';
 import { AuthenticatorQr } from '@/components/auth/AuthenticatorQr';
@@ -52,10 +52,12 @@ export function LoginPage() {
   async function advance(run: () => Promise<AuthStep>) {
     setBusy(true);
     setError(null);
+    let signedIn: Extract<AuthStep, { kind: 'done' }> | null = null;
     try {
       const next = await run();
       setCode('');
       if (next.kind === 'done') {
+        signedIn = next;
         const result = await completeSignIn(next.tokens, next.outcome);
         if (result === 'reauthRequired') {
           setStep({ kind: 'credentials' });
@@ -66,7 +68,16 @@ export function LoginPage() {
         setStep(next);
       }
     } catch (err) {
-      setError(err);
+      if (signedIn && err instanceof ApiError && err.status === 409 && err.code === 'ONBOARDING_INCOMPLETE') {
+        // Signed in with the right password but no authenticator yet: register one now.
+        try {
+          setStep(await identityProvider.beginMfaSetup(signedIn.tokens, email.trim()));
+        } catch (setupError) {
+          setError(setupError);
+        }
+      } else {
+        setError(err);
+      }
     } finally {
       setBusy(false);
     }
