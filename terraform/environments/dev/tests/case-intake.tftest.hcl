@@ -33,6 +33,9 @@ mock_provider "aws" {
 }
 mock_provider "aws" {
   alias = "edge"
+  mock_data "aws_acm_certificate" {
+    defaults = { arn = "arn:aws:acm:us-east-1:123456789012:certificate/site" }
+  }
 }
 
 run "case_intake_is_absent_without_gmail" {

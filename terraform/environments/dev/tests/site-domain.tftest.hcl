@@ -15,10 +15,16 @@ mock_provider "aws" {
 }
 mock_provider "aws" {
   alias = "edge"
+  mock_data "aws_acm_certificate" {
+    defaults = { arn = "arn:aws:acm:us-east-1:123456789012:certificate/site" }
+  }
 }
 
 run "without_a_site_domain_only_the_cloudfront_domain_is_served" {
   command = plan
+  variables {
+    site_domain = ""
+  }
   assert {
     condition     = local.website_url == "https://dev.example.cloudfront.net" && output.deployment.website == "https://dev.example.cloudfront.net"
     error_message = "With no site_domain the website is the CloudFront domain, as before."

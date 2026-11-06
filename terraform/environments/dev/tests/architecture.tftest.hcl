@@ -14,6 +14,9 @@ mock_provider "aws" {
 }
 mock_provider "aws" {
   alias = "edge"
+  mock_data "aws_acm_certificate" {
+    defaults = { arn = "arn:aws:acm:us-east-1:123456789012:certificate/site" }
+  }
 }
 run "default_disposable_environment" {
   command = plan
@@ -22,8 +25,8 @@ run "default_disposable_environment" {
     error_message = "Client Management's User Management timeout must match the application's 250 ms maximum."
   }
   assert {
-    condition     = local.service_environment["client-management"].CRM_ONBOARDING_PORTAL_URL == "https://${module.api_edge.domain_name}/onboard/verify"
-    error_message = "Onboarding email links must point to the deployed frontend verification page."
+    condition     = local.service_environment["client-management"].CRM_ONBOARDING_PORTAL_URL == "${local.website_url}/onboard/verify" && local.website_url == "https://crm.example.com"
+    error_message = "Onboarding email links must point to the verification page at the site domain."
   }
   assert {
     condition     = local.extra_secrets["client-management"].CRM_SES_FROM_ADDRESS == data.aws_secretsmanager_secret.operator["sender-address"].arn

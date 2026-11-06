@@ -88,7 +88,9 @@ The CRM can be served at its own domain, `crm.example.com` (foundation variable 
   - a DNS-validated certificate for the domain and `*.<domain>` in **us-east-1**, the only region whose certificates CloudFront serves. Route 53 Domains is also us-east-1 only.
 
   These live in foundation because a zone recreated with dev would get new nameservers on every rebuild.
-- **Dev** variable `site_domain` (empty by default) switches it on. CloudFront then answers for the domain with foundation's certificate over SNI and TLS 1.2+, A and AAAA alias records point it at the distribution, and invitations, onboarding links, the Gmail redirect and the deploy summary all use `https://<domain>`. Set it only after the certificate is issued: dev looks the zone and certificate up by name, and its plan fails until they exist.
+- **Dev** variable `site_domain` switches it on. It is `crm.example.com` here; empty serves the CloudFront address only. CloudFront then answers for the domain with foundation's certificate over SNI and TLS 1.2+, A and AAAA alias records point it at the distribution, and invitations, onboarding links, the Gmail redirect and the deploy summary all use `https://<domain>`. Set it only after the certificate is issued: dev looks the zone and certificate up by name, and its plan fails until they exist.
+
+In another account, which doesn't own `crm.example.com`, set both `site_domain` variables to a domain registered in that account, or set dev's to `""`.
 
 To turn it on:
 

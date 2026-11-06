@@ -6,7 +6,9 @@ A CRM for a retail bank's relationship managers, on AWS (ECS Fargate, Aurora Pos
 
 ### Where
 
-**Application:** <https://d111111abcdef8.cloudfront.net>
+**Application:** <https://crm.example.com>
+
+The CloudFront address <https://d111111abcdef8.cloudfront.net> serves the same site.
 
 This is the shared dev environment in AWS Singapore (`ap-southeast-1`). If the page doesn't load, dev may be paused to save cost; ask the team to resume it.
 
