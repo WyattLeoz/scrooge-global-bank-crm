@@ -284,7 +284,8 @@ class App:
             result = {
                 "id": secrets.token_urlsafe(12), "question": question, "answer": answer.text,
                 "queries": [{"sql": sql.strip(), "columns": columns, "rows": [[agent._plain(v) for v in row] for row in rows or []],
-                             "error": error} for sql, columns, rows, error in answer.queries],
+                             "error": error, **({"chart": answer.charts[i]} if i in answer.charts else {})}
+                            for i, (sql, columns, rows, error) in enumerate(answer.queries)],
                 "followUps": answer.follow_ups or self.suggest(question, limit=3, exclude=question),
                 "flags": answer.flags, "unchecked": answer.unchecked, "rechecked": answer.rechecked, "steps": answer.steps,
                 "dataAsOf": version, "model": self.model, "cached": False, "seconds": round(time.monotonic() - started, 1),

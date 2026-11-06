@@ -362,6 +362,24 @@ components:
             type: array
             items: {}
         error: {type: [string, "null"], description: Why the query was refused or failed}
+        chart: {$ref: "#/components/schemas/Chart"}
+
+    Chart:
+      type: object
+      description: >-
+        How to draw this query's rows, as the agent chose. At most one query in an answer has one, and it
+        plots only that query's rows. Absent when no chart fits; answers cached before charts have none.
+      required: [type, x, y, title]
+      properties:
+        type: {type: string, enum: [bar, line]}
+        x: {type: string, description: The column along the bottom}
+        y:
+          type: array
+          description: One to three number columns to plot; values may arrive as numeric strings (decimals)
+          minItems: 1
+          maxItems: 3
+          items: {type: string}
+        title: {type: [string, "null"]}
 
     Totals:
       type: object

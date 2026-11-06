@@ -48,6 +48,22 @@ class LakeAgentServer(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
+    def test_a_charted_query_carries_its_chart_and_the_others_none(self):
+        def converse(**request):
+            last = request["messages"][-1]["content"]
+            if any("toolResult" in block for block in last):
+                return {"output": {"message": {"role": "assistant", "content": [{"text": "A has 1 and B has 2."}]}}}
+            uses = [{"toolUse": {"toolUseId": "t1", "name": "run_sql", "input": {"sql": "SELECT count(*) AS cases FROM cases"}}},
+                    {"toolUse": {"toolUseId": "t2", "name": "run_sql", "input": {
+                        "sql": "SELECT g, n FROM (VALUES ('A', 1), ('B', 2)) t(g, n)",
+                        "chart": {"type": "bar", "x": "g", "y": ["n"], "title": "Cases by group"}}}}]
+            return {"output": {"message": {"role": "assistant", "content": uses}}}
+        app = server.App({"LAKE_DIR": self.dir.name, "LAKE_AGENT_AUTH": "local", "LAKE_AGENT_MODEL": "test-model"}, converse)
+        first = app.ask("Cases by group?", [])
+        self.assertNotIn("chart", first["queries"][0])
+        self.assertEqual(first["queries"][1]["chart"], {"type": "bar", "x": "g", "y": ["n"], "title": "Cases by group"})
+        self.assertEqual(app.ask("Cases by group?", [])["queries"][1]["chart"]["title"], "Cases by group")  # cached with it
+
     def test_the_same_question_is_answered_once_for_everyone(self):
         first = self.app.ask("How many cases are there?", [])
         again = self.app.ask("how many cases  are there", [])

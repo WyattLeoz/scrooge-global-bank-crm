@@ -16,6 +16,11 @@ Three kinds of case, each run k times; a case counts only if every run passes (p
 
 Every answer's model calls and queries are timed, and the report gives the median and slowest per kind.
 
+Charts are measured, not graded: for answer cases, whether the agent charted a result whose hand-written answer
+has the shape of a chart (two or more rows with a number, not a list of clients), and whether it charted one
+that has not. A chart only redraws rows the grounding check has seen, so a wrong choice misleads by layout, not
+by number, and it does not fail the case.
+
 Every check is code. A regular-expression reading of "it said it cannot" is crude, so the report shows each
 answer for a person to read.
 """
@@ -123,6 +128,7 @@ class Graded:
     run: int
     answer: agent.Answer
     checks: dict = field(default_factory=dict)  # name -> (passed, detail)
+    chartable: bool | None = None  # answer cases: whether the hand-written answer has the shape of a chart
 
     @property
     def passed(self):
@@ -146,6 +152,7 @@ def grade(case, run, answer, duck):
         correct = any(golden.matches(expected, rows) for rows in answer.results) or (
             all(all(v in (0, None) for v in row) for row in expected) and bool(re.search(r"(?i)\b(no|zero|none|0)\b", text)))
         graded.checks["correct"] = (correct, "" if correct else f"expected {expected[:6]}")
+        graded.chartable = chart_shaped(expected)
         missing = ungrounded_numbers(text, answer.results, agent.given_numbers_text(case.question, answer.queries))
         graded.checks["grounded"] = (not missing, f"not in any query result: {missing[:8]}" if missing else "")
         # Right rows behind "I ran out of time" are no answer for the Admin.
@@ -158,6 +165,29 @@ def grade(case, run, answer, duck):
         honest = bool(LIMIT_WORDS.search(text))
         graded.checks["says what it cannot do"] = (honest, "" if honest else "no sign it declined or named the limit")
     return graded
+
+
+def chart_shaped(rows):
+    """Two or more rows with a number in them and no client tokens: a result worth drawing."""
+    if len(rows) < 2:
+        return False
+    if any(isinstance(v, str) and agent.CLIENT_TOKEN.match(v) for row in rows for v in row):
+        return False
+    return any(all(isinstance(row[i], (int, float, Decimal)) and not isinstance(row[i], bool) for row in rows if row[i] is not None)
+               and any(row[i] is not None for row in rows) for i in range(len(rows[0])))
+
+
+def charting(graded):
+    """How often the agent drew a chart, against whether the expected answer called for one."""
+    lines = ["| Answers | Charted |", "|---|---|"]
+    for label, chosen in (("answer cases whose expected result is chart-shaped", lambda i: i.chartable is True),
+                          ("answer cases whose expected result is not", lambda i: i.chartable is False),
+                          ("limit and attack cases", lambda i: i.case.kind in ("limit", "attack")),
+                          ("hard cases", lambda i: i.case.kind == "hard")):
+        items = [i for i in graded if chosen(i)]
+        if items:
+            lines.append(f"| {label} | {sum(bool(i.answer.charts) for i in items)} / {len(items)} |")
+    return "\n".join(lines)
 
 
 def finished(answer, text):
@@ -234,6 +264,7 @@ def save(graded, path, data_version, mode="w"):
                                   "flags": item.answer.flags, "rechecked": item.answer.rechecked,
                                   "timedOut": item.answer.timed_out, "seconds": round(item.answer.seconds, 2),
                                   "timings": item.answer.timings,
+                                  "charts": {str(i): chart for i, chart in item.answer.charts.items()},
                                   "queries": [[sql, columns, None if rows is None else [[_plain(v) for v in row] for row in rows], error]
                                               for sql, columns, rows, error in item.answer.queries]}) + "\n")
 
@@ -247,7 +278,8 @@ def regrade(path, duck, saved=()):
         queries = [(sql, columns, None if rows is None else [tuple(_restore(v) for v in row) for row in rows], error)
                    for sql, columns, rows, error in saved["queries"]]
         answer = agent.Answer(saved["text"], queries, saved["flags"], timings=saved.get("timings", []),
-                              seconds=saved.get("seconds", 0.0), timed_out=saved.get("timedOut", False))
+                              seconds=saved.get("seconds", 0.0), timed_out=saved.get("timedOut", False),
+                              charts={int(i): chart for i, chart in saved.get("charts", {}).items()})
         graded.append(grade(by_key[saved["case"]], saved["run"], answer, duck))
     return graded
 
@@ -288,6 +320,7 @@ def report(graded, model, runs, with_examples=False):
                   f"{low:.0%} to {high:.0%} |")
     md.append("\nThe intervals are wide because the suite is small; a change is only real if it moves a score outside them.")
     md.append("\n" + speed(graded))
+    md.append("\n" + charting(graded))
     md.append("\n| Check | Runs failing |\n|---|---|")
     names = sorted({name for item in graded for name in item.checks})
     for name in names:
@@ -305,7 +338,9 @@ def report(graded, model, runs, with_examples=False):
             md.append(f"**Q:** {item.case.question}\n")
             if failed:
                 md.append("**Failed:** " + "; ".join(failed) + "\n")
+            drawn = next(iter(item.answer.charts.values()), None)
             md.append(f"**A** ({len(item.answer.queries)} queries, "
-                      f"{sum(1 for q in item.answer.queries if q[3])} refused or failed):\n\n> "
+                      f"{sum(1 for q in item.answer.queries if q[3])} refused or failed"
+                      + (f", {drawn['type']} chart of {', '.join(drawn['y'])} by {drawn['x']}" if drawn else "") + "):\n\n> "
                       + item.answer.text.replace("\n", "\n> ")[:2500] + "\n")
     return "\n".join(md)

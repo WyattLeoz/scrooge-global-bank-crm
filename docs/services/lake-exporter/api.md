@@ -10,6 +10,7 @@ Working directory for component commands and source paths: `services/lake-export
 
 - **Answers** render tables and lists, with the data's export time and "How it got this", which shows every query, its rows and a copy button.
 - **Progress while it works:** each step appears as it happens ("Counting open cases per agent · 3 rows"), from a short purpose the model gives each query, instead of a spinner.
+- **Charts:** when the answer is a trend over time or a comparison of a few groups, the model adds a `chart` to the `run_sql` call that returns it (`line` or `bar`, the column along the bottom, one to three number columns, a short title), and the page draws it under the answer. It costs no extra model call. The agent keeps the hint only if those rows can draw it (columns exist, numbers are numbers, at least two rows, no client tokens along the bottom) and keeps one chart per answer, the last; a dropped hint never fails the answer. The chart plots only that query's rows, which the number check has seen. The query's `chart` field is absent when there is none, and answers cached before charts were added have none.
 - **Ask next:** after each answer, 2–3 follow-up questions appear as chips under it.
 - **Autocomplete:** as you type, earlier and suggested questions appear in a list under the box, ranked by how often they are asked. Use ↑↓ to choose, Tab to fill in, Enter to ask.
 - **Asked most often** sits in a side panel.

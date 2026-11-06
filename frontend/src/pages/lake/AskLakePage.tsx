@@ -24,6 +24,7 @@ import { Card } from '@/components/ui/Card';
 import { ErrorPanel, Notice } from '@/components/ui/misc';
 import { useToast } from '@/components/ui/Toast';
 import { useDebounced } from '@/lib/useDebounced';
+import { AnswerChart, chartData } from './AnswerChart';
 import { CaseLinks } from './caseLinks';
 
 /** Questions to start from before anyone has asked anything. */
@@ -296,6 +297,7 @@ function AnswerBubble({
     onSuccess: () => toast('Saved as a test. Future changes to the agent are checked against this answer.'),
   });
   const ran = answer.queries.filter((query) => !query.error);
+  const chart = answer.queries.map(chartData).find((data) => data !== null) ?? null;
   // The answer arrives whole, so its words fade in one after another, and how it got there and what to do next follow the last one.
   const after = (beat: number) => ({ animationDelay: `${revealMs(answer.answer) + beat * 80}ms` });
   return (
@@ -325,6 +327,11 @@ function AnswerBubble({
         </div>
       )}
       <LakeMarkdown text={answer.answer} reveal />
+      {chart && (
+        <div className="animate-[rise-in_240ms_var(--ease-out)_both]" style={after(0)}>
+          <AnswerChart data={chart} />
+        </div>
+      )}
       {answer.queries.length > 0 && (
         <div className="animate-[rise-in_240ms_var(--ease-out)_both]" style={after(0)}>
           <QueryDetails queries={answer.queries} />

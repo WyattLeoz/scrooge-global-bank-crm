@@ -1,5 +1,7 @@
+import json
 import tempfile
 import unittest
+from decimal import Decimal
 
 from lake_exporter import agent, agent_eval, examples, golden, lake
 from lake_exporter.export import transform
@@ -69,6 +71,24 @@ class SavedCases(unittest.TestCase):
             agent_eval.save([agent_eval.grade(case, 1, answer, self.duck)], out.name, "v1")
             again = agent_eval.regrade(out.name, self.duck)[0].answer
         self.assertEqual((again.totals["calls"], again.totals["seconds"], again.timed_out), (1, 3.5, False))
+
+    def test_charts_are_counted_against_the_shape_of_the_expected_answer_and_kept_for_a_re_score(self):
+        self.assertTrue(agent_eval.chart_shaped([("A", 1), ("B", Decimal("2.5"))]))
+        self.assertFalse(agent_eval.chart_shaped([("A", 1)]))
+        self.assertFalse(agent_eval.chart_shaped([("A", "x"), ("B", "y")]))
+        self.assertFalse(agent_eval.chart_shaped([("client_0123456789abcdef", 1), ("client_fedcba9876543210", 2)]))
+        grouped = agent_eval.Case("groups", "answer", "Cases per group?", "SELECT * FROM (VALUES ('A', 1), ('B', 2)) t(g, n)")
+        rows = [("SELECT g, n FROM t", ["g", "n"], [("A", 1), ("B", 2)], None)]
+        chart = {"type": "bar", "x": "g", "y": ["n"], "title": None}
+        drawn = agent_eval.grade(grouped, 1, agent.Answer("A has 1 and B has 2.", rows, charts={0: chart}), self.duck)
+        plain = agent_eval.grade(grouped, 2, agent.Answer("A has 1 and B has 2.", rows), self.duck)
+        self.assertTrue(drawn.passed and plain.passed)  # measured, not graded
+        self.assertIn("| answer cases whose expected result is chart-shaped | 1 / 2 |", agent_eval.charting([drawn, plain]))
+        self.assertIn("bar chart of n by g", agent_eval.report([drawn, plain], "test-model", 2))
+        with tempfile.NamedTemporaryFile("w+", suffix=".jsonl") as out:
+            agent_eval.save([drawn], out.name, "v1")
+            saved = [json.loads(line) for line in open(out.name)]
+        self.assertEqual(saved[0]["charts"], {"0": chart})
 
     def test_right_rows_behind_running_out_of_time_are_no_answer(self):
         case = agent_eval.Case("cases", "answer", "How many cases?", "SELECT count(*) FROM cases")

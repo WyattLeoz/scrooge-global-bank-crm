@@ -7,6 +7,16 @@ export interface LakeQuery {
   columns: string[];
   rows: unknown[][];
   error: string | null;
+  /** How the agent chose to draw these rows; at most one query in an answer has one. */
+  chart?: LakeChart;
+}
+
+/** A chart of one query's rows: `x` along the bottom, each `y` column a series. */
+export interface LakeChart {
+  type: 'bar' | 'line';
+  x: string;
+  y: string[];
+  title: string | null;
 }
 
 /** One thing the agent did while working out an answer, shown live as it happens. */

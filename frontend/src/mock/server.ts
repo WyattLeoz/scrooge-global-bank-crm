@@ -2097,6 +2097,32 @@ function lakeReply(question: string) {
       followUps: ['How much money do those duplicate charges add up to?', 'Which agent owns each of these clients?'],
     };
   }
+  if (/(per week|weekly|each week|trend)/.test(q)) {
+    return {
+      answer:
+        'Disputes opened per week over the last six weeks: they rose from **2** to a peak of **6** in the week of 12 Oct 2026, the week of the duplicate SGD 89.90 charges, and are back to **3**.',
+      queries: [
+        {
+          sql: "SELECT date_trunc('week', created_at) AS week, count(*) AS disputes FROM cases WHERE category = 'TRANSACTION_DISPUTE' AND created_at >= now() - INTERVAL 6 WEEK GROUP BY 1 ORDER BY 1",
+          columns: ['week', 'disputes'],
+          rows: [
+            ['2026-09-28 00:00:00+00:00', 2],
+            ['2026-10-05 00:00:00+00:00', 3],
+            ['2026-10-12 00:00:00+00:00', 6],
+            ['2026-10-19 00:00:00+00:00', 4],
+            ['2026-10-26 00:00:00+00:00', 3],
+            ['2026-11-02 00:00:00+00:00', 3],
+          ],
+          error: null,
+          chart: { type: 'line', x: 'week', y: ['disputes'], title: 'Disputes opened per week' },
+        },
+      ],
+      followUps: [
+        'Which clients were charged the same amount twice within 10 minutes?',
+        'What is the median number of days to close a dispute?',
+      ],
+    };
+  }
   if (/(oldest|longest)/.test(q) && /(dispute|case)/.test(q)) {
     return {
       answer:
@@ -2128,9 +2154,10 @@ function lakeReply(question: string) {
           ['TRANSACTION_DISPUTE', 4, 8],
         ],
         error: null,
+        chart: { type: 'bar', x: 'category', y: ['open', 'closed'], title: 'Open and closed cases by category' },
       },
     ],
-    followUps: ['Which agents have the most open cases?', 'What is the median number of days to close a dispute?'],
+    followUps: ['How many disputes were opened per week?', 'What is the median number of days to close a dispute?'],
   };
 }
 

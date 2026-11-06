@@ -643,6 +643,38 @@ class Agent(unittest.TestCase):
         self.assertIn("cases: case, case_number", seen[0]["system"][0]["text"])
         self.assertIn('"rows": [[1]]', seen[1]["messages"][2]["content"][0]["toolResult"]["content"][0]["text"])
 
+    def test_a_chart_is_kept_only_when_these_rows_can_draw_it(self):
+        columns, rows = ["week", "disputes", "label"], [("2026-10-05", 3, "a"), ("2026-10-12", Decimal("6.5"), "b")]
+        spec = {"type": "line", "x": "week", "y": ["disputes"], "title": "  Disputes   per week  "}
+        self.assertEqual(agent.valid_chart(columns, rows, spec),
+                         {"type": "line", "x": "week", "y": ["disputes"], "title": "Disputes per week"})
+        self.assertEqual(agent.valid_chart(columns, rows, {**spec, "y": "disputes", "title": None})["y"], ["disputes"])
+        for bad in ({**spec, "type": "pie"}, {**spec, "x": "month"}, {**spec, "y": ["cases"]}, {**spec, "y": ["label"]},
+                    {**spec, "y": ["week"]}, {**spec, "y": ["disputes", "disputes"]}, {**spec, "y": []},
+                    {**spec, "y": ["disputes"] * 4}, {**spec, "x": "disputes"}, "line", None):
+            with self.subTest(spec=bad):
+                self.assertIsNone(agent.valid_chart(columns, rows, bad))
+        self.assertIsNone(agent.valid_chart(columns, rows[:1], spec))
+        clients = [("client_0123456789abcdef", 3), ("client_fedcba9876543210", 4)]
+        self.assertIsNone(agent.valid_chart(["client", "n"], clients, {"type": "bar", "x": "client", "y": ["n"]}))
+        self.assertEqual(agent.valid_chart(columns, rows, {**spec, "title": "Mail a@b.co"})["title"], "Mail [withheld]")
+
+    def test_the_last_query_the_model_charted_is_the_one_drawn(self):
+        def query(sql, chart=None):
+            return {"output": {"message": {"role": "assistant", "content": [{"toolUse": {"toolUseId": "t", "name": "run_sql",
+                    "input": {"sql": sql, **({"chart": chart} if chart else {})}}}]}}}
+        bar = {"type": "bar", "x": "category", "y": ["n"]}
+        replies = iter([
+            query("SELECT category, n FROM (VALUES ('A', 1), ('B', 2)) t(category, n)", bar),
+            query("SELECT count(*) AS cases FROM cases", bar),  # one row: nothing to draw, the earlier chart stays
+            query("SELECT category, n FROM (VALUES ('C', 3), ('D', 4)) t(category, n)", bar),
+            {"output": {"message": {"role": "assistant", "content": [{"text": "C has 3 and D has 4."}]}}},
+        ])
+        seen = []
+        answer = agent.ask("Cases by category?", self.duck, lambda **r: seen.append(r) or next(replies))
+        self.assertEqual(answer.charts, {2: {"type": "bar", "x": "category", "y": ["n"], "title": None}})
+        self.assertIn("chart", seen[0]["toolConfig"]["tools"][0]["toolSpec"]["inputSchema"]["json"]["properties"])
+
     def test_follow_ups_are_split_off_and_conversation_and_cache_are_used(self):
         text, follow_ups = agent.split_follow_ups("Answer.\n\nFollow-ups: How many by agent? | What about last month?")
         self.assertEqual((text, follow_ups), ("Answer.", ["How many by agent?", "What about last month?"]))

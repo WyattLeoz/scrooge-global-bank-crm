@@ -73,6 +73,8 @@ def main(argv):
         print(answer.text)
         for number, (sql, columns, rows, error) in enumerate(answer.queries, 1):
             print(f"\n-- query {number}{' (failed: ' + error + ')' if error else ''}\n{sql.strip()}")
+            if chart := answer.charts.get(number - 1):
+                print(f"-- {chart['type']} chart of {', '.join(chart['y'])} by {chart['x']}: {chart['title'] or '(no title)'}")
         return 0
     if command == "agent-eval":
         from pathlib import Path
