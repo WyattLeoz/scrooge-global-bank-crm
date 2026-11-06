@@ -3,6 +3,7 @@ import { CheckCircle2, Circle, Download, FileSearch, Loader2, Mail, MinusCircle,
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/misc';
+import { WordReveal, wordRevealMs } from '../ui/WordReveal';
 import { ApiError } from '../../api/http';
 import {
   CATEGORY_LABEL,
@@ -618,7 +619,22 @@ export function ReplyCard({ detail, busy, run }: { detail: CaseDetail; busy: boo
   const [draft, setDraft] = useState<ReplyDraft | null>(null);
   const [drafting, setDrafting] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
+  // A new AI draft fades in word by word over the reply box; the box itself takes over once the last word is in.
+  const [revealing, setRevealing] = useState<string | null>(null);
+  const replyBox = useRef<HTMLTextAreaElement>(null);
   const canMarkNeedsInfo = c.nextStatuses.includes('NEEDS_INFORMATION');
+
+  useEffect(() => {
+    if (revealing === null) return;
+    const timer = window.setTimeout(() => setRevealing(null), wordRevealMs(revealing));
+    return () => window.clearTimeout(timer);
+  }, [revealing]);
+
+  /** Ends the reveal at once and hands over to the reply box, for an agent who wants to edit straight away. */
+  function skipReveal() {
+    setRevealing(null);
+    requestAnimationFrame(() => replyBox.current?.focus());
+  }
   const missing = detail.requirements.filter((r) => r.status === 'PENDING');
 
   async function draftReply() {
@@ -629,6 +645,8 @@ export function ReplyCard({ detail, busy, run }: { detail: CaseDetail; busy: boo
       const suggested = await api.replyDraft(c.caseNumber);
       setDraft(suggested);
       setBody(suggested.text);
+      // Only the model's text is written out; a template draft appears whole, as it always has.
+      if (suggested.generatedBy === 'model') setRevealing(suggested.text);
       setMarkNeedsInfo(canMarkNeedsInfo && missing.length > 0);
     } catch (e) {
       setDraftError(errorText(e));
@@ -686,7 +704,7 @@ export function ReplyCard({ detail, busy, run }: { detail: CaseDetail; busy: boo
         </div>
       )}
       {draft && (
-        <div className="mt-3 space-y-2 rounded-md border border-line bg-slate-50 p-3 text-xs">
+        <div className="mt-3 animate-[fade-in_320ms_var(--ease-out)] space-y-2 rounded-md border border-line bg-slate-50 p-3 text-xs">
           <div className="font-medium text-ink">
             {draft.generatedBy === 'model' ? 'AI draft' : 'Template draft'}
             <span className="font-normal text-slate-500">
@@ -715,15 +733,30 @@ export function ReplyCard({ detail, busy, run }: { detail: CaseDetail; busy: boo
           )}
         </div>
       )}
-      <textarea
-        aria-label="Reply"
-        rows={8}
-        maxLength={20000}
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-        placeholder="Write your reply…"
-        className="mt-3 w-full rounded-md border border-line px-3 py-2 text-base focus:outline-none focus:ring-1 focus:ring-slate-900 sm:text-[13px]"
-      />
+      <div className="relative mt-3">
+        <textarea
+          ref={replyBox}
+          aria-label="Reply"
+          rows={8}
+          maxLength={20000}
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          placeholder="Write your reply…"
+          className={`block w-full rounded-md border border-line px-3 py-2 text-base focus:outline-none focus:ring-1 focus:ring-slate-900 sm:text-[13px] ${revealing === null ? '' : 'invisible'}`}
+        />
+        {revealing !== null && (
+          // The same box, type and spacing as the textarea, so nothing moves when it takes over. Screen readers get the
+          // textarea itself a moment later; a click skips straight to it.
+          <div
+            aria-hidden
+            data-testid="reply-reveal"
+            onClick={skipReveal}
+            className="absolute inset-0 cursor-text overflow-hidden whitespace-pre-wrap break-words rounded-md border border-line px-3 py-2 text-base sm:text-[13px]"
+          >
+            <WordReveal text={revealing} />
+          </div>
+        )}
+      </div>
       {canSend && canMarkNeedsInfo && (
         <label className="mt-2 flex items-center gap-2 text-xs text-slate-600">
           <input type="checkbox" checked={markNeedsInfo} onChange={(e) => setMarkNeedsInfo(e.target.checked)} />
