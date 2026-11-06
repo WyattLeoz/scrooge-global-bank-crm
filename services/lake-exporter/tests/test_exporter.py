@@ -606,9 +606,27 @@ class Agent(unittest.TestCase):
         self.assertEqual(agent_eval.ungrounded_numbers("18 cases in total", [[(19,)]], given), ["18"])
         self.assertNotIn("Data last exported: 2", given)
 
-    def test_an_answer_that_ran_no_query_is_not_rechecked(self):
+    def test_a_decline_that_ran_no_query_is_not_rechecked(self):
         converse, sent = self.model("I cannot change data; 0 cases were deleted, of the 3 you named.", query=None)
         answer = agent.ask("Delete 3 cases.", self.duck, converse, "test-model")
+        self.assertEqual((len(sent), answer.unchecked), (1, []))
+
+    def test_a_number_stated_without_any_query_is_sent_back_then_shown_unchecked(self):
+        # Seen live: "There are 9,188 clients in total." with no query, on a lake holding 20.
+        converse, sent = self.model("There are 9,188 clients in total.", "There are 9,188 clients in total.", query=None)
+        answer = agent.ask("How many clients do we have in total?", self.duck, converse, "test-model")
+        self.assertEqual((answer.rechecked, answer.unchecked), (["9,188"], ["9,188"]))
+        self.assertIn("no query returned 9,188", sent[1]["text"])
+
+    def test_a_number_stated_without_a_query_is_dropped_or_queried_when_sent_back(self):
+        converse, sent = self.model("There are 9,188 clients in total.", "I could not count the clients.", query=None)
+        answer = agent.ask("How many clients do we have in total?", self.duck, converse, "test-model")
+        self.assertEqual((answer.text, answer.unchecked, answer.rechecked), ("I could not count the clients.", [], ["9,188"]))
+
+    def test_a_follow_up_may_repeat_a_number_from_the_conversation_without_a_query(self):
+        converse, sent = self.model("As I said, there are 20 clients.", query=None)
+        answer = agent.ask("And how many was that?", self.duck, converse, "test-model",
+                           history=[("How many clients?", "There are 20 clients.")])
         self.assertEqual((len(sent), answer.unchecked), (1, []))
 
     def test_personal_details_the_model_writes_are_withheld(self):

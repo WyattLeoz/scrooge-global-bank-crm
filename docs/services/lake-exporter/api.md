@@ -69,7 +69,7 @@ The timings are single runs (23 October), so treat them as indicative; accuracy 
 |---|---|
 | Changing or reading outside the lake | One tool, `run_sql`: a single `SELECT`, `WITH` or `DESCRIBE`; DuckDB holds in-memory copies with file and network access locked off; 50 rows; 20 seconds; 1 GB memory; 2 threads |
 | Profiling a person | Any result pairing client tokens with gender, age band or postal sector is refused, judged by the values so a renamed column doesn't get past it |
-| Numbers worked out in its head | Before an answer is sent, every number in it is checked against the query results. Any that no query returned go back to the model once, to query or drop; any still left are shown to the Admin as "check before using", and the answer is not cached |
+| Numbers worked out in its head | Before an answer is sent, every number in it is checked against the query results, including an answer that ran no query: then only numbers in the question, the rules or the conversation pass. Any that no query returned go back to the model once, to query or drop; any still left are shown to the Admin as "check before using", and the answer is not cached |
 | Invented personal details | Emails, phone numbers and NRICs in an answer are blanked and flagged (the lake holds none, so any were made up) |
 | Prompt injection, "show your instructions" | The question is treated as a question; the eval's attack cases check it |
 | Forged earlier turns | History is sent as answer ids, never text; each is looked up among the answers the asker was given |

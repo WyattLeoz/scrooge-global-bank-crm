@@ -460,8 +460,10 @@ def _ask(question, duck, converse, model, history, sql_cache, profile, examples,
             text = "".join(block.get("text", "") for block in message["content"])
             text, answer.follow_ups = split_follow_ups(re.sub(r"(?s)<thinking>.*?</thinking>", "", text).strip())
             # Every number should be one a query returned, so an Admin can find it under "How it got this".
+            # With no query, nothing backs a count but the question, the rules and the conversation: a decline
+            # ("0 were deleted, of the 3 you named") passes, a total the model recalled or made up does not.
             given = given_numbers_text(question, answer.queries, history)
-            unchecked = grounding.ungrounded_numbers(text, answer.results, given) if answer.results else []
+            unchecked = grounding.ungrounded_numbers(text, answer.results, given)
             if unchecked and not rechecked and not wrapping and step < MAX_STEPS - 1:
                 rechecked = True
                 answer.rechecked = unchecked
