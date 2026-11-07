@@ -22,6 +22,8 @@ crm:
     base-url: http://127.0.0.1:1
     timeout: 250ms
     legal-entity-id: SG-TEST-ENTITY
+    warm-up:
+      enabled: false
   bank-files:
     store: directory
     # Bank file ITs create and empty this before each test; nothing else reads it.

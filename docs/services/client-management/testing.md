@@ -37,6 +37,17 @@ shasum -a 256 openapi/client-management-v1.json | cut -d' ' -f1 > src/test/resou
 - [Transaction-import scenarios](transaction-scenarios.md)
 - [Load and transition probes](load-testing.md)
 
+## Authorization burst through User Management
+
+An opt-in local measurement of the path the JMeter burst takes: 105 simultaneous first sign-ins sent to a just-started Client Management, which checks each with a separately running User Management over real HTTP, with its real 250 ms timeout, breaker, machine-token fetch and JWK set fetch. A local fake Cognito signs the tokens. Start User Management's `AuthorizationServeIT`, then this, with the same directory:
+
+```bash
+(cd ../user-management && mvn verify -Dtest=NONE -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=AuthorizationServeIT -Dserve=true -Dserve.dir=/tmp/burst) &
+mvn verify -Dtest=NONE -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=AuthorizationBurstThroughClientManagementIT -Dburst=true -Dburst.dir=/tmp/burst
+```
+
+It prints each burst's latency, statuses (404 means the check passed; 503 means it failed or the breaker was open), machine-token and JWK set requests, and the breaker state. `-Dburst.warm-up=false` turns off the [startup warm-up](setup.md#startup-warm-up); `-Dburst.prime=N` and `-Dburst.prime-refused=N` send N real or token-refused requests first; `-Dburst.token-delay-ms` slows the fake token endpoint. Measured on 7 November 2026: without the warm-up all 105 took over 250 ms, 11 were refused with 503 and Client Management fetched 105 machine tokens; with it none was refused, no token was fetched during the burst, and callers saw about 250 ms. Both services run on this machine's CPUs against local PostgreSQL, so the numbers show where time goes, not deployed latency.
+
 ## Onboarding upload regression
 
 From the repository root:

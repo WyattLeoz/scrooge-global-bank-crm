@@ -252,16 +252,18 @@ Calls to User Management go through one Resilience4j circuit breaker, `user-mana
 the authorization check on every request, and the reads of a transfer target and of
 Root's promotion handover (`DelegatedAgentEligibilityAdapter`,
 `DelegatedPromotionIntentAdapter`). Each call keeps its own timeout
-(`CRM_USER_MANAGEMENT_TIMEOUT`, default 250 ms, at most 5 s; dev sets 2 s), and a timeout counts as a failure.
+(`CRM_USER_MANAGEMENT_TIMEOUT`, default 250 ms, at most 5 s; dev sets 250 ms), and a timeout counts as a failure.
 
-- **Opens** when half of the last 20 calls failed, judged once at least 10 were made.
+- **Opens** when half of the last 100 calls failed, judged once at least 50 were made.
   A 4xx from the delegated reads is User Management answering, so it doesn't count.
-- **While open** (30 s), the call fails at once without a request. The authorization
+- **While open** (5 s), the call fails at once without a request. The authorization
   check fails as `DEPENDENCY_UNAVAILABLE`, so the request gets `503`
   `dependency-unavailable` and a `FAILED` authorization audit intent, as when User
   Management is down. A transfer or promotion read gets `503` too. Nothing is
   allowed while the breaker is open.
-- **Then** it lets 3 calls through. If they succeed it closes; otherwise it opens again.
+- **Then** it lets 10 calls through. If they succeed it closes; otherwise it opens again.
+
+The settings were 20 calls, 10 minimum and 30 s open until November 2026. Then a burst of first sign-ins on a just-started User Management made 34 checks time out, and the breaker turned that into 414 refusals over the following seconds of the test. A real outage still opens it within 50 calls.
 
 Settings live under `crm.circuit-breakers` (`CRM_CIRCUIT_BREAKER_SLIDING_WINDOW`,
 `_MINIMUM_CALLS`, `_FAILURE_RATE_PERCENT`, `_OPEN_FOR`, `_HALF_OPEN_CALLS`). Shared

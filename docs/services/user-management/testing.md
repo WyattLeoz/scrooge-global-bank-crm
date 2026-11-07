@@ -33,3 +33,5 @@ mvn verify -Dtest=NONE -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=Authori
 ```
 
 `-Dburst.users` and `-Dburst.warm-seconds` change the burst size and the test's own warm-up length. `-Dburst.warm-up=true` turns on the [startup warm-up](setup.md#startup-warm-up) so the first burst shows its effect (use it with `-Dburst.warm-seconds=0`); `-Dburst.prime=N` and `-Dburst.prime-refused=N` send N real first sign-ins, or N token-refused requests, before the first burst. The database is local, not Aurora, and the CPU is the machine's, not a 0.5 vCPU task, so the results show where time goes, not deployed latency.
+
+`AuthorizationServeIT` (`-Dserve=true -Dserve.dir=<dir>`) instead keeps User Management serving on port 18081 with seeded users, for Client Management's [burst through User Management](../client-management/testing.md#authorization-burst-through-user-management).

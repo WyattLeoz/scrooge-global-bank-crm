@@ -112,14 +112,18 @@ crm:
     base-url: ${CRM_USER_MANAGEMENT_BASE_URL}
     timeout: ${CRM_USER_MANAGEMENT_TIMEOUT:250ms}
     legal-entity-id: ${CRM_LEGAL_ENTITY_ID}
+    # Takes the authorization path through its first-use setup before the service reports ready.
+    warm-up:
+      enabled: ${CRM_USER_MANAGEMENT_WARM_UP:true}
   # Breaker on User Management calls (authorization checks, transfer eligibility). Open, they fail at
-  # once and the request is refused with 503; it never lets a request through unchecked.
+  # once and the request is refused with 503; it never lets a request through unchecked. Judged on 50
+  # to 100 calls and open for 5 s, so a brief slow spell does not become half a minute of refusals.
   circuit-breakers:
-    sliding-window: ${CRM_CIRCUIT_BREAKER_SLIDING_WINDOW:20}
-    minimum-calls: ${CRM_CIRCUIT_BREAKER_MINIMUM_CALLS:10}
+    sliding-window: ${CRM_CIRCUIT_BREAKER_SLIDING_WINDOW:100}
+    minimum-calls: ${CRM_CIRCUIT_BREAKER_MINIMUM_CALLS:50}
     failure-rate-percent: ${CRM_CIRCUIT_BREAKER_FAILURE_RATE_PERCENT:50}
-    open-for: ${CRM_CIRCUIT_BREAKER_OPEN_FOR:30s}
-    half-open-calls: ${CRM_CIRCUIT_BREAKER_HALF_OPEN_CALLS:3}
+    open-for: ${CRM_CIRCUIT_BREAKER_OPEN_FOR:5s}
+    half-open-calls: ${CRM_CIRCUIT_BREAKER_HALF_OPEN_CALLS:10}
   # Bank transaction files. The store is an S3 bucket (s3) or a local directory holding inbound/,
   # processing/, processed/ and failed/ (directory); only the chosen one's location is required, and
   # only when an import starts. The source system and legal entity say whose files these are.

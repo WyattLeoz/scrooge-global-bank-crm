@@ -43,6 +43,10 @@ shared-dev connection is not encrypted. Other profiles retain HTTPS or loopback 
 local developers can use `http://127.0.0.1:8081`. URL credentials, query strings, fragments, and
 non-root paths remain invalid even with the explicit allowance.
 
+### Startup warm-up
+
+After the port opens and before the service reports ready, `AuthorizationWarmUp` takes the authorization path through its first-use setup: it fetches Cognito's signing keys, sends User Management 20 checks for a subject no user has (which also fetches and caches the machine token; User Management refuses them and writes nothing), and sends itself 20 requests that are refused with 401. It takes about half a second, failures only log, and the User Management breaker is reset afterwards. Without it, a burst arriving first on a new task made every request fetch its own machine token and pushed checks past the 250 ms timeout (see [Authorization burst](testing.md#authorization-burst-through-user-management)). `CRM_USER_MANAGEMENT_WARM_UP=false` turns it off; the `test` profile does.
+
 Some AWS-profile configuration still names a legacy Account Management endpoint. Account behaviour belongs to this service; that legacy configuration is not a separately supported workload.
 
 ## Container build and runtime operations

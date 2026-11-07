@@ -229,10 +229,14 @@ design and removed. **B3** was found by the 1 s ramp load test and is not yet re
 - **B2, the same page read again.** A page is cached in Valkey for 60 s under a key of entity, client, filter, sort
   and page. Each import run bumps the cache generation, so a page is never older than the last import. If Valkey
   fails or takes over 200 ms, the service skips it for 30 s and reads Aurora: slower, but still correct.
-- **B3, the live authorization check under a burst.** With 105 users starting in 1 s, the first check for each new
-  sign-in locks that user's row in User Management. Checks queued past the 250 ms timeout, the circuit breaker
-  opened for 30 s, and 73% of requests got 503 (fail closed). More tasks and a larger database did not help,
-  because the wait is the lock, not capacity. At the agreed ramp, 100 agents averaged 0.68 s, with 95% within 1 s.
+- **B3, the live authorization check under a burst.** With 105 users starting in 1 s, the first checks reached a
+  User Management that had not yet served one. Each request's one-time setup in its web, security and persistence
+  layers made them all take over 250 ms, and the circuit breaker, then opening after 10 calls for 30 s, turned 34
+  timeouts into 503s for most of the test (fail closed). More tasks and a larger database did not help, because
+  every new task is just as cold and the database was not the wait (commit latency 0.7 ms). Reproduced locally,
+  the same burst took up to 620 ms cold and 61 ms after one earlier request. User Management now warms itself up
+  before taking traffic, and the breaker judges 50–100 calls and reopens after 5 s. At the agreed ramp, 100
+  agents averaged 0.68 s, with 95% within 1 s.
 
 ```mermaid
 %% id: d11-uc03-read-bottlenecks

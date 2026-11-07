@@ -10,6 +10,12 @@ import org.springframework.web.client.HttpClientErrorException;
  * {@code sliding-window} calls once at least {@code minimum-calls} have been made, opens when
  * {@code failure-rate-percent} of them failed, stays open for {@code open-for}, then lets
  * {@code half-open-calls} probes through. Calls keep their own HTTP timeouts; a timeout is a failure.
+ *
+ * <p>The defaults judge 100 calls once 50 were made and stay open 5 s. The earlier 20/10/30 s opened
+ * on ten slow answers and then refused every request for half a minute: on 7 November a burst of
+ * first sign-ins on a just-started User Management made 34 checks time out, and the open breaker
+ * turned that into 414 more refusals over the next five seconds of the test. An outage still opens
+ * it within 50 calls, and an open breaker still fails closed.
  */
 @ConfigurationProperties("crm.circuit-breakers")
 public record CircuitBreakerProperties(
@@ -21,11 +27,11 @@ public record CircuitBreakerProperties(
 ) {
 
     public CircuitBreakerProperties {
-        slidingWindow = slidingWindow == null ? 20 : slidingWindow;
-        minimumCalls = minimumCalls == null ? 10 : minimumCalls;
+        slidingWindow = slidingWindow == null ? 100 : slidingWindow;
+        minimumCalls = minimumCalls == null ? 50 : minimumCalls;
         failureRatePercent = failureRatePercent == null ? 50 : failureRatePercent;
-        openFor = openFor == null ? Duration.ofSeconds(30) : openFor;
-        halfOpenCalls = halfOpenCalls == null ? 3 : halfOpenCalls;
+        openFor = openFor == null ? Duration.ofSeconds(5) : openFor;
+        halfOpenCalls = halfOpenCalls == null ? 10 : halfOpenCalls;
         if (slidingWindow < 1 || minimumCalls < 1 || minimumCalls > slidingWindow) {
             throw new IllegalArgumentException("Circuit breaker minimum calls must be between 1 and the sliding window");
         }
