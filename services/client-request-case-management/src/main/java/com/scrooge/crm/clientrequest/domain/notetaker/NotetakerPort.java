@@ -31,7 +31,8 @@ public interface NotetakerPort {
     /**
      * Deletes what the bot heard from the notetaker.
      *
-     * @return false while the bot is still in the call, so it is tried again later; true once deleted or already gone
+     * @return false while the bot is still in the call or the transcript can still be read back, so it is tried again
+     *     later; true once deleted or already gone
      */
     boolean purge(String botId);
 

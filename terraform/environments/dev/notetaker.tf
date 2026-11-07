@@ -456,12 +456,14 @@ resource "aws_ecs_service" "vexa" {
 
 resource "aws_cloudwatch_log_metric_filter" "notetaker" {
   for_each = var.enable_notetaker ? {
-    BotsSent           = { log = "client-request-case-management", pattern = "\"Notetaker sent to a call\"", value = "1" }
-    BotsJoined         = { log = "client-request-case-management", pattern = "\"Notetaker joined a call\"", value = "1" }
-    BotsFailedToJoin   = { log = "client-request-case-management", pattern = "\"Notetaker failed to join a call\"", value = "1" }
-    BotsDropped        = { log = "client-request-case-management", pattern = "\"Notetaker dropped out of a call\"", value = "1" }
-    SecondsTranscribed = { log = "notetaker-transcription", pattern = "[..., label = \"audio_seconds\", seconds]", value = "$seconds" }
-    TranscribeErrors   = { log = "notetaker-transcription", pattern = "?\"Transcribe failed\" ?\"Transcribe took over\"", value = "1" }
+    BotsSent         = { log = "client-request-case-management", pattern = "\"Notetaker sent to a call\"", value = "1" }
+    BotsJoined       = { log = "client-request-case-management", pattern = "\"Notetaker joined a call\"", value = "1" }
+    BotsFailedToJoin = { log = "client-request-case-management", pattern = "\"Notetaker failed to join a call\"", value = "1" }
+    BotsDropped      = { log = "client-request-case-management", pattern = "\"Notetaker dropped out of a call\"", value = "1" }
+    # A transcript Vexa still returned after it was deleted: the 48-hour deletion is not holding.
+    TranscriptsNotDeleted = { log = "client-request-case-management", pattern = "\"Notetaker transcript still readable after delete\"", value = "1" }
+    SecondsTranscribed    = { log = "notetaker-transcription", pattern = "[..., label = \"audio_seconds\", seconds]", value = "$seconds" }
+    TranscribeErrors      = { log = "notetaker-transcription", pattern = "?\"Transcribe failed\" ?\"Transcribe took over\"", value = "1" }
     # 503s it answered, and anything unexpected (Spring logs an unhandled 500 at ERROR).
     TranscriptionServerErrors = { log = "notetaker-transcription", pattern = "?\"Answered 503\" ?ERROR", value = "1" }
   } : {}
@@ -519,8 +521,10 @@ resource "aws_cloudwatch_metric_alarm" "vexa_task" {
 # The bot retries a 5xx, so a few are normal; a run of them means calls are losing words.
 resource "aws_cloudwatch_metric_alarm" "notetaker" {
   for_each = var.enable_notetaker ? {
-    transcription-5xx = { metric = "TranscriptionServerErrors", description = "The transcription service answered over 10 5xx in 5 minutes. See its logs." }
-    transcribe-errors = { metric = "TranscribeErrors", description = "Amazon Transcribe failed or timed out over 10 times in 5 minutes. See the transcription service's logs." }
+    transcription-5xx = { metric = "TranscriptionServerErrors", period = 300, threshold = 10, description = "The transcription service answered over 10 5xx in 5 minutes. See its logs." }
+    transcribe-errors = { metric = "TranscribeErrors", period = 300, threshold = 10, description = "Amazon Transcribe failed or timed out over 10 times in 5 minutes. See the transcription service's logs." }
+    # One is enough: the sweep retries, but a transcript Vexa keeps after a delete breaks the 48-hour promise.
+    transcript-not-deleted = { metric = "TranscriptsNotDeleted", period = 3600, threshold = 0, description = "Vexa still returned a notetaker transcript after deleting it. The sweep retries every 10 minutes; check Vexa's DELETE /meetings/{id} and its database." }
   } : {}
   alarm_name          = "${local.name}-notetaker-${each.key}"
   alarm_description   = each.value.description
@@ -528,11 +532,25 @@ resource "aws_cloudwatch_metric_alarm" "notetaker" {
   evaluation_periods  = 1
   metric_name         = aws_cloudwatch_log_metric_filter.notetaker[each.value.metric].metric_transformation[0].name
   namespace           = local.notetaker_namespace
-  period              = 300
+  period              = each.value.period
   statistic           = "Sum"
-  threshold           = 10
+  threshold           = each.value.threshold
   treat_missing_data  = "notBreaching"
   alarm_actions       = [aws_sns_topic.alarms.arn]
+}
+
+# How many times over each second of speech is sent to Transcribe. Vexa re-sends a speaker's unsettled
+# window (2 to 30 s) every 2 s, and each request is billed per second with no minimum, so this factor is
+# the cost multiplier. Run it over one call: billed seconds per minute, divided by the people talking.
+resource "aws_cloudwatch_query_definition" "notetaker_audio_billed" {
+  for_each        = local.notetaker
+  name            = "${local.name}/notetaker-audio-seconds-billed"
+  log_group_names = [aws_cloudwatch_log_group.notetaker["notetaker-transcription"].name]
+  query_string    = <<-EOT
+    filter @message like /audio_seconds/
+    | parse @message "audio_seconds *" as seconds
+    | stats sum(seconds) as billed_seconds, count(*) as requests by bin(1m)
+  EOT
 }
 
 resource "aws_cloudwatch_dashboard" "notetaker" {

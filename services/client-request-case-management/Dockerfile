@@ -23,8 +23,8 @@ RUN java -Djarmode=tools -jar target/client-request-case-management-*.jar extrac
 FROM eclipse-temurin:25.0.4_7-jre-alpine-3.24 AS runtime
 WORKDIR /app
 
-# Upgrade the vulnerable libexpat, brotli-libs and zlib (CVE-2026-85091) versions bundled in the pinned base image.
-RUN apk add --no-cache 'libexpat>=2.8.5-r0' 'brotli-libs>=1.2.1-r0' 'zlib>=1.3.2-r1'
+# Upgrade the vulnerable libexpat, brotli-libs, zlib (CVE-2026-85091) and musl (CVE-2026-107891) versions bundled in the pinned base image.
+RUN apk add --no-cache 'libexpat>=2.8.5-r0' 'brotli-libs>=1.2.1-r0' 'zlib>=1.3.2-r1' 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3'
 
 # Amazon RDS root certificates for ap-southeast-1, pinned by checksum, so database connections can
 # verify the server they reach (sslmode=verify-full).

@@ -316,7 +316,7 @@ account but not a bank's production system.
 | WAF logs | Off: the account's policy denies CloudWatch Logs in us-east-1, where CloudFront's web ACL must log. | Blocked and counted requests logged. |
 | Staff invitations | Sent by Cognito's own email sender, which has a small daily limit. | Cognito sending through SES from the bank's domain. |
 | Optional features | `enable_lake`, `enable_case_gmail` and `enable_transaction_simulator` are off by default; `enable_notetaker` is on. | On as the bank needs them. The transaction simulator stands in for the core banking system and would be replaced by the bank's own files. |
-| Notetaker | On by default: a Vexa host in an Auto Scaling group across both zones and 2 to 6 transcription tasks, with alarms and a dashboard. Still a preview: not yet tried in a real Google Meet call. | Tried in real calls before anyone relies on it. |
+| Notetaker | On by default: one Vexa host in an Auto Scaling group that replaces it in either zone and 2 to 6 transcription tasks, with alarms and a dashboard. Still a preview: not yet tried in a real Google Meet call. | Tried in real calls before anyone relies on it. |
 | Log retention | 7 to 30 days. | Set by the bank's records policy. |
 | Deployment | Merging to `main` deploys to dev. | Separate staging and production accounts, with an approval before production. |
 

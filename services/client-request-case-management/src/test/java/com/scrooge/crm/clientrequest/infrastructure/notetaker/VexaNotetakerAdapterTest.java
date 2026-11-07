@@ -114,10 +114,14 @@ class VexaNotetakerAdapterTest {
     void deletingATranscriptWaitsForTheBotToLeave() {
         server.expect(requestTo("http://vexa.internal:8056/meetings/42")).andExpect(method(HttpMethod.DELETE))
             .andRespond(withStatus(HttpStatus.NO_CONTENT));
+        server.expect(requestTo("http://vexa.internal:8056/transcripts/by-id/42")).andExpect(method(HttpMethod.GET))
+            .andRespond(withStatus(HttpStatus.NOT_FOUND));
         server.expect(requestTo("http://vexa.internal:8056/meetings/43")).andExpect(method(HttpMethod.DELETE))
             .andRespond(withStatus(HttpStatus.CONFLICT));
         server.expect(requestTo("http://vexa.internal:8056/meetings/44")).andExpect(method(HttpMethod.DELETE))
             .andRespond(withStatus(HttpStatus.NOT_FOUND));
+        server.expect(requestTo("http://vexa.internal:8056/transcripts/by-id/44"))
+            .andRespond(withSuccess("{\"segments\":[]}", MediaType.APPLICATION_JSON));
         server.expect(requestTo("http://vexa.internal:8056/meetings/45")).andExpect(method(HttpMethod.DELETE))
             .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
 
@@ -125,6 +129,25 @@ class VexaNotetakerAdapterTest {
         assertThat(adapter.purge("43")).isFalse();
         assertThat(adapter.purge("44")).isTrue();
         assertThatThrownBy(() -> adapter.purge("45")).isInstanceOf(NotetakerException.Unavailable.class);
+        server.verify();
+    }
+
+    @Test
+    void aTranscriptStillReadableAfterDeleteIsNotDeleted() {
+        server.expect(requestTo("http://vexa.internal:8056/meetings/42")).andExpect(method(HttpMethod.DELETE))
+            .andRespond(withStatus(HttpStatus.NO_CONTENT));
+        server.expect(requestTo("http://vexa.internal:8056/transcripts/by-id/42"))
+            .andRespond(withSuccess("""
+                {"segments":[{"start":0.0,"end":1.5,"text":"draft","speaker":"A","completed":false}]}""",
+                MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://vexa.internal:8056/meetings/43")).andExpect(method(HttpMethod.DELETE))
+            .andRespond(withStatus(HttpStatus.NO_CONTENT));
+        server.expect(requestTo("http://vexa.internal:8056/transcripts/by-id/43"))
+            .andRespond(withStatus(HttpStatus.BAD_GATEWAY));
+
+        assertThat(adapter.purge("42")).isFalse();
+        assertThatThrownBy(() -> adapter.purge("43")).isInstanceOf(NotetakerException.Unavailable.class);
+        server.verify();
     }
 
     @Test

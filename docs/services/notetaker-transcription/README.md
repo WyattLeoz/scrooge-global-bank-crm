@@ -13,6 +13,10 @@ Java/Spring Boot service that turns the meeting notetaker bot's audio into words
 
 Nothing is written to disk. Multipart parts stay in memory, and the audio and words are dropped when the answer is sent. Logs carry only error types, durations and how many seconds of audio were sent, never words.
 
+## Cost
+
+Transcribe streaming is billed per second of audio sent, with no minimum per request ([pricing](https://aws.amazon.com/transcribe/pricing/)). This service opens one stream per window, but the bot sends each speaker's window that isn't settled yet (2 to 30 seconds) again every 2 seconds. So each second of speech is billed more than once. The saved Logs Insights query `scrooge-crm-dev/notetaker-audio-seconds-billed` sums the `audio_seconds` lines per minute. [The real-call check](../../cloud/operations.md#check-the-notetaker-in-a-real-call) turns that into the repeat factor. It has not been measured yet. Each window is also transcribed on its own, without the words around it, so words where windows meet can come out worse.
+
 ## API
 
 `POST /v1/audio/transcriptions`, `multipart/form-data`, with `Authorization: Bearer <TRANSCRIPTION_TOKEN>`.

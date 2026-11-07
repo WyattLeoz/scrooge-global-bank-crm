@@ -733,7 +733,7 @@ run "notetaker_is_on_by_default" {
     error_message = "The notetaker is on unless switched off: Vexa, its host, the transcription service and the vexa database."
   }
   assert {
-    condition     = length(aws_cloudwatch_dashboard.notetaker) == 1 && length(aws_cloudwatch_metric_alarm.notetaker) == 2 && length(aws_cloudwatch_log_metric_filter.notetaker) == 7
+    condition     = length(aws_cloudwatch_dashboard.notetaker) == 1 && length(aws_cloudwatch_metric_alarm.notetaker) == 3 && length(aws_cloudwatch_log_metric_filter.notetaker) == 8 && length(aws_cloudwatch_query_definition.notetaker_audio_billed) == 1
     error_message = "The notetaker comes with its dashboard, its error alarms and the log counts behind them."
   }
 }
@@ -752,7 +752,7 @@ run "notetaker_is_absent_when_switched_off" {
     error_message = "Without enable_notetaker the case service keeps its notetaker off and gets no Vexa key."
   }
   assert {
-    condition     = length(aws_cloudwatch_dashboard.notetaker) == 0 && length(aws_cloudwatch_metric_alarm.notetaker) == 0 && length(aws_cloudwatch_metric_alarm.vexa_host) == 0 && length(aws_cloudwatch_log_metric_filter.notetaker) == 0 && length(aws_appautoscaling_target.notetaker_transcription) == 0
+    condition     = length(aws_cloudwatch_dashboard.notetaker) == 0 && length(aws_cloudwatch_metric_alarm.notetaker) == 0 && length(aws_cloudwatch_metric_alarm.vexa_host) == 0 && length(aws_cloudwatch_log_metric_filter.notetaker) == 0 && length(aws_cloudwatch_query_definition.notetaker_audio_billed) == 0 && length(aws_appautoscaling_target.notetaker_transcription) == 0
     error_message = "Without enable_notetaker there is nothing to watch or scale."
   }
 }
@@ -788,7 +788,7 @@ run "notetaker_runs_vexa_on_its_own_host_once_started" {
     error_message = "The Vexa host's group spans both AZs and replaces a host that fails its EC2 status checks."
   }
   assert {
-    condition     = aws_cloudwatch_metric_alarm.vexa_host["enabled"].metric_name == "GroupInServiceInstances" && contains(aws_autoscaling_group.vexa_host["enabled"].enabled_metrics, "GroupInServiceInstances") && aws_cloudwatch_metric_alarm.vexa_task["enabled"].metric_name == "RunningTaskCount" && toset(keys(aws_cloudwatch_metric_alarm.notetaker)) == toset(["transcription-5xx", "transcribe-errors"])
+    condition     = aws_cloudwatch_metric_alarm.vexa_host["enabled"].metric_name == "GroupInServiceInstances" && contains(aws_autoscaling_group.vexa_host["enabled"].enabled_metrics, "GroupInServiceInstances") && aws_cloudwatch_metric_alarm.vexa_task["enabled"].metric_name == "RunningTaskCount" && toset(keys(aws_cloudwatch_metric_alarm.notetaker)) == toset(["transcription-5xx", "transcribe-errors", "transcript-not-deleted"])
     error_message = "Alarms watch the Vexa host and task, the transcription service's 5xx and Transcribe's errors."
   }
   assert {

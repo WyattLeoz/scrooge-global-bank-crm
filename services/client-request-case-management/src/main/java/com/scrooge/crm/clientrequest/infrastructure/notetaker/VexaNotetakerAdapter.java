@@ -9,6 +9,8 @@ import com.scrooge.crm.clientrequest.infrastructure.config.NotetakerProperties;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -23,6 +25,8 @@ import org.springframework.web.client.RestClientResponseException;
  */
 @Component
 class VexaNotetakerAdapter implements NotetakerPort {
+
+    private static final Logger log = LoggerFactory.getLogger(VexaNotetakerAdapter.class);
 
     private final NotetakerProperties properties;
     private final RestClient http;
@@ -128,23 +132,46 @@ class VexaNotetakerAdapter implements NotetakerPort {
         }
     }
 
+    /**
+     * Deletes the meeting, then reads its transcript back: the 48-hour promise rests on Vexa really removing it, so a
+     * transcript still readable counts as not deleted, is logged for the alarm and is tried again by the sweep.
+     */
     @Override
     public boolean purge(String botId) {
         try {
             enabled().delete().uri("/meetings/{id}", botId).retrieve().toBodilessEntity();
-            return true;
         } catch (RestClientResponseException e) {
             int status = e.getStatusCode().value();
-            if (status == 404) {
-                return true;
-            }
             if (status == 409) {
+                return false;
+            }
+            if (status != 404) {
+                throw new NotetakerException.Unavailable(e);
+            }
+        } catch (RestClientException e) {
+            throw new NotetakerException.Unavailable(e);
+        }
+        if (stillReadable(botId)) {
+            log.warn("Notetaker transcript still readable after delete; the sweep tries again");
+            return false;
+        }
+        return true;
+    }
+
+    /** Whether Vexa still returns any segment for the bot, drafts included. */
+    private boolean stillReadable(String botId) {
+        Transcript transcript;
+        try {
+            transcript = enabled().get().uri("/transcripts/by-id/{id}", botId).retrieve().body(Transcript.class);
+        } catch (RestClientResponseException e) {
+            if (e.getStatusCode().value() == 404) {
                 return false;
             }
             throw new NotetakerException.Unavailable(e);
         } catch (RestClientException e) {
             throw new NotetakerException.Unavailable(e);
         }
+        return transcript != null && transcript.segments() != null && !transcript.segments().isEmpty();
     }
 
     /** Vexa's meeting, or null when it has none by that id. */

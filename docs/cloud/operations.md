@@ -159,7 +159,7 @@ If Agents can't send the notetaker, check the `vexa` and `notetaker-transcriptio
 | The Vexa task alone fails | ECS restarts it on the same host, from the cached image. | Automatic, a few minutes |
 | Every send fails with `ClientDisconnect` in the `vexa` log, after `Unsupported upgrade request` | A client asked Vexa, over plain HTTP, to upgrade to HTTP/2 (`Upgrade: h2c`); Vexa's uvicorn refuses and drops the request body. The case service's outbound client speaks HTTP/1.1 for this reason (`HttpClientConfig`). | Keep that client on HTTP/1.1; a new client for Vexa needs the same |
 
-The `vexa-host-down` and `vexa-not-running` alarms fire only if that replacement has not worked after 10 and 15 minutes. The `notetaker-transcription-5xx` and `notetaker-transcribe-errors` alarms mean calls are losing words: check the transcription service's logs, which say how each Transcribe call ended but never what was said.
+The `vexa-host-down` and `vexa-not-running` alarms fire only if that replacement has not worked after 10 and 15 minutes. The `notetaker-transcription-5xx` and `notetaker-transcribe-errors` alarms mean calls are losing words: check the transcription service's logs, which say how each Transcribe call ended but never what was said. The `notetaker-transcript-not-deleted` alarm means Vexa still returned a transcript after the case service deleted it, so the 48-hour deletion isn't holding. The sweep retries every 10 minutes. Check Vexa's log for its `DELETE /meetings/{id}` and its `vexa` database.
 
 ## Check the notetaker in a real call
 
@@ -182,8 +182,9 @@ The notetaker stays a preview until one real Google Meet call passes this check.
 **After the call**
 
 9. **Read the transcript** opens client memory with the transcript, speakers named from the call. Pass: it reads like the call, and the agent and client are told apart. Read it, and check that the fact from step 7 is suggested.
-10. Answer the debrief prompt. Pass: the prompt and **Read the transcript** are gone, and **Find meetings** on one of the client's cases lists the call without a transcript, as the transcript was deleted from Vexa. `/ecs/scrooge-crm-dev/client-request-case-management` has no "could not be deleted" warning. An Admin sees `CASE_CLIENT_MEMORY_NOTETAKER_SENT` for the client and Agent in the audit log.
-11. On the `scrooge-crm-dev-notetaker` dashboard, the bot shows as sent and joined, and minutes transcribed is about the call's length. No notetaker alarm fired.
+10. Answer the debrief prompt. Pass: the prompt and **Read the transcript** are gone, and **Find meetings** on one of the client's cases lists the call without a transcript, as the transcript was deleted from Vexa. `/ecs/scrooge-crm-dev/client-request-case-management` has no "could not be deleted" or "still readable after delete" warning. The case service reads the transcript back after each delete, so no warning means Vexa really removed it. An Admin sees `CASE_CLIENT_MEMORY_NOTETAKER_SENT` for the client and Agent in the audit log.
+11. On the `scrooge-crm-dev-notetaker` dashboard, the bot shows as sent and joined. No notetaker alarm fired.
+12. In CloudWatch Logs Insights, run the saved query `scrooge-crm-dev/notetaker-audio-seconds-billed` over the call's time. Divide the total `billed_seconds` by the seconds each person spoke, which is roughly the call's length times the number of speakers. The result is the repeat factor: how many times over Transcribe billed each second of speech (see [the transcription service's cost](../services/notetaker-transcription/README.md#cost)). Write it down with the results. Above about 3×, look at Vexa's settings for how often it sends a window and how long a window it keeps before settling it.
 
 Write the date, who took part and each pass or fail in the PR or issue. Once all pass, the README, [system architecture](../architecture/overview.md), the case service guide, the transcription service README and the [walkthrough](../CRM-USER-WALKTHROUGH.md) can drop "preview".
 
