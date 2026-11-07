@@ -1,4 +1,5 @@
-"""D7–D9: resilience, security layers and the delivery pipeline, drawn from Terraform and the workflows.
+"""D7–D10: resilience, security layers, the delivery pipeline and UC-04 without a single point of failure,
+drawn from Terraform and the workflows.
 
 D7 shows one region only: the course account's service control policy allows no other, so AWS Backup keeps its
 recovery points in ap-southeast-1 and nothing is copied out. D9's job boxes carry the job ids of
@@ -245,4 +246,72 @@ def d9() -> Canvas:
     return c
 
 
-ALL = [d7, d8, d9]
+def d10() -> Canvas:
+    c = Canvas("d10-uc04-no-single-point-of-failure",
+               "D10 · UC-04: a client email becomes a case with no single point of failure",
+               "Today's system on <b>main</b>. Every step has a second path; numbers match the list.", 1500, 900)
+    c.use("browser", 40, 96, None, label="Agent · CRM web app")
+    c.use("cloudfront", 600, 96, None, label="<b>CloudFront + WAF</b> · global edge", at="right")
+    c.frame("google", "Google", "external", 20, 560, 180, 150, external="Google APIs")
+    c.gate("gmail_switch", "enable_case_gmail", 30, 592, 160, 108, parent="google")
+    c.use("gmail", 86, 606, "gmail_switch", label="Gmail", size=40)
+    c.frame("region", "Region ap-southeast-1 (Singapore)", "region", 230, 170, 800, 710, external="frame")
+    c.frame("vpc", "VPC", "vpc", 250, 210, 560, 650, parent="region", tf=[f"{NET}/aws_vpc.main"])
+    c.use("alb", 506, 232, "vpc", label="Internal ALB · nodes in both zones · health checks", at="right")
+    c.frame("az_a", "Availability Zone A", "az", 270, 320, 260, 520, parent="vpc")
+    c.frame("az_b", "Availability Zone B", "az", 550, 320, 260, 520, parent="vpc")
+    c.use("case_service", 420, 372, "az_a", label="Case service task<br>+ keyword rules", at="left", new_id="case_a")
+    c.use("case_service", 700, 372, "az_b", label="Case service task<br>+ keyword rules", at="left", new_id="case_b")
+    c.use("nat_a", 296, 530, "az_a", label="NAT gateway A", size=44)
+    c.use("bedrock_endpoint", 474, 530, "az_a", label="Bedrock<br>endpoint A", size=44, new_id="endpoint_a")
+    c.use("bedrock_endpoint", 740, 530, "az_b", label="Bedrock<br>endpoint B", size=44, new_id="endpoint_b")
+    c.use("nat_b", 600, 530, "az_b", label="NAT gateway B", size=44)
+    c.use("aurora_writer", 420, 700, "az_a", label="Aurora writer")
+    c.use("aurora_reader", 700, 700, "az_b", label="Aurora reader<br>promotion tier 1")
+    c.gate("intake_switch", "enable_case_gmail", 846, 340, 174, 150, parent="region")
+    c.use("case_intake", 896, 362, "intake_switch", label="case-intake SQS<br>+ DLQ after 5 tries")
+    c.use("bedrock", 896, 530, "region", label="Bedrock · Nova Lite", size=48)
+    c.frame("fallback", "<b>If Bedrock fails</b> or its breaker is open, the task sorts the email with keyword "
+            "rules and flags the case for the Agent to confirm.", "scheduled", 846, 690, 170, 110, parent="region",
+            style_extra="fontSize=12;fontStyle=0;whiteSpace=wrap;spacingLeft=8;spacingRight=8;spacingTop=8;align=left;")
+
+    c.edge("browser", "cloudfront", "Fetch emails", exit=(1, 0.5), entry=(0, 0.5))
+    c.edge("cloudfront", "alb", exit=(0.5, 1), entry=(0.5, 0))
+    c.edge("alb", "case_a", exit=(0.3, 1), entry=(0.5, 0), points=((520, 304), (444, 304)))
+    c.edge("alb", "case_b", exit=(0.7, 1), entry=(0.5, 0), points=((540, 304), (724, 304)))
+    c.edge("case_b", "case_intake", "one message per email", kind="both", exit=(1, 0.5), entry=(0, 0.5))
+    c.edge("case_a", "nat_a", exit=(0.25, 1), entry=(0.5, 0), points=((432, 470), (318, 470)))
+    c.edge("nat_a", "gmail", "read the email", exit=(0, 0.5), entry=(1, 0.5), points=((240, 552), (240, 632)))
+    c.edge("case_a", "endpoint_a", exit=(0.75, 1), entry=(0.5, 0), points=((456, 470), (496, 470)))
+    c.edge("case_b", "endpoint_b", exit=(0.75, 1), entry=(0.5, 0), points=((736, 470), (762, 470)))
+    c.edge("case_b", "nat_b", exit=(0.25, 1), entry=(0.5, 0), points=((712, 470), (622, 470)))
+    c.edge("endpoint_b", "bedrock", "sort the email", exit=(1, 0.5), entry=(0, 0.5))
+    c.edge("case_a", "aurora_writer", "save the case", kind="db", exit=(0.5, 1), entry=(0.5, 0), label_pos=0.75)
+    c.edge("aurora_writer", "aurora_reader", "replication", kind="replication", exit=(1, 0.5), entry=(0, 0.5))
+    for number, (x, y, parent) in enumerate([(654, 70, None), (476, 360, "az_a"), (948, 350, "intake_switch"),
+                                             (944, 520, "region"), (160, 566, "google"), (476, 690, "az_a")], 1):
+        c.items.append(Badge(id=f"badge{number}", label=str(number), x=x, y=y, parent=parent))
+
+    bottom = _panel_list(c, "path", "Why no single failure stops a case", 1050, 70, 430, [
+        "<b>Entry.</b> CloudFront and WAF run at the global edge. The internal ALB has nodes in both zones and "
+        "sends requests only to tasks that pass its health check.",
+        "<b>Case service.</b> 2 to 10 tasks across both zones; ECS replaces a failed one. Any task can take any "
+        "email, because the state is in the queue and Aurora, not in the task.",
+        "<b>Intake queue.</b> Each email is one SQS message, stored across zones. If a task dies mid-email, the "
+        "message reappears for another task; after 5 failed tries it moves to the dead-letter queue and raises "
+        "an alarm, so no email is lost silently.",
+        "<b>Bedrock, the would-be single point of failure.</b> Reached through an endpoint interface in each "
+        "zone. If it still fails, keyword rules in the task sort the email and the case is flagged for the "
+        "Agent. Demonstrated with model access denied: both test emails became cases in 190 and 210 s.",
+        "<b>Gmail</b> is read over the NAT gateway in the task's own zone.",
+        "<b>Aurora.</b> The writer saves the case; if it fails, Aurora promotes the reader in the other zone "
+        "and the services reconnect through the same endpoint.",
+    ], footer="<b>UC-04 target:</b> every client email becomes a case within 300 s, with or without Bedrock.<br>"
+              "<b>Accepted dependency:</b> Gmail is Google's service. If it is down, emails wait in the mailbox "
+              "and are fetched at the next sync; none are lost.")
+    c.legend(1050, bottom + 16, 430, rows=[("sync", "request (sync)"), ("both", "send and receive (queue)"),
+                                          ("db", "database access"), ("replication", "replication")])
+    return c
+
+
+ALL = [d7, d8, d9, d10]

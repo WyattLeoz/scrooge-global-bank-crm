@@ -1,7 +1,8 @@
 # Solution view
 
 The AWS architecture of the CRM as it is built on `main`: one overview (D0), two shared flows every feature
-uses (S0a and S0b), and the resilience, security and delivery views (D7 to D9). Each brief feature has its own
+uses (S0a and S0b), the resilience, security and delivery views (D7 to D9), and D10, which shows one
+availability requirement with no single point of failure. Each brief feature has its own
 page with an AWS view and sequence diagrams:
 
 | Feature | AWS view | Main sequence diagram |
@@ -21,7 +22,7 @@ not yet been tried in a real Google Meet call.
 ## D0: the whole system
 
 D0 is an overview meant to be printed on **A3 landscape**; on A4 its smallest text is too small to read. The
-detail views (D1 to D9) are drawn to be read on A4 landscape.
+detail views (D1 to D10) are drawn to be read on A4 landscape.
 
 ![D0 solution view: the whole CRM on AWS](diagrams/d0-solution-view.png)
 
@@ -184,6 +185,18 @@ region. Losing the region cannot be recovered in this account: the course organi
 policy allows only ap-southeast-1, so no backup is copied anywhere else
 ([disaster recovery](../cloud/disaster-recovery.md)).
 
+## D10: Smart Case Desk intake with no single point of failure
+
+![D10 UC-04: a client email becomes a case with no single point of failure](diagrams/d10-uc04-no-single-point-of-failure.png)
+
+D10 follows one availability requirement end to end: every client email becomes a case within 300 seconds,
+with or without Bedrock. Each step has a second path. Case service tasks run in both zones and any of them can
+take any email; the case-intake queue gives an email to another task if one dies, and moves it to the
+dead-letter queue with an alarm after 5 tries. Bedrock is the one dependency without a copy, so the task sorts
+the email with keyword rules when Bedrock fails or its breaker is open, and flags the case for the Agent to
+confirm ([classification](../services/client-request-case-management/README.md#classification)). Gmail is
+Google's service; while it is down, emails wait in the mailbox for the next sync.
+
 ## D8: security layers
 
 ![D8 security: the layers a request passes, with the security groups](diagrams/d8-security-layers.png)
@@ -325,7 +338,7 @@ account but not a bank's production system.
 The drawings are generated; edit the model, not the `.drawio` files.
 
 - `scripts/diagrams/solution_model.py` holds D0; `feature_views.py` and `system_views.py` place D0's elements
-  in D1 to D9.
+  in D1 to D10.
 - `python3 scripts/diagrams/generate.py --export` writes every `.drawio`, `.png` and `.svg` (needs
   [draw.io desktop](https://www.drawio.com)) and the element table above.
 - A change that an open pull request brings is modelled with `planned_in_pr`, `removed_in_pr`,
