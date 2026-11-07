@@ -28,10 +28,12 @@ run "default_disposable_environment" {
     condition = (
       module.service["client-management"].configuration.cpu == "1024" &&
       module.service["client-management"].configuration.memory == "2048" &&
-      module.service["user-management"].configuration.cpu == "512" &&
-      module.service["user-management"].configuration.memory == "1024"
+      module.service["user-management"].configuration.cpu == "1024" &&
+      module.service["user-management"].configuration.memory == "2048" &&
+      module.service["client-request-case-management"].configuration.cpu == "512" &&
+      module.service["client-request-case-management"].configuration.memory == "1024"
     )
-    error_message = "Client Management must run on 1 vCPU and 2 GiB; other services keep 0.5 vCPU and 1 GiB."
+    error_message = "Client Management and User Management must run on 1 vCPU and 2 GiB; other services keep 0.5 vCPU and 1 GiB."
   }
   assert {
     condition     = local.service_environment["client-management"].CRM_ONBOARDING_PORTAL_URL == "${local.website_url}/onboard/verify" && local.website_url == "https://crm.example.com"

@@ -185,9 +185,12 @@ locals {
 
   # Fargate task size by service; the rest keep the module's 0.5 vCPU and 1 GiB. Client Management does
   # TLS, token validation and the User Management check for every request, and half a vCPU could not do
-  # that for 50 requests arriving at once on a task.
+  # that for 50 requests arriving at once on a task. With Client Management answering, User Management
+  # took the whole burst on half a vCPU: checks whose SQL takes under 1 ms spent up to 999 ms in their
+  # transaction, so it gets the same size.
   service_task_size = {
     client-management = { cpu = 1024, memory = 2048 }
+    user-management   = { cpu = 1024, memory = 2048 }
   }
 
   service_environment = {

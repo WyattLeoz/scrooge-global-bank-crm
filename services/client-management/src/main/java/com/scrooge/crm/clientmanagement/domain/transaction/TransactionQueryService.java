@@ -18,7 +18,6 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Read-only transaction history application service.
@@ -30,15 +29,23 @@ import org.springframework.transaction.annotation.Transactional;
  * API returns an indistinguishable {@code 404}.
  *
  * <p>
- * Successful client-scoped reads record durable local audit intent in the same transaction as the
- * query. A resolved read whose client access is denied records independent denial evidence; a read
- * whose account or transaction cannot be resolved in this deployment records a resource-scoped
- * denial. Authorization-dependency failures are recorded by the security filter.
+ * Every read, granted or denied, commits its audit intent ({@link TransactionReadAuditRecorder}) in a
+ * transaction of its own before the response is returned. A resolved read whose client access is denied
+ * records denial evidence; a read whose account or transaction cannot be resolved in this deployment
+ * records a resource-scoped denial. Authorization-dependency failures are recorded by the security filter.
  *
  * <p>
  * The access check and the audit record use the writer. Only the page of transactions is read from the
  * Aurora reader ({@link ReplicaReads}), so a list may miss a transaction imported in the last few
  * seconds. A single transaction's detail is read from the writer.
+ *
+ * <p>
+ * These methods deliberately run without a transaction of their own: each lookup, the page read and the
+ * audit take one connection and give it back. Wrapped in one, a request held its writer connection while
+ * the audit took a second, and a burst that took every connection for the outer transaction left none
+ * for the audits, so requests waited out the pool timeout and failed. Nothing here needs the steps to be
+ * atomic: they only read, and the audit already commits on its own. Under PostgreSQL's READ COMMITTED
+ * each statement saw its own snapshot anyway.
  *
  * <p>
  * Pages are cached ({@link TransactionPageCache}) only after the access check has passed, and that check
@@ -81,7 +88,6 @@ public class TransactionQueryService {
         this.pages = pages;
     }
 
-    @Transactional
     public TransactionPageResult listClientTransactions(
         UUID clientId,
         TransactionFilter filter,
@@ -107,7 +113,6 @@ public class TransactionQueryService {
         return result;
     }
 
-    @Transactional
     public TransactionPageResult listAccountTransactions(
         UUID accountId,
         TransactionFilter filter,
@@ -143,7 +148,6 @@ public class TransactionQueryService {
         return result;
     }
 
-    @Transactional
     public BankTransaction getTransaction(UUID transactionId, Actor actor, String correlationId) {
         var transaction = transactions
             .findByTransactionIdAndLegalEntityId(transactionId, legalEntity.id())
