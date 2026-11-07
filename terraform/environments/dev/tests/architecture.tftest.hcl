@@ -377,7 +377,7 @@ run "simulator_is_absent_by_default" {
       length(aws_s3_bucket.bank_files) == 1, length(aws_ecs_task_definition.transaction_import) == 1, length(aws_iam_role.transaction_import) == 1,
       length(aws_scheduler_schedule.transaction_import) == 1, aws_scheduler_schedule.transaction_import["enabled"].state == "DISABLED",
       length(aws_iam_role.seed_demo) == 1, contains(keys(aws_secretsmanager_secret.runtime), "transaction-import-db"),
-      length(aws_secretsmanager_secret.runtime) == 13,
+      length(aws_secretsmanager_secret.runtime) == 14,
     ])
     error_message = "The bank-files bucket, the import task and its schedule (off until services start) and the seed's role exist without the synthetic bank."
   }
@@ -654,7 +654,7 @@ run "bank_files_feed_the_scheduled_import" {
     error_message = "The import task must read files from the bucket with only its database login, and nothing may still point at the HTTP simulator."
   }
   assert {
-    condition     = length(aws_secretsmanager_secret.runtime) == 13 && !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-oauth") && !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-roster") && !contains(keys(output.deployment), "simulator_service")
+    condition     = length(aws_secretsmanager_secret.runtime) == 14 && !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-oauth") && !contains(keys(aws_secretsmanager_secret.runtime), "core-banking-roster") && !contains(keys(output.deployment), "simulator_service")
     error_message = "The synthetic bank adds no secret (its roster is an object in the bucket), no simulator OAuth secret and no simulator service."
   }
   assert {
@@ -800,7 +800,7 @@ run "notetaker_runs_vexa_on_its_own_host_once_started" {
     error_message = "The case service reaches Vexa inside the VPC with its own key."
   }
   assert {
-    condition     = contains(local.boundaries, "vexa") && length(aws_secretsmanager_secret.runtime) == 13 && contains(keys(aws_secretsmanager_secret.database), "vexa/migrator")
+    condition     = contains(local.boundaries, "vexa") && length(aws_secretsmanager_secret.runtime) == 14 && contains(keys(aws_secretsmanager_secret.database), "vexa/migrator")
     error_message = "The setup task gives Vexa its own database, and the notetaker its three secrets."
   }
   assert {
@@ -815,12 +815,71 @@ run "vexa_keeps_no_audio" {
     enable_notetaker = true
   }
   assert {
-    condition     = local.vexa_environment.RECORDING_ENABLED == "false" && !contains(keys(local.vexa_environment), "MINIO_ENDPOINT") && local.vexa_environment.TRANSCRIPTION_SERVICE_URL == "http://notetaker-transcription.crm.local:8080"
+    condition     = local.vexa_environment.RECORDING_ENABLED == "false" && !contains(keys(local.vexa_environment), "MINIO_ENDPOINT") && local.vexa_environment.TRANSCRIPTION_SERVICE_URL == "https://notetaker-transcription.crm.local:8443"
     error_message = "Vexa records nothing, has no object storage to put audio in, and sends audio only to the transcription service."
   }
   assert {
     condition     = toset(aws_ecs_task_definition.vexa["enabled"].requires_compatibilities) == toset(["EC2"])
     error_message = "Vexa's Chromium needs 2 GB of shared memory, which only EC2 gives."
+  }
+}
+
+run "vexa_verifies_auroras_certificate" {
+  command = plan
+  variables {
+    enable_notetaker = true
+  }
+  assert {
+    condition     = local.vexa_environment.PGSSLMODE == "verify-full" && local.vexa_environment.PGSSLROOTCERT == "/etc/vexa-certs/rds-ap-southeast-1-bundle.pem"
+    error_message = "Vexa checks Aurora's certificate and name against the RDS bundle, not only encrypting."
+  }
+  assert {
+    # The container definitions hold ARNs unknown at plan; the volume they share is known.
+    condition     = one(aws_ecs_task_definition.vexa["enabled"].volume).name == "certs"
+    error_message = "Vexa's task has the volume the certs container writes the bundles into."
+  }
+}
+
+run "vexa_host_has_a_stopped_spare_with_its_image" {
+  command = plan
+  variables {
+    enable_notetaker = true
+  }
+  assert {
+    condition     = one(aws_autoscaling_group.vexa_host["enabled"].warm_pool).pool_state == "Stopped" && one(aws_autoscaling_group.vexa_host["enabled"].warm_pool).min_size == 1 && aws_autoscaling_group.vexa_host["enabled"].max_size == 1
+    error_message = "One Vexa host runs and one waits stopped, never two running: a bot's call lives on one host."
+  }
+  assert {
+    condition     = aws_autoscaling_lifecycle_hook.vexa_host_launch["enabled"].lifecycle_transition == "autoscaling:EC2_INSTANCE_LAUNCHING" && aws_autoscaling_lifecycle_hook.vexa_host_launch["enabled"].default_result == "CONTINUE" && aws_autoscaling_lifecycle_hook.vexa_host_launch["enabled"].heartbeat_timeout == 900
+    error_message = "The launch hook holds a spare until its image is pulled, and carries on by itself if the boot script fails."
+  }
+  assert {
+    condition     = strcontains(base64decode(aws_launch_template.vexa_host["enabled"].user_data), "ECS_WARM_POOLS_CHECK=true") && strcontains(base64decode(aws_launch_template.vexa_host["enabled"].user_data), "docker pull '${local.vexa_image}'") && strcontains(base64decode(aws_launch_template.vexa_host["enabled"].user_data), "--lifecycle-hook-name ${aws_autoscaling_lifecycle_hook.vexa_host_launch["enabled"].name}")
+    error_message = "A spare pulls the pinned Vexa image before it is stopped, stays out of ECS while in the pool, and releases the hook it is held by."
+  }
+}
+
+run "vexa_reaches_transcription_over_https" {
+  command = plan
+  variables {
+    enable_notetaker = true
+  }
+  assert {
+    condition     = startswith(local.vexa_environment.TRANSCRIPTION_SERVICE_URL, "https://notetaker-transcription.crm.local:") && local.vexa_environment.NODE_EXTRA_CA_CERTS == "/etc/vexa-certs/notetaker-transcription.pem" && local.vexa_environment.SSL_CERT_FILE == "/etc/vexa-certs/ca-bundle.pem"
+    error_message = "Vexa's bots (Node) and its meeting API (Python) trust the transcription service's own certificate, over HTTPS."
+  }
+  assert {
+    condition     = tls_self_signed_cert.notetaker_transcription["enabled"].dns_names == tolist(["notetaker-transcription.crm.local"]) && !tls_self_signed_cert.notetaker_transcription["enabled"].is_ca_certificate && contains(tls_self_signed_cert.notetaker_transcription["enabled"].allowed_uses, "server_auth")
+    error_message = "The certificate names the service's Cloud Map name only and can't issue others."
+  }
+  assert {
+    condition = aws_vpc_security_group_ingress_rule.notetaker_transcription["enabled"].from_port == 8443 && aws_vpc_security_group_ingress_rule.notetaker_transcription["enabled"].to_port == 8443 && aws_vpc_security_group_ingress_rule.notetaker_transcription["enabled"].cidr_ipv4 == null
+    # Security group ids are unknown at plan; the rule names a group, never an address range.
+    error_message = "Only Vexa reaches the transcription service's HTTPS port."
+  }
+  assert {
+    condition     = local.vexa_environment.BOT_SPEAKER_SUBMIT_INTERVAL_SEC == "4" && local.vexa_environment.BOT_SPEAKER_MAX_BUFFER_SEC == "20"
+    error_message = "Bots re-send a speaker's unsettled audio every 4 seconds, up to 20, not every 2 up to 30: each request is billed."
   }
 }
 
@@ -833,6 +892,10 @@ run "notetaker_is_off_while_paused" {
   assert {
     condition     = aws_autoscaling_group.vexa_host["enabled"].desired_capacity == 0 && aws_ecs_service.vexa["enabled"].desired_count == 0 && aws_ecs_service.notetaker_transcription["enabled"].desired_count == 0 && aws_appautoscaling_target.notetaker_transcription["enabled"].max_capacity == 0
     error_message = "A paused environment has no NAT, so it runs no notetaker and no Vexa host."
+  }
+  assert {
+    condition     = length(aws_autoscaling_group.vexa_host["enabled"].warm_pool) == 0
+    error_message = "A paused environment keeps no spare Vexa host either."
   }
   assert {
     condition     = length(aws_cloudwatch_metric_alarm.vexa_host) == 0 && length(aws_cloudwatch_metric_alarm.vexa_task) == 0

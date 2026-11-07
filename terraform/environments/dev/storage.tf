@@ -198,7 +198,7 @@ resource "aws_secretsmanager_secret" "database" {
 }
 
 resource "aws_secretsmanager_secret" "runtime" {
-  for_each                = toset(concat(["client-machine", "client-crypto", "client-nric-index", "verification", "case-crypto", "outreach-machine", "outreach-audit", "transaction-import-db", "case-machine", "lake-machine"], var.enable_notetaker ? ["notetaker-transcription", "vexa-admin", "notetaker-vexa-key"] : []))
+  for_each                = toset(concat(["client-machine", "client-crypto", "client-nric-index", "verification", "case-crypto", "outreach-machine", "outreach-audit", "transaction-import-db", "case-machine", "lake-machine"], var.enable_notetaker ? ["notetaker-transcription", "notetaker-transcription-tls", "vexa-admin", "notetaker-vexa-key"] : []))
   name                    = "${local.name}/runtime/${each.key}"
   recovery_window_in_days = 0
 }

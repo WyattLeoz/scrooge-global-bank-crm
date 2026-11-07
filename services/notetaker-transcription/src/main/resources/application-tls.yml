@@ -1,0 +1,14 @@
+# HTTPS for the meeting bot inside the VPC (the `tls` profile, as dev runs it). Terraform makes the certificate, for
+# the service's Cloud Map name, and keeps it with its key in Secrets Manager; Vexa trusts that one certificate.
+server:
+  ssl:
+    bundle: transcription
+
+spring:
+  ssl:
+    bundle:
+      pem:
+        transcription:
+          keystore:
+            certificate: ${TLS_CERTIFICATE}
+            private-key: ${TLS_PRIVATE_KEY}

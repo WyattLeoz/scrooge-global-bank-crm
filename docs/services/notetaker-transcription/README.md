@@ -6,7 +6,7 @@ Java/Spring Boot service that turns the meeting notetaker bot's audio into words
 
 ## How a request flows
 
-1. For each speaker in a Google Meet call, the bot collects that speaker's audio. Every 2 seconds it sends the part that isn't settled yet (2 to 30 seconds) as `POST /v1/audio/transcriptions`.
+1. For each speaker in a Google Meet call, the bot collects that speaker's audio. Every 4 seconds it sends the part that isn't settled yet (2 to 20 seconds) as `POST /v1/audio/transcriptions`, over HTTPS (see [HTTPS](#https)). Dev sets both numbers (`BOT_SPEAKER_SUBMIT_INTERVAL_SEC`, `BOT_SPEAKER_MAX_BUFFER_SEC`); Vexa's defaults are 2 and 30.
 2. The service checks the bearer token, reads the WAV (mono, 16-bit PCM, 8–48 kHz, at most 2 minutes) and maps the language: the bot's `en` becomes Transcribe's `en-GB`, as for Debrief: Transcribe has no Singapore English.
 3. It opens one Transcribe streaming session for that window and sends the samples in 100 ms chunks, without waiting for real time. Transcribe's guide asks for real-time pacing only because of signing on streams over 5 minutes, and the bot waits at most 30 seconds.
 4. It keeps Transcribe's final results only and answers in Whisper's `verbose_json` shape: segments with word times and confidences.
@@ -15,7 +15,18 @@ Nothing is written to disk. Multipart parts stay in memory, and the audio and wo
 
 ## Cost
 
-Transcribe streaming is billed per second of audio sent, with no minimum per request ([pricing](https://aws.amazon.com/transcribe/pricing/)). This service opens one stream per window, but the bot sends each speaker's window that isn't settled yet (2 to 30 seconds) again every 2 seconds. So each second of speech is billed more than once. The saved Logs Insights query `scrooge-crm-dev/notetaker-audio-seconds-billed` sums the `audio_seconds` lines per minute. [The real-call check](../../cloud/operations.md#check-the-notetaker-in-a-real-call) turns that into the repeat factor. It has not been measured yet. Each window is also transcribed on its own, without the words around it, so words where windows meet can come out worse.
+Transcribe streaming is billed per second of audio sent, with no minimum per request ([pricing](https://aws.amazon.com/transcribe/pricing/)). This service opens one stream per window, but the bot sends each speaker's window that isn't settled yet again until two transcripts in a row agree. So each second of speech is billed more than once. Dev halves the requests from Vexa's defaults by sending every 4 seconds instead of 2 and settling by 20 seconds instead of 30. That suits the CRM, which reads a transcript only after the call. A cache here wouldn't help: the bot needs a fresh transcript of each longer window to know when words have settled. The saved Logs Insights query `scrooge-crm-dev/notetaker-audio-seconds-billed` sums the `audio_seconds` lines per minute. [The real-call check](../../cloud/operations.md#check-the-notetaker-in-a-real-call) turns that into the repeat factor. It has not been measured yet. Each window is also transcribed on its own, without the words around it, so words where windows meet can come out worse.
+
+## HTTPS
+
+In dev the service serves HTTPS only, on 8443, from the `tls` profile (`application-tls.yml`). The certificate and its key arrive as PEM text in `TLS_CERTIFICATE` and `TLS_PRIVATE_KEY` from Secrets Manager (`scrooge-crm-dev/runtime/notetaker-transcription-tls`).
+
+- **The certificate.** Terraform makes it for `notetaker-transcription.crm.local` alone. It is self-signed and not a CA, and an apply in its last 30 days replaces it.
+- **Who trusts it.** Vexa trusts that one certificate: its bots through `NODE_EXTRA_CA_CERTS`, and its meeting API, which checks the service before sending a bot, through `SSL_CERT_FILE` (the public CAs plus this one).
+- **Who can reach it.** Only Vexa's security group reaches port 8443.
+- **The token.** The bearer token still guards every request; HTTPS keeps it and the audio off the wire in plain text.
+
+Without the profile, as when run locally, the service answers plain HTTP on 8080.
 
 ## API
 

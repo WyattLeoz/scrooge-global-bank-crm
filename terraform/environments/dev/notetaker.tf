@@ -22,20 +22,34 @@ locals {
   # Counted from the case service's and the transcription service's log lines, which carry nothing said.
   notetaker_namespace = "${local.name}/notetaker"
   # v0.12.29, the API the case service's adapter follows. Pinned by digest; pulled from Docker Hub.
-  vexa_image        = "vexaai/vexa-lite@sha256:baaac073a129fa60bf71263985e702ee00863fd178fe78134b02902917c0ef55"
-  vexa_url          = "http://vexa.crm.local:8056"
-  transcription_url = "http://notetaker-transcription.crm.local:8080"
+  vexa_image      = "vexaai/vexa-lite@sha256:baaac073a129fa60bf71263985e702ee00863fd178fe78134b02902917c0ef55"
+  vexa_url        = "http://vexa.crm.local:8056"
+  vexa_host_group = "${local.name}-vexa-host"
+  # HTTPS, with a certificate of its own for this name that Vexa alone trusts (see below).
+  transcription_url = "https://notetaker-transcription.crm.local:8443"
+  # Files the certs container writes for Vexa at start, in the volume they share.
+  vexa_certs = "/etc/vexa-certs"
   vexa_environment = {
     # Vexa signs in as the owner of its own schema: it creates and updates its tables at start.
     DB_HOST = module.aurora.endpoint
     DB_PORT = "5432"
     DB_NAME = "vexa"
-    # Vexa's image is third-party and pinned by digest, so it has no RDS CA bundle to verify against:
-    # its connection is encrypted but does not check the server's certificate.
-    PGSSLMODE                 = "require"
+    # Vexa's asyncpg reads these: the connection is encrypted and checks Aurora's certificate and name
+    # against the RDS bundle, which the certs container copies in from the tools image at start.
+    PGSSLMODE     = "verify-full"
+    PGSSLROOTCERT = "${local.vexa_certs}/rds-ap-southeast-1-bundle.pem"
+    # The transcription service's certificate: Node (the bots) adds it to its public CAs; Python (the
+    # meeting API's check before sending a bot) reads this whole bundle, the public CAs plus it.
+    NODE_EXTRA_CA_CERTS       = "${local.vexa_certs}/notetaker-transcription.pem"
+    SSL_CERT_FILE             = "${local.vexa_certs}/ca-bundle.pem"
     DB_POOL_SIZE              = "2"
     DB_MAX_OVERFLOW           = "3"
     TRANSCRIPTION_SERVICE_URL = local.transcription_url
+    # Each bot re-sends a speaker's unsettled audio until two transcripts in a row agree, every 2 s
+    # by default with up to 30 s kept, and every request is billed. The CRM reads a transcript only
+    # after the call, so it sends every 4 s and settles by 20 s: about half the requests.
+    BOT_SPEAKER_SUBMIT_INTERVAL_SEC = "4"
+    BOT_SPEAKER_MAX_BUFFER_SEC      = "20"
     # Belt and braces: the case service asks for no recording, and Vexa has no MINIO_ENDPOINT to store one.
     RECORDING_ENABLED = "false"
     DEFAULT_BOT_NAME  = "Scrooge notetaker"
@@ -101,6 +115,37 @@ resource "aws_service_discovery_service" "notetaker_transcription" {
   }
 }
 
+# HTTPS between Vexa and the transcription service. A certificate of its own for the service's Cloud
+# Map name, which Vexa trusts alone: no CA, so nothing else can be issued under it. Its key is kept in
+# this state (encrypted in S3) and in Secrets Manager. An apply in its last 30 days makes a new one,
+# which restarts Vexa as any change to it does, ending a call in progress.
+resource "tls_private_key" "notetaker_transcription" {
+  for_each    = local.notetaker
+  algorithm   = "ECDSA"
+  ecdsa_curve = "P256"
+}
+
+resource "tls_self_signed_cert" "notetaker_transcription" {
+  for_each        = local.notetaker
+  private_key_pem = tls_private_key.notetaker_transcription["enabled"].private_key_pem
+  dns_names       = ["notetaker-transcription.crm.local"]
+  subject {
+    common_name = "notetaker-transcription.crm.local"
+  }
+  validity_period_hours = 24 * 365
+  early_renewal_hours   = 24 * 30
+  allowed_uses          = ["digital_signature", "key_encipherment", "server_auth"]
+}
+
+resource "aws_secretsmanager_secret_version" "notetaker_transcription_tls" {
+  for_each  = local.notetaker
+  secret_id = aws_secretsmanager_secret.runtime["notetaker-transcription-tls"].id
+  secret_string = jsonencode({
+    certificate = tls_self_signed_cert.notetaker_transcription["enabled"].cert_pem
+    private_key = tls_private_key.notetaker_transcription["enabled"].private_key_pem_pkcs8
+  })
+}
+
 resource "aws_ecs_task_definition" "notetaker_transcription" {
   for_each                 = local.notetaker
   family                   = "${local.name}-notetaker-transcription"
@@ -114,13 +159,18 @@ resource "aws_ecs_task_definition" "notetaker_transcription" {
     name         = "notetaker-transcription"
     image        = "${data.aws_ecr_repository.notetaker_transcription["enabled"].repository_url}:${lookup(var.service_image_tags, "notetaker-transcription", "unpublished")}"
     essential    = true
-    portMappings = [{ containerPort = 8080, protocol = "tcp" }]
+    portMappings = [{ containerPort = 8443, protocol = "tcp" }]
     environment = [
       { name = "AWS_REGION", value = var.aws_region },
       { name = "TRANSCRIBE_REGION", value = var.aws_region },
+      # HTTPS only, from the certificate above (application-tls.yml).
+      { name = "SERVER_PORT", value = "8443" },
+      { name = "SPRING_PROFILES_ACTIVE", value = "tls" },
     ]
     secrets = [
       { name = "TRANSCRIPTION_TOKEN", valueFrom = aws_secretsmanager_secret.runtime["notetaker-transcription"].arn },
+      { name = "TLS_CERTIFICATE", valueFrom = "${aws_secretsmanager_secret.runtime["notetaker-transcription-tls"].arn}:certificate::" },
+      { name = "TLS_PRIVATE_KEY", valueFrom = "${aws_secretsmanager_secret.runtime["notetaker-transcription-tls"].arn}:private_key::" },
     ]
     logConfiguration = {
       logDriver = "awslogs", options = {
@@ -130,7 +180,7 @@ resource "aws_ecs_task_definition" "notetaker_transcription" {
   }])
 }
 
-# Two tasks, one per AZ: a call sends a request every 2 seconds per speaker, and each waits on
+# Two tasks, one per AZ: a call sends a request every 4 seconds per speaker, and each waits on
 # Transcribe. Vexa reaches them through Cloud Map, which answers with the healthy tasks only.
 resource "aws_ecs_service" "notetaker_transcription" {
   for_each                      = local.notetaker
@@ -153,7 +203,18 @@ resource "aws_ecs_service" "notetaker_transcription" {
   service_registries {
     registry_arn = aws_service_discovery_service.notetaker_transcription["enabled"].arn
   }
-  depends_on = [aws_iam_role_policy.notetaker_transcription]
+  depends_on = [aws_iam_role_policy.notetaker_transcription, aws_secretsmanager_secret_version.notetaker_transcription_tls]
+}
+
+# Only Vexa reaches the transcription service's HTTPS port.
+resource "aws_vpc_security_group_ingress_rule" "notetaker_transcription" {
+  for_each                     = local.notetaker
+  security_group_id            = aws_security_group.application.id
+  referenced_security_group_id = aws_security_group.vexa["enabled"].id
+  from_port                    = 8443
+  to_port                      = 8443
+  ip_protocol                  = "tcp"
+  description                  = "Vexa to the notetaker transcription service over HTTPS"
 }
 
 # CPU target tracking like the CRM services. An apply sets the count back to 2; scaling adds tasks again
@@ -191,8 +252,13 @@ resource "aws_appautoscaling_policy" "notetaker_transcription_cpu" {
 
 # Vexa's EC2 host: one ECS-optimized instance in the application subnets of both AZs, removed while
 # dev is paused (there is no NAT then, so it could reach neither ECS nor Google Meet). The group's EC2
-# health check replaces a failed or stopped instance on its own, in whichever AZ has room; Vexa is
-# back once the new host has pulled its 2.3 GB image (see the disaster recovery runbook).
+# health check replaces a failed or stopped instance on its own, in whichever AZ has room.
+#
+# A warm pool keeps one more instance stopped, with Vexa's 2.3 GB image already pulled, so a
+# replacement starts that one instead of launching and pulling (see the disaster recovery runbook).
+# A stopped instance costs only its volume. The launch hook holds an instance entering the pool until
+# its boot script has pulled the image, and one coming into service until the same script, run on
+# every boot, says so; if the script fails, the hook carries on after 15 minutes regardless.
 
 data "aws_ssm_parameter" "ecs_ami" {
   for_each = local.notetaker
@@ -220,6 +286,19 @@ resource "aws_iam_role_policy_attachment" "vexa_host" {
   for_each   = local.notetaker
   role       = aws_iam_role.vexa_host["enabled"].name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonEC2ContainerServiceforEC2Role"
+}
+
+# The boot script tells the group its launch hook is done, for its own group only.
+resource "aws_iam_role_policy" "vexa_host" {
+  for_each = local.notetaker
+  name     = "${local.name}-vexa-host-launch-hook"
+  role     = aws_iam_role.vexa_host["enabled"].id
+  policy = jsonencode({
+    Version = "2012-10-17", Statement = [{
+      Effect   = "Allow", Action = ["autoscaling:CompleteLifecycleAction"]
+      Resource = ["arn:aws:autoscaling:${var.aws_region}:${data.aws_caller_identity.current.account_id}:autoScalingGroup:*:autoScalingGroupName/${local.vexa_host_group}"]
+    }]
+  })
 }
 
 resource "aws_iam_instance_profile" "vexa_host" {
@@ -268,13 +347,32 @@ resource "aws_launch_template" "vexa_host" {
     }
   }
   # Tasks may not reach the instance's metadata (and so its role); a restarted task reuses the image.
+  # ECS_WARM_POOLS_CHECK keeps the ECS agent from registering an instance that is still in the pool.
   user_data = base64encode(<<-EOT
     #!/bin/bash
     cat >> /etc/ecs/ecs.config <<'CONFIG'
     ECS_CLUSTER=${aws_ecs_cluster.main.name}
     ECS_AWSVPC_BLOCK_IMDS=true
     ECS_IMAGE_PULL_BEHAVIOR=prefer-cached
+    ECS_WARM_POOLS_CHECK=true
     CONFIG
+    mkdir -p /var/lib/cloud/scripts/per-boot
+    install -m 0755 /dev/stdin /var/lib/cloud/scripts/per-boot/vexa-launch-hook.sh <<'SCRIPT'
+    #!/bin/bash
+    # Every boot: entering the warm pool, pull Vexa's image first; then let the group carry on.
+    token=$(curl -sS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 300')
+    metadata() { curl -sS -f -H "X-aws-ec2-metadata-token: $token" "http://169.254.169.254/latest/meta-data/$1"; }
+    if [[ "$(metadata autoscaling/target-lifecycle-state)" == Warmed:* ]]; then
+      systemctl start docker
+      for attempt in 1 2 3 4 5; do docker pull '${local.vexa_image}' && break; sleep 20; done
+    fi
+    command -v aws > /dev/null || dnf install -y awscli-2
+    aws autoscaling complete-lifecycle-action --region '${var.aws_region}' \
+      --auto-scaling-group-name '${local.vexa_host_group}' --lifecycle-hook-name vexa-host-launch \
+      --instance-id "$(metadata instance-id)" --lifecycle-action-result CONTINUE
+    SCRIPT
+    # cloud-init runs the per-boot scripts before this one on the first boot, so run it now too.
+    /var/lib/cloud/scripts/per-boot/vexa-launch-hook.sh
   EOT
   )
   tag_specifications {
@@ -289,7 +387,7 @@ resource "aws_launch_template" "vexa_host" {
 
 resource "aws_autoscaling_group" "vexa_host" {
   for_each            = local.notetaker
-  name                = "${local.name}-vexa-host"
+  name                = local.vexa_host_group
   min_size            = var.paused ? 0 : 1
   max_size            = var.paused ? 0 : 1
   desired_capacity    = var.paused ? 0 : 1
@@ -304,12 +402,32 @@ resource "aws_autoscaling_group" "vexa_host" {
     id      = aws_launch_template.vexa_host["enabled"].id
     version = aws_launch_template.vexa_host["enabled"].latest_version
   }
+  # One spare, stopped, while dev runs. Paused, the group has no instances and no pool.
+  dynamic "warm_pool" {
+    for_each = var.paused ? [] : [true]
+    content {
+      pool_state = "Stopped"
+      min_size   = 1
+    }
+  }
   tag {
     key                 = "Name"
     value               = "${local.name}-vexa-host"
     propagate_at_launch = true
   }
-  depends_on = [aws_iam_role_policy_attachment.vexa_host]
+  depends_on = [aws_iam_role_policy_attachment.vexa_host, aws_iam_role_policy.vexa_host]
+}
+
+# Its own resource, as the group already exists (initial_lifecycle_hook applies only when one is
+# created). The first spare can be launched before the hook exists and stopped before its pull ends;
+# its layers then finish pulling when it comes into service.
+resource "aws_autoscaling_lifecycle_hook" "vexa_host_launch" {
+  for_each               = local.notetaker
+  name                   = "vexa-host-launch"
+  autoscaling_group_name = aws_autoscaling_group.vexa_host["enabled"].name
+  lifecycle_transition   = "autoscaling:EC2_INSTANCE_LAUNCHING"
+  heartbeat_timeout      = 900
+  default_result         = "CONTINUE"
 }
 
 # Vexa.
@@ -375,12 +493,40 @@ resource "aws_ecs_task_definition" "vexa" {
   requires_compatibilities = ["EC2"]
   execution_role_arn       = aws_iam_role.execution.arn
   task_role_arn            = aws_iam_role.vexa["enabled"].arn
+  # Vexa's image has neither the RDS CA bundle nor the transcription service's certificate. The
+  # tools image has the region's RDS bundle, pinned by checksum, and Debian's public CAs.
+  volume {
+    name = "certs"
+  }
   container_definitions = jsonencode([
+    {
+      name      = "certs"
+      image     = "${data.aws_ecr_repository.database_tools.repository_url}:${var.tools_image_tag}"
+      essential = false
+      memory    = 64
+      user      = "0"
+      entryPoint = ["sh", "-c", join(" && ", [
+        "cp /etc/ssl/certs/rds-ap-southeast-1-bundle.pem /certs/",
+        "printf '%s\\n' \"$TRANSCRIPTION_CERTIFICATE\" > /certs/notetaker-transcription.pem",
+        "cat /etc/ssl/certs/ca-certificates.crt /certs/notetaker-transcription.pem > /certs/ca-bundle.pem",
+      ])]
+      secrets = [
+        { name = "TRANSCRIPTION_CERTIFICATE", valueFrom = "${aws_secretsmanager_secret.runtime["notetaker-transcription-tls"].arn}:certificate::" },
+      ]
+      mountPoints = [{ sourceVolume = "certs", containerPath = "/certs" }]
+      logConfiguration = {
+        logDriver = "awslogs", options = {
+          awslogs-group = aws_cloudwatch_log_group.notetaker["vexa"].name, awslogs-region = var.aws_region, awslogs-stream-prefix = "certs"
+        }
+      }
+    },
     {
       name              = "vexa"
       image             = local.vexa_image
       essential         = true
       memoryReservation = 4096
+      dependsOn         = [{ containerName = "certs", condition = "SUCCESS" }]
+      mountPoints       = [{ sourceVolume = "certs", containerPath = local.vexa_certs, readOnly = true }]
       portMappings      = [{ containerPort = 8056, protocol = "tcp" }]
       linuxParameters   = { sharedMemorySize = 2048 }
       environment       = [for name, value in local.vexa_environment : { name = name, value = value }]
