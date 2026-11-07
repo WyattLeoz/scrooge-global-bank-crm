@@ -33,4 +33,9 @@ public final class ResilientCall {
     public CircuitBreaker.State state() {
         return breaker.getState();
     }
+
+    /** Forgets every recorded call, as after a startup warm-up whose failures should not count. */
+    public void reset() {
+        breaker.reset();
+    }
 }

@@ -41,6 +41,9 @@ crm:
     jwk-set-uri: ${CRM_COGNITO_JWK_SET_URI:}
     allowed-client-ids: ${CRM_COGNITO_ALLOWED_CLIENT_IDS:}
   staff-access:
+    # Takes the User Management check below through its first-use setup before the service reports ready.
+    warm-up:
+      enabled: ${CRM_STAFF_ACCESS_WARM_UP:true}
     # Every /api/** request asks User Management whether the caller may act, with this service's own
     # machine token. The staff member's token is never sent there.
     user-management:

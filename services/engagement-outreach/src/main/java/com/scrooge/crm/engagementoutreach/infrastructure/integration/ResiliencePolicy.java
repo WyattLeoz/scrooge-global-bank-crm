@@ -26,10 +26,15 @@ public record ResiliencePolicy(
         int halfOpenCalls,
         int maxConcurrent) {
 
-    /** User Management authorization checks, on every request. */
+    /**
+     * User Management authorization checks, on every request. Judged on 100 calls and open 5 s, as
+     * in Client Management: 20 calls and 10 s opened on ten slow answers, and in Client Management on
+     * 7 November 2026 a burst of first sign-ins on a just-started User Management made 34 checks time
+     * out. An outage still opens it within 100 calls.
+     */
     public static ResiliencePolicy userManagementAuthorization() {
-        return new ResiliencePolicy("user-management", Duration.ofMillis(100), Duration.ofMillis(250), 20, 50,
-                Duration.ofSeconds(10), 3, 50);
+        return new ResiliencePolicy("user-management", Duration.ofMillis(100), Duration.ofMillis(250), 100, 50,
+                Duration.ofSeconds(5), 10, 50);
     }
 
     /** Client Management access decisions, on every write. */

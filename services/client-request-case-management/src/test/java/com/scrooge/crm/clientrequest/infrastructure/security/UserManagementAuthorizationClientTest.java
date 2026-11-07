@@ -207,9 +207,8 @@ class UserManagementAuthorizationClientTest {
 
     private UserManagementAuthorizationClient clientWithBreaker(int window) {
         String base = "http://127.0.0.1:" + server.getAddress().getPort();
-        CircuitBreaker breaker = CircuitBreakerConfiguration.registry(
-                new CircuitBreakerProperties(window, window, 50, Duration.ofMinutes(5), 1))
-            .circuitBreaker(CircuitBreakerConfiguration.USER_MANAGEMENT);
+        CircuitBreaker breaker = CircuitBreaker.of(CircuitBreakerConfiguration.USER_MANAGEMENT,
+                new CircuitBreakerProperties(window, window, 50, Duration.ofMinutes(5), 1).config());
         return new UserManagementAuthorizationClient(base, "case-client", "case-secret", base + "/oauth2/token",
             "user-management/authorization.check", Duration.ofMillis(500), breaker);
     }

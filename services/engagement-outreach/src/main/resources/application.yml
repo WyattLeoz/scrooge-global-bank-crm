@@ -56,6 +56,11 @@ crm:
       read-scope: ${CRM_OUTREACH_READ_SCOPE:engagement-outreach/outreach.read}
       write-scope: ${CRM_OUTREACH_WRITE_SCOPE:engagement-outreach/outreach.write}
 
+    # Integrated mode only: takes the User Management check through its first-use setup before the
+    # service reports ready.
+    warm-up:
+      enabled: ${CRM_OUTREACH_WARM_UP:true}
+
     # Integrated mode only (crm.outreach.mode=integrated). Every value is required there and has no
     # default; the service refuses to start and names what is missing. Demo mode ignores them.
     integration:

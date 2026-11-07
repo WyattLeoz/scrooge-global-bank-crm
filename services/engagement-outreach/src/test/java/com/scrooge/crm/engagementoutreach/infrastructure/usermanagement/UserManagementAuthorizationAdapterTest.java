@@ -107,10 +107,14 @@ class UserManagementAuthorizationAdapterTest {
     }
 
     @Test
-    void theBreakerOpensAfterTwentyFailuresAndThenAnswersWithoutCalling() {
+    void theBreakerOpensAfterAHundredFailuresAndThenAnswersWithoutCalling() {
         stub.answer(CHECKS, 503, "{}");
         UserManagementAuthorizationAdapter adapter = adapter();
-        for (int i = 0; i < 20; i++) {
+        for (int i = 0; i < 99; i++) {
+            assertThatThrownBy(() -> adapter.authorize(REQUEST)).isInstanceOf(AuthorizationUnavailableException.class);
+        }
+        assertThat(adapter.guard().state()).isEqualTo(CircuitBreaker.State.CLOSED);
+        for (int i = 0; i < 1; i++) {
             assertThatThrownBy(() -> adapter.authorize(REQUEST)).isInstanceOf(AuthorizationUnavailableException.class);
         }
         assertThat(adapter.guard().state()).isEqualTo(CircuitBreaker.State.OPEN);

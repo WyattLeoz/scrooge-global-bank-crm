@@ -43,6 +43,23 @@ public record CircuitBreakerProperties(
     }
 
     /**
+     * User Management's breaker judges 100 calls once 50 were made and stays open 5 s, whatever the
+     * shared setting, as Client Management's does. Every request asks it, so the shared 20/10/30 s
+     * opened on ten slow answers and then refused every request for half a minute: in Client
+     * Management on 7 November 2026, a burst of first sign-ins on a just-started User Management made
+     * 34 checks time out and the open breaker turned that into 414 more refusals. An outage still
+     * opens it within 50 calls, and an open breaker still fails closed.
+     */
+    public CircuitBreakerConfig userManagementConfig() {
+        return CircuitBreakerConfig.from(config())
+            .slidingWindowSize(100)
+            .minimumNumberOfCalls(50)
+            .waitDurationInOpenState(Duration.ofSeconds(5))
+            .permittedNumberOfCallsInHalfOpenState(10)
+            .build();
+    }
+
+    /**
      * A 4xx answer from User Management or Client Management is the dependency working and saying no,
      * so it never opens the breaker. Every other failure (timeouts, refused connections, 5xx,
      * unreadable answers, any Bedrock error) counts.

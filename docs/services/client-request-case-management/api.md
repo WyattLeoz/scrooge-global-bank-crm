@@ -271,7 +271,7 @@ Client ownership and legal-entity restrictions apply to case access; see the [pr
 
 ## Circuit breakers
 
-Calls to the three dependencies go through one Resilience4j circuit breaker each, shared by every caller of that dependency. Calls keep their own timeouts (3 s for User Management, 3 s connect and 5 to 15 s read for Client Management, `CRM_CLASSIFICATION_TIMEOUT_SECONDS` for Bedrock), and a timeout counts as a failure. A breaker opens when half of the last 20 calls failed, judged once at least 10 were made. It then stays open for 30 s, failing each call at once without sending it, and afterwards lets 3 calls through to decide whether to close. A 4xx from User Management or Client Management is an answer and doesn't count.
+Calls to the three dependencies go through one Resilience4j circuit breaker each, shared by every caller of that dependency. Calls keep their own timeouts (3 s for User Management, 3 s connect and 5 to 15 s read for Client Management, `CRM_CLASSIFICATION_TIMEOUT_SECONDS` for Bedrock), and a timeout counts as a failure. A breaker opens when half of the last 20 calls failed, judged once at least 10 were made. It then stays open for 30 s, failing each call at once without sending it, and afterwards lets 3 calls through to decide whether to close. A 4xx from User Management or Client Management is an answer and doesn't count. User Management's breaker is the exception to those numbers: it judges the last 100 calls once 50 were made, stays open 5 s and lets 10 calls through, as Client Management's does, so a short run of slow answers after a deploy doesn't refuse every request for half a minute. The settings below don't change it.
 
 | Breaker | Calls | While it is open |
 | --- | --- | --- |

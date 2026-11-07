@@ -36,6 +36,10 @@ Deployed profiles accept only this app's staff access tokens, and ask User Manag
 
 Under `local`, the `X-Agent-Id` header still signs you in as a fake Agent. A real Cognito bearer under `local` is checked the same way as on dev, so it needs all of the settings above; without them it gets 503.
 
+### Startup warm-up
+
+After the port opens and before the service reports ready, `AuthorizationWarmUp` takes the staff-access check through its first-use setup: it fetches Cognito's signing keys, sends User Management 20 checks for a subject no user has (which also fetches and caches the machine token; User Management refuses them and writes nothing), and sends itself 20 requests that are refused with 401. Failures only log, and the User Management breaker is reset afterwards. It is the same warm-up as [Client Management's](../client-management/setup.md#startup-warm-up), where a burst of first sign-ins on a new task otherwise made one machine-token fetch per request. `CRM_STAFF_ACCESS_WARM_UP=false` turns it off; tests do.
+
 ## Gmail intake
 
 Gmail's own settings are in [API and integrations](api.md#gmail-intake). Background intake ([how it works](README.md#gmail-intake)) adds:

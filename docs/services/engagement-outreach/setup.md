@@ -117,6 +117,12 @@ The machine client needs the scopes `user-management/authorization.check`,
 must accept the actions `RECORD_OUTREACH` and `READ_OUTREACH_HISTORY` from it. The
 `client-management/outreach-facts.read` scope that earlier releases used no longer exists.
 
+### Startup warm-up
+
+In integrated mode, after the port opens and before the service reports ready, `AuthorizationWarmUp` takes the caller check through its first-use setup: it fetches Cognito's signing keys, sends User Management 20 checks for a subject no user has (which also fetches and caches the machine token; User Management refuses them and writes nothing), and sends itself 20 requests that are refused with 401. Failures only log, and the User Management breaker is reset afterwards. It is the same warm-up as [Client Management's](../client-management/setup.md#startup-warm-up), where a burst of first sign-ins on a new task otherwise made one machine-token fetch per request and pushed checks past the 250 ms timeout. `CRM_OUTREACH_WARM_UP=false` turns it off; tests do.
+
+The User Management breaker judges the last 100 calls, opens when half failed, stays open 5 s and then lets 10 calls through (`ResiliencePolicy.userManagementAuthorization`). It used to judge 20 and stay open 10 s, which opened on ten slow answers.
+
 ## Tuning the rules
 
 The contact rules are in `application.yml` under `crm.outreach.rules`, and the limits on what an

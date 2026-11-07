@@ -22,6 +22,8 @@ public class CircuitBreakerConfiguration {
     }
 
     public static CircuitBreakerRegistry registry(CircuitBreakerProperties properties) {
-        return CircuitBreakerRegistry.of(properties.config());
+        CircuitBreakerRegistry registry = CircuitBreakerRegistry.of(properties.config());
+        registry.circuitBreaker(USER_MANAGEMENT, properties.userManagementConfig());
+        return registry;
     }
 }
