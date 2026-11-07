@@ -27,11 +27,15 @@ public interface MeetingNotetakerRepository extends JpaRepository<MeetingNotetak
     List<MeetingNotetaker> findByAgentIdAndStatusInAndSentAtAfterOrderBySentAtDesc(String agentId,
         Collection<MeetingNotetaker.Status> statuses, Instant since, Limit limit);
 
-    /** Transcripts to delete: the agent took the bot out, or its meeting ended (or it was sent) before {@code cutoff}. */
+    /**
+     * Transcripts to delete: the agent took the bot out, a deletion was asked for and not yet confirmed, or its meeting
+     * ended (or it was sent) before {@code cutoff}.
+     */
     @Query("""
         select n from MeetingNotetaker n
         where n.purgedAt is null
           and (n.status = com.scrooge.crm.clientrequest.domain.notetaker.MeetingNotetaker.Status.STOPPED
+               or n.deleteRequestedAt is not null
                or coalesce(n.endedAt, n.sentAt) < :cutoff)
         order by n.sentAt""")
     List<MeetingNotetaker> findToPurge(Instant cutoff, Limit limit);

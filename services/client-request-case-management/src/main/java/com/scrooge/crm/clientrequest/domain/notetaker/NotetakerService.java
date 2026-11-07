@@ -183,7 +183,7 @@ public class NotetakerService {
             return List.of();
         }
         return notetakers.findByAgentIdAndClientIdAndStatusAndPurgedAtIsNullOrderBySentAtDesc(agentId, clientId,
-            MeetingNotetaker.Status.ENDED);
+            MeetingNotetaker.Status.ENDED).stream().filter(MeetingNotetaker::transcriptReady).toList();
     }
 
     /** What the bot heard in a meeting that has ended, for the agent to read into client memory. Nothing is kept here. */
@@ -199,7 +199,7 @@ public class NotetakerService {
      */
     public Heard heard(String agentId, UUID notetakerId) {
         MeetingNotetaker row = own(agentId, notetakerId);
-        if (row.purgedAt() != null) {
+        if (row.purgedAt() != null || row.deleteRequestedAt() != null) {
             throw new NotetakerException.NoTranscript("The notetaker's transcript has been deleted.");
         }
         if (MeetingNotetaker.Status.LIVE.contains(row.status())) {
@@ -250,7 +250,9 @@ public class NotetakerService {
                     }
                     notetakers.save(row);
                 }
-                String reason = row.status() == MeetingNotetaker.Status.STOPPED ? PURGED_AFTER_STOP : PURGED_AFTER_48_HOURS;
+                String reason = row.status() == MeetingNotetaker.Status.STOPPED ? PURGED_AFTER_STOP
+                    : row.deleteRequestedAt() != null && !row.dueBy(now.minus(KEPT_FOR)) ? PURGED_AFTER_DEBRIEF
+                    : PURGED_AFTER_48_HOURS;
                 if (purge(row, now, reason)) {
                     purged++;
                 }
@@ -288,8 +290,16 @@ public class NotetakerService {
         return purged;
     }
 
-    /** Deletes the transcript from the notetaker, then records that and audits it, by the system, in one transaction. */
+    /**
+     * Deletes the transcript from the notetaker, then records that and audits it, by the system, in one transaction. A
+     * meeting that ended stops offering its transcript first, so one the notetaker has not confirmed deleting can't be read
+     * while the sweep keeps trying.
+     */
     private boolean purge(MeetingNotetaker row, Instant now, String reason) {
+        if (row.status() == MeetingNotetaker.Status.ENDED && row.deleteRequestedAt() == null) {
+            row.deleteRequested(now);
+            notetakers.save(row);
+        }
         try {
             if (!notetaker.purge(row.botId())) {
                 return false;

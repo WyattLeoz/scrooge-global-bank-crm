@@ -381,7 +381,9 @@ class NotetakerServiceTest {
         service.release("agent-1", "evt-1");
 
         assertThat(ended.purgedAt()).isEqualTo(NOW);
-        verify(notetakers).save(ended);
+        assertThat(ended.deleteRequestedAt()).isEqualTo(NOW);
+        // Once when its deletion is asked for, once when it is deleted.
+        verify(notetakers, times(2)).save(ended);
         AuditOutbox audit = audited();
         assertThat(audit.action()).isEqualTo("CASE_CLIENT_MEMORY_NOTETAKER_TRANSCRIPT_PURGED");
         assertThat(audit.actorId()).isEqualTo("system");
@@ -393,6 +395,36 @@ class NotetakerServiceTest {
         when(notetakers.findByAgentIdAndEventId("agent-1", "evt-2")).thenReturn(Optional.of(live));
         service.release("agent-1", "evt-2");
         verify(notetaker, never()).purge("42");
+    }
+
+    @Test
+    void aDebriefDeletionTheNotetakerHasNotConfirmedHidesTheTranscriptAndTheSweepFinishesIt() {
+        MeetingNotetaker ended = row("41", BotStatus.ENDED);
+        when(notetakers.findByAgentIdAndEventId("agent-1", "evt-41")).thenReturn(Optional.of(ended));
+        when(notetakers.findByIdAndAgentId(ended.id(), "agent-1")).thenReturn(Optional.of(ended));
+        when(notetaker.purge("41")).thenReturn(false);
+
+        service.release("agent-1", "evt-41");
+
+        // Not deleted, but no longer offered: not ready, not listed on a case, not readable.
+        assertThat(ended.purgedAt()).isNull();
+        assertThat(ended.deleteRequestedAt()).isEqualTo(NOW);
+        assertThat(ended.transcriptReady()).isFalse();
+        verify(notetakers).save(ended);
+        when(notetakers.findByAgentIdAndClientIdAndStatusAndPurgedAtIsNullOrderBySentAtDesc("agent-1", "c-1", MeetingNotetaker.Status.ENDED))
+            .thenReturn(List.of(ended));
+        assertThat(service.transcripts("agent-1", "c-1")).isEmpty();
+        assertThatThrownBy(() -> service.transcript("agent-1", ended.id()))
+            .isInstanceOf(NotetakerException.NoTranscript.class).hasMessageContaining("deleted");
+        verifyNoInteractions(audits);
+
+        // The sweep takes it before its 48 hours are up, and audits why it was deleted.
+        when(notetakers.findToPurge(any(), any())).thenReturn(List.of(ended));
+        when(notetaker.purge("41")).thenReturn(true);
+        assertThat(service.purgeDue()).isEqualTo(1);
+        assertThat(ended.purgedAt()).isEqualTo(NOW);
+        assertThat(ended.deleteRequestedAt()).isEqualTo(NOW);
+        assertThat(audited().reasonCode()).isEqualTo("DEBRIEF_ANSWERED");
     }
 
     @Test

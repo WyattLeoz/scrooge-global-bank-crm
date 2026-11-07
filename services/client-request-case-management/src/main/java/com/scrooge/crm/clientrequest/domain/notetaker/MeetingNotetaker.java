@@ -80,6 +80,9 @@ public class MeetingNotetaker {
     @Column(name = "seen_at")
     private Instant seenAt;
 
+    @Column(name = "delete_requested_at")
+    private Instant deleteRequestedAt;
+
     protected MeetingNotetaker() {
     }
 
@@ -101,6 +104,7 @@ public class MeetingNotetaker {
         this.purgedAt = null;
         this.joinedAt = null;
         this.seenAt = consentConfirmedAt;
+        this.deleteRequestedAt = null;
     }
 
     /** What the notetaker says now; a bot the agent stopped stays stopped. */
@@ -127,6 +131,22 @@ public class MeetingNotetaker {
 
     void purged(Instant now) {
         purgedAt = now;
+    }
+
+    /** The transcript's deletion was asked for: from now on it is not offered, deleted or not. */
+    void deleteRequested(Instant now) {
+        if (deleteRequestedAt == null) {
+            deleteRequestedAt = now;
+        }
+    }
+
+    /** Its meeting ended, or it was sent, before {@code cutoff}: the 48 hours are up. */
+    boolean dueBy(Instant cutoff) {
+        return (endedAt != null ? endedAt : sentAt).isBefore(cutoff);
+    }
+
+    public Instant deleteRequestedAt() {
+        return deleteRequestedAt;
     }
 
     public UUID id() {
@@ -200,8 +220,8 @@ public class MeetingNotetaker {
     /** {@code LEFT}: out of the call before the meeting was due to end. {@code UNREACHED}: in the call, but not answering. */
     public enum Dropped { NO, LEFT, UNREACHED }
 
-    /** The transcript can be read: the bot has left the call on its own and it has not been deleted. */
+    /** The transcript can be read: the bot has left the call on its own and its deletion has not been asked for. */
     public boolean transcriptReady() {
-        return status == Status.ENDED && purgedAt == null;
+        return status == Status.ENDED && purgedAt == null && deleteRequestedAt == null;
     }
 }
