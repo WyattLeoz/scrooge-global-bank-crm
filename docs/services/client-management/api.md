@@ -252,7 +252,7 @@ Calls to User Management go through one Resilience4j circuit breaker, `user-mana
 the authorization check on every request, and the reads of a transfer target and of
 Root's promotion handover (`DelegatedAgentEligibilityAdapter`,
 `DelegatedPromotionIntentAdapter`). Each call keeps its own timeout
-(`CRM_USER_MANAGEMENT_TIMEOUT`, default 250 ms, at most 5 s; dev sets 250 ms), and a timeout counts as a failure.
+(`CRM_USER_MANAGEMENT_TIMEOUT`, default 250 ms, at most 5 s; dev sets 1 s), and a timeout counts as a failure.
 
 - **Opens** when half of the last 100 calls failed, judged once at least 50 were made.
   A 4xx from the delegated reads is User Management answering, so it doesn't count.

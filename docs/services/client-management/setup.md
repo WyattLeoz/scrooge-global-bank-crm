@@ -35,7 +35,7 @@ The emailed upload link is `CRM_ONBOARDING_PORTAL_URL` plus `?token=…`. With `
 
 ### Shared development dependency transport
 
-Dev sets `CRM_USER_MANAGEMENT_TIMEOUT=250ms`, matching the maximum accepted by `UserManagementProperties`. A larger value prevents Client Management from starting and causes ECS deployment rollback; address dependency latency without exceeding this configuration limit.
+Dev sets `CRM_USER_MANAGEMENT_TIMEOUT=1s`; `UserManagementProperties` accepts 1 ms to 5 s, and a value outside that stops Client Management from starting, which rolls the ECS deployment back. At 250 ms, a deployed burst of 100 Agents (7 November 2026) timed out 144 checks within two seconds and opened the breaker, while User Management answered all but two of them within 250 ms: the time went in Client Management and on the way, not in the check. Dev also gives Client Management 1 vCPU and 2 GiB (other services keep 0.5 vCPU and 1 GiB) and a database pool of 20 with 5 idle; the reader pool copies the writer's size.
 
 The `aws` profile explicitly permits `http://user-management.crm.local:8080` as the User Management
 private HTTP base URL through `crm.user-management.allowed-private-http-base-url`. This temporary

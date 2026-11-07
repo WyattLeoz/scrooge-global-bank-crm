@@ -146,7 +146,7 @@ There is no automatic full-release rollback. Container rollback does not undo mi
 
 For missing audit events, use [audit troubleshooting](../services/user-management/audit.md). For empty lake results, check setup/export tasks. For sign-in failures, check runtime configuration, onboarding and MFA.
 
-If a page shows that Client Management could not be read, search `/ecs/scrooge-crm-dev/client-management` for "User Management did not confirm the caller". Client Management gives each User Management check 250 ms and answers `503` when it runs out. User Management keeps all its database connections open on dev, because opening one takes longer than that.
+If a page shows that Client Management could not be read, search `/ecs/scrooge-crm-dev/client-management` for "User Management did not confirm the caller". Client Management gives each User Management check 1 s and answers `503` when it runs out; once half of at least 50 recent checks have failed, its breaker refuses checks outright for 5 s. User Management keeps all its database connections open on dev, because opening one takes longer than that.
 
 ## Notetaker failures
 

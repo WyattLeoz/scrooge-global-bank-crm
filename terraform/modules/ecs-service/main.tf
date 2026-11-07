@@ -44,8 +44,8 @@ resource "aws_service_discovery_service" "main" {
 
 resource "aws_ecs_task_definition" "service" {
   family                   = "${var.name_prefix}-${var.service_name}"
-  cpu                      = 512
-  memory                   = 1024
+  cpu                      = var.cpu
+  memory                   = var.memory
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
   execution_role_arn       = var.execution_role_arn

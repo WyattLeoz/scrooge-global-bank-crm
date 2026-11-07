@@ -17,6 +17,8 @@ output "configuration" {
     min_capacity  = aws_appautoscaling_target.service.min_capacity
     max_capacity  = aws_appautoscaling_target.service.max_capacity
     suspended     = aws_appautoscaling_target.service.suspended_state[0].dynamic_scaling_out_suspended
+    cpu           = aws_ecs_task_definition.service.cpu
+    memory        = aws_ecs_task_definition.service.memory
   }
 }
 

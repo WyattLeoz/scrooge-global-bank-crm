@@ -88,3 +88,15 @@ variable "requests_per_target" {
   type        = number
   default     = 600
 }
+
+variable "cpu" {
+  description = "Fargate task CPU units (512 is half a vCPU)."
+  type        = number
+  default     = 512
+}
+
+variable "memory" {
+  description = "Fargate task memory in MiB; must be a size Fargate allows for var.cpu."
+  type        = number
+  default     = 1024
+}

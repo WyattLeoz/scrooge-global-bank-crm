@@ -145,6 +145,8 @@ module "service" {
     name = name, valueFrom = "${aws_secretsmanager_secret.database["${each.key}/app"].arn}:${field}::"
   }], [for name, arn in local.extra_secrets[each.key] : { name = name, valueFrom = arn }])
   log_group_name = aws_cloudwatch_log_group.task[each.key].name
+  cpu            = try(local.service_task_size[each.key].cpu, 512)
+  memory         = try(local.service_task_size[each.key].memory, 1024)
   aws_region     = var.aws_region
   depends_on     = [aws_iam_role_policy.execution, aws_iam_role_policy_attachment.execution]
 }

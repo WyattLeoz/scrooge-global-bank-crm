@@ -21,8 +21,17 @@ mock_provider "aws" {
 run "default_disposable_environment" {
   command = plan
   assert {
-    condition     = local.service_environment["client-management"].CRM_USER_MANAGEMENT_TIMEOUT == "250ms"
-    error_message = "Client Management's User Management timeout must match the application's 250 ms maximum."
+    condition     = local.service_environment["client-management"].CRM_USER_MANAGEMENT_TIMEOUT == "1s"
+    error_message = "Client Management must give each User Management check 1 s, within the application's 5 s maximum."
+  }
+  assert {
+    condition = (
+      module.service["client-management"].configuration.cpu == "1024" &&
+      module.service["client-management"].configuration.memory == "2048" &&
+      module.service["user-management"].configuration.cpu == "512" &&
+      module.service["user-management"].configuration.memory == "1024"
+    )
+    error_message = "Client Management must run on 1 vCPU and 2 GiB; other services keep 0.5 vCPU and 1 GiB."
   }
   assert {
     condition     = local.service_environment["client-management"].CRM_ONBOARDING_PORTAL_URL == "${local.website_url}/onboard/verify" && local.website_url == "https://crm.example.com"
@@ -50,7 +59,16 @@ run "default_disposable_environment" {
     error_message = "The User Management burst experiment must render a fully warm 20-connection pool through both configuration aliases."
   }
   assert {
-    condition = alltrue([for name in ["client-management", "client-request-case-management", "engagement-outreach"] : (
+    condition = (
+      local.service_environment["client-management"].SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE == "20" &&
+      local.service_environment["client-management"].DB_POOL_MAX == "20" &&
+      local.service_environment["client-management"].SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE == "5" &&
+      local.service_environment["client-management"].DB_POOL_MIN == "5"
+    )
+    error_message = "Client Management must render a 20-connection pool with 5 idle through both configuration aliases."
+  }
+  assert {
+    condition = alltrue([for name in ["client-request-case-management", "engagement-outreach"] : (
       merge(local.common_environment, local.service_environment[name]).SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE == "5"
     )])
     error_message = "The pool experiment must not raise another service's effective database connection limit."

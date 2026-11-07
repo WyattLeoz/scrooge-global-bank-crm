@@ -178,6 +178,18 @@ locals {
   # Isolated authorization-burst experiment; retain the five-connection default elsewhere.
   user_management_db_pool_size = "20"
 
+  # Client Management under a 100-Agent burst: its writer pool, and the reader pool sized from it, ran out
+  # at five connections each. Two tasks with two pools of 20 open at most 80 of each Aurora instance's
+  # roughly 900 (4 ACU maximum); 5 stay idle so a burst does not wait to open them all.
+  client_management_db_pool = { max = "20", min = "5" }
+
+  # Fargate task size by service; the rest keep the module's 0.5 vCPU and 1 GiB. Client Management does
+  # TLS, token validation and the User Management check for every request, and half a vCPU could not do
+  # that for 50 requests arriving at once on a task.
+  service_task_size = {
+    client-management = { cpu = 1024, memory = 2048 }
+  }
+
   service_environment = {
     engagement-outreach = {
       CRM_OUTREACH_MODE                              = "integrated"
@@ -253,13 +265,20 @@ locals {
       CRM_COGNITO_ALLOWED_CLIENT_IDS = module.cognito.human_client.id
       CRM_COGNITO_OUTREACH_CLIENT_ID = module.cognito.machine_client_ids["outreach-service"]
       CRM_USER_MANAGEMENT_BASE_URL   = "http://user-management.crm.local:8080"
-      # UserManagementProperties rejects timeouts above 250 ms at startup.
-      CRM_USER_MANAGEMENT_TIMEOUT   = "250ms"
-      CRM_LEGAL_ENTITY_ID           = var.legal_entity_id
-      CRM_USER_MANAGEMENT_CLIENT_ID = module.cognito.machine_client_ids["client-service"]
-      CRM_COGNITO_TOKEN_URI         = local.token_endpoint
-      CRM_EMAIL_DISPATCHER_ENABLED  = "false"
-      CRM_SES_REGION                = var.aws_region
+      # Up to 5 s is accepted (UserManagementProperties). At 250 ms a 100-Agent burst timed out 144
+      # checks within two seconds, which opened the breaker and refused 1,011 more; User Management
+      # itself answered all but two within 250 ms, so the time went before the check reached it.
+      CRM_USER_MANAGEMENT_TIMEOUT = "1s"
+      # Both aliases, as for User Management: the shared SPRING_DATASOURCE_HIKARI_* values otherwise win.
+      DB_POOL_MAX                                = local.client_management_db_pool.max
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE = local.client_management_db_pool.max
+      DB_POOL_MIN                                = local.client_management_db_pool.min
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE      = local.client_management_db_pool.min
+      CRM_LEGAL_ENTITY_ID                        = var.legal_entity_id
+      CRM_USER_MANAGEMENT_CLIENT_ID              = module.cognito.machine_client_ids["client-service"]
+      CRM_COGNITO_TOKEN_URI                      = local.token_endpoint
+      CRM_EMAIL_DISPATCHER_ENABLED               = "false"
+      CRM_SES_REGION                             = var.aws_region
       # The service defaults to the bare names of the former Account service; dev tokens carry the
       # client-management resource server's scopes, as the frontend's hosted sign-in requests them.
       CRM_COGNITO_SCOPE_ACCOUNTS_READ   = "client-management/accounts.read"
