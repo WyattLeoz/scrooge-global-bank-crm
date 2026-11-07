@@ -1,8 +1,8 @@
 # Solution view
 
 The AWS architecture of the CRM as it is built on `main`: one overview (D0), two shared flows every feature
-uses (S0a and S0b), the resilience, security and delivery views (D7 to D9), and D10, which shows one
-availability requirement with no single point of failure. Each brief feature has its own
+uses (S0a and S0b), the delivery, resilience and security views (D7 to D10), with D9 showing one
+availability requirement with no single point of failure and D11 the UC-03 read bottlenecks. Each brief feature has its own
 page with an AWS view and sequence diagrams:
 
 | Feature | AWS view | Main sequence diagram |
@@ -172,9 +172,20 @@ Publishers:
 
 The audit-ingestion Lambda accepts the outcomes `SUCCEEDED`, `DENIED`, `FAILED` and `PARTIALLY_SUCCESSFUL` (a partly kept import run), an optional `origin` on case actions (`AI_PROPOSED`, `AI_MODEL`, `STANDARD_REPLY`) and an optional `details` map of codes and numbers on lake actions. Each optional field is in the record's digest only when present, so older records keep their digests.
 
-## D7: resilience
+## D7: delivery pipeline
 
-![D7 resilience: what happens when a task, a zone, the database writer, the cache primary, the data or the region fails](diagrams/d7-resilience.png)
+![D7 delivery: the CI jobs on a pull request and the Build and Deploy jobs on main](diagrams/d7-delivery-pipeline.png)
+
+A pull request runs `ci.yml`; `ci-gate` is the one required check. It includes Semgrep (`sast`, which blocks on
+ERROR findings) and Checkov (`iac-scan`, which reports only until its first findings are triaged). A passive
+OWASP ZAP baseline of the dev website is a separate workflow, `zap-baseline.yml`, started by hand. Merging to `main` runs `cd.yml`, which
+builds what changed, records the release and deploys it to dev when dev is running, with the
+`AWS_TERRAFORM_ROLE` assumed through GitHub's OIDC provider. That role is created outside Terraform
+([cloud setup](../cloud/setup.md)).
+
+## D8: resilience
+
+![D8 resilience: what happens when a task, a zone, the database writer, the cache primary, the data or the region fails](diagrams/d8-resilience.png)
 
 Each service runs at least two tasks, spread over two Availability Zones, behind an internal ALB that checks
 their health. Aurora has a writer in one zone and one or two readers in the other; it promotes a reader if the
@@ -185,11 +196,11 @@ region. Losing the region cannot be recovered in this account: the course organi
 policy allows only ap-southeast-1, so no backup is copied anywhere else
 ([disaster recovery](../cloud/disaster-recovery.md)).
 
-## D10: Smart Case Desk intake with no single point of failure
+## D9: Smart Case Desk intake with no single point of failure
 
-![D10 UC-04: a client email becomes a case with no single point of failure](diagrams/d10-uc04-no-single-point-of-failure.png)
+![D9 UC-04: a client email becomes a case with no single point of failure](diagrams/d9-uc04-no-single-point-of-failure.png)
 
-D10 follows one availability requirement end to end: every client email becomes a case within 300 seconds,
+D9 follows one availability requirement end to end: every client email becomes a case within 300 seconds,
 with or without Bedrock. Each step has a second path. Case service tasks run in both zones and any of them can
 take any email; the case-intake queue gives an email to another task if one dies, and moves it to the
 dead-letter queue with an alarm after 5 tries. Bedrock is the one dependency without a copy, so the task sorts
@@ -197,25 +208,75 @@ the email with keyword rules when Bedrock fails or its breaker is open, and flag
 confirm ([classification](../services/client-request-case-management/README.md#classification)). Gmail is
 Google's service; while it is down, emails wait in the mailbox for the next sync.
 
-## D8: security layers
+## D10: security layers, UC-01 in depth
 
-![D8 security: the layers a request passes, with the security groups](diagrams/d8-security-layers.png)
+![D10 security: the layers a request passes, with the security groups](diagrams/d10-security-layers.png)
 
 A request passes WAF and CloudFront, reaches the internal ALB only through CloudFront's VPC origin, and reaches a
 task only from the ALB's security group. The task checks the Cognito token and asks User Management whether the
 user may act now (S0a). Aurora and Valkey accept connections only from the application security group. The
-red dashed frames are the security groups, each named in the table below.
+red dashed frames are the security groups, each named in the table below. Layer 5 is UC-01: disabling a user ends their CRM sessions, so their next request is refused with 401 although
+their token has not expired (target 5 s; 10 trials averaged 0.75 s, slowest 2.6 s).
 
-## D9: delivery pipeline
+## D11: UC-03 transaction reads, bottlenecks found and removed
 
-![D9 delivery: the CI jobs on a pull request and the Build and Deploy jobs on main](diagrams/d9-delivery-pipeline.png)
+UC-03 asks that an Agent's transaction page answers within 2 s for 95% of requests while bank files are being
+imported. The sequence follows one read and marks where each bottleneck sits. **B1** and **B2** were found in the
+design and removed. **B3** was found by the 1 s ramp load test and is not yet removed.
 
-A pull request runs `ci.yml`; `ci-gate` is the one required check. It includes Semgrep (`sast`, which blocks on
-ERROR findings) and Checkov (`iac-scan`, which reports only until its first findings are triaged). A passive
-OWASP ZAP baseline of the dev website is a separate workflow, `zap-baseline.yml`, started by hand. Merging to `main` runs `cd.yml`, which
-builds what changed, records the release and deploys it to dev when dev is running, with the
-`AWS_TERRAFORM_ROLE` assumed through GitHub's OIDC provider. That role is created outside Terraform
-([cloud setup](../cloud/setup.md)).
+- **B1, import writes against reads.** An import commits 500 rows per transaction on the Aurora writer. Reads go to
+  the reader endpoint instead, so they never wait behind import locks or compete for the writer.
+- **B2, the same page read again.** A page is cached in Valkey for 60 s under a key of entity, client, filter, sort
+  and page. Each import run bumps the cache generation, so a page is never older than the last import. If Valkey
+  fails or takes over 200 ms, the service skips it for 30 s and reads Aurora: slower, but still correct.
+- **B3, the live authorization check under a burst.** With 105 users starting in 1 s, the first check for each new
+  sign-in locks that user's row in User Management. Checks queued past the 250 ms timeout, the circuit breaker
+  opened for 30 s, and 73% of requests got 503 (fail closed). More tasks and a larger database did not help,
+  because the wait is the lock, not capacity. At the agreed ramp, 100 agents averaged 0.68 s, with 95% within 1 s.
+
+```mermaid
+%% id: d11-uc03-read-bottlenecks
+sequenceDiagram
+  autonumber
+  actor Agent as Agent browser
+  participant CM as Client Management
+  participant UM as User Management
+  participant VK as Valkey page cache
+  participant RD as Aurora reader
+  participant WR as Aurora writer
+  participant Imp as Bank-file import
+  Agent->>CM: GET /api/v1/clients/{id}/transactions (S0a token check)
+  CM->>UM: authorization check, 250 ms timeout
+  Note over CM,UM: B3 identified, not yet removed:<br>a 1 s burst of new sign-ins<br>queues on a row lock, checks pass 250 ms,<br>the breaker opens 30 s, requests get 503
+  UM-->>CM: granted
+  CM->>VK: get page by key
+  alt cached
+    VK-->>CM: page, under 60 s old
+  else missing, or Valkey down (skipped 30 s)
+    CM->>RD: read page
+    Note over RD,WR: B1 removed: reads use<br>the reader endpoint, never<br>the writer the import uses
+    RD-->>CM: rows
+    CM->>VK: put page, expires in 60 s
+  end
+  CM-->>Agent: 200 page
+  Imp->>WR: commit 500 rows per chunk
+  WR-->>RD: replication
+  Imp->>VK: new cache generation after the run
+  Note over VK,RD: B2 removed: repeat reads<br>come from the cache, and no page<br>outlives the import that changed it
+```
+
+| Step | What happens | Code |
+|---|---|---|
+| 1 | The Agent's page asks for one page of a client's transactions. | `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/api/TransactionController.java#listClientTransactions` · `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/domain/transaction/TransactionQueryService.java#listClientTransactions` |
+| 2–3 | Every read asks User Management first, with a 250 ms timeout and a circuit breaker. The first check for a sign-in takes a row lock. | `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/infrastructure/usermanagement/UserManagementAuthorizationAdapter.java#check` · `services/user-management/src/main/java/com/scrooge/crm/usermanagement/domain/authorization/AuthorizationCheckService.java#check` · `services/client-management/src/main/resources/application.yml` |
+| 4–5 | The service looks for the page in Valkey. | `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/domain/transaction/TransactionQueryService.java#cachedPage` · `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/infrastructure/cache/ValkeyTransactionPageCache.java#get` |
+| 6–7 | On a miss it reads the Aurora reader endpoint. | `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/infrastructure/database/ReaderDataSourceConfig.java#read` · `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/infrastructure/database/ReaderRoutingDataSource.java#determineCurrentLookupKey` |
+| 8–9 | The page is stored for 60 s and returned. | `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/infrastructure/cache/ValkeyTransactionPageCache.java#put` |
+| 10–12 | The import writes in chunks on the writer, then starts a new cache generation. | `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/infrastructure/bankfiles/BankFileImportService.java#importFiles` · `services/client-management/src/main/java/com/scrooge/crm/clientmanagement/infrastructure/cache/ValkeyTransactionPageCache.java#invalidateAll` |
+
+Options for B3, none built yet: open the CRM session once at sign-in rather than on the first API call, so
+reads never take the lock; or let a check that finds the session already open skip the lock.
+User Management's warm pool was raised to 20 tasks for the burst trial (#225), which shortens cold starts but not the lock wait.
 
 ## Elements and their Terraform
 
@@ -304,12 +365,12 @@ The detail views add these, also checked against Terraform:
 
 | Element | Terraform | View |
 |---|---|---|
-| ALB security group | `modules/internal-alb/aws_security_group.ingress` · `modules/internal-alb/aws_vpc_security_group_ingress_rule.cloudfront` | D8 |
-| Application security group | `environments/dev/aws_security_group.application` · `environments/dev/aws_vpc_security_group_ingress_rule.load_balancer_tls` | D8 |
-| Database security group | `modules/aurora/aws_security_group.database` · `modules/aurora/aws_vpc_security_group_ingress_rule.database` | D8 |
-| Cache security group | `modules/valkey/aws_security_group.cache` · `modules/valkey/aws_vpc_security_group_ingress_rule.cache` | D8 |
+| ALB security group | `modules/internal-alb/aws_security_group.ingress` · `modules/internal-alb/aws_vpc_security_group_ingress_rule.cloudfront` | D10 |
+| Application security group | `environments/dev/aws_security_group.application` · `environments/dev/aws_vpc_security_group_ingress_rule.load_balancer_tls` | D10 |
+| Database security group | `modules/aurora/aws_security_group.database` · `modules/aurora/aws_vpc_security_group_ingress_rule.database` | D10 |
+| Cache security group | `modules/valkey/aws_security_group.cache` · `modules/valkey/aws_vpc_security_group_ingress_rule.cache` | D10 |
 | Lake export schedule | `environments/dev/aws_scheduler_schedule.lake_export` | D6 |
-| S3 frontend artifacts | `foundation/aws_s3_bucket.frontend_artifacts` | D9 |
+| S3 frontend artifacts | `foundation/aws_s3_bucket.frontend_artifacts` | D7 |
 
 ## Dev compared with production
 
@@ -348,5 +409,5 @@ The drawings are generated; edit the model, not the `.drawio` files.
   them to [diagrams/sequences/](diagrams/sequences/) (needs Node.js for mermaid-cli).
 - `python3 -m unittest discover -s scripts/diagrams/tests` runs in CI. It fails when an element names
   Terraform that does not exist, a view's numbers stop matching its sequence diagram, a cited file or symbol
-  disappears, D9's jobs differ from the workflows, a committed `.drawio` is stale, or a relative link or image in
+  disappears, D7's jobs differ from the workflows, a committed `.drawio` is stale, or a relative link or image in
   these pages is broken.

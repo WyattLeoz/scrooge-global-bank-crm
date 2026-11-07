@@ -1,4 +1,4 @@
-"""D1–D9: each detail view names real resources, keeps D0's switches, and its numbers match its sequence diagram."""
+"""D1–D10: each detail view names real resources, keeps D0's switches, and its numbers match its sequence diagram."""
 import re
 import sys
 import unittest
@@ -127,7 +127,7 @@ class ViewsTest(unittest.TestCase):
             section = text[text.index("\njobs:\n"):]
             return set(re.findall(r"^  ([a-z0-9-]+):\s*$", section, flags=re.M))
 
-        canvas = system_views.d9()
+        canvas = system_views.d7()
         boxes = {item.id for item in canvas.items if isinstance(item, Group) and item.kind == "job"}
         ci = {item.id for item in canvas.items if isinstance(item, Group) and item.kind == "job"
               and item.tf == (solution_model.CI,)}
@@ -135,7 +135,7 @@ class ViewsTest(unittest.TestCase):
         self.assertEqual(boxes - ci, jobs("cd.yml"))
 
     def test_resilience_view_shows_one_region(self):
-        labels = " ".join(item.label for item in today(system_views.d7()).items)
+        labels = " ".join(item.label for item in today(system_views.d8()).items)
         self.assertNotIn("ap-southeast-2", labels)
         self.assertIn("Not recoverable in this account", labels)
 

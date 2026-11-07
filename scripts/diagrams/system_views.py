@@ -1,8 +1,8 @@
-"""D7–D10: resilience, security layers, the delivery pipeline and UC-04 without a single point of failure,
+"""D7–D10: the delivery pipeline, resilience, UC-04 without a single point of failure and the UC-01 security layers,
 drawn from Terraform and the workflows.
 
-D7 shows one region only: the course account's service control policy allows no other, so AWS Backup keeps its
-recovery points in ap-southeast-1 and nothing is copied out. D9's job boxes carry the job ids of
+D8 shows one region only: the course account's service control policy allows no other, so AWS Backup keeps its
+recovery points in ap-southeast-1 and nothing is copied out. D7's job boxes carry the job ids of
 .github/workflows/ci.yml and cd.yml; a test checks they match the workflows.
 """
 from __future__ import annotations
@@ -34,8 +34,8 @@ def _panel_list(c: Canvas, id: str, title: str, x, y, w, items: list[str], foote
     return y + height
 
 
-def d7() -> Canvas:
-    c = Canvas("d7-resilience", "D7 · Resilience: what happens when a part fails",
+def d8() -> Canvas:
+    c = Canvas("d8-resilience", "D8 · Resilience: what happens when a part fails",
                "Today's system on <b>main</b>, one region, two Availability Zones. Numbers match the list.",
                1500, 980)
     c.use("cloudfront", 496, 76, None, label="<b>CloudFront + WAF</b> · global edge", at="right")
@@ -96,9 +96,10 @@ def d7() -> Canvas:
     return c
 
 
-def d8() -> Canvas:
-    c = Canvas("d8-security-layers", "D8 · Security: the layers a request passes",
-               "Today's system on <b>main</b>. Red dashed frames are security groups; numbers match the list.",
+def d10() -> Canvas:
+    c = Canvas("d10-security-layers", "D10 · UC-01 in depth: the security layers a request passes",
+               "Today's system on <b>main</b>. Layer 5 is where UC-01 refuses a disabled user. "
+               "Red dashed frames are security groups; numbers match the list.",
                1500, 940)
     c.use("browser", 20, 300, None, label="Staff browser", at="top")
     c.frame("cloud", "AWS Cloud · ap-southeast-1", "aws_cloud", 150, 70, 870, 860, external="frame")
@@ -158,14 +159,18 @@ def d8() -> Canvas:
         "origin-facing addresses, on port 80, through the VPC origin.",
         "<b>ALB to tasks over HTTPS.</b> Each task makes its certificate when it starts; the application "
         "group admits the ALB and its own members only.",
-        "<b>Every request is checked.</b> The service verifies the Cognito token, then asks User "
-        "Management whether this user may do this now (S0a). Service-to-service calls use Cloud Map on 8080.",
+        "<b>Every request is checked (UC-01).</b> The service verifies the Cognito token, then asks User "
+        "Management whether this user may do this now (S0a). Disabling a user ends their CRM sessions, so "
+        "their next request gets 401 even though their token has not expired. If User Management cannot "
+        "answer, the request is refused (503). Service-to-service calls use Cloud Map on 8080.",
         "<b>Data.</b> Aurora and Valkey admit only the application group, use TLS and are encrypted with "
         "the KMS key. The CRM services verify Aurora's certificate; Vexa's third-party image does not. "
         "Database logins live in Secrets Manager.",
         "<b>Detect and record.</b> GuardDuty and CloudTrail watch the account. The audit Lambda may only add "
         "new records: no update or delete permission.",
-    ], footer="Inside the VPC, CloudFront to the ALB and Cloud Map calls between services are plain HTTP.")
+    ], footer="<b>UC-01 target:</b> a disabled user is refused within 5 s. <b>Verified:</b> 10 trials, "
+              "0.75 s average, 2.6 s slowest.<br>"
+              "Inside the VPC, CloudFront to the ALB and Cloud Map calls between services are plain HTTP.")
     return c
 
 
@@ -188,8 +193,8 @@ JOBS_CI_ALWAYS = [
 ]
 
 
-def d9() -> Canvas:
-    c = Canvas("d9-delivery-pipeline", "D9 · Delivery: from pull request to the dev environment",
+def d7() -> Canvas:
+    c = Canvas("d7-delivery-pipeline", "D7 · Delivery: from pull request to the dev environment",
                "Job names are the ids in .github/workflows/ci.yml and cd.yml on <b>main</b>.", 1500, 960)
     c.frame("pr_lane", "Pull request · ci.yml", "panel", 20, 70, 1460, 480, style_extra="fontSize=15;align=left;spacingLeft=10;")
     c.use("repo", 40, 290, "pr_lane", label="pull request", at="bottom")
@@ -246,10 +251,10 @@ def d9() -> Canvas:
     return c
 
 
-def d10() -> Canvas:
-    c = Canvas("d10-uc04-no-single-point-of-failure",
-               "D10 · UC-04: a client email becomes a case with no single point of failure",
-               "Today's system on <b>main</b>. Every step has a second path; numbers match the list.", 1500, 900)
+def d9() -> Canvas:
+    c = Canvas("d9-uc04-no-single-point-of-failure",
+               "D9 · UC-04: a client email becomes a case with no single point of failure",
+               "Today's system on <b>main</b>. Every step has a second path; numbers follow an email in order and match the list.", 1500, 900)
     c.use("browser", 40, 96, None, label="Agent · CRM web app")
     c.use("cloudfront", 600, 96, None, label="<b>CloudFront + WAF</b> · global edge", at="right")
     c.frame("google", "Google", "external", 20, 560, 180, 150, external="Google APIs")
@@ -289,7 +294,7 @@ def d10() -> Canvas:
     c.edge("case_a", "aurora_writer", "save the case", kind="db", exit=(0.5, 1), entry=(0.5, 0), label_pos=0.75)
     c.edge("aurora_writer", "aurora_reader", "replication", kind="replication", exit=(1, 0.5), entry=(0, 0.5))
     for number, (x, y, parent) in enumerate([(654, 70, None), (476, 360, "az_a"), (948, 350, "intake_switch"),
-                                             (944, 520, "region"), (160, 566, "google"), (476, 690, "az_a")], 1):
+                                             (160, 566, "google"), (944, 520, "region"), (476, 690, "az_a")], 1):
         c.items.append(Badge(id=f"badge{number}", label=str(number), x=x, y=y, parent=parent))
 
     bottom = _panel_list(c, "path", "Why no single failure stops a case", 1050, 70, 430, [
@@ -300,10 +305,10 @@ def d10() -> Canvas:
         "<b>Intake queue.</b> Each email is one SQS message, stored across zones. If a task dies mid-email, the "
         "message reappears for another task; after 5 failed tries it moves to the dead-letter queue and raises "
         "an alarm, so no email is lost silently.",
+        "<b>Gmail.</b> The task reads the email over the NAT gateway in its own zone.",
         "<b>Bedrock, the would-be single point of failure.</b> Reached through an endpoint interface in each "
         "zone. If it still fails, keyword rules in the task sort the email and the case is flagged for the "
         "Agent. Demonstrated with model access denied: both test emails became cases in 190 and 210 s.",
-        "<b>Gmail</b> is read over the NAT gateway in the task's own zone.",
         "<b>Aurora.</b> The writer saves the case; if it fails, Aurora promotes the reader in the other zone "
         "and the services reconnect through the same endpoint.",
     ], footer="<b>UC-04 target:</b> every client email becomes a case within 300 s, with or without Bedrock.<br>"
