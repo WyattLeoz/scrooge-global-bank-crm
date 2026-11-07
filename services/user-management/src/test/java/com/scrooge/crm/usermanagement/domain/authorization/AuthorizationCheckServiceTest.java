@@ -371,5 +371,54 @@ class AuthorizationCheckServiceTest {
             assertThat(decision.denialReason()).isEqualTo(DenialReason.SESSION_EXPIRED_ABSOLUTE);
             verifyNoInteractions(lifecycle);
         }
+
+        @Test
+        void theTraceSaysThisCheckEstablishedTheSession() {
+            owner(activeUser());
+            when(sessions.findAuthorizationSnapshot(IDENTITY.originJti()))
+                    .thenReturn(Optional.empty(), Optional.of(valid()));
+            AuthorizationCheckTrace trace = new AuthorizationCheckTrace();
+
+            service.check(IDENTITY, SessionActivity.none(), CORRELATION, trace);
+
+            assertThat(trace.path()).isEqualTo(AuthorizationCheckTrace.Path.ESTABLISHED);
+            assertThat(trace.bodyNanos()).isPositive().isGreaterThanOrEqualTo(trace.firstReadNanos());
+        }
+
+        @Test
+        void theTraceSaysAConcurrentRequestEstablishedTheSession() {
+            owner(activeUser());
+            when(sessions.existsByOriginJti(IDENTITY.originJti())).thenReturn(true);
+            when(sessions.findAuthorizationSnapshot(IDENTITY.originJti()))
+                    .thenReturn(Optional.empty(), Optional.of(valid()));
+            AuthorizationCheckTrace trace = new AuthorizationCheckTrace();
+
+            service.check(IDENTITY, SessionActivity.none(), CORRELATION, trace);
+
+            assertThat(trace.path()).isEqualTo(AuthorizationCheckTrace.Path.JOINED);
+            assertThat(trace.establishNanos()).isZero();
+        }
+
+        @Test
+        void theTraceSaysNoSessionWasCreatedForARefusal() {
+            when(users.findByCognitoSubForUpdate(IDENTITY.subject())).thenReturn(Optional.empty());
+            AuthorizationCheckTrace trace = new AuthorizationCheckTrace();
+
+            service.check(IDENTITY, SessionActivity.none(), CORRELATION, trace);
+
+            assertThat(trace.path()).isEqualTo(AuthorizationCheckTrace.Path.REFUSED);
+        }
+    }
+
+    @Test
+    void theTraceSaysAnExistingSessionTookTheCheapPath() {
+        when(sessions.findAuthorizationSnapshot(IDENTITY.originJti())).thenReturn(Optional.of(valid()));
+        AuthorizationCheckTrace trace = new AuthorizationCheckTrace();
+
+        service.check(IDENTITY, SessionActivity.none(), CORRELATION, trace);
+
+        assertThat(trace.path()).isEqualTo(AuthorizationCheckTrace.Path.EXISTING);
+        assertThat(trace.lockWaitNanos()).isZero();
+        verifyNoInteractions(users);
     }
 }

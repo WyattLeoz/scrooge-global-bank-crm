@@ -95,6 +95,17 @@ crm:
     inactivity-timeout: 30m
     absolute-timeout: 8h
 
+  authorization-check:
+    # Log where the time went for each internal check at least this slow. Callers give a check
+    # 250 ms, so 100 ms flags the ones near the edge. 0ms logs every check.
+    slow-log-threshold: ${CRM_AUTHORIZATION_CHECK_SLOW_LOG_THRESHOLD:100ms}
+    # Run the check's code before the port opens, so the first burst does not meet a cold JVM
+    # (AuthorizationCheckWarmUp). Writes nothing; stops at whichever limit comes first.
+    warm-up:
+      enabled: ${CRM_AUTHORIZATION_CHECK_WARM_UP:true}
+      iterations: 3000
+      limit: 30s
+
   credential-transition-reconciliation:
     # A private maintenance command may only replace a transition whose synchronous
     # provider call has remained uncertain past this safety window.

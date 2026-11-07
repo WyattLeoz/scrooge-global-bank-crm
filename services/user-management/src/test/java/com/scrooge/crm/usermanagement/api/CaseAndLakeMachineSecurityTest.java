@@ -82,7 +82,7 @@ class CaseAndLakeMachineSecurityTest {
 
     @Test
     void caseAndLakeMachinesMayAskForAnAuthorizationCheck() throws Exception {
-        when(users.check(any(), any(), any())).thenReturn(
+        when(users.check(any(), any(), any(), any())).thenReturn(
                 AuthorizationDecision.granted(UUID.randomUUID(), Role.AGENT, AccountStatus.ACTIVE));
 
         assertThat(check(token("case-machine", CHECK))).hasStatus(HttpStatus.OK)

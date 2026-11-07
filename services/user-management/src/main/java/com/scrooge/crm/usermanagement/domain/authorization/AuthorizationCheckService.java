@@ -69,27 +69,45 @@ public class AuthorizationCheckService {
      */
     @Transactional
     public AuthorizationDecision check(SessionIdentity token, SessionActivity activity, CorrelationId correlationId) {
+        return check(token, activity, correlationId, new AuthorizationCheckTrace());
+    }
+
+    /**
+     * {@link #check(SessionIdentity, SessionActivity, CorrelationId)}, also recording into
+     * {@code trace} where the check spent its time.
+     */
+    @Transactional
+    public AuthorizationDecision check(
+            SessionIdentity token, SessionActivity activity, CorrelationId correlationId, AuthorizationCheckTrace trace) {
         Objects.requireNonNull(token, "token must not be null");
         Objects.requireNonNull(activity, "activity must not be null");
         Objects.requireNonNull(correlationId, "correlationId must not be null");
+        Objects.requireNonNull(trace, "trace must not be null");
 
-        // Microseconds, as TIMESTAMPTZ stores them, so a stored auth_time compares equal to the
-        // token's and a database cutoff agrees with the in-memory verdict.
-        SessionIdentity identity = new SessionIdentity(
-                token.subject(), token.originJti(), token.authenticatedAt().truncatedTo(ChronoUnit.MICROS));
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        long started = System.nanoTime();
+        try {
+            // Microseconds, as TIMESTAMPTZ stores them, so a stored auth_time compares equal to the
+            // token's and a database cutoff agrees with the in-memory verdict.
+            SessionIdentity identity = new SessionIdentity(
+                    token.subject(), token.originJti(), token.authenticatedAt().truncatedTo(ChronoUnit.MICROS));
+            Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
 
-        Optional<AuthorizationSnapshot> snapshot = sessions.findAuthorizationSnapshot(identity.originJti());
-        if (snapshot.isEmpty()) {
-            Optional<AuthorizationDecision> refusal = establishSession(identity, correlationId, now);
-            if (refusal.isPresent()) {
-                return refusal.get();
+            Optional<AuthorizationSnapshot> snapshot = sessions.findAuthorizationSnapshot(identity.originJti());
+            trace.firstRead(System.nanoTime() - started);
+            if (snapshot.isEmpty()) {
+                Optional<AuthorizationDecision> refusal = establishSession(identity, correlationId, now, trace);
+                if (refusal.isPresent()) {
+                    trace.path(AuthorizationCheckTrace.Path.REFUSED);
+                    return refusal.get();
+                }
+                snapshot = sessions.findAuthorizationSnapshot(identity.originJti());
             }
-            snapshot = sessions.findAuthorizationSnapshot(identity.originJti());
+            return snapshot
+                    .map(found -> evaluate(found, identity, activity, now))
+                    .orElseGet(() -> AuthorizationDecision.denied(DenialReason.SESSION_UNKNOWN));
+        } finally {
+            trace.body(System.nanoTime() - started);
         }
-        return snapshot
-                .map(found -> evaluate(found, identity, activity, now))
-                .orElseGet(() -> AuthorizationDecision.denied(DenialReason.SESSION_UNKNOWN));
     }
 
     /**
@@ -102,15 +120,18 @@ public class AuthorizationCheckService {
      *         concurrent first request did while this one waited for the user lock
      */
     private Optional<AuthorizationDecision> establishSession(
-            SessionIdentity identity, CorrelationId correlationId, Instant now) {
+            SessionIdentity identity, CorrelationId correlationId, Instant now, AuthorizationCheckTrace trace) {
 
+        long locking = System.nanoTime();
         Optional<CrmUser> owner = users.findByCognitoSubForUpdate(identity.subject());
+        trace.lockWait(System.nanoTime() - locking);
         if (owner.isEmpty()) {
             return Optional.of(AuthorizationDecision.denied(DenialReason.ACCOUNT_UNKNOWN));
         }
         // Re-read under the lock: a concurrent first request may have committed this family's
         // session while this one waited. Creating another would hit the unique index instead.
         if (sessions.existsByOriginJti(identity.originJti())) {
+            trace.path(AuthorizationCheckTrace.Path.JOINED);
             return Optional.empty();
         }
 
@@ -135,7 +156,10 @@ public class AuthorizationCheckService {
             return Optional.of(AuthorizationDecision.deniedBySession(validity));
         }
 
+        long establishing = System.nanoTime();
         sessionLifecycle.establish(user, identity, correlationId);
+        trace.establish(System.nanoTime() - establishing);
+        trace.path(AuthorizationCheckTrace.Path.ESTABLISHED);
         return Optional.empty();
     }
 

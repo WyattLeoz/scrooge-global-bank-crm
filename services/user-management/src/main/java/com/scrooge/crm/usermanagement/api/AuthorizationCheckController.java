@@ -3,12 +3,14 @@ package com.scrooge.crm.usermanagement.api;
 import com.scrooge.crm.usermanagement.api.dto.AuthorizationCheckRequest;
 import com.scrooge.crm.usermanagement.api.dto.AuthorizationCheckResponse;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckService;
+import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationCheckTrace;
 import com.scrooge.crm.usermanagement.domain.authorization.AuthorizationDecision;
 import com.scrooge.crm.usermanagement.domain.CorrelationId;
 import com.scrooge.crm.usermanagement.domain.session.SessionActivity;
 import com.scrooge.crm.usermanagement.domain.session.SessionIdentity;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Metrics;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.time.Clock;
 import org.springframework.http.MediaType;
@@ -48,14 +50,26 @@ public class AuthorizationCheckController {
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    public AuthorizationCheckResponse check(@Valid @RequestBody AuthorizationCheckRequest request) {
+    public AuthorizationCheckResponse check(
+            @Valid @RequestBody AuthorizationCheckRequest request, HttpServletRequest servletRequest) {
         SessionActivity activity = new SessionActivity(request.activityEligible(), request.userInitiated());
-        AuthorizationDecision decision = metrics.record(activity, () -> authorizationChecks.check(
-                new SessionIdentity(request.subject(), request.originJti(), request.authTime()),
-                activity,
-                // Server-minted per request, never read from a caller header. It ties a login this
-                // check establishes to the protected request that caused it.
-                CorrelationId.fresh()));
+        // Left on the request for the slow-check log, which reads it once the response is written.
+        AuthorizationCheckTrace trace = new AuthorizationCheckTrace();
+        servletRequest.setAttribute(AuthorizationCheckTrace.REQUEST_ATTRIBUTE, trace);
+        AuthorizationDecision decision = metrics.record(activity, () -> {
+            long started = System.nanoTime();
+            try {
+                return authorizationChecks.check(
+                        new SessionIdentity(request.subject(), request.originJti(), request.authTime()),
+                        activity,
+                        // Server-minted per request, never read from a caller header. It ties a login
+                        // this check establishes to the protected request that caused it.
+                        CorrelationId.fresh(),
+                        trace);
+            } finally {
+                trace.call(System.nanoTime() - started);
+            }
+        });
         return AuthorizationCheckResponse.from(decision, clock.instant());
     }
 }
