@@ -19,7 +19,9 @@ clients or record a conversation.
 | 3 | Open Smart Case Desk | Open a case, read its checklist, document checks and client context, and draft a reply | Helps keep a client's request from being lost between staff |
 | 4 | Open Follow-ups and pick a client | See every reason to get back to them, and their pinned facts | Helps you choose a useful next action instead of repeating contact |
 | 5 | Record how you reached them and how it went | The client leaves the board, or stays with no answer, and the contact shows in the Contact history tab on their client page, where **Record a contact** also records one with no follow-up due | Gives the next Agent an accurate record of the conversation |
-| 6 | Use **Debrief** after a conversation | Say or type what the client shared, then keep the suggestions you want | Brings birthdays, plans and promises back at the right time |
+| 6 | Use **Debrief** (or press ⌥D) after a conversation | Say or type what the client shared, then keep the suggestions you want | Brings birthdays, plans and promises back at the right time |
+
+Press ⌘K to search for any action or page, and `?` to see every keyboard shortcut.
 
 Use synthetic records when learning. On dev, Gmail intake needs `enable_case_gmail` and Ask the Lake
 needs `enable_lake`; a page that says it is not configured is not evidence that you used the product

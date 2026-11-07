@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import {
@@ -38,6 +38,7 @@ import { formatAmount, formatDate, formatDateTime, shortId } from '@/lib/format'
 import { TransactionPanel } from '@/pages/transactions/TransactionPanel';
 import { NotesPanel, PinnedFacts, useClientNotes } from './ClientNotes';
 import { ClientMemoryDialog } from '@/components/memory/ClientMemoryDialog';
+import { DEBRIEF_EVENT } from '@/lib/shortcuts';
 import { NextMeetingBrief } from '@/components/memory/MeetingBrief';
 import { genderLabel } from './shared';
 import { documentChecks } from '@/lib/onboardingChecks';
@@ -73,6 +74,13 @@ export function ClientDetailPage() {
   const [tab, setTab] = useState<Tab>(linked ?? 'accounts');
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
+  // ⌥D and the command palette's Debrief open Add to memory for this client.
+  useEffect(() => {
+    if (!canWrite) return;
+    const open = () => setMemoryOpen(true);
+    window.addEventListener(DEBRIEF_EVENT, open);
+    return () => window.removeEventListener(DEBRIEF_EVENT, open);
+  }, [canWrite]);
   const queryClient = useQueryClient();
   const toast = useToast();
 

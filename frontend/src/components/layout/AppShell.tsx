@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarDays,
@@ -21,6 +21,11 @@ import {
   ListChecks,
   DatabaseZap,
   Import,
+  Keyboard,
+  Search,
+  Mic,
+  Brain,
+  SquarePen,
 } from 'lucide-react';
 import { API_MODE } from '@/api/http';
 import { clientManagement } from '@/api/clientManagement';
@@ -31,8 +36,12 @@ import { IconSwap } from '@/components/ui/Button';
 import { Monogram } from '@/components/ui/misc';
 import { useSpinToRest } from '@/components/ui/useSpinToRest';
 import { TopBar, TopBarTargets } from './TopBarSlot';
-import { type NavItem, railOnly, SidebarNav } from './SidebarNav';
-import { DebriefButton } from '@/components/memory/DebriefButton';
+import { type NavGroupSpec, type NavItem, railOnly, SidebarNav } from './SidebarNav';
+import { DebriefButton, HeaderHint } from '@/components/memory/DebriefButton';
+import { applyOrder, readOrders, SHORTCUT_SLOTS } from '@/lib/navOrder';
+import { DEBRIEF_EVENT, isMac, matchShortcut, SHORTCUTS, type ShortcutAction, withShortcut } from '@/lib/shortcuts';
+import { type Command, CommandPalette } from './CommandPalette';
+import { ShortcutSheet } from './ShortcutSheet';
 import { BrandIcon } from './BrandIcon';
 import { ComplianceFooter } from './ComplianceFooter';
 
@@ -76,10 +85,52 @@ function useNavigation(): { core: NavItem[]; admin: NavItem[]; personal: NavItem
   return { core, admin, personal };
 }
 
+function navGroups({ core, admin, personal }: ReturnType<typeof useNavigation>): NavGroupSpec[] {
+  return [
+    { title: 'Workspace', items: core },
+    ...(admin.length > 0 ? [{ title: 'Admin', items: admin }] : []),
+    { title: 'Personal', items: personal },
+  ];
+}
+
+/** Holding ⌥ this long shows the header's letters, matching the sidebar's numbers. */
+const HINT_DELAY_MS = 120;
+const isMacShell = isMac();
+
+function useAltHeld(): boolean {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    let timer: number | undefined;
+    const hide = () => {
+      window.clearTimeout(timer);
+      setHeld(false);
+    };
+    const down = (e: KeyboardEvent) => {
+      if (e.key === 'Alt' && !e.ctrlKey && !e.metaKey && !e.repeat) {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => setHeld(true), HINT_DELAY_MS);
+      } else if (e.key !== 'Alt') hide();
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') hide();
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', hide);
+    return () => {
+      hide();
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', hide);
+    };
+  }, []);
+  return held;
+}
+
 function Sidebar({ open, collapsed, onClose, onToggle }: { open: boolean; collapsed: boolean; onClose: () => void; onToggle: () => void }) {
   const user = useCurrentUser();
   const { signOut } = useSession();
-  const { core, admin, personal } = useNavigation();
+  const groups = navGroups(useNavigation());
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
@@ -136,15 +187,7 @@ function Sidebar({ open, collapsed, onClose, onToggle }: { open: boolean; collap
       </div>
 
       <nav className={`flex-1 space-y-5 overflow-y-auto px-2.5 py-4 ${railOnly(collapsed, 'lg:px-2')}`}>
-        <SidebarNav
-          groups={[
-            { title: 'Workspace', items: core },
-            ...(admin.length > 0 ? [{ title: 'Admin', items: admin }] : []),
-            { title: 'Personal', items: personal },
-          ]}
-          collapsed={collapsed}
-          onNavigate={onClose}
-        />
+        <SidebarNav groups={groups} collapsed={collapsed} onNavigate={onClose} />
       </nav>
 
       <div className={`flex items-center gap-3 border-t border-line px-4 py-4 ${railOnly(collapsed, 'lg:flex-col lg:gap-2 lg:px-0')}`}>
@@ -227,6 +270,92 @@ export function AppShell() {
   // A client's own page offers Add to memory for that client instead.
   const onClientPage = /^\/app\/clients\/[0-9a-f-]{36}(\/|$)/i.test(location.pathname);
   const showDebrief = !readOnlyAdmin && !onClientPage;
+  const navigate = useNavigate();
+  const groups = navGroups(useNavigation());
+  const altHeld = useAltHeld();
+  const [debriefOpen, setDebriefOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+
+  const refresh = useCallback(() => void queryClient.invalidateQueries(), [queryClient]);
+  // On a client's page the page owns Add to memory for that client; anywhere else the header's Debrief opens.
+  const debrief = useCallback(() => {
+    if (onClientPage) window.dispatchEvent(new CustomEvent(DEBRIEF_EVENT));
+    else setDebriefOpen(true);
+  }, [onClientPage]);
+
+  const available = useMemo<ShortcutAction[]>(
+    () => (readOnlyAdmin ? ['palette', 'refresh', 'help'] : ['palette', 'debrief', 'refresh', 'new-case', 'help']),
+    [readOnlyAdmin],
+  );
+  const runRef = useRef<(action: ShortcutAction) => void>(() => {});
+  runRef.current = (action) => {
+    if (!available.includes(action)) return;
+    if (action === 'palette') setPaletteOpen((o) => !o);
+    else if (action === 'debrief') debrief();
+    else if (action === 'refresh') refresh();
+    else if (action === 'new-case') navigate('/app/cases/new');
+    else setSheetOpen(true);
+  };
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      const action = matchShortcut(e);
+      if (!action || e.defaultPrevented) return;
+      // Another dialog is open: leave its keys alone, except ⌘K closing the palette itself.
+      const modal = document.querySelector('dialog[open]');
+      if (modal && !(action === 'palette' && modal.getAttribute('aria-label') === 'Command palette')) return;
+      e.preventDefault();
+      runRef.current(action);
+    };
+    window.addEventListener('keydown', down);
+    return () => window.removeEventListener('keydown', down);
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: rebuilt as the palette opens, so a reordered sidebar shows up
+  const commands = useMemo<Command[]>(() => {
+    const list: Command[] = [];
+    if (!readOnlyAdmin) {
+      list.push({
+        id: 'debrief',
+        group: 'Actions',
+        label: onClientPage ? 'Add to memory for this client' : 'Debrief',
+        icon: onClientPage ? Brain : Mic,
+        shortcut: 'debrief',
+        run: debrief,
+      });
+      list.push({
+        id: 'new-case',
+        group: 'Actions',
+        label: 'New case',
+        icon: SquarePen,
+        shortcut: 'new-case',
+        run: () => navigate('/app/cases/new'),
+      });
+    }
+    list.push({ id: 'refresh', group: 'Actions', label: 'Refresh data', icon: RefreshCw, shortcut: 'refresh', run: refresh });
+    list.push({
+      id: 'help',
+      group: 'Actions',
+      label: 'Keyboard shortcuts',
+      icon: Keyboard,
+      shortcut: 'help',
+      run: () => setSheetOpen(true),
+    });
+    // Pages in the sidebar's saved order, so the ⌥ numbers shown here are the ones that work.
+    const saved = readOrders();
+    const pages = groups.flatMap((g) => applyOrder(g.items, saved[g.title]));
+    pages.forEach((item, i) =>
+      list.push({
+        id: item.to,
+        group: 'Go to',
+        label: item.label,
+        icon: item.icon,
+        shortcut: i < SHORTCUT_SLOTS ? i + 1 : undefined,
+        run: () => navigate(item.to),
+      }),
+    );
+    return list;
+  }, [readOnlyAdmin, onClientPage, debrief, refresh, navigate, paletteOpen]);
 
   return (
     <TopBarTargets.Provider value={{ crumbs, actions }}>
@@ -262,17 +391,37 @@ export function AppShell() {
             <div className="hidden items-center gap-3 md:flex">
               <button
                 type="button"
-                onClick={() => void queryClient.invalidateQueries()}
-                className="inline-flex size-8 items-center justify-center rounded-lg border border-line text-ink-secondary hover:bg-slate-50 hover:text-ink transition-colors"
+                onClick={() => setPaletteOpen(true)}
+                className="inline-flex h-8 items-center gap-2 rounded-lg border border-line pr-1.5 pl-2.5 text-[13px] text-ink-muted hover:bg-slate-50 hover:text-ink transition-colors"
+                aria-label="Open the command palette"
+                aria-keyshortcuts={SHORTCUTS.palette.aria(true)}
+              >
+                <Search className="size-3.5" aria-hidden />
+                <span className="hidden lg:inline">Search or jump to…</span>
+                <span className="ml-2 inline-flex gap-0.5" aria-hidden>
+                  <kbd className="grid h-5 min-w-5 place-items-center rounded border border-line bg-white px-1 font-sans text-[11px] font-medium text-ink-secondary">
+                    {SHORTCUTS.palette.keys(isMacShell)[0]}
+                  </kbd>
+                  <kbd className="grid h-5 min-w-5 place-items-center rounded border border-line bg-white px-1 font-sans text-[11px] font-medium text-ink-secondary">
+                    K
+                  </kbd>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={refresh}
+                className="relative inline-flex size-8 items-center justify-center rounded-lg border border-line text-ink-secondary hover:bg-slate-50 hover:text-ink transition-colors"
                 aria-label="Refresh data"
-                title="Refresh data"
+                title={withShortcut('Refresh data', 'refresh')}
+                aria-keyshortcuts={SHORTCUTS.refresh.aria(true)}
               >
                 <RefreshCw {...refreshSpin} className={`size-3.5 ${refreshSpin.className}`} />
+                <HeaderHint shown={altHeld} letter="R" />
               </button>
               {/* Separates refresh from Debrief and the page's own actions; with neither, it would dangle. */}
               <span className={`h-5 w-px bg-line ${showDebrief ? '' : '[header:has([data-top-actions]:empty)_&]:hidden'}`} aria-hidden />
             </div>
-            {showDebrief && <DebriefButton />}
+            {showDebrief && <DebriefButton open={debriefOpen} onOpenChange={setDebriefOpen} hint={altHeld} />}
             <div ref={setActions} data-top-actions className="flex items-center gap-2" />
           </header>
 
@@ -296,6 +445,8 @@ export function AppShell() {
           <ComplianceFooter />
         </div>
       </div>
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
+      <ShortcutSheet open={sheetOpen} onClose={() => setSheetOpen(false)} actions={available} />
     </TopBarTargets.Provider>
   );
 }
