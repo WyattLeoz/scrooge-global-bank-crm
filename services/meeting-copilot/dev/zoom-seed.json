@@ -1,0 +1,397 @@
+{
+  "provenance": "SIMULATED ZOOM DATA for local development of the Meeting Copilot. Served only by dev/server.mjs (the Zoom stand-in). Every meeting topic carries [CS301 TEST] and every client name [DEV SEED]; none of this is a real meeting, person or rate. $DEV_CLIENT_EMAIL is replaced with DEV_CLIENT_EMAIL from .env, the same as seed.json.",
+  "accounts": [
+    {
+      "persona": "maya",
+      "id": "zoom-dev-maya",
+      "email": "maya.lim@scrooge.example",
+      "first_name": "Maya",
+      "last_name": "Lim"
+    },
+    {
+      "persona": "ben",
+      "id": "zoom-dev-ben",
+      "email": "ben.koh@scrooge.example",
+      "first_name": "Ben",
+      "last_name": "Koh"
+    }
+  ],
+  "meetings": [
+    {
+      "host": "maya",
+      "uuid": "/zP4mVq8RkOq1x9cT2bLwA==",
+      "id": 81230000001,
+      "topic": "[CS301 TEST] Portfolio review - Amelia Tan",
+      "start_time": "2026-10-12T02:00:00Z",
+      "duration": 27,
+      "timezone": "Asia/Singapore",
+      "note": "Uuid starts with '/' on purpose: Zoom requires such a uuid to be double URL-encoded in /past_meetings/{uuid}/participants.",
+      "participants": [
+        {
+          "name": "Maya Lim",
+          "user_email": "maya.lim@scrooge.example"
+        },
+        {
+          "name": "Amelia Tan [DEV SEED]",
+          "user_email": "$DEV_CLIENT_EMAIL"
+        }
+      ],
+      "transcript": [
+        [
+          "00:00:04.000",
+          "00:00:12.000",
+          "Maya Lim",
+          "Hi Amelia, thanks for making time. Before we start, this call is being recorded for our records. Is that okay with you?"
+        ],
+        [
+          "00:00:13.000",
+          "00:00:17.000",
+          "Amelia Tan",
+          "Yes, that's fine."
+        ],
+        [
+          "00:00:18.000",
+          "00:00:25.000",
+          "Maya Lim",
+          "Great. So today I wanted to cover two things: the fixed deposit you emailed about, and your address update."
+        ],
+        [
+          "00:00:26.000",
+          "00:00:31.000",
+          "Amelia Tan",
+          "Right. I said twenty thousand in my email, but I've been thinking about it since."
+        ],
+        [
+          "00:00:32.000",
+          "00:00:40.000",
+          "Maya Lim",
+          "Sure. The indicative rates this week are 2.40 percent a year for six months and 2.60 percent a year for twelve months."
+        ],
+        [
+          "00:00:41.000",
+          "00:00:51.000",
+          "Amelia Tan",
+          "Okay. With the move coming up I'd rather keep some cash free. Can we do fifteen thousand for twelve months and leave five thousand in savings?"
+        ],
+        [
+          "00:00:52.000",
+          "00:01:00.000",
+          "Maya Lim",
+          "Yes, that works. Fifteen thousand into a twelve-month fixed deposit, five thousand stays liquid in your savings account."
+        ],
+        [
+          "00:01:01.000",
+          "00:01:05.000",
+          "Amelia Tan",
+          "What happens if I need the money before the twelve months are up?"
+        ],
+        [
+          "00:01:06.000",
+          "00:01:16.000",
+          "Maya Lim",
+          "Good question. I don't want to guess on the early withdrawal terms, so I'll send you the exact terms in writing along with the application form."
+        ],
+        [
+          "00:01:17.000",
+          "00:01:21.000",
+          "Amelia Tan",
+          "Thanks. And for the address, I brought a utility bill from September."
+        ],
+        [
+          "00:01:22.000",
+          "00:01:27.000",
+          "Maya Lim",
+          "Perfect, I've got the utility bill. Did you manage to bring the NRIC copy as well?"
+        ],
+        [
+          "00:01:28.000",
+          "00:01:32.000",
+          "Amelia Tan",
+          "Ah, no, I forgot it. I'll send it to you this week."
+        ],
+        [
+          "00:01:33.000",
+          "00:01:39.000",
+          "Maya Lim",
+          "No problem, I can't update the address until I have the NRIC copy, so I'll keep that open."
+        ],
+        [
+          "00:01:40.000",
+          "00:01:46.000",
+          "Amelia Tan",
+          "The new place is ready from the first of November, so that's when statements should switch."
+        ],
+        [
+          "00:01:47.000",
+          "00:01:55.000",
+          "Maya Lim",
+          "Got it, new address effective 1 November. Would you like paper statements there, or should I switch you to e-statements?"
+        ],
+        [
+          "00:01:56.000",
+          "00:02:00.000",
+          "Amelia Tan",
+          "E-statements please. Less paper with all the boxes."
+        ],
+        [
+          "00:02:01.000",
+          "00:02:10.000",
+          "Amelia Tan",
+          "Oh, one more thing. My husband and I are thinking about a joint savings account next year. Could you send me some information?"
+        ],
+        [
+          "00:02:11.000",
+          "00:02:19.000",
+          "Maya Lim",
+          "Of course. I'll put together an information pack on joint accounts and we can talk about it properly after your move."
+        ],
+        [
+          "00:02:20.000",
+          "00:02:35.000",
+          "Maya Lim",
+          "So to recap: I'll send the fixed deposit application form and the early withdrawal terms by Wednesday the fourteenth. You'll send the NRIC copy. And we'll have a quick call on Wednesday at four to go through the form."
+        ],
+        [
+          "00:02:36.000",
+          "00:02:40.000",
+          "Amelia Tan",
+          "Sounds good. Thanks Maya."
+        ]
+      ]
+    },
+    {
+      "host": "maya",
+      "uuid": "Hq3nWc7uS9mXoT1aZ5eQbg==",
+      "id": 81230000002,
+      "topic": "[CS301 TEST] Fixed deposit follow-up - Amelia Tan",
+      "start_time": "2026-10-14T08:00:00Z",
+      "duration": 14,
+      "timezone": "Asia/Singapore",
+      "participants": [
+        {
+          "name": "Maya Lim",
+          "user_email": "maya.lim@scrooge.example"
+        },
+        {
+          "name": "Amelia Tan [DEV SEED]",
+          "user_email": "$DEV_CLIENT_EMAIL"
+        }
+      ],
+      "transcript": [
+        [
+          "00:00:04.000",
+          "00:00:10.000",
+          "Maya Lim",
+          "Hi Amelia, same as last time, this call is recorded. Did you get the form and the terms I sent?"
+        ],
+        [
+          "00:00:11.000",
+          "00:00:18.000",
+          "Amelia Tan",
+          "I did, thanks. So if I break the deposit early I lose the interest earned so far, but the principal is safe?"
+        ],
+        [
+          "00:00:19.000",
+          "00:00:25.000",
+          "Maya Lim",
+          "That's right, per the terms I sent. Your fifteen thousand principal is returned in full."
+        ],
+        [
+          "00:00:26.000",
+          "00:00:32.000",
+          "Amelia Tan",
+          "Okay, I'm comfortable with that. Let's go ahead with fifteen thousand for twelve months."
+        ],
+        [
+          "00:00:33.000",
+          "00:00:39.000",
+          "Maya Lim",
+          "At maturity, do you want it to renew automatically, or come back to your savings account?"
+        ],
+        [
+          "00:00:40.000",
+          "00:00:46.000",
+          "Amelia Tan",
+          "Back to savings, please. And can I get a reminder a couple of weeks before it matures?"
+        ],
+        [
+          "00:00:47.000",
+          "00:00:54.000",
+          "Maya Lim",
+          "I'll note that: principal and interest credited to savings at maturity, and a reminder two weeks before."
+        ],
+        [
+          "00:00:55.000",
+          "00:00:59.000",
+          "Maya Lim",
+          "I'll submit the placement as soon as I receive your signed form."
+        ],
+        [
+          "00:01:00.000",
+          "00:01:06.000",
+          "Amelia Tan",
+          "I'll sign it tonight. The NRIC copy, sorry, I still haven't sent it. I'll upload it by Friday."
+        ],
+        [
+          "00:01:07.000",
+          "00:01:13.000",
+          "Maya Lim",
+          "Thanks. Your address change stays on hold until then, and the e-statements switch goes with it."
+        ],
+        [
+          "00:01:14.000",
+          "00:01:18.000",
+          "Amelia Tan",
+          "Understood. Did you have the joint account information?"
+        ],
+        [
+          "00:01:19.000",
+          "00:01:27.000",
+          "Maya Lim",
+          "I'm putting it together now. Since you're moving on the first, shall we look at it in the second week of November?"
+        ],
+        [
+          "00:01:28.000",
+          "00:01:32.000",
+          "Amelia Tan",
+          "Yes, that's better for us."
+        ]
+      ]
+    },
+    {
+      "host": "maya",
+      "uuid": "Kd8pLs2vQ0aYcR4tN6wJhw==",
+      "id": 81230000003,
+      "topic": "[CS301 TEST] Team stand-up",
+      "start_time": "2026-10-15T01:00:00Z",
+      "duration": 9,
+      "timezone": "Asia/Singapore",
+      "note": "Internal: mentions Amelia but she is not a participant, so it must never be returned as her context (invariant 3 filters by participant email, not by text).",
+      "participants": [
+        {
+          "name": "Maya Lim",
+          "user_email": "maya.lim@scrooge.example"
+        },
+        {
+          "name": "Ben Koh",
+          "user_email": "ben.koh@scrooge.example"
+        }
+      ],
+      "transcript": [
+        [
+          "00:00:04.000",
+          "00:00:13.000",
+          "Maya Lim",
+          "Morning. On my side, Amelia Tan's fixed deposit is waiting on her signed form, and her address change is waiting on an NRIC copy."
+        ],
+        [
+          "00:00:14.000",
+          "00:00:18.000",
+          "Ben Koh",
+          "Nice. I'm finishing Marcus Lee's quarterly review notes today."
+        ]
+      ]
+    },
+    {
+      "host": "maya",
+      "uuid": "Tf5gHj1kL3zXcV7bN9mQrw==",
+      "id": 81230000004,
+      "topic": "[CS301 TEST] Insurance review - Daniel Ong",
+      "start_time": "2026-10-13T06:30:00Z",
+      "duration": 18,
+      "timezone": "Asia/Singapore",
+      "note": "Another client of Maya's: must never appear in Amelia's context.",
+      "participants": [
+        {
+          "name": "Maya Lim",
+          "user_email": "maya.lim@scrooge.example"
+        },
+        {
+          "name": "Daniel Ong [DEV SEED]",
+          "user_email": "daniel.ong.dev-seed@example.invalid"
+        }
+      ],
+      "transcript": [
+        [
+          "00:00:04.000",
+          "00:00:09.000",
+          "Maya Lim",
+          "Hi Daniel, this call is recorded. Let's go through your insurance coverage."
+        ],
+        [
+          "00:00:10.000",
+          "00:00:14.000",
+          "Daniel Ong",
+          "Sure. I'd like to raise my coverage now that we have a second child."
+        ]
+      ]
+    },
+    {
+      "host": "maya",
+      "uuid": "Wb2cDe4fG6hJ8kL0mN1pQg==",
+      "id": 81230000005,
+      "topic": "[CS301 TEST] Account opening - Amelia Tan",
+      "start_time": "2026-06-15T03:00:00Z",
+      "duration": 22,
+      "timezone": "Asia/Singapore",
+      "note": "Older than the 90-day lookback window: must not be returned for a meeting prepared in October 2026.",
+      "participants": [
+        {
+          "name": "Maya Lim",
+          "user_email": "maya.lim@scrooge.example"
+        },
+        {
+          "name": "Amelia Tan [DEV SEED]",
+          "user_email": "$DEV_CLIENT_EMAIL"
+        }
+      ],
+      "transcript": [
+        [
+          "00:00:04.000",
+          "00:00:11.000",
+          "Maya Lim",
+          "Welcome to Scrooge Global Bank, Amelia. This call is recorded. Let's get your savings account opened."
+        ],
+        [
+          "00:00:12.000",
+          "00:00:16.000",
+          "Amelia Tan",
+          "Thanks. I mainly want somewhere safe to keep my savings."
+        ]
+      ]
+    },
+    {
+      "host": "ben",
+      "uuid": "Zx9yWv8uT7sR6qP5oN4mLk==",
+      "id": 81230000006,
+      "topic": "[CS301 TEST] Quarterly check-in - Marcus Lee",
+      "start_time": "2026-10-09T05:00:00Z",
+      "duration": 16,
+      "timezone": "Asia/Singapore",
+      "participants": [
+        {
+          "name": "Ben Koh",
+          "user_email": "ben.koh@scrooge.example"
+        },
+        {
+          "name": "Marcus Lee [DEV SEED]",
+          "user_email": "marcus.lee.dev-seed@example.invalid"
+        }
+      ],
+      "transcript": [
+        [
+          "00:00:04.000",
+          "00:00:08.000",
+          "Ben Koh",
+          "Hi Marcus, this call is recorded. How has the quarter been?"
+        ],
+        [
+          "00:00:09.000",
+          "00:00:13.000",
+          "Marcus Lee",
+          "Good. I want to talk about paying down my car loan faster."
+        ]
+      ]
+    }
+  ]
+}

@@ -1,80 +1,52 @@
-# Scrooge CRM
+# Scrooge Global Bank CRM
 
-A CRM for a retail bank's relationship managers, on AWS (ECS Fargate, Aurora PostgreSQL, Cognito, Bedrock) with a React frontend. Three roles sign in: **Agents** look after their own clients, **Admins** manage staff and see across clients read-only, and the **Root Admin** sets up the admins.
+An AI-assisted CRM for a retail bank's relationship managers, built as a team project for SMU **CS301 IT Solution Architecture** (AY2026/27 Term 1).
 
-## 1. Testing the current setup
+> **Portfolio copy.** This is a cleaned, read-only snapshot of the team's private course repository, shared to show the code and architecture. Live environment details, credentials and account identifiers have been removed, so it will not deploy as-is.
 
-### Where
+## What it does
 
-**Application:** <https://crm.example.com>
+Three roles sign in. **Agents** look after their own clients, **Admins** manage staff and see across clients read-only, and the **Root Admin** sets up the admins.
 
-The CloudFront address <https://d111111abcdef8.cloudfront.net> serves the same site.
+- **User management:** Cognito sign-in with MFA, role-based access, staff invitations and a central audit log.
+- **Client profiles and transactions:** clients, accounts and bank-file transaction imports.
+- **Smart Case Desk:** Gmail and manual case intake, AI classification, document checklists, client context and AI-drafted replies.
+- **Client Memory:** follow-ups, meeting notes from Google Calendar, Zoom and Fireflies, and debriefs.
+- **Ask the Lake:** plain-English questions over a de-identified data lake, with the SQL shown.
 
-This is the shared dev environment in AWS Singapore (`ap-southeast-1`). If the page doesn't load, dev may be paused to save cost; ask the team to resume it.
+## Architecture
 
-### Accounts
+![Solution view](docs/architecture/diagrams/d0-solution-view.png)
 
-For evaluation only.
+- **Frontend:** React and TypeScript, served from S3 through CloudFront.
+- **Services:** Java and Spring Boot microservices on ECS Fargate, plus Python services and AWS Lambda functions.
+- **Data:** Aurora PostgreSQL, DynamoDB (audit), S3 and a de-identified data lake.
+- **Messaging:** EventBridge and SQS, with a transactional outbox for audit events.
+- **AI:** Amazon Bedrock through a private VPC endpoint, and Amazon Transcribe.
+- **Infrastructure and delivery:** Terraform, with GitHub Actions CI/CD using AWS OIDC.
 
-| Username | Role |
+More detail: [architecture overview](docs/architecture/overview.md), [solution view](docs/architecture/solution-view.md) and the [diagrams](docs/architecture/diagrams).
+
+## Repository layout
+
+| Folder | Contents |
 | --- | --- |
-| `rootadmin@crm.com` | Root Admin |
-| `admin@crm.com` | Admin |
-| `agent1@crm.com` | Agent |
+| `frontend/` | React web app |
+| `services/` | Spring Boot and Python microservices |
+| `lambdas/` | AWS Lambda functions (audit ingestion, document reader, bank upload, sign-in events) |
+| `terraform/` | Infrastructure as code |
+| `docs/` | Architecture, service guides and conventions |
 
-**Password:** `REDACTED-PASSWORD` (the same for all three)
+## My contribution
 
-**Authenticator-app (TOTP) setup:** disabled for these three accounts. Every other account must set up an authenticator app.
+I (Loh Kai Zhe, [@WyattLeoz](https://github.com/WyattLeoz)) built the **Meeting Copilot**, an AI meeting preparation service. It was developed as its own microservice and later folded into the case service, so its code is preserved here in [`services/meeting-copilot`](services/meeting-copilot) with its [feature spec](docs/features/feature-05-meeting-context-copilot.md).
 
-**Synthetic bank upload page:** <https://abc123exampleexampleexample0000.lambda-url.ap-southeast-1.on.aws/>, with no sign-in (the dev output `bank_upload_url`; the address changes only if dev is destroyed and rebuilt). It is the demo bank's page, not the CRM's: send one of the ready-made import scenarios, or your own CSV, and an Admin sees it under **Import runs** within 5 minutes ([how](docs/services/client-management/transaction-simulator.md#upload-page)).
+- Combines CRM data with Gmail, Google Calendar and Zoom context to prepare client meetings, with source traceability.
+- Connectors for Gmail, Google Calendar and Zoom, plus meeting notes from Fireflies and Google Calendar in the case service.
+- Context processing to filter, deduplicate and select client information before AI generation.
+- A human-in-the-loop review flow where agents edit, regenerate and approve AI-generated content.
+- Agent-to-client access control, workflow event logging and ArchUnit layering tests.
 
-### Test data
+## Team
 
-Every Agent has synthetic demo data:
-
-- **25 clients**, with `example.com` emails and synthetic, checksum-valid NRICs, for example Wei Ming Tan, Mei Ling Lim and Arjun Pillai.
-- **Five of the clients have planted problems**, for testing disputes: a duplicate charge, an unrecognised withdrawal, a failed-then-charged payment, a stuck pending payment, and a new client.
-- **The other 20 have six months of everyday banking**, with birthdays and bank anniversaries spread through the year, pinned facts, and notes with remind-me dates, so Client Memory always has follow-ups that are overdue, due today and due this week.
-- **Transactions** come in as a bank file per Agent and are imported every 5 minutes. Their IDs start with `DEMO-`, and each import is listed on **Import runs** (Admin).
-
-### What to try
-
-**As the Agent (`agent1@crm.com`)**
-
-- **Clients:** open a client, view their accounts and transactions, add a note, pin a fact, create and edit a client.
-- **Smart Case Desk:** open a dispute case, or create one by hand for a client with a planted problem. Check the checklist, client context, findings and **Draft reply**, and move the case through its statuses.
-- **Priority rules:** write a rule in plain words, let the AI draft it, then save it and see the Inbox reorder.
-- **Client Memory:** open **Follow-ups** and **Calendar**, record a contact, and use **Debrief** to type or paste a few lines about a client and keep the suggestions.
-- **Gmail (optional):** connect your own Gmail in **Profile → Connected apps**, then send an email to it from an address matching a client's email to see it become a case.
-
-**As the Admin (`admin@crm.com`)**
-
-- **Team:** invite staff, disable and enable an account, reset a password, promote an Agent.
-- **Clients:** see all clients read-only, and hand an Agent's clients to another agent.
-- **Audit log:** search every change, including field-by-field history for clients.
-- **Ask the Lake:** ask a question such as "disputes per week" and see the SQL it ran.
-- **Import runs:** send a scenario (successful, partly successful, truncated, wrong format, duplicate and more) on the synthetic bank's upload page, then watch it import, with each rejected row and its reason.
-
-**As the Root Admin (`rootadmin@crm.com`)**
-
-- **Team:** invite and manage Admins.
-
-## 2. New setup
-
-All infrastructure is Terraform under [terraform/](terraform), deployed by GitHub Actions in `ap-southeast-1`. The full guide is [cloud setup](docs/cloud/setup.md); the steps are:
-
-1. **Prerequisites:** an AWS account, this repository's Actions, and the repository variable `AWS_TERRAFORM_ROLE` (an IAM role trusted through GitHub OIDC). For local work: Terraform 1.14+, the AWS CLI, Java 25, Maven 3.9+, Docker and Node.js.
-2. **State backend:** `terraform/bootstrap/` creates the S3 state bucket, once per account ([state backend](docs/cloud/setup.md#state-backend)).
-3. **Persistent resources:** run **Infrastructure Operations** on `main`: target `foundation`, then `security`, each `plan` then `apply` ([persistent resources](docs/cloud/setup.md#persistent-resources)).
-4. **Operator configuration:** fill the secrets under `scrooge-crm/operator/` in Secrets Manager: `root-email` (Root Admin emails), `sender-address` (an SES-verified sender), and optionally `staff` (`email, ROLE, First Last` per line) and `gmail` (Google OAuth client).
-5. **Build:** merge to `main`. **Build & Deploy** publishes the service images and the frontend.
-6. **Start dev:** run **Infrastructure Operations**, target `dev`, `plan` then `apply` ([first application startup](docs/cloud/setup.md#first-application-startup)). The run provisions the databases, runs migrations, invites the Root Admin and staff, seeds demo data, and prints **Ready:** with the website URL.
-7. **Sign in:** use the invitation email, choose a password and set up an authenticator app. For accounts without an authenticator, see [evaluation accounts](docs/cloud/setup.md#evaluation-accounts).
-
-Optional features (Gmail, Ask the Lake, the synthetic bank, the AI notetaker) are switched on in the dev Apply ([optional integrations](docs/cloud/setup.md#optional-integrations)). Pause, resume, deploy and teardown are in [cloud operations](docs/cloud/operations.md).
-
-To run the services on your own machine instead, follow [local start](docs/local-start.md).
-
-## Documentation
-
-The [documentation hub](docs/README.md) covers architecture, each component, operations and [conventions](docs/conventions/README.md).
+Built by a team of students at Singapore Management University. All client data in this repository is synthetic.

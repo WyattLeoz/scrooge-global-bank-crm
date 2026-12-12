@@ -1,0 +1,59 @@
+{
+  "provenance": "SIMULATED CRM DATA for local development of the Meeting Copilot. Every client name carries [DEV SEED]. No notes, goals, document checklists, meetings or relationship history are seeded: the real CRM has no source for them either, so the copilot must report them as unavailable. The three transactions are copied verbatim from the transaction-management dev migration V1_1__insert_local_sample_transactions.sql (commit 0974e5c); they are that team's own sample rows, not invented here.",
+  "users": [
+    { "key": "maya", "id": "a1111111-1111-4111-8111-111111111111", "firstName": "Maya", "lastName": "Lim", "email": "maya.lim@scrooge.example", "role": "AGENT", "status": "ACTIVE", "createdAt": "2026-03-02T01:00:00Z", "onboardingCompletedAt": "2026-03-02T02:00:00Z" },
+    { "key": "ben", "id": "b2222222-2222-4222-8222-222222222222", "firstName": "Ben", "lastName": "Koh", "email": "ben.koh@scrooge.example", "role": "AGENT", "status": "ACTIVE", "createdAt": "2026-03-02T01:05:00Z", "onboardingCompletedAt": "2026-03-02T02:05:00Z" },
+    { "key": "nadia", "id": "c3333333-3333-4333-8333-333333333333", "firstName": "Nadia", "lastName": "Rahman", "email": "nadia.rahman@scrooge.example", "role": "ADMIN", "status": "ACTIVE", "createdAt": "2026-03-01T01:00:00Z", "onboardingCompletedAt": "2026-03-01T02:00:00Z" },
+    { "key": "root", "id": "d4444444-4444-4444-8444-444444444444", "firstName": "Root", "lastName": "Administrator", "email": "root@scrooge.example", "role": "ROOT_ADMIN", "status": "ACTIVE", "createdAt": "2026-03-01T00:30:00Z", "onboardingCompletedAt": "2026-03-01T00:45:00Z" },
+    { "key": "dora", "id": "e5555555-5555-4555-8555-555555555555", "firstName": "Dora", "lastName": "Chan", "email": "dora.chan@scrooge.example", "role": "AGENT", "status": "DISABLED", "createdAt": "2026-03-03T01:00:00Z", "onboardingCompletedAt": "2026-03-03T02:00:00Z" }
+  ],
+  "clients": [
+    {
+      "clientId": "20000000-0000-4000-8000-000000000001", "owner": "maya",
+      "firstName": "Amelia", "lastName": "Tan [DEV SEED]", "dateOfBirth": "1988-04-12", "gender": "Female",
+      "email": "$DEV_CLIENT_EMAIL", "phoneNumber": "+6590000001", "address": "1 Dev Seed Road", "city": "Singapore", "state": "Singapore", "country": "Singapore", "postalCode": "000001",
+      "lifecycle": "ACTIVE", "verificationStatus": "APPROVED", "verificationFailureReason": null, "nricMasked": "S****001A",
+      "recordVersion": 3, "createdAt": "2026-03-10T03:00:00Z", "updatedAt": "2026-04-02T03:00:00Z"
+    },
+    {
+      "clientId": "20000000-0000-4000-8000-000000000002", "owner": "maya",
+      "firstName": "Daniel", "lastName": "Ong [DEV SEED]", "dateOfBirth": "1979-09-30", "gender": "Male",
+      "email": "daniel.ong.dev-seed@example.invalid", "phoneNumber": "+6590000002", "address": "2 Dev Seed Road", "city": "Singapore", "state": "Singapore", "country": "Singapore", "postalCode": "000002",
+      "lifecycle": "ACTIVE", "verificationStatus": "APPROVED", "verificationFailureReason": null, "nricMasked": "S****002B",
+      "recordVersion": 2, "createdAt": "2026-03-18T03:00:00Z", "updatedAt": "2026-03-20T03:00:00Z"
+    },
+    {
+      "clientId": "20000000-0000-4000-8000-000000000003", "owner": "maya",
+      "firstName": "Priya", "lastName": "Nair [DEV SEED]", "dateOfBirth": "1992-01-21", "gender": "Female",
+      "email": "priya.nair.dev-seed@example.invalid", "phoneNumber": "+6590000003", "address": "3 Dev Seed Road", "city": "Singapore", "state": "Singapore", "country": "Singapore", "postalCode": "000003",
+      "lifecycle": "INACTIVE", "verificationStatus": "UNVERIFIED", "verificationFailureReason": null, "nricMasked": "S****003C",
+      "recordVersion": 1, "createdAt": "2026-04-20T03:00:00Z", "updatedAt": "2026-04-20T03:00:00Z"
+    },
+    {
+      "clientId": "20000000-0000-4000-8000-000000000004", "owner": "ben",
+      "firstName": "Marcus", "lastName": "Lee [DEV SEED]", "dateOfBirth": "1985-06-05", "gender": "Male",
+      "email": "marcus.lee.dev-seed@example.invalid", "phoneNumber": "+6590000004", "address": "4 Dev Seed Road", "city": "Singapore", "state": "Singapore", "country": "Singapore", "postalCode": "000004",
+      "lifecycle": "ACTIVE", "verificationStatus": "APPROVED", "verificationFailureReason": null, "nricMasked": "S****004D",
+      "recordVersion": 2, "createdAt": "2026-03-25T03:00:00Z", "updatedAt": "2026-03-26T03:00:00Z"
+    }
+  ],
+  "accounts": [
+    { "accountId": "30000000-0000-4000-8000-000000000001", "clientId": "20000000-0000-4000-8000-000000000001", "accountType": "Savings", "accountStatus": "Active", "openingDate": "2026-03-12", "initialDeposit": 15000, "currency": "SGD", "branchId": "DEV-01", "createdAt": "2026-03-12T03:00:00Z", "recordVersion": 1 },
+    { "accountId": "30000000-0000-4000-8000-000000000002", "clientId": "20000000-0000-4000-8000-000000000001", "accountType": "Checking", "accountStatus": "Active", "openingDate": "2026-03-12", "initialDeposit": 2500, "currency": "SGD", "branchId": "DEV-01", "createdAt": "2026-03-12T03:05:00Z", "recordVersion": 1 },
+    { "accountId": "30000000-0000-4000-8000-000000000003", "clientId": "20000000-0000-4000-8000-000000000002", "accountType": "Business", "accountStatus": "Pending", "openingDate": "2026-03-21", "initialDeposit": 50000, "currency": "SGD", "branchId": "DEV-02", "createdAt": "2026-03-21T03:00:00Z", "recordVersion": 1 },
+    { "accountId": "30000000-0000-4000-8000-000000000004", "clientId": "20000000-0000-4000-8000-000000000004", "accountType": "Savings", "accountStatus": "Active", "openingDate": "2026-03-27", "initialDeposit": 8000, "currency": "SGD", "branchId": "DEV-01", "createdAt": "2026-03-27T03:00:00Z", "recordVersion": 1 }
+  ],
+  "activity": [
+    { "eventId": "40000000-0000-4000-8000-000000000001", "clientId": "20000000-0000-4000-8000-000000000001", "actor": "maya", "action": "CREATE", "outcome": "SUCCESS", "description": "Created client profile", "occurredAt": "2026-03-10T03:00:00Z" },
+    { "eventId": "40000000-0000-4000-8000-000000000002", "clientId": "20000000-0000-4000-8000-000000000001", "actor": "maya", "action": "VERIFY", "outcome": "SUCCESS", "description": "Identity verification approved", "occurredAt": "2026-03-10T03:30:00Z" },
+    { "eventId": "40000000-0000-4000-8000-000000000003", "clientId": "20000000-0000-4000-8000-000000000001", "actor": "maya", "action": "UPDATE", "outcome": "SUCCESS", "description": "Updated client contact details", "occurredAt": "2026-04-02T03:00:00Z" },
+    { "eventId": "40000000-0000-4000-8000-000000000004", "clientId": "20000000-0000-4000-8000-000000000002", "actor": "maya", "action": "CREATE", "outcome": "SUCCESS", "description": "Created client profile", "occurredAt": "2026-03-18T03:00:00Z" },
+    { "eventId": "40000000-0000-4000-8000-000000000005", "clientId": "20000000-0000-4000-8000-000000000003", "actor": "maya", "action": "CREATE", "outcome": "SUCCESS", "description": "Created client profile", "occurredAt": "2026-04-20T03:00:00Z" },
+    { "eventId": "40000000-0000-4000-8000-000000000006", "clientId": "20000000-0000-4000-8000-000000000004", "actor": "ben", "action": "CREATE", "outcome": "SUCCESS", "description": "Created client profile", "occurredAt": "2026-03-25T03:00:00Z" }
+  ],
+  "transactions": [
+    { "transactionId": "10000000-0000-4000-8000-000000000001", "clientId": "20000000-0000-4000-8000-000000000001", "transactionType": "DEPOSIT", "amount": 1000.00, "transactionDate": "2026-09-13T09:00:00Z", "status": "COMPLETED" },
+    { "transactionId": "10000000-0000-4000-8000-000000000002", "clientId": "20000000-0000-4000-8000-000000000001", "transactionType": "WITHDRAWAL", "amount": 120.50, "transactionDate": "2026-09-13T14:30:00Z", "status": "COMPLETED" },
+    { "transactionId": "10000000-0000-4000-8000-000000000003", "clientId": "20000000-0000-4000-8000-000000000002", "transactionType": "DEPOSIT", "amount": 250.00, "transactionDate": "2026-09-12T10:00:00Z", "status": "PENDING" }
+  ]
+}

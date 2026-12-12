@@ -1,0 +1,57 @@
+# Meeting Context AI Copilot service image (Feature 5).
+#
+# Built independently of the other CRM services: this image, its task definition
+# and its release pipeline belong to this service alone, so releasing it must
+# never require rebuilding or redeploying User Management, Client, Account or
+# Transaction.
+
+# ---- build ----
+FROM maven:3.9-eclipse-temurin-25 AS build
+WORKDIR /build
+
+# Dependencies resolve in their own layer, so a source-only change does not
+# re-download the world.
+COPY pom.xml .
+RUN mvn -B -q dependency:go-offline
+
+COPY src ./src
+# Tests run in CI, not here. A container build is not the place to discover a
+# failing test, and Testcontainers needs a Docker daemon this stage lacks.
+RUN mvn -B -q clean package -DskipTests
+
+# Split the fat jar so dependencies and application code land in separate
+# layers; application code changes far more often than its dependencies.
+RUN java -Djarmode=tools -jar target/meeting-copilot.jar extract --layers --destination extracted
+
+# ---- runtime ----
+FROM eclipse-temurin:25.0.4_7-jre-alpine-3.24 AS runtime
+
+# Upgrade the vulnerable libexpat version bundled in the pinned base image.
+RUN apk add --no-cache 'libexpat>=2.8.5-r0'
+
+# Unprivileged. Nothing in this service needs root, and the container should not
+# be one exploit away from having it.
+RUN addgroup -S app && adduser -S -G app app
+
+WORKDIR /app
+
+COPY --from=build --chown=app:app /build/extracted/dependencies/ ./
+COPY --from=build --chown=app:app /build/extracted/spring-boot-loader/ ./
+COPY --from=build --chown=app:app /build/extracted/snapshot-dependencies/ ./
+COPY --from=build --chown=app:app /build/extracted/application/ ./
+
+USER app
+
+EXPOSE 8080
+
+# Container-aware heap sizing. ECS task memory is the real limit, so let the JVM
+# read it rather than hard-coding -Xmx and guessing wrong on every task size.
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=50.0"
+
+# No HEALTHCHECK instruction: the ALB target group and the ECS container health
+# check own liveness and readiness here, and a second, differently-configured
+# probe inside the image only creates disagreement about whether a task is well.
+
+# JarLauncher, not `-jar`: a layered extraction spreads the application across
+# the four directories copied above rather than leaving a single runnable jar.
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS org.springframework.boot.loader.launch.JarLauncher"]
